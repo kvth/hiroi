@@ -42,6 +42,8 @@ class CardData(
     val kanjiParts: KanjiParts? = null,
     /** Where a video was, as its player showed it ("12:34"), for {playback-time}; empty without one */
     val playbackTime: String = "",
+    /** The version of Hiroi and the commit it was built from ("0.1.0 (7e3b759)"), for {hiroi-version} */
+    val hiroiVersion: String = "",
     /** The time now, for {local-time} */
     private val now: () -> LocalDateTime = LocalDateTime::now,
     /** Finds example sentences, for {tatoeba-sentence}, {immersion-kit-sentence} and {example-sentence} */
@@ -151,6 +153,7 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "screenshot-region" -> data.screenshotRegion?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
             "screenshot-picture" -> data.screenshotPicture?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
             "playback-time" -> markerHtml(data.playbackTime)
+            "hiroi-version" -> markerHtml(data.hiroiVersion)
             else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()
         }
     }

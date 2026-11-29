@@ -34,13 +34,14 @@ object AnkiMarkers {
      * inflections with what each means; the text the word was looked up in (the box, the region,
      * all of them, or what was searched), and that text before and after the word; the rank from
      * the frequency dictionary results are sorted by; the screenshot of just the box or region,
-     * and of just the picture the text is on; where a video was; when the card was made; and
-     * example sentences ([EXAMPLE_MARKERS]).
+     * and of just the picture the text is on; where a video was; when the card was made; the
+     * version of Hiroi that made it; and example sentences ([EXAMPLE_MARKERS]).
      */
     val HIROI_MARKERS by lazy {
         listOf(
             "sentence-translation", "kanji-meanings", "kanji-readings", "kanji-parts", "conjugation-description", "text-block",
             "text-block-prefix", "text-block-suffix", "frequency-sort-rank", "screenshot-region", "screenshot-picture", "playback-time", "local-time",
+            "hiroi-version",
         ) + EXAMPLE_MARKERS
     }
 

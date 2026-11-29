@@ -224,13 +224,16 @@ class CardCreatorTest {
         // The word 食べ in a text block of two lines, spaces around it
         val text = "  昨日、ラーメンを\n食べた。今日は{寿司}。  "
         val start = text.indexOf("食べ")
-        val data = CardData(term("食べる"), text, start, start + 2, playbackTime = "12:34", now = { LocalDateTime.of(2026, 11, 26, 9, 5, 30) })
-        val fields = mapOf("Before" to "{text-block-prefix}", "After" to "{text-block-suffix}", "Added" to "{local-time}", "At" to "{playback-time}")
+        val data = CardData(term("食べる"), text, start, start + 2, playbackTime = "12:34", hiroiVersion = "0.1.0 (7e3b759)", now = { LocalDateTime.of(2026, 11, 26, 9, 5, 30) })
+        val fields = mapOf(
+            "Before" to "{text-block-prefix}", "After" to "{text-block-suffix}", "Added" to "{local-time}", "At" to "{playback-time}", "By" to "{hiroi-version}",
+        )
         val filled = hiroiMarkers(fields, data).first
         assertEquals("昨日、ラーメンを<br>", filled["Before"])
         assertEquals("た。今日は&#123;寿司}。", filled["After"])
         assertEquals("2026-11-26 09:05", filled["Added"])
         assertEquals("12:34", filled["At"])
+        assertEquals("0.1.0 (7e3b759)", filled["By"])
         assertEquals("", hiroiMarkers(fields, CardData(term("食べる"), text, start, start + 2)).first["At"])
     }
 

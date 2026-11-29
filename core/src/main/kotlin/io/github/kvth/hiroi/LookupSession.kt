@@ -133,6 +133,9 @@ interface LookupHost {
     /** Where a video was when the text was read, as its player showed it, for {playback-time}; empty without one */
     fun playbackTime(): String
 
+    /** The version of Hiroi and the commit it was built from, for {hiroi-version} */
+    fun hiroiVersion(): String
+
     /** The screenshot for {screenshot}, {screenshot-region} and {screenshot-picture}; nulls without one */
     fun screenshots(): Screenshots
 
@@ -582,6 +585,7 @@ class LookupSession(
             frequencySort = settings.frequencySort(dictionaries),
             kanjiParts = kanjiParts,
             playbackTime = host.playbackTime(),
+            hiroiVersion = host.hiroiVersion(),
             exampleSources = anki.exampleSources,
         )
     }

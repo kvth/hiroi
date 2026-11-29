@@ -41,6 +41,7 @@ class LookupSessionTest {
         override fun selection() = ""
         override fun pageUrl() = ""
         override fun playbackTime() = ""
+        override fun hiroiVersion() = ""
         override fun screenshots() = Screenshots()
         override fun translate(sentence: String) = throw UnsupportedOperationException()
         override fun cardCreator(): CardCreator = throw UnsupportedOperationException()

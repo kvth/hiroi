@@ -158,6 +158,7 @@ class TemplatesActivity : Activity() {
                     },
                     frequencySort = settings.frequencySort(db),
                     kanjiParts = KanjiParts.get(),
+                    hiroiVersion = HIROI_VERSION,
                     exampleSources = anki.exampleSources,
                 )
                 val format = CardFormat(deck = "Test", model = "Test", fields = mapOf("Test" to fieldValue))

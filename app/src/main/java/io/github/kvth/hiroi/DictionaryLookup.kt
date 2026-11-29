@@ -145,6 +145,8 @@ class DictionaryLookup(
 
         override fun playbackTime() = source().playbackTime.orEmpty()
 
+        override fun hiroiVersion() = HIROI_VERSION
+
         override fun screenshots(): Screenshots {
             val full = screenshot() ?: return Screenshots()
             val area = screenshotArea()
