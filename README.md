@@ -272,6 +272,25 @@ Hiroi's own markers, which Yomitan doesn't have:
 - `{screenshot-picture}`: the picture the text is on, cut out of the screenshot: the manga page in a reader or browser, or a panel if the app shows panels as pictures of their own. That's the smallest image (as the app reports its images) around the middle of the box or region; with *All*, the biggest image on screen. Text that isn't on a picture, such as a manga page drawn on a canvas, gets the whole screenshot.
 - `{playback-time}`: where a video was when the overlay opened, as its player shows it, such as *12:34*. Hiroi reads it from the player's controls: ExoPlayer's and VLC's elapsed time (most video apps use ExoPlayer), a seek bar that says its position (Chrome's video player), or text such as *12:34 / 23:40*. Players hide their controls while playing, so show them before opening the overlay; without them it's empty.
 
+#### Example sentences
+
+A card can also have an example sentence with the word: another sentence than the one you looked it up in, from a sentence collection, with its audio. Each source has its own markers, so a card can have both:
+
+| | Tatoeba | Immersion Kit | The first that has one |
+|---|---|---|---|
+| The sentence, with the word in bold | `{tatoeba-sentence}` | `{immersion-kit-sentence}` | `{example-sentence}` |
+| With furigana, in Anki's format (` 食[た]べる`) | `{tatoeba-sentence-furigana}` | `{immersion-kit-sentence-furigana}` | `{example-sentence-furigana}` |
+| Its English translation | `{tatoeba-sentence-translation}` | `{immersion-kit-sentence-translation}` | `{example-sentence-translation}` |
+| Its audio | `{tatoeba-sentence-audio}` | `{immersion-kit-sentence-audio}` | `{example-sentence-audio}` |
+| A screenshot of the scene | | `{immersion-kit-sentence-image}` | `{example-sentence-image}` |
+| Where it's from, and its licenses | `{tatoeba-sentence-source}` | `{immersion-kit-sentence-source}` | `{example-sentence-source}` |
+
+- **[Tatoeba](https://tatoeba.org)**: sentences people wrote and translated, and recordings of them, under Creative Commons licenses. Hiroi takes the shortest sentence with the word and an English translation that has a recording, else the shortest without one (its audio field stays empty). Tatoeba finds inflected forms too; the word is in bold where it's in the sentence as the dictionary writes it. Most of its Japanese recordings are licensed for non-commercial use only (CC BY-NC), which a deck of your own is; `{tatoeba-sentence-source}` names who wrote and recorded it, under which licenses, as CC BY asks.
+- **[Immersion Kit](https://www.immersionkit.com)**: lines from anime, dramas and games, each with its audio and a screenshot. Hiroi takes the shortest line with the word, inflected forms included (in bold as they are). The clips are from copyrighted shows, for studying on your own. Its search sends all its examples of a word at once, a few hundred KB.
+- `{example-sentence}` and the rest of its column take the first source that has an example, in the order under *Anki → Cards → Example sentences* (Tatoeba first by default). All of a column comes from the same example, so a sentence and its audio belong together.
+
+The word is searched in its dictionary form (食べる, not 食べなかった), only when a field has one of these markers, and once per card. Audio and screenshots are stored in Anki with the card, named after the source and the example (`hiroi_tatoeba_3699447.mp3`). If a source has no example of the word or can't be reached, its fields stay empty and Hiroi says why.
+
 #### Templates
 
 Fields are filled by **Yomitan's own code**: its `AnkiNoteBuilder`, its Handlebars template renderer with all its helpers (`furigana`, `regexReplace`, `formatGlossary`, `pronunciation`, `set`/`get`, …), and its default Anki card templates. Each `{marker}` is the template of that name (`{{#*inline "expression"}}…{{/inline}}`), so fields come out exactly as Yomitan fills them, and so does anything built on them: JP Mining Note's `{jpmn-*}` markers, the pitch graphs, `{phonetic-transcriptions}`, Lapis's fields, or markers of your own.

@@ -34,12 +34,34 @@ object AnkiMarkers {
      * inflections with what each means; the text the word was looked up in (the box, the region,
      * all of them, or what was searched), and that text before and after the word; the rank from
      * the frequency dictionary results are sorted by; the screenshot of just the box or region,
-     * and of just the picture the text is on; where a video was; and when the card was made.
+     * and of just the picture the text is on; where a video was; when the card was made; and
+     * example sentences ([EXAMPLE_MARKERS]).
      */
-    val HIROI_MARKERS = listOf(
-        "sentence-translation", "kanji-meanings", "kanji-readings", "kanji-parts", "conjugation-description", "text-block",
-        "text-block-prefix", "text-block-suffix", "frequency-sort-rank", "screenshot-region", "screenshot-picture", "playback-time", "local-time",
-    )
+    val HIROI_MARKERS by lazy {
+        listOf(
+            "sentence-translation", "kanji-meanings", "kanji-readings", "kanji-parts", "conjugation-description", "text-block",
+            "text-block-prefix", "text-block-suffix", "frequency-sort-rank", "screenshot-region", "screenshot-picture", "playback-time", "local-time",
+        ) + EXAMPLE_MARKERS
+    }
+
+    /**
+     * An example sentence with the word, its furigana, translation, audio, image (Immersion Kit's
+     * screenshot) and where it's from: Tatoeba's ({tatoeba-sentence}…), Immersion Kit's
+     * ({immersion-kit-sentence}…), and the first the sources have ({example-sentence}…).
+     */
+    val EXAMPLE_MARKERS: List<String> by lazy {
+        val parts = listOf("", "-furigana", "-translation", "-audio", "-image", "-source")
+        listOf(ExampleSentences.TATOEBA, ExampleSentences.IMMERSION_KIT, "example").flatMap { source ->
+            parts.filterNot { source == ExampleSentences.TATOEBA && it == "-image" }.map { "$source-sentence$it" }
+        }
+    }
+
+    /** An example sentence marker's source ("tatoeba", "immersion-kit" or "example") and part ("sentence", "audio"…); null for others */
+    fun exampleMarker(marker: String): Pair<String, String>? {
+        if (marker !in EXAMPLE_MARKERS) return null
+        val (source, part) = marker.split("-sentence", limit = 2)
+        return source to (part.removePrefix("-").ifEmpty { "sentence" })
+    }
 
     /** Markers [format]'s fields use that neither [templates] nor the dictionaries define: they'd come out as {name-render-error}. */
     fun unknownMarkers(format: CardFormat, templates: String, dictionaries: List<DictionaryInfo>): List<String> {

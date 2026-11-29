@@ -158,6 +158,7 @@ class TemplatesActivity : Activity() {
                     },
                     frequencySort = settings.frequencySort(db),
                     kanjiParts = KanjiParts.get(),
+                    exampleSources = anki.exampleSources,
                 )
                 val format = CardFormat(deck = "Test", model = "Test", fields = mapOf("Test" to fieldValue))
                 val note = YomitanRenderer(this, anki, format, templates).render(data, null, null)

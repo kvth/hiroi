@@ -95,6 +95,12 @@ class AnkiSettings(
         get() = prefs.getBoolean("update_note_type_css", false)
         set(value) = prefs.edit().putBoolean("update_note_type_css", value).apply()
 
+    /** The sources {example-sentence} takes the first example of, in this order ([ExampleSentences]) */
+    var exampleSources: List<String>
+        get() = prefs.getString("example_sources", null)?.split(',')?.filter { it in ExampleSentences.SOURCES }
+            ?: ExampleSentences.SOURCES
+        set(value) = prefs.edit().putString("example_sources", value.joinToString(",")).apply()
+
     /** [timeoutMs]: for AnkiConnect; AnkiDroid's own API has none. */
     fun client(timeoutMs: Int = 3000): AnkiBackend =
         if (ankiDroid) openAnkiDroid() else AnkiConnect(url, apiKey.ifEmpty { null }, timeoutMs)

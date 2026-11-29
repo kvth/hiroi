@@ -304,6 +304,11 @@
         <item>Overwrite (even if the new value is empty)</item>
     </string-array>
     <string name="cards_word_audio">Word audio for {audio}, from the audio sources</string>
+    <string name="cards_example_sources">Example sentences: %1$s</string>
+    <string name="cards_example_sources_none">none</string>
+    <string name="cards_example_sources_hint">Fields can have an example sentence with the word, with its furigana, translation, audio and where it\'s from: {tatoeba-sentence}… from Tatoeba, {immersion-kit-sentence}… from Immersion Kit (with a screenshot), and {example-sentence}… from the first of these sources that has one. They\'re only asked for when a field has them.</string>
+    <string name="example_sources_title">Example sentences for {example-sentence}</string>
+    <string name="example_sources_add">Add %1$s</string>
     <string name="dedup_option">Dictionary styles once in the note type, not in every card</string>
     <string name="dedup_hint">Yomitan\'s templates copy each dictionary\'s whole stylesheet into every card (tens of KB per card, which can push a collection over AnkiWeb\'s limit). With this on, Hiroi takes those rules out of new cards and keeps them here: copy them with \"Note type CSS…\" and paste them at the end of the note type\'s Styling (Anki: Note types → Cards → Styling), or let Hiroi put them there (below), or the cards lose the dictionaries\' styles. Same as the anki-yomitan-css-dedup add-on, which shares that section.</string>
     <string name="dedup_export">Note type CSS…</string>

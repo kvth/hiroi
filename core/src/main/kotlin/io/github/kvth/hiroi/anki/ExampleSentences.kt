@@ -1,0 +1,177 @@
+package io.github.kvth.hiroi.anki
+
+import io.github.kvth.hiroi.audio.WordAudio
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/**
+ * An example sentence with the word, for a card: the [sentence], where the [word] is in it (to
+ * bold it), the sentence with [furigana] in Anki's format (食[た]べる), its English
+ * [translation], the addresses of its [audio] and [image], and [credit], who made it and its
+ * licenses (HTML). Its files go into Anki as [media] with their extension.
+ */
+data class Example(
+    val source: String,
+    val sentence: String,
+    val word: IntRange?,
+    val furigana: String,
+    val translation: String,
+    val audio: String?,
+    val image: String?,
+    val credit: String,
+    val media: String,
+)
+
+/**
+ * Finds example sentences for a word: Tatoeba's (sentences and recordings people contributed,
+ * under CC licenses) and Immersion Kit's (lines from anime, dramas and games, with their audio
+ * and a screenshot). [fetch] gets a URL's bytes, null if it fails; tests replace it.
+ */
+class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::httpFetch) {
+
+    /** [source]'s example of [word] (its dictionary form); null if it has none. Throws if [source] can't be asked. */
+    fun find(source: String, word: String): Example? = when (source) {
+        TATOEBA -> {
+            // A sentence with a recording, else one without
+            tatoebaExample(ask(TATOEBA, tatoebaUrl(word, withAudio = true)), word)
+                ?: tatoebaExample(ask(TATOEBA, tatoebaUrl(word, withAudio = false)), word)
+        }
+        IMMERSION_KIT -> immersionKitExample(ask(IMMERSION_KIT, immersionKitUrl(word)), word)
+        else -> null
+    }
+
+    /** An example's audio or image; null if it can't be had */
+    fun download(url: String): ByteArray? = fetch(url)?.takeIf { it.isNotEmpty() }
+
+    private fun ask(source: String, url: String): String = fetch(url)?.let { String(it) } ?: throw IllegalStateException("${label(source)} didn't answer")
+
+    companion object {
+        const val TATOEBA = "tatoeba"
+        const val IMMERSION_KIT = "immersion-kit"
+
+        /** The sources, in the order {example-sentence} tries them by default */
+        val SOURCES = listOf(TATOEBA, IMMERSION_KIT)
+
+        fun label(source: String) = if (source == TATOEBA) "Tatoeba" else "Immersion Kit"
+
+        /**
+         * Tatoeba's search for Japanese sentences with [word] and an English translation, shortest
+         * first; [withAudio]: only those with a recording. Its search also finds inflected forms.
+         */
+        fun tatoebaUrl(word: String, withAudio: Boolean): String {
+            val params = listOfNotNull(
+                "lang" to "jpn",
+                "q" to tatoebaQuery(word),
+                ("has_audio" to "yes").takeIf { withAudio },
+                "trans:lang" to "eng",
+                "showtrans:lang" to "eng",
+                "is_unapproved" to "no",
+                "sort" to "words",
+                "limit" to "20",
+                "include" to "audios,transcriptions",
+            )
+            return "https://api.tatoeba.org/v1/sentences?" + params.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
+        }
+
+        /** [word] as a ManticoreSearch query: its operators escaped */
+        private fun tatoebaQuery(word: String) = word.replace(Regex("""[\\!"$'()\-/<@^|~=*]""")) { "\\" + it.value }
+
+        /**
+         * The example in Tatoeba's answer: of the shortest sentences, one that has [word] as it's
+         * written, else the shortest; with a recording whose license allows using it outside
+         * Tatoeba (others aren't downloadable), if the answer has such sentences at all.
+         */
+        fun tatoebaExample(json: String, word: String): Example? {
+            val sentences = JSONObject(json).optJSONArray("data").objects()
+            val withAudio = sentences.filter { reusableAudio(it) != null }
+            val candidates = withAudio.ifEmpty { sentences }
+            val sentence = candidates.firstOrNull { word in it.optString("text") } ?: candidates.firstOrNull() ?: return null
+            val text = sentence.getString("text")
+            val id = sentence.getLong("id")
+            val translations = sentence.optJSONArray("translations").objects().filter { it.optString("lang") == "eng" }
+            val translation = (translations.firstOrNull { it.optBoolean("is_direct") } ?: translations.firstOrNull())?.optString("text").orEmpty()
+            val furigana = sentence.optJSONArray("transcriptions").objects().firstOrNull { it.optString("script") == "Hrkt" }?.optString("text")
+            val audio = reusableAudio(sentence)
+            // Who wrote the sentence and who recorded it, under which licenses (CC BY asks to say so)
+            val credit = buildString {
+                append("<a href=\"https://tatoeba.org/sentences/show/").append(id).append("\">Tatoeba #").append(id).append("</a>")
+                listOfNotNull(sentence.value("owner"), sentence.value("license")).takeIf { it.isNotEmpty() }
+                    ?.let { append(" (").append(Html.escape(it.joinToString(", "))).append(")") }
+                audio?.let { append(" · audio: ").append(Html.escape(listOfNotNull(it.value("author"), it.value("license")).joinToString(", "))) }
+            }
+            return Example(
+                TATOEBA, text, wordIn(text, word), furigana?.let(::ankiFurigana).orEmpty(), translation,
+                audio?.let { "https://api.tatoeba.org/v1/audios/${it.getLong("id")}/file" }, null, credit, "hiroi_tatoeba_$id",
+            )
+        }
+
+        /**
+         * A recording of [sentence] that may be used outside Tatoeba: one with a license. It's
+         * downloaded from /v1/audios/{id}/file, as the API describes it: the download_url its
+         * answers have (/v1/audio/…, singular) is not found.
+         */
+        private fun reusableAudio(sentence: JSONObject): JSONObject? =
+            sentence.optJSONArray("audios").objects().firstOrNull { it.value("license") != null && it.optLong("id") > 0 }
+
+        /** A JSON string that's there: not missing, empty or null */
+        private fun JSONObject.value(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+        /** Tatoeba's furigana ([食|た]べる, [日本|に|ほん]) in Anki's format ( 食[た]べる,  日本[にほん]) */
+        fun ankiFurigana(tatoeba: String): String =
+            Regex("""\[([^|\]]+)((?:\|[^|\]]*)+)]""").replace(tatoeba) { m -> " ${m.groupValues[1]}[${m.groupValues[2].replace("|", "")}]" }.trimStart()
+
+        /** Immersion Kit's search for [word], with its media as addresses; its examples come shortest first. */
+        fun immersionKitUrl(word: String) = "https://apiv2.immersionkit.com/search?q=${encode(word)}&showUrlInMedia=true"
+
+        /**
+         * The example in Immersion Kit's answer: the shortest with a recording and the word found
+         * in it (as Immersion Kit finds it, inflected forms too). The show's name comes from where
+         * its files are (…/media/anime/My%20Neighbor%20Totoro/media/…).
+         */
+        fun immersionKitExample(json: String, word: String): Example? {
+            val example = JSONObject(json).optJSONArray("examples").objects().firstOrNull {
+                it.value("sound") != null && (it.optJSONArray("matched_indexes")?.length() ?: 0) > 0
+            } ?: return null
+            val text = example.getString("sentence")
+            val sound = example.getString("sound")
+            val path = runCatching { URI(sound).rawPath.split('/') }.getOrDefault(emptyList())
+            val at = path.indexOf("media")
+            val category = path.getOrNull(at + 1)?.let(::decode)
+            val show = path.getOrNull(at + 2)?.let(::decode)
+                ?: example.optString("title").split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) }
+            val credit = "Immersion Kit · " + Html.escape(show) + (category?.let { " (${Html.escape(it)})" } ?: "")
+            return Example(
+                IMMERSION_KIT, text, matchedWord(example, text) ?: wordIn(text, word), example.optString("sentence_with_furigana"),
+                example.optString("translation"), sound, example.value("image"), credit,
+                "hiroi_immersionkit_" + example.optString("id").replace(Regex("[^A-Za-z0-9_-]"), "_"),
+            )
+        }
+
+        /** Where Immersion Kit found the word: its first match, in the sentence's words (word_list), without the spaces it can take in */
+        private fun matchedWord(example: JSONObject, text: String): IntRange? {
+            val words = example.optJSONArray("word_list")?.let { a -> List(a.length()) { a.optString(it) } } ?: return null
+            if (words.joinToString("") != text) return null
+            val match = example.optJSONArray("matched_indexes")?.optJSONObject(0) ?: return null
+            val index = match.optInt("index")
+            val length = match.optInt("length")
+            if (index < 0 || length <= 0 || index + length > words.size) return null
+            var start = words.take(index).sumOf { it.length }
+            var end = start + words.subList(index, index + length).sumOf { it.length }
+            while (start < end && text[start].isWhitespace()) start++
+            while (end > start && text[end - 1].isWhitespace()) end--
+            return (start until end).takeIf { !it.isEmpty() }
+        }
+
+        /** [word] in [text] as it's written, if it's there */
+        private fun wordIn(text: String, word: String): IntRange? = text.indexOf(word).takeIf { it >= 0 && word.isNotEmpty() }?.let { it until it + word.length }
+
+        private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { optJSONObject(it) }.filterNotNull()
+
+        private fun encode(text: String) = URLEncoder.encode(text, "UTF-8")
+
+        private fun decode(text: String) = URLDecoder.decode(text.replace("+", "%2B"), "UTF-8")
+    }
+}

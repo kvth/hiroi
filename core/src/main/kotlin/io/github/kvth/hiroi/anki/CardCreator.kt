@@ -44,6 +44,10 @@ class CardData(
     val playbackTime: String = "",
     /** The time now, for {local-time} */
     private val now: () -> LocalDateTime = LocalDateTime::now,
+    /** Finds example sentences, for {tatoeba-sentence}, {immersion-kit-sentence} and {example-sentence} */
+    val examples: ExampleSentences = ExampleSentences(),
+    /** The sources {example-sentence} takes the first example of, in this order */
+    val exampleSources: List<String> = ExampleSentences.SOURCES,
 ) {
     /** When the card is made, for {local-time}: once, so both passes have the same */
     val time: LocalDateTime by lazy(now)
@@ -53,6 +57,26 @@ class CardData(
 
     /** The picture the text is on, cut out of the screenshot, as stored in Anki, for {screenshot-picture}; set by [CardCreator] */
     var screenshotPicture: String? = null
+
+    /** Each source's example of the word, asked for once for the card (both passes need it) */
+    private val exampleCache = HashMap<String, Result<Example?>>()
+
+    /** [source]'s example of the word (its dictionary form): null if it has none, a failure if it couldn't be asked */
+    fun example(source: String): Result<Example?> = synchronized(exampleCache) {
+        exampleCache.getOrPut(source) { runCatching { examples.find(source, term.expression) } }
+    }
+
+    /** The first example [exampleSources] have, for {example-sentence}; a failure if none has one and one couldn't be asked */
+    fun firstExample(): Result<Example?> {
+        val results = exampleSources.map { source -> example(source).also { if (it.getOrNull() != null) return it } }
+        return results.firstOrNull { it.isFailure } ?: Result.success(null)
+    }
+
+    /** The examples' files as stored in Anki, by source and kind ("tatoeba-audio"); set by [CardCreator] */
+    val exampleMedia = HashMap<String, String>()
+
+    /** Why an example's file isn't on the card, by source and kind; set by [CardCreator] */
+    val exampleMediaErrors = LinkedHashMap<String, String>()
 
     /** The sentence's translation, made once for the card (both passes need it) */
     val sentenceTranslation: Result<String> by lazy {
@@ -95,12 +119,12 @@ fun interface NoteRenderer {
 fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, String>, String?> {
     val used = AnkiMarkers.HIROI_MARKERS.filter { marker -> fields.values.any { "{$marker}" in it } }
     if (used.isEmpty()) return fields to null
-    var error: String? = null
+    val errors = LinkedHashSet<String>()
     val values = used.associate { marker ->
         "{$marker}" to when (marker) {
             "sentence-translation" -> {
                 val translation = data.sentenceTranslation
-                error = translation.exceptionOrNull()?.let { "sentence-translation: ${it.message ?: it.javaClass.simpleName}" }
+                translation.exceptionOrNull()?.let { errors += "sentence-translation: ${it.message ?: it.javaClass.simpleName}" }
                 translation.getOrNull()?.let(::markerHtml).orEmpty()
             }
             "kanji-meanings" -> kanjiLines(data.term) { kanji ->
@@ -127,10 +151,46 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "screenshot-region" -> data.screenshotRegion?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
             "screenshot-picture" -> data.screenshotPicture?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
             "playback-time" -> markerHtml(data.playbackTime)
-            else -> ""
+            else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()
         }
     }
+    val error = errors.joinToString("\n").takeIf { it.isNotEmpty() }
     return fields.mapValues { (_, value) -> values.entries.fold(value) { v, (marker, html) -> v.replace(marker, html) } } to error
+}
+
+/**
+ * An example sentence's field ([part]: "sentence", "furigana", "translation", "audio", "image" or
+ * "source") from [source]'s example, or for "example" the first one the sources have. Why
+ * there's none goes to [errors], once for each source.
+ */
+private fun exampleField(data: CardData, source: String, part: String, errors: MutableSet<String>): String {
+    val name = "$source-sentence"
+    val result = if (source == "example") data.firstExample() else data.example(source)
+    val example = result.getOrElse {
+        errors += "$name: ${it.message ?: it.javaClass.simpleName}"
+        return ""
+    } ?: run {
+        val where = if (source == "example") data.exampleSources.joinToString(", ") { ExampleSentences.label(it) } else ExampleSentences.label(source)
+        errors += "$name: no example of ${data.term.expression}" + if (where.isEmpty()) " (no example sources)" else " in $where"
+        return ""
+    }
+    val media = { kind: String ->
+        data.exampleMediaErrors["${example.source}-$kind"]?.let { errors += "$name-$kind: $it" }
+        data.exampleMedia["${example.source}-$kind"]
+    }
+    return when (part) {
+        // The word in bold, as {cloze-body} would be
+        "sentence" -> example.word?.let { word ->
+            markerHtml(example.sentence.substring(0, word.first)) + "<b>" + markerHtml(example.sentence.substring(word)) + "</b>" +
+                markerHtml(example.sentence.substring(word.last + 1))
+        } ?: markerHtml(example.sentence)
+        "furigana" -> markerHtml(example.furigana)
+        "translation" -> markerHtml(example.translation)
+        "audio" -> media("audio")?.let { "[sound:$it]" }.orEmpty()
+        "image" -> media("image")?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
+        "source" -> example.credit.replace("{", "&#123;")
+        else -> ""
+    }
 }
 
 /** {local-time}: the date and the time to the minute, as the phone's clock has them */
@@ -274,9 +334,35 @@ class CardCreator(
     private fun render(data: CardData, screenshot: Screenshot?, region: Screenshot?, picture: Screenshot?): RenderedNote {
         if (data.screenshotRegion == null) data.screenshotRegion = stored(region, AnkiMarkers.SCREENSHOT_REGION, "hiroi_screenshot_region")
         if (data.screenshotPicture == null) data.screenshotPicture = stored(picture, AnkiMarkers.SCREENSHOT_PICTURE, "hiroi_screenshot_picture")
+        storeExampleMedia(data)
         val first = renderer.render(data, null, null)
         if (first.requirements.length() == 0) return first
         return renderer.render(data, first.requirements, media(first.requirements, data, screenshot))
+    }
+
+    /**
+     * The examples' audio and images the fields have, stored in Anki before the fields are filled:
+     * a source's own ({tatoeba-sentence-audio}), and the first example's ({example-sentence-audio}).
+     */
+    private fun storeExampleMedia(data: CardData) {
+        val fields = format.fields.values
+        for (kind in listOf("audio", "image")) {
+            val first = if (fields.any { "{example-sentence-$kind}" in it }) data.firstExample().getOrNull() else null
+            for (source in ExampleSentences.SOURCES) {
+                val key = "$source-$kind"
+                if (key in data.exampleMedia || key in data.exampleMediaErrors) continue
+                val example = if (fields.any { "{$source-sentence-$kind}" in it }) data.example(source).getOrNull() else first?.takeIf { it.source == source }
+                val url = (if (kind == "audio") example?.audio else example?.image) ?: continue
+                val bytes = data.examples.download(url)
+                if (bytes == null) {
+                    data.exampleMediaErrors[key] = "couldn't download $url"
+                    continue
+                }
+                val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+                    .takeIf { it.length in 2..4 } ?: if (kind == "audio") "mp3" else "jpg"
+                data.exampleMedia[key] = anki.storeMediaFile("${example!!.media}.$extension", bytes)
+            }
+        }
     }
 
     /** [screenshot] stored in Anki under a name starting with [name], if a field has [marker]; its file name */

@@ -582,6 +582,7 @@ class LookupSession(
             frequencySort = settings.frequencySort(dictionaries),
             kanjiParts = kanjiParts,
             playbackTime = host.playbackTime(),
+            exampleSources = anki.exampleSources,
         )
     }
 

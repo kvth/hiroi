@@ -53,6 +53,7 @@ import io.github.kvth.hiroi.anki.AnkiBackend
 import io.github.kvth.hiroi.anki.AnkiDroidApi
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardFormat
+import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.NoteTypeStyles
 import io.github.kvth.hiroi.anki.AnkiMarkers
 import io.github.kvth.hiroi.anki.AnkiTemplates
@@ -561,6 +562,57 @@ class MainActivity : Activity() {
             isChecked = anki.wordAudio
             setOnCheckedChangeListener { _, checked -> anki.wordAudio = checked }
         }
+        findViewById<Button>(R.id.cards_example_sources).setOnClickListener { editExampleSources() }
+        showExampleSources()
+    }
+
+    private fun showExampleSources() {
+        val sources = anki.exampleSources.joinToString(", ") { ExampleSentences.label(it) }.ifEmpty { getString(R.string.cards_example_sources_none) }
+        findViewById<Button>(R.id.cards_example_sources).text = getString(R.string.cards_example_sources, sources)
+    }
+
+    /** The order {example-sentence} tries the sources in: move them, remove one, add it back. */
+    private fun editExampleSources() {
+        val dp = resources.displayMetrics.density
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * dp).toInt()
+            setPadding(pad, (8 * dp).toInt(), pad, 0)
+        }
+        fun small(text: String, enabled: Boolean = true, onClick: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            this.text = text
+            minWidth = 0
+            minimumWidth = 0
+            isEnabled = enabled
+            setOnClickListener { onClick() }
+        }
+        lateinit var render: () -> Unit
+        fun change(sources: List<String>) {
+            anki.exampleSources = sources
+            showExampleSources()
+            render()
+        }
+        render = {
+            list.removeAllViews()
+            val sources = anki.exampleSources
+            sources.forEachIndexed { i, source ->
+                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                row.addView(TextView(this).apply { text = "${i + 1}. ${ExampleSentences.label(source)}" }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(small("▲", i > 0) { change(sources.toMutableList().apply { add(i - 1, removeAt(i)) }) })
+                row.addView(small("▼", i < sources.lastIndex) { change(sources.toMutableList().apply { add(i + 1, removeAt(i)) }) })
+                row.addView(small("✕") { change(sources - source) })
+                list.addView(row)
+            }
+            for (source in ExampleSentences.SOURCES - sources.toSet()) {
+                list.addView(small(getString(R.string.example_sources_add, ExampleSentences.label(source))) { change(anki.exampleSources + source) })
+            }
+        }
+        render()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.example_sources_title)
+            .setView(list)
+            .setPositiveButton(R.string.done, null)
+            .show()
     }
 
     /** Yomitan's duplicate options for cards: whether to check, what to do, where to look, which note types. */
