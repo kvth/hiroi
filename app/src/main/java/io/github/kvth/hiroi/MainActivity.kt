@@ -30,8 +30,13 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.Editable
 import android.text.Html
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextWatcher
 import android.text.method.LinkMovementMethod
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -1490,17 +1495,35 @@ class MainActivity : Activity() {
         showGrouping()
         val pending = foundUpdates.pending(installed)
         showUpdateBanner(installed.filter { it.id in pending })
-        for (info in installed) {
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val density = resources.displayMetrics.density
+        for ((index, info) in installed.withIndex()) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, (6 * density).toInt(), 0, (6 * density).toInt())
+            }
             // On or off, as Yomitan's switch per dictionary
             row.addView(CheckBox(this).apply {
                 isChecked = info.enabled
                 contentDescription = getString(R.string.dictionary_enabled, info.title)
                 setOnCheckedChangeListener { _, checked -> setDictionaryEnabled(info, checked) }
             })
+            // Its place in the order, which is its priority
             row.addView(
                 TextView(this).apply {
-                    text = describe(info) + (pending[info.id]?.let { "\n" + getString(R.string.update_available_line, it.revision) } ?: "")
+                    text = getString(R.string.dictionary_position, index + 1)
+                    setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium)
+                    setTextColor(themeColor(android.R.attr.textColorSecondary))
+                    gravity = Gravity.END
+                    minWidth = (32 * density).toInt()
+                    setPadding(0, 0, (10 * density).toInt(), 0)
+                    alpha = if (info.enabled) 1f else 0.5f
+                },
+            )
+            row.addView(
+                TextView(this).apply {
+                    text = SpannableStringBuilder(describe(info)).apply {
+                        pending[info.id]?.let { append('\n').append(getString(R.string.update_available_line, it.revision)) }
+                    }
                     alpha = if (info.enabled) 1f else 0.5f
                     // Its details and settings, as Yomitan's per dictionary
                     setOnClickListener { showDictionaryDetails(info) }
@@ -1654,30 +1677,69 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun describe(info: DictionaryInfo): String = buildString {
-        val name = DictionarySettings(this@MainActivity).name(info.title)
-        append(name)
-        if (info.revision.isNotEmpty()) append(" (").append(info.revision).append(')')
-        if (name != info.title) append('\n').append(getString(R.string.dictionary_title_line, info.title))
-        val counts = listOfNotNull(
+    /**
+     * A dictionary in the list: its name (with its title below, if it was renamed), what kinds of
+     * dictionary it is, then its revision and what it has.
+     */
+    private fun describe(info: DictionaryInfo): CharSequence {
+        val name = DictionarySettings(this).name(info.title)
+        val secondary = themeColor(android.R.attr.textColorSecondary)
+        val text = SpannableStringBuilder()
+        fun styled(part: String, vararg spans: Any) {
+            val start = text.length
+            text.append(part)
+            for (span in spans) text.setSpan(span, start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        styled(name, StyleSpan(Typeface.BOLD), RelativeSizeSpan(1.15f), ForegroundColorSpan(themeColor(android.R.attr.textColorPrimary)))
+        if (name != info.title) {
+            text.append('\n')
+            styled(getString(R.string.dictionary_title_line, info.title), ForegroundColorSpan(secondary))
+        }
+        val kinds = dictionaryKinds(info)
+        if (kinds.isNotEmpty()) {
+            text.append('\n')
+            styled(kinds.joinToString(" · "), StyleSpan(Typeface.BOLD), ForegroundColorSpan(themeColor(android.R.attr.colorAccent)))
+        }
+        val details = listOfNotNull(
+            info.revision.takeIf { it.isNotEmpty() }?.let { getString(R.string.dictionary_revision, it) },
             info.terms.takeIf { it > 0 }?.let { getString(R.string.count_terms, it) },
-            info.meta.takeIf { it > 0 }?.let { getString(R.string.count_meta, it) },
+            info.frequencies.takeIf { it > 0 }?.let { getString(R.string.count_frequency_values, it) },
+            (info.meta - info.frequencies).takeIf { it > 0 }?.let { getString(R.string.count_pitch_accents, it) },
             info.kanji.takeIf { it > 0 }?.let { getString(R.string.count_kanji, it) },
             info.images.takeIf { it > 0 }?.let { getString(R.string.count_images, it) },
-            info.takeIf { it.frequencies > 0 }?.let {
-                getString(
-                    R.string.count_frequencies,
-                    getString(
-                        when (it.frequencyMode) {
-                            "rank-based" -> R.string.frequency_rank
-                            "occurrence-based" -> R.string.frequency_occurrence
-                            else -> R.string.frequency_unknown
-                        },
-                    ),
-                )
-            },
         )
-        if (counts.isNotEmpty()) append('\n').append(counts.joinToString(" · "))
+        if (details.isNotEmpty()) {
+            text.append('\n')
+            styled(details.joinToString(" · "), ForegroundColorSpan(secondary), RelativeSizeSpan(0.9f))
+        }
+        return text
+    }
+
+    /**
+     * What kinds of dictionary [info] is, by what it has: definitions, frequencies (ranks or
+     * occurrence counts, as its index.json says), pitch accents or IPA (its other values per
+     * word), kanji.
+     */
+    private fun dictionaryKinds(info: DictionaryInfo): List<String> = listOfNotNull(
+        getString(R.string.dictionary_kind_terms).takeIf { info.terms > 0 },
+        info.takeIf { it.frequencies > 0 }?.let {
+            when (it.frequencyMode) {
+                "rank-based" -> getString(R.string.dictionary_kind_frequency_mode, getString(R.string.frequency_rank))
+                "occurrence-based" -> getString(R.string.dictionary_kind_frequency_mode, getString(R.string.frequency_occurrence))
+                else -> getString(R.string.dictionary_kind_frequency)
+            }
+        },
+        getString(R.string.dictionary_kind_pronunciation).takeIf { info.meta > info.frequencies },
+        getString(R.string.dictionary_kind_kanji).takeIf { info.kanji > 0 },
+    )
+
+    private fun themeColor(attr: Int): Int {
+        val attrs = obtainStyledAttributes(intArrayOf(attr))
+        try {
+            return attrs.getColor(0, Color.GRAY)
+        } finally {
+            attrs.recycle()
+        }
     }
 
     /** Yomitan's audio settings: the 🔊 button, its sources in order, auto-play, volume and fallback sound. */
