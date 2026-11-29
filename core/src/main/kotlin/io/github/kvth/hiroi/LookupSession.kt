@@ -18,6 +18,7 @@ import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.Translator
 import io.github.kvth.hiroi.dictionary.Wildcard
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.stats.LookupHistory
 import org.json.JSONObject
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -167,7 +168,8 @@ interface LookupHost {
  * Looks words up in the [dictionaries] and fills a Yomitan-style results page with them, with
  * its "＋ Anki" and "Open in Anki" buttons, 🔊 and lookups from definitions. The page is the
  * [host]'s: [handle] takes what the page sends ([ResultsHtml]'s hiroi() messages). Its methods
- * are called on the host's main thread.
+ * are called on the host's main thread. Lookups and cards added go into [history], whose counts
+ * the results show.
  */
 class LookupSession(
     private val host: LookupHost,
@@ -177,6 +179,7 @@ class LookupSession(
     private val audioSettings: AudioSettings,
     private val wordAudio: WordAudio,
     colors: ResultsHtml.Colors,
+    private val history: LookupHistory? = null,
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     val translator = Translator(dictionaries, { settings.frequencySort(dictionaries) }, { settings.grouping() }) { settings.options() }
@@ -193,12 +196,29 @@ class LookupSession(
     /** The dictionaries whose styles the results page has, or are on their way to it */
     private val pageStyles: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** The screen whose words [count] counted, and those words: each counts once per screen. Used on the lookup thread. */
+    private var countedScreen: Any? = null
+    private val countedWords = HashSet<String>()
+
     /**
      * Looks up the word at [offset] in [text] and calls [onResult] on the main thread, unless
-     * another lookup or [cancel] came in between.
+     * another lookup or [cancel] came in between. With a [screen] (anything that tells one
+     * screen from another), the word found counts as looked up in the [history], once per screen.
      */
-    fun lookUp(text: String, offset: Int, onResult: (Lookup) -> Unit) =
-        find("at $offset", text, onResult) { translator.lookUp(text, offset) }
+    fun lookUp(text: String, offset: Int, screen: Any? = null, onResult: (Lookup) -> Unit) =
+        find("at $offset", text, onResult) { translator.lookUp(text, offset)?.also { count(screen, it) } }
+
+    /** [result]'s first word into the history, if it has a [screen] and the word wasn't counted on it yet; on the lookup thread */
+    private fun count(screen: Any?, result: LookupResult) {
+        val history = history ?: return
+        if (screen == null) return
+        val term = result.terms.firstOrNull() ?: return
+        if (screen != countedScreen) {
+            countedScreen = screen
+            countedWords.clear()
+        }
+        if (countedWords.add(term.expression)) history.lookedUp(term.expression, term.reading)
+    }
 
     /**
      * [text] in words with their readings, as Yomitan's scanning parser splits it, for [onResult]
@@ -288,6 +308,7 @@ class LookupSession(
                             val results = html.Page(
                                 result, AnkiStatus.ASKING.takeIf { anki.enabled }, styles, anki.cardFormat.complete, frequencies,
                                 dictionaries::findMedia, audioSettings.enabled, pageStyles::contains, tabs(), settings.pitchAccents(), dictionaries::findTags, anki.compactTags,
+                                lookups = { history?.stats(it) },
                             ).also { page = it }
                             val script = results.show(FIRST_PART)
                             Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap())
@@ -625,7 +646,7 @@ class LookupSession(
                 if (overwrite != null) {
                     creator.overwrite(overwrite, data, screenshot, screenshots.region, picture)
                 } else {
-                    creator.add(data, screenshot, screenshots.region, picture)
+                    creator.add(data, screenshot, screenshots.region, picture).also { history?.cardAdded(data.term.expression, data.term.reading) }
                 }
             }
             host.onMain {

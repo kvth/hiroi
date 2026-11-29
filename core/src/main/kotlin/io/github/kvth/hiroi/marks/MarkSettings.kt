@@ -85,6 +85,26 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         get() = prefs.getInt("sync_minutes", 5)
         set(value) = prefs.edit().putInt("sync_minutes", value).apply()
 
+    /**
+     * Words looked up at least [lookedUpMin] times ([io.github.kvth.hiroi.stats.LookupHistory])
+     * that aren't in Anki are marked too, in [lookedUpColor]: words you keep meeting, worth a card.
+     */
+    var lookedUp: Boolean
+        get() = prefs.getBoolean("looked_up", true)
+        set(value) = prefs.edit().putBoolean("looked_up", value).apply()
+
+    var lookedUpMin: Int
+        get() = prefs.getInt("looked_up_min", 3)
+        set(value) = prefs.edit().putInt("looked_up_min", value.coerceIn(LOOKED_UP_MIN)).apply()
+
+    var lookedUpColor: String
+        get() = prefs.getString("looked_up_color", null)?.takeIf(MarkRule::isColor) ?: LOOKED_UP_COLOR
+        set(value) = prefs.edit().putString("looked_up_color", value).apply()
+
+    /** The colour of each enabled rule and of the looked-up mark, by rule id */
+    val markColors: Map<String, Int>
+        get() = rules.filter { it.enabled }.associate { it.id to it.argb } + (LOOKED_UP to MarkRule.parseColor(lookedUpColor))
+
     /** Notes per notesInfo request */
     var notesBatch: Int
         get() = prefs.getInt("notes_batch", 100)
@@ -116,6 +136,9 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         .put("enabled", enabled)
         .put("excludedApps", JSONArray(excludedApps.sorted()))
         .put("syncMinutes", syncMinutes)
+        .put("lookedUp", lookedUp)
+        .put("lookedUpMin", lookedUpMin)
+        .put("lookedUpColor", lookedUpColor)
 
     /** Applies [parsed] (from [parseImport]): replaces the settings found in the file, leaves the rest. */
     fun apply(parsed: Imported) {
@@ -131,6 +154,9 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         parsed.enabled?.let { enabled = it }
         parsed.excludedApps?.let { excludedApps = it }
         parsed.syncMinutes?.let { syncMinutes = it }
+        parsed.lookedUp?.let { lookedUp = it }
+        parsed.lookedUpMin?.let { lookedUpMin = it }
+        parsed.lookedUpColor?.let { lookedUpColor = it }
     }
 
     data class Imported(
@@ -146,11 +172,19 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         val enabled: Boolean? = null,
         val excludedApps: Set<String>? = null,
         val syncMinutes: Int? = null,
+        val lookedUp: Boolean? = null,
+        val lookedUpMin: Int? = null,
+        val lookedUpColor: String? = null,
     )
 
     companion object {
         val STYLES = listOf("background", "underline")
         val SYNC_MINUTES = listOf(1, 5, 15, 60, 0)
+
+        /** The rule id of the looked-up mark ([lookedUp]), which no Anki rule can have (theirs have no spaces) */
+        const val LOOKED_UP = "looked up"
+        const val LOOKED_UP_COLOR = "#e93d82"
+        val LOOKED_UP_MIN = 2..20
 
         val DEFAULT_RULES = listOf(
             MarkRule("leech", "Leech", "prop:lapses>=8", "#e5484d", enabled = false),
@@ -257,6 +291,9 @@ return forms;
                 enabled = bool("enabled"),
                 excludedApps = strList("excludedApps")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet(),
                 syncMinutes = (data.opt("syncMinutes") as? Number)?.toInt()?.takeIf { it in SYNC_MINUTES },
+                lookedUp = bool("lookedUp"),
+                lookedUpMin = int("lookedUpMin", LOOKED_UP_MIN),
+                lookedUpColor = str("lookedUpColor")?.takeIf(MarkRule::isColor)?.lowercase(),
             )
             require(out != Imported()) { "No settings found in this file." }
             return out

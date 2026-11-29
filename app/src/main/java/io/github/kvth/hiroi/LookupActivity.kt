@@ -51,6 +51,8 @@ import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.share.ShareMenu
+import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.translation.TranslationStrip
 import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
@@ -101,6 +103,11 @@ class LookupActivity : Activity() {
     private var markStats: MarkStats? = null // null: nothing to mark (not synced, or off here)
     private var marksAvailable = false // synced at least once, so the Marks button has something to switch
     private val onKnownWordsChanged: () -> Unit = { refreshMarks() }
+    private val history by lazy { LookupHistory.get(this) }
+
+    // A word looked up often enough, or with a card added now, is marked or no longer marked as looked up
+    private val onHistoryChanged: () -> Unit = { runOnUiThread { if (!isDestroyed) refreshMarks() } }
+    private var panelMarksFor: String? = null // the panel text the marks in it are for
 
     /** The settings profile for the app the screen is from, while the overlay is open */
     private lateinit var profile: ActiveProfile.Use
@@ -127,6 +134,7 @@ class LookupActivity : Activity() {
         startScan()
         showHint()
         KnownWords.listeners += onKnownWordsChanged
+        history.listeners += onHistoryChanged
         refreshMarks()
         KnownWords.syncIfDue(this)
     }
@@ -175,6 +183,7 @@ class LookupActivity : Activity() {
         saver.shutdown() // a save under way finishes
         marker.shutdownNow()
         KnownWords.listeners -= onKnownWordsChanged
+        history.listeners -= onHistoryChanged
         profile.release()
         if (isFinishing) {
             CaptureStore.onClosed?.invoke()
@@ -324,7 +333,8 @@ class LookupActivity : Activity() {
     private fun lookUpAt(offset: Int) {
         if (!hasText) return
         showResultsText(getString(R.string.looking_up))
-        lookup.lookUp(textView.text.toString(), offset, ::showLookup)
+        // A word counts once per screen in the lookup history
+        lookup.lookUp(textView.text.toString(), offset, screen = captureGeneration, onResult = ::showLookup)
     }
 
     private fun showLookup(outcome: Lookup) {
@@ -544,18 +554,34 @@ class LookupActivity : Activity() {
      */
     private fun withCoverage(hint: String): CharSequence {
         val stats = markStats
-        if (!marksAvailable) return hint
-        val out = SpannableStringBuilder(hint).append('\n')
-        if (stats == null) return out.append(getString(R.string.marks_off_here))
-        if (stats.total == 0) return out.append(getString(R.string.marks_none))
-        val known = stats.rules.sumOf { it.chars }
-        out.append(getString(R.string.marks_coverage, percent(known, stats.total), stats.unique))
-        for (rule in stats.rules) {
-            out.append("  ")
+        val out = SpannableStringBuilder(hint)
+        fun swatch(color: Int) {
             val start = out.length
             out.append("■")
-            out.setSpan(ForegroundColorSpan(rule.color), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            out.append(" ").append(getString(R.string.marks_rule_count, rule.name, rule.words, percent(rule.chars, stats.total)))
+            out.setSpan(ForegroundColorSpan(color), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            out.append(" ")
+        }
+        if (marksAvailable) {
+            out.append('\n')
+            when {
+                stats == null -> out.append(getString(R.string.marks_off_here))
+                stats.total == 0 -> out.append(getString(R.string.marks_none))
+                else -> {
+                    val known = stats.rules.sumOf { it.chars }
+                    out.append(getString(R.string.marks_coverage, percent(known, stats.total), stats.unique))
+                    for (rule in stats.rules) {
+                        out.append("  ")
+                        swatch(rule.color)
+                        out.append(getString(R.string.marks_rule_count, rule.name, rule.words, percent(rule.chars, stats.total)))
+                    }
+                }
+            }
+        }
+        // The words you keep looking up that aren't in Anki, whether Anki is set up or not
+        stats?.lookedUp?.let { lookedUp ->
+            out.append('\n')
+            swatch(lookedUp.color)
+            out.append(resources.getQuantityString(R.plurals.marks_looked_up_count, lookedUp.words, lookedUp.min, lookedUp.words))
         }
         return out
     }
@@ -565,10 +591,16 @@ class LookupActivity : Activity() {
         return if (p > 0 && p < 1) "<1%" else "${Math.round(p)}%"
     }
 
-    /** Per enabled rule: its colour, the Japanese characters it marks and its number of different words. */
-    private class MarkStats(val total: Int, val unique: Int, val rules: List<RuleStats>)
+    /**
+     * Per enabled rule: its colour, the Japanese characters it marks and its number of different
+     * words; [lookedUp]: the words marked as looked up often (not in Anki), if any.
+     */
+    private class MarkStats(val total: Int, val unique: Int, val rules: List<RuleStats>, val lookedUp: LookedUpStats?)
 
     private class RuleStats(val name: String, val color: Int, val chars: Int, val words: Int)
+
+    /** The words marked as looked up at least [min] times */
+    private class LookedUpStats(val min: Int, val color: Int, val words: Int)
 
     /**
      * Finds the words from Anki in every box (off the main thread: the word list may need
@@ -583,17 +615,22 @@ class LookupActivity : Activity() {
             val available = KnownWords.syncInfo(this) != null
             val matcher = if (settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
             val rules = settings.rules.filter { it.enabled }
-            val colors = rules.associate { it.id to it.argb }
+            val colors = settings.markColors
             val marks = mutableListOf<OverlayView.Mark>()
             var stats: MarkStats? = null
             if (matcher != null) {
                 val chars = HashMap<String, Int>()
                 val notes = HashMap<String, MutableSet<Long>>()
+                val lookedUp = HashSet<String>()
                 for (block in blocks) {
                     for (m in matcher.find(block.text)) {
                         val rule = m.entry.ruleId
-                        chars[rule] = (chars[rule] ?: 0) + block.text.substring(m.start, m.end).count(Japanese::isJapanese)
-                        notes.getOrPut(rule) { HashSet() } += m.entry.noteId
+                        if (rule == MarkSettings.LOOKED_UP) {
+                            lookedUp += m.word
+                        } else {
+                            chars[rule] = (chars[rule] ?: 0) + block.text.substring(m.start, m.end).count(Japanese::isJapanese)
+                            notes.getOrPut(rule) { HashSet() } += m.entry.noteId
+                        }
                         val lines = block.lineRects(m.start, m.end)
                         if (lines.isNotEmpty()) marks += OverlayView.Mark(lines, colors[rule] ?: continue)
                     }
@@ -602,6 +639,7 @@ class LookupActivity : Activity() {
                     total = blocks.sumOf { block -> block.text.count(Japanese::isJapanese) },
                     unique = notes.values.flatten().toSet().size,
                     rules = rules.filter { (chars[it.id] ?: 0) > 0 }.map { RuleStats(it.name, it.argb, chars.getValue(it.id), notes.getValue(it.id).size) },
+                    lookedUp = lookedUp.takeIf { it.isNotEmpty() }?.let { LookedUpStats(settings.lookedUpMin, colors.getValue(MarkSettings.LOOKED_UP), it.size) },
                 )
             }
             val style = MarkStyle.of(settings)
@@ -618,9 +656,13 @@ class LookupActivity : Activity() {
 
     /** Marks the words from Anki in the panel's text too, which also covers boxes without character positions. */
     private fun markPanel() {
-        textView.marks = emptyList()
-        if (!hasText) return
         val text = textView.text.toString()
+        // Kept while they're found again for the same text, so they don't flash
+        if (!hasText || text != panelMarksFor) {
+            textView.marks = emptyList()
+            panelMarksFor = null
+        }
+        if (!hasText) return
         val app = CaptureStore.sourcePackage
         marker.execute {
             val marks = KnownWords.marksIn(this, text, app)
@@ -629,6 +671,7 @@ class LookupActivity : Activity() {
                 if (isDestroyed || !hasText || textView.text.toString() != text) return@runOnUiThread
                 textView.markStyle = style
                 textView.marks = marks
+                panelMarksFor = text
             }
         }
     }

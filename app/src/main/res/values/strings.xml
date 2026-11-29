@@ -438,6 +438,14 @@
     <string name="marks_reset">Reset to defaults</string>
     <string name="marks_reset_confirm">Replace all rules with the default new / learning / mature rules?</string>
     <string name="marks_color">Colour</string>
+    <string name="marks_looked_up_title">Words you keep looking up</string>
+    <string name="marks_looked_up_hint">Words you looked up in the overlay on at least this many screens, with no note in Anki (as of the last sync) and no card added with Hiroi: words you keep meeting, which may want a card. Searches on the search page don\'t count. Lookups on the main screen lists them with how often each was looked up.</string>
+    <string name="marks_looked_up">Mark words looked up often that aren\'t in Anki</string>
+    <string name="marks_looked_up_min">Looked up on at least this many screens</string>
+    <plurals name="marks_looked_up_count">
+        <item quantity="one">Looked up %1$d+ times, not in Anki: %2$d word</item>
+        <item quantity="other">Looked up %1$d+ times, not in Anki: %2$d words</item>
+    </plurals>
     <string name="marks_fields_title">Fields</string>
     <string name="marks_fields_hint">Which note fields hold the Japanese word. With none ticked, each note\'s first field is used.</string>
     <string name="marks_fields_none">Tap \"Load fields\" to list the fields of your notes.</string>
@@ -607,6 +615,42 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     <string name="saved_screens_keep_recent">Keep the last %d screens the overlay opens on</string>
     <string name="saved_screens_keep_recent_hint">So a screen where something went wrong can still be looked at and saved afterwards: each time the overlay opens, its screen goes under Recent here (once OCR is done), and the oldest of the %d goes. Keep moves one to the saved ones. They hold whatever was on screen; turning this off deletes them.</string>
     <string name="saved_screens_title">Saved screens</string>
+    <string name="stats_title">Lookups</string>
+    <string name="page_stats_none">How often you look up each word, and the cards you add</string>
+    <plurals name="page_stats_words">
+        <item quantity="one">%d word looked up</item>
+        <item quantity="other">%d words looked up</item>
+    </plurals>
+    <plurals name="page_stats_cards">
+        <item quantity="one">%d card added</item>
+        <item quantity="other">%d cards added</item>
+    </plurals>
+    <string name="stats_hint">The words you looked up in the overlay and the cards you added with Hiroi. A word counts once per screen: looking it up again on the same screen, or from a definition, doesn\'t count again, and searches on the search page don\'t count. Cards are those added with ＋ Anki, in the overlay and on the search page. Hiroi only sees the words you look up, not everything you read, so it doesn\'t count characters read or reading speed.</string>
+    <string name="stats_lookups">Lookups</string>
+    <string name="stats_words">Words</string>
+    <string name="stats_cards">Cards</string>
+    <string name="stats_today">Today</string>
+    <string name="stats_week">Last 7 days</string>
+    <string name="stats_month">Last 30 days</string>
+    <string name="stats_all">All</string>
+    <string name="stats_words_title">Words</string>
+    <string name="stats_most">Most looked up</string>
+    <string name="stats_latest">Latest</string>
+    <string name="stats_not_in_anki">Only those not in Anki</string>
+    <string name="stats_none">No words looked up yet.</string>
+    <string name="stats_show_all">Show all %d</string>
+    <plurals name="stats_word_lookups">
+        <item quantity="one">looked up once</item>
+        <item quantity="other">looked up %d times</item>
+    </plurals>
+    <string name="stats_word_last">last %s</string>
+    <plurals name="stats_word_cards">
+        <item quantity="one">card added</item>
+        <item quantity="other">%d cards added</item>
+    </plurals>
+    <string name="stats_word_not_in_anki">not in Anki</string>
+    <string name="stats_clear">Clear history</string>
+    <string name="stats_clear_confirm">Forget every word looked up and card added? The cards stay in Anki.</string>
     <plurals name="page_saved_screens_summary">
         <item quantity="one">%d screen saved from the overlay, to look at again</item>
         <item quantity="other">%d screens saved from the overlay, to look at again</item>

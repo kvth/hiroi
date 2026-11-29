@@ -12,6 +12,8 @@ import io.github.kvth.hiroi.dictionary.Meanings
 import io.github.kvth.hiroi.dictionary.ResultTabs
 import io.github.kvth.hiroi.dictionary.TagInfo
 import io.github.kvth.hiroi.dictionary.Tags
+import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.WordStats
 import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.Yomitan
@@ -109,7 +111,8 @@ class ResultsHtml(
         pitchAccents: Pronunciations.PitchForms = Pronunciations.PitchForms(),
         tags: (dictionary: String, names: Collection<String>) -> List<TagInfo> = { _, _ -> emptyList() },
         compactTags: Boolean = false,
-    ): String = Page(result, anki, styles, cards, frequencies, media, audio, tabs = tabs, pitchAccents = pitchAccents, findTags = tags, compactTags = compactTags).first()
+        lookups: (word: String) -> WordStats? = { null },
+    ): String = Page(result, anki, styles, cards, frequencies, media, audio, tabs = tabs, pitchAccents = pitchAccents, findTags = tags, compactTags = compactTags, lookups = lookups).first()
 
     /**
      * An empty results page that stays loaded: [Page.show] shows each result in it, so a lookup
@@ -148,6 +151,8 @@ class ResultsHtml(
         private val findTags: (dictionary: String, names: Collection<String>) -> List<TagInfo> = { _, _ -> emptyList() },
         /** Yomitan's "Compact tags": tags that repeat the previous definition's left out ([Tags.flagRedundant]) */
         private val compactTags: Boolean = false,
+        /** How often a word was looked up ([LookupHistory]); words looked up more than once get a tag saying so */
+        private val lookups: (word: String) -> WordStats? = { null },
     ) {
         private val tabs = tabs?.takeIf { it.shown }
 
@@ -338,6 +343,9 @@ class ResultsHtml(
                     term.expression in anki.notes -> tags.tag("anki", "✓ in Anki", id = "anki$index")
                     else -> tags.tag("not-anki", "not in Anki", id = "anki$index")
                 }
+            }
+            lookups(term.expression)?.takeIf { it.lookups > 1 }?.let { stats ->
+                tags.tag("lookups", "looked up ${stats.lookups}×", details = "Looked up ${stats.lookups} times, the first on ${LookupHistory.date(stats.first)}")
             }
             tags.frequencyTags(termFrequencies(term), frequencies)
             tags.kanjiTag(index, term)
@@ -903,6 +911,7 @@ class ResultsHtml(
         .tag.anki .label { background: ${colors.accent}; }
         .tag.not-anki { border: 1px solid ${colors.secondary}80; }
         .tag.not-anki .label { background: none; color: ${colors.secondary}; font-weight: normal; }
+        .tag.lookups .label { background: #c2298a; }
         .tag.asking { display: none; }
         ol.definitions { margin: 6px 0 0; padding-left: 1.5em; }
         ol.definitions > li + li { margin-top: 8px; }

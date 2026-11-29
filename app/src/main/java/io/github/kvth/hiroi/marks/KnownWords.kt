@@ -5,8 +5,11 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import io.github.kvth.hiroi.anki.AnkiSettings
+import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.activeProfile
+import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.get
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -66,36 +69,52 @@ object KnownWords {
     @Synchronized
     fun syncInfo(context: Context, profile: Int = context.activeProfile()): SyncInfo? = load(context, profile).info
 
+    /** Whether [word] is among [profile]'s words from Anki, in either kana for a kana word. Call it off the main thread. */
+    @Synchronized
+    fun inAnki(context: Context, word: String, profile: Int = context.activeProfile()): Boolean = inAnki(load(context, profile).dict, word)
+
+    private fun inAnki(dict: Map<String, *>, word: String) =
+        word in dict || Japanese.isKanaOnly(word) && (Japanese.toHiragana(word) in dict || Japanese.toKatakana(word) in dict)
+
+    /** The words for the looked-up mark ([MarkSettings.lookedUp]): looked up often enough, no card added and not in [dict] */
+    private fun lookedUpWords(context: Context, settings: MarkSettings, dict: Map<String, *>): Set<String> {
+        if (!settings.lookedUp) return emptySet()
+        return LookupHistory.get(context).lookedUpAtLeast(settings.lookedUpMin).keys.filterTo(HashSet()) { !inAnki(dict, it) }
+    }
+
     /**
      * The matcher for the enabled rules, each word with the first of them (top to bottom) that
-     * one of its notes matched; null if there's nothing to mark. Reads the file the first time,
-     * so call it off the main thread.
+     * one of its notes matched, and for the looked-up mark (rule [MarkSettings.LOOKED_UP], note
+     * -1); null if there's nothing to mark. Reads the files the first time, so call it off the
+     * main thread.
      */
     @Synchronized
     fun matcher(context: Context, settings: MarkSettings, profile: Int = context.activeProfile()): WordMatcher<RuleNote>? {
         val state = load(context, profile)
         val rules = settings.rules.filter { it.enabled }.map { it.id }
         val options = settings.matcherOptions
-        val key = listOf(state.dictVersion, rules, options)
+        val lookedUp = lookedUpWords(context, settings, state.dict)
+        val key = listOf(state.dictVersion, rules, options, lookedUp)
         if (key != state.matcherKey) {
             val rank = rules.withIndex().associate { (i, id) -> id to i }
             val entries = HashMap<String, RuleNote>()
             for ((word, matches) in state.dict) {
                 matches.filter { it.ruleId in rank }.minByOrNull { rank.getValue(it.ruleId) }?.let { entries[word] = it }
             }
+            for (word in lookedUp) entries[word] = RuleNote(MarkSettings.LOOKED_UP, -1)
             state.matcher = if (entries.isEmpty()) null else WordMatcher(entries, options)
             state.matcherKey = key
         }
         return state.matcher
     }
 
-    /** The words from Anki in [text], in their rules' colours; none where marking is off for [app]. Call it off the main thread. */
+    /** The words from Anki in [text], in their rules' colours, and the looked-up ones; none where marking is off for [app]. Call it off the main thread. */
     fun marksIn(context: Context, text: String, app: String? = null): List<MarkedTextView.Mark> {
         val profile = context.activeProfile()
         val settings = MarkSettings(context, profile)
         if (settings.isOffFor(app)) return emptyList()
         val matcher = matcher(context, settings, profile) ?: return emptyList()
-        val colors = settings.rules.filter { it.enabled }.associate { it.id to it.argb }
+        val colors = settings.markColors
         return matcher.find(text).mapNotNull { m -> colors[m.entry.ruleId]?.let { MarkedTextView.Mark(m.start, m.end, it) } }
     }
 

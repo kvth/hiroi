@@ -28,6 +28,8 @@ import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.Wildcard
 import io.github.kvth.hiroi.dictionary.get
+import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.translation.Translations
 
 /**
@@ -64,6 +66,7 @@ class DictionaryLookup(
             css(themeColor(android.R.attr.colorAccent)),
             css(themeColor(android.R.attr.colorBackground)),
         ),
+        LookupHistory.get(activity),
     )
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -92,7 +95,8 @@ class DictionaryLookup(
 
     private val player by lazy { AudioPlayer(activity) }
 
-    fun lookUp(text: String, offset: Int, onResult: (Lookup) -> Unit) = session.lookUp(text, offset, onResult)
+    /** [screen]: tells the screens the text is from apart, for counting the word looked up ([LookupSession.lookUp]); null not to count it */
+    fun lookUp(text: String, offset: Int, screen: Any? = null, onResult: (Lookup) -> Unit) = session.lookUp(text, offset, screen, onResult)
 
     fun parse(text: String, onResult: (List<List<Furigana.Segment>>) -> Unit) = session.parse(text, onResult)
 

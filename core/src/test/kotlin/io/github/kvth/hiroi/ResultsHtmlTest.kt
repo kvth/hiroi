@@ -11,6 +11,8 @@ import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.TermMeta
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.WordStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -41,6 +43,18 @@ class ResultsHtmlTest {
         assertTrue(html, "class=\"tag pitch\" data-details=\"NHK\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">NHK</span>" in html)
         assertTrue(html, "onclick=\"hiroi({type: 'addCard', index: 0})\"" in html)
         assertTrue("an existing note can be opened", "<button class=\"card\" id=\"open0\" onclick=\"hiroi({type: 'openNote', index: 0})\">Open in Anki</button>" in html)
+    }
+
+    @Test
+    fun saysHowOftenAWordWasLookedUpFromTheSecondTime() {
+        fun page(lookups: Int) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
+            LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false,
+            lookups = { word -> WordStats(word, "とどく", lookups, 0, 0, 0).takeIf { word == "届く" } },
+        )
+        assertFalse("not on the first lookup", "tag lookups" in page(1))
+        val html = page(3)
+        val date = LookupHistory.date(0)
+        assertTrue(html, "<span class=\"tag lookups\" data-details=\"Looked up 3 times, the first on $date\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">looked up 3×</span></span>" in html)
     }
 
     @Test

@@ -154,6 +154,35 @@ class MarksActivity : Activity() {
             },
         )
 
+        title(R.string.marks_looked_up_title)
+        hint(R.string.marks_looked_up_hint)
+        val lookedUp = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        lookedUp.addView(CheckBox(this).apply {
+            setText(R.string.marks_looked_up)
+            isChecked = settings.lookedUp
+            setOnCheckedChangeListener { _, checked -> settings.lookedUp = checked }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        lookedUp.addView(View(this).apply {
+            background = swatch(MarkRule.parseColor(settings.lookedUpColor))
+            contentDescription = getString(R.string.marks_color)
+            setOnClickListener {
+                pickColor(settings.lookedUpColor) { color ->
+                    settings.lookedUpColor = color
+                    background = swatch(MarkRule.parseColor(color))
+                }
+            }
+        }, LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()))
+        content.addView(lookedUp)
+        val lookedUpMin = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        lookedUpMin.addView(TextView(this).apply { setText(R.string.marks_looked_up_min) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        lookedUpMin.addView(EditText(this).apply {
+            setText(settings.lookedUpMin.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            minEms = 2
+            onChange { text -> text.toIntOrNull()?.let { settings.lookedUpMin = it } }
+        })
+        content.addView(lookedUpMin)
+
         title(R.string.marks_fields_title)
         hint(R.string.marks_fields_hint)
         fieldsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

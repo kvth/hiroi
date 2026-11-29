@@ -367,9 +367,20 @@ Like [AnkiMark](https://github.com/kvth/ankimark) does on web pages, Hiroi can m
 - **Display**: background (with its strength) or underline; conjugated forms (食べなかった → 食べる, with Yomitan's deinflection rules, as for lookups); kana words in either script (ゴミ ↔ ごみ); the shortest kana-only words to mark.
 - **On / off**: everywhere, or off for single apps. In the overlay, **Marks** (next to *All* in the full hint: tap the chip in the corner) has both switches, for the app the text came from, and *Sync now*.
 - **Syncing**: when the overlay opens and the last sync is older than 1, 5, 15 or 60 minutes, or only on *Sync now*. Meanwhile the overlay uses the last sync's words. A sync reads only notes that are new or edited since the last one (`notesModTime`; AnkiConnect Android lacks it, so there only new notes, plus everything once a day). The rule searches run every time, since cards change state with every review.
-- **Backup**: export and import the settings as JSON. The files are compatible with AnkiMark's in both directions; the sites AnkiMark is off for and the apps Hiroi is off for stay with each.
+- **Words you keep looking up** (Hiroi's own, on by default): words you looked up on at least 3 screens (2 to 20) that have no note in Anki and no card added with Hiroi get a colour of their own, pink by default. They're words you keep meeting and may want a card for (see [Lookups](#lookups)). This works without Anki too; with Anki, "no note" means none of the last sync's words, in either kana for a kana word. The mark appears as soon as the lookup that crosses the line is done, and goes once a card is added for the word.
+- **Backup**: export and import the settings as JSON. The files are compatible with AnkiMark's in both directions; the sites AnkiMark is off for and the apps Hiroi is off for stay with each, and so do the looked-up mark's settings (AnkiMark ignores them).
 
-Matching works as in AnkiMark: fields are cleaned of HTML, furigana, cloze markers and `(する)`-style parts, lists like `食べる、喰べる` are split, and the longest known word at each position wins. Before a box is tapped, the chip in the corner shows how much of the screen's Japanese text is marked, in characters; tapping it shows the full hint, which also has how many different words that is, per rule. Boxes whose app doesn't report character positions are only marked in the panel.
+Matching works as in AnkiMark: fields are cleaned of HTML, furigana, cloze markers and `(する)`-style parts, lists like `食べる、喰べる` are split, and the longest known word at each position wins. Before a box is tapped, the chip in the corner shows how much of the screen's Japanese text is marked, in characters; tapping it shows the full hint, which also has how many different words that is, per rule, and how many words on screen are marked as looked up often (they don't count as marked). Boxes whose app doesn't report character positions are only marked in the panel.
+
+## Lookups
+
+Hiroi counts how often you look up each word, and the cards you add. A word counts once per screen, in its dictionary form (the first result: 食べなかった counts as 食べる). Looking it up again on the same screen doesn't count again, and neither do lookups from a definition or searches on the search page. Cards are those added with ＋ Anki, in the overlay and on the search page; overwriting a note doesn't count.
+
+- The results tag a word looked up more than once: **looked up 4×**. Tap it for when it was first looked up.
+- *Lookups* on the main screen shows the lookups, the different words and the cards for today, the last 7 days, the last 30 days and in all. Under that are the words, most looked up first (or the latest first), each with how often and when it was last looked up and whether it's in Anki. *Only those not in Anki* leaves out the ones in Anki and those you added a card for. Tap a word to search it. *Clear history* forgets everything; the cards stay in Anki.
+- [Marks](#marking-the-words-you-have) can colour the words you keep looking up that aren't in Anki.
+
+Hiroi only sees the words you open the overlay on, not everything you read, so it doesn't count characters read or reading speed. The history is in `files/lookups.tsv` on the phone, one line per lookup or card. All profiles share it, and it isn't part of the settings file.
 
 ## Profiles
 

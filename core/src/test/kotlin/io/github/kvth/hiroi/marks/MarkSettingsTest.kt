@@ -49,6 +49,15 @@ class MarkSettingsTest {
     }
 
     @Test
+    fun importsTheLookedUpMarkWhichAnkiMarkDoesntHave() {
+        val parsed = MarkSettings.parseImport("""{"lookedUp": false, "lookedUpMin": 50, "lookedUpColor": "#ABCDEF"}""")
+        assertEquals(false, parsed.lookedUp)
+        assertEquals(20, parsed.lookedUpMin)
+        assertEquals("#abcdef", parsed.lookedUpColor)
+        assertNull(MarkSettings.parseImport("""{"lookedUpColor": "pink", "enabled": true}""").lookedUpColor)
+    }
+
+    @Test
     fun rejectsFilesWithoutSettings() {
         assertThrows(IllegalArgumentException::class.java) { MarkSettings.parseImport("[]") }
         assertThrows(IllegalArgumentException::class.java) { MarkSettings.parseImport("{\"other\": 1}") }

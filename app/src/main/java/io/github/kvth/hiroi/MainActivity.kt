@@ -82,6 +82,9 @@ import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.marks.MarksActivity
 import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.SavedScreensActivity
+import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.StatsActivity
+import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.Profile
 import io.github.kvth.hiroi.settings.Profiles
@@ -305,6 +308,13 @@ class MainActivity : Activity() {
         val saved = SavedScreens(this).count()
         list.addView(pageRow(getString(R.string.saved_screens_title), resources.getQuantityString(R.plurals.page_saved_screens_summary, saved, saved)) {
             startActivity(Intent(this, SavedScreensActivity::class.java))
+        })
+        val history = LookupHistory.get(this).period(null)
+        val historySummary = if (history.words == 0 && history.cards == 0) getString(R.string.page_stats_none)
+        else resources.getQuantityString(R.plurals.page_stats_words, history.words, history.words) + " · " +
+            resources.getQuantityString(R.plurals.page_stats_cards, history.cards, history.cards)
+        list.addView(pageRow(getString(R.string.stats_title), historySummary) {
+            startActivity(Intent(this, StatsActivity::class.java))
         })
         row(Page.ABOUT, getString(R.string.page_about_summary, versionName(), BuildConfig.GIT_COMMIT))
     }

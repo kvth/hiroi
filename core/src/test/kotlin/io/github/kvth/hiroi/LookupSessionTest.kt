@@ -1,7 +1,10 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.anki.AnkiConnect
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
+import io.github.kvth.hiroi.anki.CardFormat
+import io.github.kvth.hiroi.anki.RenderedNote
 import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
@@ -9,6 +12,9 @@ import io.github.kvth.hiroi.audio.WordAudio
 import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.settings.MemoryStore
+import io.github.kvth.hiroi.stats.LookupHistory
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +50,9 @@ class LookupSessionTest {
         override fun hiroiVersion() = ""
         override fun screenshots() = Screenshots()
         override fun translate(sentence: String) = throw UnsupportedOperationException()
-        override fun cardCreator(): CardCreator = throw UnsupportedOperationException()
+        /** Makes the cards, if the test has Anki */
+        var creator: (() -> CardCreator)? = null
+        override fun cardCreator(): CardCreator = creator?.invoke() ?: throw UnsupportedOperationException()
         override fun browseInLocalAnki(query: String) = false
         override fun play(audio: ByteArray, volume: Int) {}
         override fun speak(text: String, volume: Int, onFailure: () -> Unit) {}
@@ -65,10 +73,12 @@ class LookupSessionTest {
     private val host = Host()
     private val settings = DictionarySettings(MemoryStore())
     private val dictionaries by lazy { DictionaryDb(File(temp.root, "dictionaries"), File(temp.root, "dictionaries.json")) { null } }
+    private val anki = AnkiSettings(MemoryStore())
+    private val history by lazy { LookupHistory(File(temp.root, "lookups.tsv")) }
     private val session by lazy {
         LookupSession(
-            host, dictionaries, settings, AnkiSettings(MemoryStore()), AudioSettings(MemoryStore()), WordAudio(WordAudio::httpFetch),
-            ResultsHtml.Colors("#000", "#666", "#00f"),
+            host, dictionaries, settings, anki, AudioSettings(MemoryStore()), WordAudio(WordAudio::httpFetch),
+            ResultsHtml.Colors("#000", "#666", "#00f"), history,
         )
     }
 
@@ -89,9 +99,9 @@ class LookupSessionTest {
         dictionaries.import(zip) {}
     }
 
-    private fun lookUp(text: String, offset: Int = 0): Lookup {
+    private fun lookUp(text: String, offset: Int = 0, screen: Any? = null): Lookup {
         val outcome = CompletableFuture<Lookup>()
-        session.lookUp(text, offset) { outcome.complete(it) }
+        session.lookUp(text, offset, screen) { outcome.complete(it) }
         return outcome.get(10, TimeUnit.SECONDS)
     }
 
@@ -103,6 +113,42 @@ class LookupSessionTest {
         session.show(found)
         assertTrue(host.scripts.first().startsWith("showResults("))
         assertTrue(host.scripts.any { it.startsWith("useTab(") })
+    }
+
+    @Test
+    fun countsAWordOncePerScreenAndShowsTheCount() {
+        import()
+        lookUp("食べた")
+        assertEquals("not counted without a screen", null, history.stats("食べる"))
+        lookUp("食べた", screen = 1)
+        lookUp("食べる", screen = 1)
+        assertEquals(1, history.stats("食べる")?.lookups)
+        val found = lookUp("食べなかった", screen = 2) as Lookup.Found
+        assertEquals(2, history.stats("食べる")?.lookups)
+        assertTrue(found.script, "looked up 2×" in found.script)
+        // Lookups from a definition don't count
+        session.show(found)
+        session.handle("""{"type": "lookUpIn", "text": "猫", "offset": 0}""")
+        host.await { it.startsWith("backBar(") }
+        assertEquals(null, history.stats("猫"))
+    }
+
+    @Test
+    fun countsTheCardsAdded() {
+        import()
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"), checkForDuplicates = false)
+        anki.cardFormat = format
+        // Anki that adds every note as note 42; the word is the field
+        val ankiConnect = AnkiConnect(null) { body ->
+            val result: Any = if (JSONObject(body).getString("action") == "addNote") 42 else JSONObject.NULL
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = { CardCreator(format, ankiConnect, { data, _, _ -> RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray()) }, wordAudio = false) }
+        session.show(lookUp("食べた") as Lookup.Found)
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals(1, history.stats("食べる")?.cards)
+        assertEquals(0, history.stats("食べる")?.lookups)
     }
 
     @Test
