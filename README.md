@@ -406,9 +406,11 @@ API keys (AnkiConnect's, DeepL's, LibreTranslate's) are only in the file if you 
 The build runs in podman, so the Android SDK never touches the host (see `Containerfile.android`). It runs the unit tests and then builds the APK. The first run downloads the SDK; later runs reuse the cached layers.
 
 ```bash
-./podman-build-apk.sh            # -> build/outputs/hiroi-debug.apk (and hiroi-debug-androidTest.apk, the instrumented tests)
-./podman-build-apk.sh --install  # also adb install -r (needs adb on the host)
+./podman-build-apk.sh            # -> build/outputs/hiroi-debug.apk, hiroi-release.apk (and hiroi-debug-androidTest.apk, the instrumented tests)
+./podman-build-apk.sh --install  # also adb install -r the debug APK (needs adb on the host)
 ```
+
+`hiroi-release.apk` is the release build: not debuggable, and a little smaller. It's signed with the same debug key as `hiroi-debug.apk`, which the build keeps in a cache mount, so either one installs over the other and keeps the app's data. Don't publish it with that key.
 
 The APK knows which commit it was built from: *About* at the bottom of the main screen shows it, with its date, the version, Yomitan's code and Android's, and copies that for a bug report. `podman-build-apk.sh` passes it in, since the build container has no `.git`; a build with changes that aren't committed is marked so (`9ebbd92-dirty`).
 

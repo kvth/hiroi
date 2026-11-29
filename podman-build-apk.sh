@@ -7,8 +7,9 @@
 #   podman-build-apk.sh [--install]
 #     --install  also `adb install -r` the APK (needs adb on the host)
 #
-# Output: build/outputs/hiroi-debug.apk, and hiroi-debug-androidTest.apk with the
-# instrumented tests (scripts/emulator.sh ocr-test)
+# Output: build/outputs/hiroi-debug.apk, hiroi-release.apk (not debuggable, signed
+# with the same debug key, so either installs over the other), and
+# hiroi-debug-androidTest.apk with the instrumented tests (scripts/emulator.sh ocr-test)
 
 set -euo pipefail
 
@@ -56,6 +57,7 @@ if [ ! -f "$APK_PATH" ]; then
   exit 1
 fi
 echo "==> APK ready: $APK_PATH"
+[ -f "$OUT_DIR/hiroi-release.apk" ] && echo "==> Release APK: $OUT_DIR/hiroi-release.apk"
 
 if $INSTALL; then
   adb install -r "$APK_PATH"

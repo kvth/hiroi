@@ -46,6 +46,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Signed with the debug key (podman-build-apk.sh keeps it in a cache mount), so it
+            // installs over a debug build and keeps its data. Not a key to publish with.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

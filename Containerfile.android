@@ -56,9 +56,10 @@ ARG GIT_DATE=
 RUN --mount=type=cache,target=/root/.gradle \
     --mount=type=cache,target=/root/.android \
     set -eux; \
-    ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest; \
+    ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease; \
     mkdir /out; \
     cp app/build/outputs/apk/debug/app-debug.apk /out/hiroi-debug.apk; \
+    cp app/build/outputs/apk/release/app-release.apk /out/hiroi-release.apk; \
     cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk /out/hiroi-debug-androidTest.apk
 
 FROM scratch AS out
