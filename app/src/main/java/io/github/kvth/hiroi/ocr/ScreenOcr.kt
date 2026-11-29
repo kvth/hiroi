@@ -9,6 +9,7 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import io.github.kvth.hiroi.TextBlock
+import io.github.kvth.hiroi.hasJapanese
 import io.github.kvth.hiroi.japanese.Japanese
 import java.text.Normalizer
 
@@ -25,6 +26,16 @@ object ScreenOcr {
         val text = Tasks.await(recognizer.process(InputImage.fromBitmap(screenshot, 0)))
         return text.textBlocks.flatMap { it.lines }.mapNotNull(::toBlock)
     }
+
+    /**
+     * The lines the overlay adds from [screenshot]: Japanese, not text the app already provides
+     * ([appText], see [duplicates]), and not in an area left out ([ignored]: Android's
+     * accessibility button). Blocks like [recognize].
+     */
+    fun newLines(screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>): List<TextBlock> =
+        recognize(screenshot).filter { line ->
+            line.hasJapanese() && !duplicates(line, appText) && ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) }
+        }
 
     /**
      * Builds the line's text from its symbols (characters) rather than taking Line.text, so every

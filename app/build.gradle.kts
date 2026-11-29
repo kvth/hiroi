@@ -35,6 +35,8 @@ android {
         versionName = "0.1.0"
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
         buildConfigField("String", "GIT_DATE", "\"$gitDate\"")
+        // Instrumented tests (scripts/emulator.sh ocr-test): OCR on saved screens
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // ML Kit's OCR model comes with native code; only phones (arm64) and the emulator (x86_64).
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -46,6 +48,9 @@ android {
             isMinifyEnabled = false
         }
     }
+
+    // The saved screens core's tests read (core/src/test/resources/captures), for the OCR test on a phone
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("core/src/test/resources"))
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -70,4 +75,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // android.jar only has stubs of org.json; unit tests need the real thing.
     testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

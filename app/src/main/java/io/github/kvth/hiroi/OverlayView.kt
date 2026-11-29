@@ -91,6 +91,22 @@ class OverlayView(
             invalidate()
         }
 
+    /**
+     * A replayed screen compared with when it was saved: where its saved boxes are that aren't
+     * there now ([gone], dashed red), and boxes that are new or read differently, in their colour.
+     */
+    var gone: List<Rect> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var flagged: Map<TextBlock, Int> = emptyMap()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** How marks look: a background of [opacity] percent, or an underline. */
     var markStyle = MarkStyle()
         set(value) {
@@ -116,6 +132,11 @@ class OverlayView(
         textAlign = Paint.Align.CENTER
     }
     private val markPaint = Paint()
+    private val flaggedOutline = Paint(outline).apply { strokeWidth = 3 * dp }
+    private val goneOutline = Paint(flaggedOutline).apply {
+        color = GONE
+        pathEffect = DashPathEffect(floatArrayOf(6 * dp, 4 * dp), 0f)
+    }
     private val highlightFill = Paint().apply { color = 0x66FFB300 }
     private val highlightLine = Paint().apply { color = 0xFFFF8F00.toInt() }
     private val regionFill = Paint().apply { color = 0x22FFB300 }
@@ -142,6 +163,17 @@ class OverlayView(
             if (block.ocr) drawRecognizedText(canvas, block)
             canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
             canvas.drawRoundRect(rect, radius, radius, if (block.ocr) ocrOutline else outline)
+        }
+        for ((block, color) in flagged) {
+            rect.set(block.bounds)
+            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            flaggedOutline.color = color
+            canvas.drawRoundRect(rect, radius, radius, flaggedOutline)
+        }
+        for (box in gone) {
+            rect.set(box)
+            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            canvas.drawRoundRect(rect, radius, radius, goneOutline)
         }
         for (mark in marks) {
             for (line in mark.lines) {
@@ -238,5 +270,12 @@ class OverlayView(
                 .thenBy { it.bounds.width().toLong() * it.bounds.height() }
                 .thenBy { it.characters == null },
         )
+    }
+
+    companion object {
+        /** A replayed screen's boxes compared with when it was saved: gone, new, read differently */
+        const val GONE = 0xFFE53935.toInt()
+        const val ADDED = 0xFF43A047.toInt()
+        const val CHANGED = 0xFFFB8C00.toInt()
     }
 }

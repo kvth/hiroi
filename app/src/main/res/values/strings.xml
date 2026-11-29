@@ -557,12 +557,26 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     <string name="replay_changed">the app\'s boxes: %1$d when saved, %2$d now</string>
     <string name="saved_screens_open_now">Open, its text read as Hiroi reads screens now</string>
     <string name="saved_screens_open_saved">Open with the boxes as saved</string>
+    <string name="compare">Compare</string>
+    <string name="compare_off">Stop comparing</string>
+    <string name="compare_legend">Compared with when it was saved: red dashed is gone, green is new, orange is read differently.</string>
+    <string name="compare_app">The app\'s boxes</string>
+    <string name="compare_ocr">OCR\'s boxes</string>
+    <string name="compare_counts">%1$s: %2$d the same, %3$d read differently, %4$d gone, %5$d new</string>
+    <string name="compare_ocr_pending">OCR\'s boxes: still reading the images…</string>
+    <string name="compare_ocr_unsaved">OCR\'s boxes: OCR hadn\'t finished when it was saved</string>
+    <string name="saved_screens_recent">Recent</string>
+    <string name="saved_screens_saved">Saved</string>
+    <string name="saved_screens_keep">Keep</string>
+    <string name="saved_screens_keep_failed">Couldn\'t keep it: %1$s</string>
+    <string name="saved_screens_keep_recent">Keep the last %d screens the overlay opens on</string>
+    <string name="saved_screens_keep_recent_hint">So a screen where something went wrong can still be looked at and saved afterwards: each time the overlay opens, its screen goes under Recent here (once OCR is done), and the oldest of the %d goes. Keep moves one to the saved ones. They hold whatever was on screen; turning this off deletes them.</string>
     <string name="saved_screens_title">Saved screens</string>
     <plurals name="page_saved_screens_summary">
         <item quantity="one">%d screen saved from the overlay, to look at again</item>
         <item quantity="other">%d screens saved from the overlay, to look at again</item>
     </plurals>
-    <string name="saved_screens_hint">Screens saved with the overlay\'s Save button (tap the box count in the corner to see it): the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
+    <string name="saved_screens_hint">Screens saved with the overlay\'s Save button (tap the box count in the corner to see it): the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. In the overlay, Compare (on the full hint) outlines what differs from when it was saved. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
     <string name="saved_screens_none">No saved screens yet.</string>
     <string name="saved_screens_unknown_app">Unknown app</string>
     <plurals name="saved_screens_boxes">

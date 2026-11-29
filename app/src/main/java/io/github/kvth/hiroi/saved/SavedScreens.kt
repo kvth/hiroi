@@ -116,10 +116,14 @@ class SavedScreen(
 )
 
 /**
- * A saved screen the overlay shows: [savedBoxes] is how many boxes the app had when it was saved,
+ * A saved screen the overlay shows: [savedBlocks] are its boxes as saved, the app's and OCR's
+ * (fitted to the screen as the boxes shown are), [savedOcrDone] whether OCR had read it all;
  * [reread]: its tree was read again ([Snapshot.reread]) rather than shown as saved.
  */
-class Replay(val saved: SavedScreen, val savedBoxes: Int, val reread: Boolean)
+class Replay(val saved: SavedScreen, val savedBlocks: List<TextBlock>, val savedOcrDone: Boolean, val reread: Boolean) {
+    /** How many boxes the app had when it was saved */
+    val savedBoxes get() = savedBlocks.count { !it.ocr }
+}
 
 /**
  * Screens saved from the overlay, to replay later: one zip each, in the app's files.
@@ -129,9 +133,12 @@ class Replay(val saved: SavedScreen, val savedBoxes: Int, val reread: Boolean)
  * - source.json: what the app showed about where its text is from, and the areas left out
  * - tree.json: the windows and views the app's boxes were read from ([RawScreen]), if they were
  * - screenshot.webp (lossless) and thumbnail.jpg, if there was a screenshot
+ *
+ * [recent]: the last screens the overlay opened on, kept on their own ([KEEP_RECENT]) until newer
+ * ones take their place or one is kept ([keep]).
  */
-class SavedScreens(private val context: Context) {
-    private val dir = File(context.filesDir, "saved-screens")
+class SavedScreens(private val context: Context, private val recent: Boolean = false) {
+    private val dir = File(context.filesDir, if (recent) "saved-screens/recent" else "saved-screens")
 
     fun list(): List<SavedScreen> =
         files().mapNotNull { file -> runCatching { info(file) }.getOrNull() }.sortedByDescending { it.savedAt }
@@ -169,8 +176,21 @@ class SavedScreens(private val context: Context) {
             partial.delete()
             error("Couldn't save ${file.name}")
         }
+        if (recent) files().sortedByDescending { it.name }.drop(RECENT).forEach { it.delete() }
         return info(file)
     }
+
+    /** One of the recent screens moved to the saved ones; what the list shows of it there */
+    fun keep(screen: SavedScreen): SavedScreen {
+        val saved = SavedScreens(context)
+        saved.dir.mkdirs()
+        val file = saved.unused(screen.file.name.removeSuffix(EXTENSION))
+        if (!screen.file.renameTo(file)) error("Couldn't keep ${screen.file.name}")
+        return saved.info(file)
+    }
+
+    /** Deletes all of them (the recent ones, when they're no longer kept) */
+    fun clear() = files().forEach { it.delete() }
 
     fun load(file: File): Snapshot = ZipFile(file).use { zip ->
         val capture = JSONObject(zip.text(CAPTURE))
@@ -314,6 +334,10 @@ class SavedScreens(private val context: Context) {
         /** The version of the files' format; a newer Hiroi still reads older ones */
         const val FORMAT = 1
         const val EXTENSION = ".hiroi.zip"
+
+        /** The setting (in LookupActivity's preferences) to keep the last [RECENT] screens the overlay opened on */
+        const val KEEP_RECENT = "keep_recent_screens"
+        const val RECENT = 5
         private const val CAPTURE = "capture.json"
         private const val BLOCKS = "blocks.json"
         private const val SOURCE = "source.json"

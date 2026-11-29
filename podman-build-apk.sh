@@ -7,7 +7,8 @@
 #   podman-build-apk.sh [--install]
 #     --install  also `adb install -r` the APK (needs adb on the host)
 #
-# Output: build/outputs/hiroi-debug.apk
+# Output: build/outputs/hiroi-debug.apk, and hiroi-debug-androidTest.apk with the
+# instrumented tests (scripts/emulator.sh ocr-test)
 
 set -euo pipefail
 

@@ -49,6 +49,7 @@ import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.Snapshot
 import io.github.kvth.hiroi.share.ShareMenu
 import io.github.kvth.hiroi.translation.TranslationStrip
+import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -67,6 +68,8 @@ class LookupActivity : Activity() {
     private lateinit var textActions: List<Button>
     private lateinit var marksButton: Button
     private lateinit var saveButton: Button
+    private lateinit var compareButton: Button
+    private var comparing = false // a replayed screen's boxes outlined against those saved with it
 
     private lateinit var lookup: DictionaryLookup
     private lateinit var resultsWebFrame: FrameLayout
@@ -207,6 +210,7 @@ class LookupActivity : Activity() {
             }
         marksButton = action(R.string.marks_button) { showMarksMenu() }
         saveButton = action(R.string.save_screen) { saveScreen() }
+        compareButton = action(R.string.compare) { toggleCompare() }
         // Long-press copies right away what the menu would start with
         val share = action(R.string.share) { showShareMenu() }
         share.setOnLongClickListener { shareScopes().let { (scopes, chosen) -> ShareMenu.copy(this, scopes[chosen].text) }; true }
@@ -471,7 +475,7 @@ class LookupActivity : Activity() {
                 },
             ).joinToString(" · ")
         }
-        setPanelText(withCoverage(listOfNotNull(hint, replay).joinToString("\n")), atTop = hintAtTop(), isText = false)
+        setPanelText(withCoverage(listOfNotNull(hint, replay, comparisonText()).joinToString("\n")), atTop = hintAtTop(), isText = false)
         chip.text = chipText(count)
         val corner = chipCorner()
         if (corner != chipGravity) {
@@ -739,6 +743,8 @@ class LookupActivity : Activity() {
         textActions.forEach { it.visibility = if (isText) View.VISIBLE else View.GONE }
         marksButton.visibility = if (!isText && marksAvailable) View.VISIBLE else View.GONE
         saveButton.visibility = if (!isText && CaptureStore.replay == null) View.VISIBLE else View.GONE
+        compareButton.visibility = if (!isText && CaptureStore.replay != null) View.VISIBLE else View.GONE
+        compareButton.setText(if (comparing) R.string.compare_off else R.string.compare)
         markPanel()
         refreshTranslation()
         showPanelOrChip()
@@ -784,19 +790,16 @@ class LookupActivity : Activity() {
         scanning = false
         pendingTap = null
         pendingSave = false
+        comparing = false
+        showComparison()
         val generation = ++captureGeneration
-        val screenshot = CaptureStore.screenshot ?: return
+        val screenshot = CaptureStore.screenshot ?: return keepRecent()
         scanning = true
         val appText = overlay.blocks
         val ignored = CaptureStore.ignored
         scanner.execute {
             val started = SystemClock.elapsedRealtime()
-            val lines = runCatching {
-                ScreenOcr.recognize(screenshot).filter { line ->
-                    line.hasJapanese() && !ScreenOcr.duplicates(line, appText) &&
-                        ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) }
-                }
-            }.onFailure { Log.e(TAG, "OCR failed", it) }.getOrDefault(emptyList())
+            val lines = runCatching { ScreenOcr.newLines(screenshot, appText, ignored) }.onFailure { Log.e(TAG, "OCR failed", it) }.getOrDefault(emptyList())
             Log.d(TAG, "OCR took ${SystemClock.elapsedRealtime() - started} ms: ${lines.size} new lines")
             runOnUiThread { if (generation == captureGeneration && !isDestroyed) scanDone(lines) }
         }
@@ -810,6 +813,8 @@ class LookupActivity : Activity() {
             pendingSave = false
             saveNow()
         }
+        keepRecent()
+        if (comparing) showComparison()
         val tap = pendingTap
         pendingTap = null
         val hit = tap?.let { (x, y) -> overlay.blockAt(x, y) }?.takeIf { it.ocr }
@@ -830,9 +835,38 @@ class LookupActivity : Activity() {
     }
 
     private fun saveNow() {
+        val snapshot = snapshot()
+        val app = applicationContext
+        saver.execute {
+            val message = runCatching { SavedScreens(app).save(snapshot) }.fold(
+                { app.resources.getQuantityString(R.plurals.save_screen_saved, it.boxes, it.boxes) },
+                { error ->
+                    Log.e(TAG, "Saving the screen failed", error)
+                    app.getString(R.string.save_screen_failed, error.message ?: error.javaClass.simpleName)
+                },
+            )
+            runOnUiThread { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    /**
+     * Keeps the screen among the recent ones, if that's on (Saved screens): once per capture, when
+     * OCR is done, not a replayed one.
+     */
+    private fun keepRecent() {
+        if (CaptureStore.replay != null || lastKept === CaptureStore.blocks) return
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(SavedScreens.KEEP_RECENT, false)) return
+        lastKept = CaptureStore.blocks
+        val snapshot = snapshot()
+        val app = applicationContext
+        saver.execute { runCatching { SavedScreens(app, recent = true).save(snapshot) }.onFailure { Log.w(TAG, "Keeping the screen failed", it) } }
+    }
+
+    /** The screen as captured, with the boxes OCR found so far, to save */
+    private fun snapshot(): Snapshot {
         val screen = windowManager.currentWindowMetrics.bounds
         val picture = CaptureStore.screenshot
-        val snapshot = Snapshot(
+        return Snapshot(
             blocks = overlay.blocks,
             screenshot = picture,
             width = picture?.width ?: screen.width(),
@@ -846,17 +880,61 @@ class LookupActivity : Activity() {
             ocrDone = !scanning,
             tree = CaptureStore.tree,
         )
-        val app = applicationContext
-        saver.execute {
-            val message = runCatching { SavedScreens(app).save(snapshot) }.fold(
-                { app.resources.getQuantityString(R.plurals.save_screen_saved, it.boxes, it.boxes) },
-                { error ->
-                    Log.e(TAG, "Saving the screen failed", error)
-                    app.getString(R.string.save_screen_failed, error.message ?: error.javaClass.simpleName)
-                },
-            )
-            runOnUiThread { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun toggleCompare() {
+        comparing = !comparing
+        showComparison()
+        showHint()
+    }
+
+    /** A replayed screen's boxes and those saved with it, the app's and OCR's (null while OCR isn't done, or wasn't when it was saved) */
+    private fun comparisons(): Pair<BoxComparison, BoxComparison?>? {
+        val replay = CaptureStore.replay ?: return null
+        val now = overlay.blocks.map { it.screenBlock() }
+        val saved = replay.savedBlocks.map { it.screenBlock() }
+        val app = BoxComparison.of(saved.filterNot { it.ocr }, now.filterNot { it.ocr })
+        val ocr = if (scanning || !replay.savedOcrDone) null else BoxComparison.of(saved.filter { it.ocr }, now.filter { it.ocr })
+        return app to ocr
+    }
+
+    /** Outlines what differs from when the replayed screen was saved, while comparing */
+    private fun showComparison() {
+        val replay = CaptureStore.replay
+        if (!comparing || replay == null) {
+            overlay.gone = emptyList()
+            overlay.flagged = emptyMap()
+            return
         }
+        // Made from the overlay's boxes, so its boxes lead back to them
+        val shown = IdentityHashMap<ScreenBlock, TextBlock>()
+        val now = overlay.blocks.map { block -> block.screenBlock().also { shown[it] = block } }
+        // OCR's boxes once OCR is done, and was when the screen was saved (the app's and OCR's never match each other)
+        val ocrDone = !scanning && replay.savedOcrDone
+        val comparison = BoxComparison.of(replay.savedBlocks.map { it.screenBlock() }.filter { !it.ocr || ocrDone }, now.filter { !it.ocr || ocrDone })
+        overlay.gone = comparison.gone.map { it.bounds.rect() }
+        overlay.flagged = comparison.added.mapNotNull { shown[it] }.associateWith { OverlayView.ADDED } +
+            comparison.changed.mapNotNull { (_, block) -> shown[block] }.associateWith { OverlayView.CHANGED }
+    }
+
+    /** What differs from when the replayed screen was saved, for the hint, while comparing */
+    private fun comparisonText(): String? {
+        if (!comparing) return null
+        val (app, ocr) = comparisons() ?: return null
+        val replay = CaptureStore.replay!!
+        fun line(text: String) = text.replace('\n', ' ').let { if (it.length > 40) it.take(39) + "…" else it }
+        fun describe(name: Int, comparison: BoxComparison) = buildList {
+            add(getString(R.string.compare_counts, getString(name), comparison.same.size, comparison.changed.size, comparison.gone.size, comparison.added.size))
+            comparison.changed.take(MAX_LISTED).forEach { (saved, now) -> add("~ ${line(saved.text)} → ${line(now.text)}") }
+            comparison.gone.take(MAX_LISTED).forEach { add("− ${line(it.text)}") }
+            comparison.added.take(MAX_LISTED).forEach { add("+ ${line(it.text)}") }
+        }
+        val ocrLines = when {
+            ocr != null -> describe(R.string.compare_ocr, ocr)
+            !replay.savedOcrDone -> listOf(getString(R.string.compare_ocr_unsaved))
+            else -> listOf(getString(R.string.compare_ocr_pending))
+        }
+        return (listOf(getString(R.string.compare_legend)) + describe(R.string.compare_app, app) + ocrLines).joinToString("\n")
     }
 
     /** The panel's selection: the looked-up word, or what the user selected. */
@@ -934,6 +1012,13 @@ class LookupActivity : Activity() {
         /** Show the screen as it was when Hiroi was triggered, not the live one */
         const val KEY_FREEZE = "freeze_screen"
         private const val KEY_DICTIONARY = "dictionary_component"
+
+        /** How many boxes of each kind of difference the comparison lists by their text */
+        private const val MAX_LISTED = 10
+
+        /** The capture last kept among the recent screens, so it's kept once */
+        @Volatile
+        private var lastKept: Any? = null
 
         /** Whether the overlay is open showing the screen frozen as it was, which a new trigger keeps. */
         fun keepsFrozen(context: Context) = showing && CaptureStore.screenshot != null &&

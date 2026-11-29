@@ -1,0 +1,58 @@
+package io.github.kvth.hiroi
+
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.kvth.hiroi.ocr.ScreenOcr
+import io.github.kvth.hiroi.saved.SavedScreens
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * OCR still reads the saved screens in core's test resources (captures/, as SavedScreenFixturesTest
+ * reads their views) as it did when they were saved: the same lines in the same places. Only
+ * screens with a screenshot whose OCR was done when they were saved. Runs on a phone or the
+ * emulator, as ML Kit does: scripts/emulator.sh ocr-test.
+ */
+@RunWith(AndroidJUnit4::class)
+class SavedScreenOcrTest {
+
+    @Test
+    fun readsTheSavedScreensAsWhenTheyWereSaved() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val assets = instrumentation.context.assets
+        val app = instrumentation.targetContext
+        val names = assets.list("captures").orEmpty().filter { it.endsWith(SavedScreens.EXTENSION) }.sorted()
+        val failures = mutableListOf<String>()
+        var checked = 0
+        for (name in names) {
+            val file = File(app.cacheDir, name)
+            assets.open("captures/$name").use { input -> file.outputStream().use { input.copyTo(it) } }
+            try {
+                val snapshot = SavedScreens(app).load(file)
+                val screenshot = snapshot.screenshot ?: continue
+                if (!snapshot.ocrDone) continue
+                val appText = snapshot.blocks.filterNot { it.ocr }
+                val now = ScreenOcr.newLines(screenshot, appText, snapshot.ignored)
+                val comparison = BoxComparison.of(snapshot.blocks.filter { it.ocr }.map { it.screenBlock() }, now.map { it.screenBlock() })
+                checked++
+                if (!comparison.unchanged) {
+                    failures += listOf("$name:") +
+                        comparison.changed.map { (saved, read) -> "  read differently: ${saved.text} → ${read.text}" } +
+                        comparison.gone.map { "  not read now: ${it.text} at ${it.bounds}" } +
+                        comparison.added.map { "  read now: ${it.text} at ${it.bounds}" }
+                }
+            } finally {
+                file.delete()
+            }
+        }
+        Log.i(TAG, "OCR checked on $checked of ${names.size} saved screens")
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private companion object {
+        const val TAG = "HiroiOcrTest"
+    }
+}

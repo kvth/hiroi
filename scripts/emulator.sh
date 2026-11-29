@@ -11,6 +11,8 @@
 #   view                     open a window showing the emulator that you can click and type in
 #                            (closing it leaves the emulator running)
 #   install                  reinstall build/outputs/hiroi-debug.apk, keeping app data
+#   ocr-test                 install both APKs and run the instrumented OCR test on the saved
+#                            screens in core/src/test/resources/captures (SavedScreenOcrTest)
 #   import <dictionary.zip>  import another Yomitan dictionary
 #   anki [deck.apkg]         install AnkiDroid and AnkiConnect Android, import a deck (default: the
 #                            Lapis note type) and start AnkiConnect on the emulator's 127.0.0.1:8765
@@ -76,6 +78,15 @@ cmd_install() {
   require_running
   [ -f "$APK" ] || die "no APK yet; build it with ./podman-build-apk.sh"
   adb install -r "/apk/$(basename "$APK")" | tail -1
+}
+
+cmd_ocr_test() {
+  require_running
+  local tests=build/outputs/hiroi-debug-androidTest.apk
+  [ -f "$APK" ] && [ -f "$tests" ] || die "no APKs yet; build them with ./podman-build-apk.sh"
+  adb install -r "/apk/$(basename "$APK")" | tail -1
+  adb install -r "/apk/$(basename "$tests")" | tail -1
+  adb shell am instrument -w -e class "$PACKAGE.SavedScreenOcrTest" "$PACKAGE.test/androidx.test.runner.AndroidJUnitRunner"
 }
 
 cmd_import() {
@@ -316,6 +327,7 @@ command="${1:-}"
 case "$command" in
   start) cmd_start "$@" ;;
   install) cmd_install ;;
+  ocr-test) cmd_ocr_test ;;
   import) cmd_import "$@" ;;
   anki) cmd_anki "$@" ;;
   yomitan) cmd_yomitan "$@" ;;

@@ -25,13 +25,16 @@ import io.github.kvth.hiroi.R
 import java.util.concurrent.Executors
 
 /**
- * The screens saved from the overlay (its Save button): tapping one opens the overlay on it
- * again, as it was; ticked ones can be exported or deleted; exports can be imported.
+ * The screens saved from the overlay (its Save button), and the last ones it opened on if those
+ * are kept: tapping one opens the overlay on it again; ticked ones can be exported or deleted;
+ * exports can be imported.
  */
 class SavedScreensActivity : Activity() {
 
     private val saved by lazy { SavedScreens(this) }
-    private val background = Executors.newSingleThreadExecutor()
+    private val recent by lazy { SavedScreens(this, recent = true) }
+    private val prefs by lazy { getSharedPreferences(LookupActivity.PREFS, MODE_PRIVATE) }
+    private val worker = Executors.newSingleThreadExecutor()
     private val dp by lazy { resources.displayMetrics.density }
 
     private lateinit var list: LinearLayout
@@ -39,7 +42,10 @@ class SavedScreensActivity : Activity() {
     private lateinit var exportButton: Button
     private lateinit var deleteButton: Button
     private lateinit var allButton: Button
+    private lateinit var recentTitle: TextView
+    private lateinit var recentList: LinearLayout
     private var screens: List<SavedScreen> = emptyList()
+    private var recentScreens: List<SavedScreen> = emptyList()
     private val ticked = LinkedHashSet<SavedScreen>()
     private val thumbnails = HashMap<String, Bitmap?>()
 
@@ -54,6 +60,19 @@ class SavedScreensActivity : Activity() {
             setPadding(pad, pad / 2, pad, pad)
         }
         content.addView(TextView(this).apply { setText(R.string.saved_screens_hint) })
+        recentTitle = TextView(this).apply {
+            setText(R.string.saved_screens_recent)
+            setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium)
+            setPadding(0, pad / 2, 0, 0)
+        }
+        content.addView(recentTitle)
+        recentList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(recentList)
+        content.addView(TextView(this).apply {
+            setText(R.string.saved_screens_saved)
+            setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium)
+            setPadding(0, pad / 2, 0, 0)
+        })
         val actions = LinearLayout(this).apply { gravity = Gravity.END }
         fun action(label: Int, onClick: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             setText(label)
@@ -72,27 +91,44 @@ class SavedScreensActivity : Activity() {
         content.addView(empty)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(list)
+        content.addView(CheckBox(this).apply {
+            text = getString(R.string.saved_screens_keep_recent, SavedScreens.RECENT)
+            isChecked = prefs.getBoolean(SavedScreens.KEEP_RECENT, false)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean(SavedScreens.KEEP_RECENT, on).apply()
+                // They hold whatever was on screen: gone once they're no longer wanted
+                if (!on) worker.execute { recent.clear(); runOnUiThread { reload() } }
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
+        content.addView(TextView(this).apply { text = getString(R.string.saved_screens_keep_recent_hint, SavedScreens.RECENT) })
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
             addView(content)
         })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // New recent screens since, or the list as it was when it opened
         reload()
     }
 
     override fun onDestroy() {
-        background.shutdownNow()
+        worker.shutdownNow()
         super.onDestroy()
     }
 
     /** Reads the list (and the thumbnails not read yet) again, keeping what's still there ticked. */
     private fun reload() {
-        background.execute {
+        worker.execute {
             val found = saved.list()
-            val pictures = found.filter { it.file.path !in thumbnails }.associate { it.file.path to saved.thumbnail(it.file) }
+            val latest = recent.list()
+            val pictures = (found + latest).filter { it.file.path !in thumbnails }.associate { it.file.path to saved.thumbnail(it.file) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 thumbnails += pictures
                 screens = found
+                recentScreens = latest
                 val paths = found.map { it.file.path }.toSet()
                 ticked.removeAll { it.file.path !in paths }
                 val kept = ticked.map { it.file.path }.toSet()
@@ -106,11 +142,15 @@ class SavedScreensActivity : Activity() {
     private fun render() {
         list.removeAllViews()
         empty.visibility = if (screens.isEmpty()) View.VISIBLE else View.GONE
-        for (screen in screens) list.addView(row(screen))
+        for (screen in screens) list.addView(row(screen, inRecent = false))
+        recentList.removeAllViews()
+        recentTitle.visibility = if (recentScreens.isEmpty()) View.GONE else View.VISIBLE
+        for (screen in recentScreens) recentList.addView(row(screen, inRecent = true))
         showActions()
     }
 
-    private fun row(screen: SavedScreen): View = LinearLayout(this).apply {
+    /** A screen in the list: a recent one ([inRecent]) can be kept, a saved one ticked. */
+    private fun row(screen: SavedScreen, inRecent: Boolean): View = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
         background = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).run { getDrawable(0).also { recycle() } }
@@ -135,14 +175,33 @@ class SavedScreensActivity : Activity() {
             )
             addView(TextView(this@SavedScreensActivity).apply { text = details.joinToString(" · ") })
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(CheckBox(this@SavedScreensActivity).apply {
-            isChecked = screen in ticked
-            contentDescription = getString(R.string.saved_screens_tick)
-            setOnCheckedChangeListener { _, checked ->
-                if (checked) ticked += screen else ticked -= screen
-                showActions()
+        if (inRecent) {
+            addView(Button(this@SavedScreensActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.saved_screens_keep)
+                setOnClickListener { keep(screen) }
+            })
+        } else {
+            addView(CheckBox(this@SavedScreensActivity).apply {
+                isChecked = screen in ticked
+                contentDescription = getString(R.string.saved_screens_tick)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) ticked += screen else ticked -= screen
+                    showActions()
+                }
+            })
+        }
+    }
+
+    /** A recent screen moved to the saved ones, where newer screens don't replace it */
+    private fun keep(screen: SavedScreen) {
+        worker.execute {
+            val kept = runCatching { recent.keep(screen) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                kept.onFailure { failed(R.string.saved_screens_keep_failed, it) }
+                reload()
             }
-        })
+        }
     }
 
     private fun showActions() {
@@ -180,11 +239,13 @@ class SavedScreensActivity : Activity() {
      */
     private fun replay(screen: SavedScreen, reread: Boolean) {
         val bounds = windowManager.currentWindowMetrics.bounds
-        background.execute {
+        worker.execute {
             val loaded = runCatching {
                 val snapshot = saved.load(screen.file)
                 val again = reread && snapshot.tree != null
-                Replay(screen, snapshot.blocks.count { !it.ocr }, again) to (if (again) snapshot.reread() else snapshot).fitted(bounds.width(), bounds.height())
+                // The boxes as saved, fitted as those shown are, to compare them with
+                val savedBlocks = snapshot.copy(screenshot = null).fitted(bounds.width(), bounds.height()).blocks
+                Replay(screen, savedBlocks, snapshot.ocrDone, again) to (if (again) snapshot.reread() else snapshot).fitted(bounds.width(), bounds.height())
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -211,7 +272,7 @@ class SavedScreensActivity : Activity() {
 
     private fun export(uri: Uri) {
         val files = exporting.map { it.file }
-        background.execute {
+        worker.execute {
             val result = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { saved.export(files, it) } }
             runOnUiThread {
                 result.fold(
@@ -231,7 +292,7 @@ class SavedScreensActivity : Activity() {
 
     /** Each of [uris] imported on its own, so one that isn't a saved screen doesn't stop the rest. */
     private fun import(uris: List<Uri>) {
-        background.execute {
+        worker.execute {
             var added = 0
             val errors = mutableListOf<String>()
             for (uri in uris) {
