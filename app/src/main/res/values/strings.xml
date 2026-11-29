@@ -102,6 +102,9 @@
     <string name="audio_fallback_bloop">a bloop</string>
     <string name="audio_jpod101">JapanesePod101</string>
     <string name="audio_jisho">Jisho</string>
+    <string name="audio_language_pod101">LanguagePod101</string>
+    <string name="audio_lingua_libre">Lingua Libre</string>
+    <string name="audio_wiktionary">Wiktionary</string>
     <string name="audio_local">Local audio database</string>
     <string name="local_audio_title">Local audio database</string>
     <string name="local_audio_hint">Word audio without internet, from the recordings of the \"Local Audio Server for Yomitan\" Anki add-on (JapanesePod101, NHK, Shinmeikai, Forvo). In desktop Anki: Tools → Local Audio Server → Generate Android database. Copy android.db to the phone and choose it here, or put it into Android/data/io.github.kvth.hiroi/files/ yourself.</string>

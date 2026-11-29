@@ -16,7 +16,10 @@ object AudioSources {
         val name = context.getString(
             when (source.type) {
                 "jpod101" -> R.string.audio_jpod101
+                "language-pod-101" -> R.string.audio_language_pod101
                 "jisho" -> R.string.audio_jisho
+                "lingua-libre" -> R.string.audio_lingua_libre
+                "wiktionary" -> R.string.audio_wiktionary
                 "local" -> R.string.audio_local
                 "custom" -> R.string.audio_custom
                 "custom-json" -> R.string.audio_custom_json

@@ -167,7 +167,10 @@ Each result has a 🔊 button that plays the word, as in Yomitan. It tries the *
 | Source | |
 |---|---|
 | JapanesePod101 | The default, as in Yomitan. Its "no audio for this word" recording is recognised (by its SHA-256, as Yomitan does) and skipped. |
+| LanguagePod101 | JapanesePod101's dictionary, searched for the word: its recordings of the word with the same reading (of a word in kana, all of them). |
 | Jisho | The recording on jisho.org's page for the word. |
+| Lingua Libre | Recordings of the word by Lingua Libre's speakers, on Wikimedia Commons, named by who recorded them. |
+| Wiktionary | Wiktionary's recordings of the word, on Wikimedia Commons. It has few Japanese ones, mostly named in romaji, so a search by the word rarely finds one. |
 | Custom URL | A URL with `{term}`, `{reading}` and `{language}` (`ja`) filled in, whose answer is the audio. |
 | Custom URL (JSON) | A URL answering with Yomitan's audio list, `{"type": "audioSourceList", "audioSources": [{"url": …, "name": …}]}`, e.g. a local audio server made for Yomitan. |
 | Local audio database | Recordings on the phone, without internet: the `android.db` of the [Local Audio Server for Yomitan](https://github.com/yomidevs/local-audio-yomichan) Anki add-on (see below). |
@@ -188,7 +191,7 @@ The other options are Yomitan's too:
 
 It then becomes the first audio source (once: if you remove it from the sources, it stays removed). The page shows how many recordings each of its sources has, and *Order…* sets which is tried first, NHK16 first by default, as in the add-on. Its recordings are found as the add-on's server finds them, by the word and its reading. Each is named as the add-on names it (*NHK16 たべる [2]*, *Forvo (akitomo)*) in the long-press menu, and goes onto cards as it is: usually Opus, which AnkiDroid and desktop Anki play but AnkiMobile (iOS) and AnkiWeb don't (use the add-on's MP3 collection for those).
 
-Recordings are downloaded once per lookup and played on the phone; nothing else is sent anywhere. Lingua Libre, Wiktionary and the generic LanguagePod101 sources aren't there: they're for other languages and have little Japanese.
+Recordings are downloaded once per lookup and played on the phone; nothing else is sent anywhere. The word goes to the sources that are asked for it: JapanesePod101's dictionary (LanguagePod101), jisho.org, Wikimedia Commons (Lingua Libre, Wiktionary) or your custom URL.
 
 ## Sharing
 
