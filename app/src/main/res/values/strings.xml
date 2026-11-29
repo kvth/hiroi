@@ -545,6 +545,49 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     <string name="share_url_help">The URL opens in the browser, or in the app for those links (DeepL\'s, ChatGPT\'s, …). {text} is what\'s sent and {target} the translation language\'s code. What\'s sent can put words around {text}, e.g. a prompt; {language} is the translation language.</string>
     <string name="share_app_help">What\'s sent to the app can put words around {text}, e.g. a prompt; {language} is the translation language.</string>
     <string name="hint_none">No Japanese text found.</string>
+    <string name="save_screen">Save</string>
+    <string name="save_screen_waiting">Saving once the images are read…</string>
+    <plurals name="save_screen_saved">
+        <item quantity="one">Screen saved, %d box</item>
+        <item quantity="other">Screen saved, %d boxes</item>
+    </plurals>
+    <string name="save_screen_failed">Couldn\'t save the screen: %1$s</string>
+    <string name="replay_hint">Saved screen: %1$s, %2$s</string>
+    <string name="saved_screens_title">Saved screens</string>
+    <plurals name="page_saved_screens_summary">
+        <item quantity="one">%d screen saved from the overlay, to look at again</item>
+        <item quantity="other">%d screens saved from the overlay, to look at again</item>
+    </plurals>
+    <string name="saved_screens_hint">Screens saved with the overlay\'s Save button (tap the box count in the corner to see it): the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again, as it was; OCR reads it again. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
+    <string name="saved_screens_none">No saved screens yet.</string>
+    <string name="saved_screens_unknown_app">Unknown app</string>
+    <plurals name="saved_screens_boxes">
+        <item quantity="one">%1$d box (%2$d from OCR)</item>
+        <item quantity="other">%1$d boxes (%2$d from OCR)</item>
+    </plurals>
+    <string name="saved_screens_tick">Select</string>
+    <string name="saved_screens_all">All</string>
+    <string name="saved_screens_none_ticked">None</string>
+    <string name="saved_screens_export">Export</string>
+    <string name="saved_screens_export_n">Export (%d)</string>
+    <string name="saved_screens_delete">Delete</string>
+    <string name="saved_screens_delete_n">Delete (%d)</string>
+    <string name="saved_screens_import">Import…</string>
+    <plurals name="saved_screens_delete_confirm">
+        <item quantity="one">Delete %d saved screen?</item>
+        <item quantity="other">Delete %d saved screens?</item>
+    </plurals>
+    <plurals name="saved_screens_exported">
+        <item quantity="one">%d screen exported</item>
+        <item quantity="other">%d screens exported</item>
+    </plurals>
+    <plurals name="saved_screens_imported">
+        <item quantity="one">%d screen imported</item>
+        <item quantity="other">%d screens imported</item>
+    </plurals>
+    <string name="saved_screens_import_failed">Not imported: %1$s</string>
+    <string name="saved_screens_export_failed">Export failed: %1$s</string>
+    <string name="saved_screens_open_failed">Couldn\'t open it: %1$s</string>
     <plurals name="chip_boxes">
         <item quantity="one">%d box</item>
         <item quantity="other">%d boxes</item>

@@ -82,7 +82,7 @@ class HiroiSession(context: Context) : VoiceInteractionSession(context) {
         if (launched || !state.isFocused) return
         launched = true
         val capture = state.assistStructure?.let(AssistStructureCapture::capture)
-        CaptureStore.update(capture?.blocks.orEmpty())
+        CaptureStore.update(capture?.blocks.orEmpty(), via = CaptureStore.VIA_ASSISTANT)
         CaptureStore.source = capture?.source ?: ScreenSource()
         CaptureStore.sourcePackage = state.assistStructure?.activityComponent?.packageName
         launch()

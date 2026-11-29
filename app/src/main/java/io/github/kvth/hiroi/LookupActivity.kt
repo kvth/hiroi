@@ -21,6 +21,7 @@ import android.text.Selection
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.format.DateUtils
 import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.view.GestureDetector
@@ -44,6 +45,8 @@ import io.github.kvth.hiroi.marks.MarkStyle
 import io.github.kvth.hiroi.marks.MarkedTextView
 import io.github.kvth.hiroi.marks.MarksActivity
 import io.github.kvth.hiroi.ocr.ScreenOcr
+import io.github.kvth.hiroi.saved.SavedScreens
+import io.github.kvth.hiroi.saved.Snapshot
 import io.github.kvth.hiroi.share.ShareMenu
 import io.github.kvth.hiroi.translation.TranslationStrip
 import java.util.concurrent.ExecutorService
@@ -63,6 +66,7 @@ class LookupActivity : Activity() {
     private lateinit var resultsList: LinearLayout
     private lateinit var textActions: List<Button>
     private lateinit var marksButton: Button
+    private lateinit var saveButton: Button
 
     private lateinit var lookup: DictionaryLookup
     private lateinit var resultsWebFrame: FrameLayout
@@ -83,6 +87,8 @@ class LookupActivity : Activity() {
     private val scanner: ExecutorService = Executors.newSingleThreadExecutor() // OCR, apart from lookups
     private var scanning = false
     private var pendingTap: Pair<Int, Int>? = null // a tap outside the boxes while scanning
+    private var pendingSave = false // Save tapped while scanning: saved once the scan is done
+    private val saver: ExecutorService = Executors.newSingleThreadExecutor()
     private var captureGeneration = 0 // tells a scan's result from an older capture's
     private val marker: ExecutorService = Executors.newSingleThreadExecutor() // words from Anki to mark
     private var markGeneration = 0
@@ -97,8 +103,8 @@ class LookupActivity : Activity() {
         window.setDecorFitsSystemWindows(false)
         lookup = DictionaryLookup(
             this,
-            // The page's or book's title, else the app's name
-            { CaptureStore.source.title ?: appLabel(CaptureStore.sourcePackage) },
+            // The page's or book's title, else the app's name (a saved screen's may be from another phone)
+            { CaptureStore.source.title ?: CaptureStore.replay?.appLabel ?: appLabel(CaptureStore.sourcePackage) },
             { CaptureStore.screenshot },
             ::selectedText,
             { CaptureStore.source.copy(url = CaptureStore.pageUrl) },
@@ -148,6 +154,7 @@ class LookupActivity : Activity() {
         lookup.close()
         translation.close()
         scanner.shutdownNow()
+        saver.shutdown() // a save under way finishes
         marker.shutdownNow()
         KnownWords.listeners -= onKnownWordsChanged
         if (isFinishing) {
@@ -199,6 +206,7 @@ class LookupActivity : Activity() {
                 buttons.addView(this)
             }
         marksButton = action(R.string.marks_button) { showMarksMenu() }
+        saveButton = action(R.string.save_screen) { saveScreen() }
         // Long-press copies right away what the menu would start with
         val share = action(R.string.share) { showShareMenu() }
         share.setOnLongClickListener { shareScopes().let { (scopes, chosen) -> ShareMenu.copy(this, scopes[chosen].text) }; true }
@@ -451,7 +459,10 @@ class LookupActivity : Activity() {
             scanning -> getString(R.string.hint_none_scanning)
             else -> getString(R.string.hint_none)
         }
-        setPanelText(withCoverage(hint), atTop = hintAtTop(), isText = false)
+        val replay = CaptureStore.replay?.let { saved ->
+            getString(R.string.replay_hint, saved.appLabel ?: "?", DateUtils.formatDateTime(this, saved.savedAt.toInstant().toEpochMilli(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME))
+        }
+        setPanelText(withCoverage(listOfNotNull(hint, replay).joinToString("\n")), atTop = hintAtTop(), isText = false)
         chip.text = chipText(count)
         val corner = chipCorner()
         if (corner != chipGravity) {
@@ -718,6 +729,7 @@ class LookupActivity : Activity() {
         // The hint has nothing to copy; it gets the switches for the marks instead.
         textActions.forEach { it.visibility = if (isText) View.VISIBLE else View.GONE }
         marksButton.visibility = if (!isText && marksAvailable) View.VISIBLE else View.GONE
+        saveButton.visibility = if (!isText && CaptureStore.replay == null) View.VISIBLE else View.GONE
         markPanel()
         refreshTranslation()
         showPanelOrChip()
@@ -743,7 +755,8 @@ class LookupActivity : Activity() {
      * one: apps that forbid screenshots give that, and there the live screen is better.
      */
     private fun frozenScreen(): Bitmap? {
-        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_FREEZE, true)) return null
+        // A saved screen is always shown: the app it's from isn't there
+        if (CaptureStore.replay == null && !getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_FREEZE, true)) return null
         val picture = CaptureStore.screenshot ?: return null
         val screen = windowManager.currentWindowMetrics.bounds
         if (picture.width != screen.width() || picture.height != screen.height()) return null
@@ -761,6 +774,7 @@ class LookupActivity : Activity() {
     private fun startScan() {
         scanning = false
         pendingTap = null
+        pendingSave = false
         val generation = ++captureGeneration
         val screenshot = CaptureStore.screenshot ?: return
         scanning = true
@@ -783,12 +797,55 @@ class LookupActivity : Activity() {
         scanning = false
         overlay.addBlocks(lines)
         if (lines.isNotEmpty()) refreshMarks()
+        if (pendingSave) {
+            pendingSave = false
+            saveNow()
+        }
         val tap = pendingTap
         pendingTap = null
         val hit = tap?.let { (x, y) -> overlay.blockAt(x, y) }?.takeIf { it.ocr }
         when {
             hit != null -> showBlock(hit, tap.first, tap.second) // tapped an image while it was being read
             !hasText -> showHint() // new count, no more "looking"
+        }
+    }
+
+    /** Saves the screen as captured (Hiroi's Saved screens), once OCR has read it all. */
+    private fun saveScreen() {
+        if (scanning) {
+            pendingSave = true
+            Toast.makeText(this, R.string.save_screen_waiting, Toast.LENGTH_SHORT).show()
+        } else {
+            saveNow()
+        }
+    }
+
+    private fun saveNow() {
+        val screen = windowManager.currentWindowMetrics.bounds
+        val picture = CaptureStore.screenshot
+        val snapshot = Snapshot(
+            blocks = overlay.blocks,
+            screenshot = picture,
+            width = picture?.width ?: screen.width(),
+            height = picture?.height ?: screen.height(),
+            source = CaptureStore.source,
+            ignored = CaptureStore.ignored,
+            sourcePackage = CaptureStore.sourcePackage,
+            appLabel = CaptureStore.sourcePackage?.let(::appLabel),
+            assistUrl = CaptureStore.assistUrl,
+            via = CaptureStore.via,
+            ocrDone = !scanning,
+        )
+        val app = applicationContext
+        saver.execute {
+            val message = runCatching { SavedScreens(app).save(snapshot) }.fold(
+                { app.resources.getQuantityString(R.plurals.save_screen_saved, it.boxes, it.boxes) },
+                { error ->
+                    Log.e(TAG, "Saving the screen failed", error)
+                    app.getString(R.string.save_screen_failed, error.message ?: error.javaClass.simpleName)
+                },
+            )
+            runOnUiThread { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
         }
     }
 
@@ -870,7 +927,7 @@ class LookupActivity : Activity() {
 
         /** Whether the overlay is open showing the screen frozen as it was, which a new trigger keeps. */
         fun keepsFrozen(context: Context) = showing && CaptureStore.screenshot != null &&
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FREEZE, true)
+            (CaptureStore.replay != null || context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FREEZE, true))
 
         /** True while the overlay is on screen; captures then skip Hiroi's own windows. */
         @Volatile

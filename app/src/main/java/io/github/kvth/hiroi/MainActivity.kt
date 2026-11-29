@@ -79,6 +79,8 @@ import io.github.kvth.hiroi.dictionary.Grouping
 import io.github.kvth.hiroi.dictionary.HiroiCollection
 import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.marks.MarksActivity
+import io.github.kvth.hiroi.saved.SavedScreens
+import io.github.kvth.hiroi.saved.SavedScreensActivity
 import io.github.kvth.hiroi.settings.SettingsFile
 import io.github.kvth.hiroi.share.ShareTargets
 import io.github.kvth.hiroi.translation.OnDeviceTranslation
@@ -266,6 +268,10 @@ class MainActivity : Activity() {
         row(Page.SHARING, getString(R.string.page_sharing_summary))
         row(Page.BACKUP, getString(R.string.page_backup_summary))
         if (ready) row(Page.USAGE, getString(R.string.page_usage_summary))
+        val saved = SavedScreens(this).count()
+        list.addView(pageRow(getString(R.string.saved_screens_title), resources.getQuantityString(R.plurals.page_saved_screens_summary, saved, saved)) {
+            startActivity(Intent(this, SavedScreensActivity::class.java))
+        })
         row(Page.ABOUT, getString(R.string.page_about_summary, versionName(), BuildConfig.GIT_COMMIT))
     }
 

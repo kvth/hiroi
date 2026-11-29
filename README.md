@@ -247,6 +247,18 @@ Apps don't expose text inside images; at most they describe the picture (Instagr
 
 **Licensing:** ML Kit (the OCR here, and the on-device translation) is closed source (Google APIs Terms of Service), while Hiroi is GPL-3.0 and contains Yomitan's GPL code. Publishing this source code is fine, and so is building the app for yourself. Distributing built APKs, which bundle ML Kit, would conflict with the GPL. A distributable build would need an open-source OCR engine (PaddleOCR, Tesseract), or ML Kit in a separate companion app.
 
+## Saved screens
+
+The overlay's **Save** button (on the full hint: tap the box count in the corner) keeps the screen as Hiroi captured it: the screenshot, the boxes from the app with their characters' positions, the boxes OCR found (it waits for OCR to finish), and what the app showed about where its text is from (title, address, pictures, playback time). *Saved screens* on the main screen lists them. Tapping one opens the overlay on it again over the screenshot, as it was: lookups, cards, marks and the translation work as they did, and OCR reads the screenshot again, so a change to it shows. A screen saved on a phone held the other way, or on another phone, is scaled to fit.
+
+Ticked screens can be exported: one as its own file, several as a zip of them. *Import…* takes either, several files at once. A saved screen is a zip, named after when it was saved and the app (`…_Kindle.hiroi.zip`), with:
+- `capture.json`: the format's version, the Hiroi version (`{hiroi-version}`'s), when it was saved, the app, how it was captured (accessibility service or assistant), the screen's size and the phone
+- `blocks.json`: the boxes, each with its text, where it is, its characters' positions if known, and whether OCR found it
+- `source.json`: the title, address, pictures and playback time, and the areas left out (Android's accessibility button)
+- `screenshot.webp` (lossless) and `thumbnail.jpg`
+
+That makes them good for bug reports, and for checking a change to the capture or OCR on the same screen again. They hold everything that was on screen, so look at one before you share it.
+
 ## Anki
 
 Under *Anki* in the app, pick a deck and the field that holds the word. Lookups then show **✓ in Anki** or **not in Anki** for each headword. A field matches if its text is the word, ignoring HTML and furigana such as `使う[つかう]`.

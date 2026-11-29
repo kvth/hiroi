@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
 import io.github.kvth.hiroi.japanese.Japanese
+import io.github.kvth.hiroi.saved.SavedScreen
+import io.github.kvth.hiroi.saved.Snapshot
 
 /**
  * A piece of on-screen text and where it is, in screen coordinates. [characters] are the screen
@@ -99,7 +101,19 @@ object CaptureStore {
     @Volatile
     var onClosed: (() -> Unit)? = null
 
-    fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList()) {
+    /** How the text was captured: [VIA_ACCESSIBILITY] or [VIA_ASSISTANT] (the assist structure) */
+    @Volatile
+    var via: String = VIA_ACCESSIBILITY
+        private set
+
+    /** The saved screen the overlay replays ([restore]); null for a capture of the screen now */
+    @Volatile
+    var replay: SavedScreen? = null
+        private set
+
+    fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList(), via: String = VIA_ACCESSIBILITY) {
+        replay = null
+        this.via = via
         this.ignored = ignored
         blocks = raw
             .map { it.copy(text = it.text.trim(), textOffset = it.textOffset + it.text.length - it.text.trimStart().length) }
@@ -107,6 +121,22 @@ object CaptureStore {
             .let(::withoutDuplicates)
             .let(::withoutRepeats)
     }
+
+    /** A saved screen ([saved]), to replay: the app's boxes as they were, OCR reads the screenshot again. */
+    fun restore(snapshot: Snapshot, saved: SavedScreen) {
+        replay = saved
+        via = snapshot.via
+        ignored = snapshot.ignored
+        blocks = snapshot.blocks.filterNot { it.ocr }
+        source = snapshot.source
+        sourcePackage = snapshot.sourcePackage
+        assistUrl = snapshot.assistUrl
+        screenshot = snapshot.screenshot
+        onClosed = null
+    }
+
+    const val VIA_ACCESSIBILITY = "accessibility"
+    const val VIA_ASSISTANT = "assistant"
 
     /**
      * One box per text and place: the first, or the first that knows where its characters are

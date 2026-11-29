@@ -101,6 +101,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".saved.SavedScreensActivity"
+            android:exported="false"
+            android:label="@string/saved_screens_title" />
+
+        <activity
             android:name=".marks.MarksActivity"
             android:exported="false"
             android:label="@string/marks_title"
