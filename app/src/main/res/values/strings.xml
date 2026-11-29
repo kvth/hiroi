@@ -553,12 +553,16 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     </plurals>
     <string name="save_screen_failed">Couldn\'t save the screen: %1$s</string>
     <string name="replay_hint">Saved screen: %1$s, %2$s</string>
+    <string name="replay_as_saved">boxes as saved</string>
+    <string name="replay_changed">the app\'s boxes: %1$d when saved, %2$d now</string>
+    <string name="saved_screens_open_now">Open, its text read as Hiroi reads screens now</string>
+    <string name="saved_screens_open_saved">Open with the boxes as saved</string>
     <string name="saved_screens_title">Saved screens</string>
     <plurals name="page_saved_screens_summary">
         <item quantity="one">%d screen saved from the overlay, to look at again</item>
         <item quantity="other">%d screens saved from the overlay, to look at again</item>
     </plurals>
-    <string name="saved_screens_hint">Screens saved with the overlay\'s Save button (tap the box count in the corner to see it): the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again, as it was; OCR reads it again. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
+    <string name="saved_screens_hint">Screens saved with the overlay\'s Save button (tap the box count in the corner to see it): the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
     <string name="saved_screens_none">No saved screens yet.</string>
     <string name="saved_screens_unknown_app">Unknown app</string>
     <plurals name="saved_screens_boxes">

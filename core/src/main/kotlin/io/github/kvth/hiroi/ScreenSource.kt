@@ -1,10 +1,36 @@
 package io.github.kvth.hiroi
 
-/** A rectangle on the screen, in pixels */
+/** A rectangle on the screen, in pixels; its operations work as Android's Rect's */
 data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val area get() = maxOf(0, right - left).toLong() * maxOf(0, bottom - top)
 
+    val isEmpty get() = left >= right || top >= bottom
+
     fun contains(x: Int, y: Int) = x in left until right && y in top until bottom
+
+    /** Whether [other] is inside this box; an empty box has nothing inside */
+    fun contains(other: Box) = !isEmpty && left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
+
+    /** The box around both; an empty one adds nothing */
+    fun union(other: Box): Box = when {
+        other.isEmpty -> this
+        isEmpty -> other
+        else -> Box(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))
+    }
+
+    fun toBoxF() = BoxF(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
+}
+
+/** A rectangle on the screen in fractional pixels, as apps say where their characters are; as Android's RectF */
+data class BoxF(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val width get() = right - left
+    val height get() = bottom - top
+
+    /** Whether the two overlap; touching edges don't */
+    fun intersects(other: BoxF) = left < other.right && other.left < right && top < other.bottom && other.top < bottom
+
+    /** [by] bigger on every side */
+    fun outset(by: Float) = BoxF(left - by, top - by, right + by, bottom + by)
 }
 
 /**

@@ -1,0 +1,206 @@
+package io.github.kvth.hiroi
+
+import io.github.kvth.hiroi.japanese.Japanese
+
+/**
+ * A piece of text on screen and where it is: core's side of the app's TextBlock. [characters] are
+ * where its source text's characters are, if known; [textOffset] is where [text] starts in that
+ * source text. [ocr]: read from the screenshot rather than from the app.
+ */
+data class ScreenBlock(
+    val text: String,
+    val bounds: Box,
+    val characters: List<BoxF?>? = null,
+    val textOffset: Int = 0,
+    val ocr: Boolean = false,
+) {
+    fun hasJapanese() = text.any(Japanese::isJapanese)
+}
+
+/**
+ * A view of the accessibility tree as it was captured, with what reading the screen takes from
+ * it: [viewId] is the whole resource name ("com.android.chrome:id/url_bar"); [state] what a
+ * control says about its state; [hint]: its text is only the hint of an empty field;
+ * [characters] where its text's characters are, as the app reported them (asked for visible
+ * views with Japanese text). An invisible view's children aren't captured.
+ */
+data class RawNode(
+    val className: String? = null,
+    val viewId: String? = null,
+    val text: String? = null,
+    val description: String? = null,
+    val state: String? = null,
+    val box: Box = Box(0, 0, 0, 0),
+    val visible: Boolean = true,
+    val editable: Boolean = false,
+    val clickable: Boolean = false,
+    val hint: Boolean = false,
+    val characters: List<BoxF?>? = null,
+    val children: List<RawNode> = emptyList(),
+) {
+    /** Whether this view or one in it is [predicate]'s */
+    fun any(predicate: (RawNode) -> Boolean): Boolean = predicate(this) || children.any { it.any(predicate) }
+}
+
+/** A window on screen, as Android's AccessibilityWindowInfo has it: its [type] is one of its TYPE_ constants */
+data class RawWindow(
+    val type: Int,
+    val active: Boolean,
+    val title: String?,
+    val packageName: String?,
+    val box: Box,
+    val root: RawNode,
+) {
+    companion object {
+        const val TYPE_APPLICATION = 1
+        const val TYPE_INPUT_METHOD = 2
+        const val TYPE_SYSTEM = 3
+    }
+}
+
+/**
+ * The screen's windows as the accessibility service captured them, top to bottom as Android
+ * lists them, without Hiroi's overlay. [accessibilityButtonLabel] is Hiroi's label, which Android's
+ * accessibility button shows ([ScreenTextReader.read] leaves that window out).
+ */
+data class RawScreen(val windows: List<RawWindow>, val accessibilityButtonLabel: String? = null)
+
+/** The text on screen as [ScreenTextReader] read it, what the app showed about where it's from, and the areas left out */
+class ScreenText(val blocks: List<ScreenBlock>, val source: ScreenSource, val ignored: List<Box>)
+
+/**
+ * Reads the text on a captured screen: every visible view's text, in all windows. The app in
+ * front (its active window) also tells where its text is from ([ScreenSource]).
+ */
+object ScreenTextReader {
+    fun read(screen: RawScreen): ScreenText {
+        val found = mutableListOf<Found>()
+        val source = ScreenSourceCollector()
+        var windowTitle: String? = null
+        val ignored = mutableListOf<Box>()
+        val label = screen.accessibilityButtonLabel
+        for (window in screen.windows) {
+            // Android's accessibility button (floating, with Hiroi's icon) lists its features by
+            // their labels, Hiroi's (Hiroi 拾い screen text) and others' (拡大): none of it is text
+            // on screen. It's the system's window that has Hiroi's label.
+            if (window.type == RawWindow.TYPE_SYSTEM && label != null && window.root.any { it.description == label }) {
+                ignored += window.box
+                continue
+            }
+            val app = window.active && window.type == RawWindow.TYPE_APPLICATION
+            if (app) windowTitle = window.title
+            collect(window.root, found, source.takeIf { app }, false)
+        }
+        val blocks = found.map { f -> if (f.text != null) ScreenBlock(f.text, f.node.box, f.node.characters) else ScreenBlock(f.description!!, f.node.box) }
+        val joined = blocks.indices.groupBy { found[it].lines ?: -1 - it }.values.flatMap { group -> joinLines(group.map(blocks::get)) }
+        return ScreenText(joined, source.result(windowTitle), ignored)
+    }
+
+    /**
+     * The boxes the overlay shows of [raw]: trimmed, only those with Japanese text, one per text
+     * and place, and no containers that only repeat a box inside them.
+     */
+    fun boxes(raw: List<ScreenBlock>): List<ScreenBlock> = raw
+        .map { it.copy(text = it.text.trim(), textOffset = it.textOffset + it.text.length - it.text.trimStart().length) }
+        .filter { it.hasJapanese() && !it.bounds.isEmpty }
+        .let(::withoutDuplicates)
+        .let(::withoutRepeats)
+
+    /** Every character in the same place, which is no answer: Chrome's before it has loaded them. */
+    fun placeholder(characters: List<BoxF?>?): Boolean =
+        characters != null && characters.size > 1 && characters.all { it == characters[0] }
+
+    /**
+     * A view with text (or, for want of it, a description). Views that are the [lines] of one web
+     * page element share its number.
+     */
+    private class Found(val node: RawNode, val text: String?, val description: String?, val lines: Int?)
+
+    /**
+     * [source]: the app in front's window, whose views also go there; [inToolbar]: [node] is in its
+     * app bar; [web]: it's in a web page; [lines]: it's a line of the element with that number.
+     */
+    private fun collect(node: RawNode, out: MutableList<Found>, source: ScreenSourceCollector?, inToolbar: Boolean, web: Boolean = false, lines: Int? = null) {
+        if (!node.visible) return
+        val inWeb = web || node.className == ScreenSourceCollector.WEB_VIEW
+        val text = node.text
+        // An icon's description (back arrow, status bar icons) isn't text on screen.
+        val description = node.description?.takeUnless { node.className?.contains("Image") == true }
+        val hasText = !text.isNullOrBlank() || !description.isNullOrBlank()
+        if (hasText) out += Found(node, text?.takeIf { it.isNotBlank() }, description, lines)
+        var toolbar = inToolbar
+        if (source != null) {
+            val view = SourceNode(
+                node.className, node.viewId?.substringAfter(":id/"), text, node.description, node.state, node.box, node.editable, node.hint,
+            )
+            toolbar = inToolbar || source.toolbar(view)
+            source.visit(view, toolbar)
+        }
+        // Chrome reports a block's lines as nodes of their own when the page sets each line
+        // apart, as mokuro's speech bubbles do: one text-less node with only lines in it.
+        val childLines = out.size.takeIf { inWeb && !hasText && node.children.size > 1 && node.children.all(::isLine) }
+        for (child in node.children) collect(child, out, source, toolbar, inWeb, childLines)
+    }
+
+    /** Plain text with nothing in it: not a link, a button or a field */
+    private fun isLine(node: RawNode) =
+        node.visible && node.children.isEmpty() && !node.text.isNullOrBlank() && !node.clickable && !node.editable
+
+    /**
+     * Joins the [lines] of one element into a block, if they read on from each other: each line
+     * within three quarters of a character of the next (the next column of a bubble, the next
+     * row; mokuro sets a column in a smaller font where it's narrower), so paragraphs, a line
+     * apart, stay apart. Japanese lines without character positions stay as they are (others,
+     * such as a bubble's …, aren't asked for theirs).
+     */
+    private fun joinLines(lines: List<ScreenBlock>): List<ScreenBlock> {
+        if (lines.size < 2) return lines
+        val characters = lines.flatMap { it.characters.orEmpty().filterNotNull() }
+        if (lines.any { it.characters == null && it.hasJapanese() } || characters.isEmpty()) return lines
+        val slack = characters.map { minOf(it.width, it.height) }.sorted()[characters.size / 2] * 3 / 4
+        val readsOn = lines.zipWithNext().all { (a, b) -> a.bounds.toBoxF().outset(slack).intersects(b.bounds.toBoxF()) }
+        if (!readsOn) return lines
+        val text = StringBuilder()
+        val joined = mutableListOf<BoxF?>()
+        var bounds = lines[0].bounds
+        for (line in lines) {
+            val first = line.text.first()
+            // A space only between two words in Latin script, never inside Japanese
+            if (text.isNotEmpty() && text.last().isLetterOrDigit() && first.isLetterOrDigit() &&
+                !Japanese.isJapanese(text.last()) && !Japanese.isJapanese(first)
+            ) {
+                text.append(' ')
+                joined += null
+            }
+            text.append(line.text)
+            joined += line.text.indices.map { line.characters?.getOrNull(it) }
+            bounds = bounds.union(line.bounds)
+        }
+        return listOf(ScreenBlock(text.toString(), bounds, joined))
+    }
+
+    /**
+     * One box per text and place: the first, or the first that knows where its characters are
+     * (a web page's link has its text as a description, the text node inside it the positions).
+     */
+    private fun withoutDuplicates(blocks: List<ScreenBlock>): List<ScreenBlock> {
+        val kept = LinkedHashMap<Pair<String, Box>, ScreenBlock>()
+        for (block in blocks) {
+            val key = block.text to block.bounds
+            val other = kept[key]
+            if (other == null || (other.characters == null && block.characters != null)) kept[key] = block
+        }
+        return kept.values.toList()
+    }
+
+    /**
+     * Drops containers that only repeat the text of a box inside them (a toolbar around its
+     * title, a link around its text); of two in the same place, the one without character positions.
+     */
+    private fun withoutRepeats(blocks: List<ScreenBlock>): List<ScreenBlock> = blocks.filterNot { outer ->
+        blocks.any { inner ->
+            inner !== outer && inner.text == outer.text && outer.bounds.contains(inner.bounds) &&
+                (outer.bounds != inner.bounds || (outer.characters == null && inner.characters != null))
+        }
+    }
+}

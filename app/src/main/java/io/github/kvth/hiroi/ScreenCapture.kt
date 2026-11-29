@@ -20,146 +20,82 @@ import io.github.kvth.hiroi.japanese.Japanese
 /**
  * The text on screen, and what the app it's from showed about where it's from (for cards).
  * [ignored]: where Android's accessibility button is, whose labels aren't the screen's text.
+ * [raw]: the windows and views it was read from, for a saved screen; null from the assistant.
  */
-class Capture(val blocks: List<TextBlock>, val source: ScreenSource = ScreenSource(), val ignored: List<Rect> = emptyList())
+class Capture(val blocks: List<TextBlock>, val source: ScreenSource = ScreenSource(), val ignored: List<Rect> = emptyList(), val raw: RawScreen? = null)
 
 /**
- * Collects the text of every visible node in all windows. Hiroi's own windows count too (its
- * example section), except while the overlay is showing, so the overlay never reads itself.
- * The app in front (its active window) also tells where its text is from ([ScreenSource]).
+ * Captures every window's views ([snapshot]) and reads their text ([ScreenTextReader]). Hiroi's
+ * own windows count too (its example section), except while the overlay is showing, so the
+ * overlay never reads itself.
  */
 object AccessibilityCapture {
     fun capture(service: AccessibilityService): Capture {
-        val found = mutableListOf<Found>()
-        val source = ScreenSourceCollector()
-        var windowTitle: String? = null
-        val buttonLabel = service.serviceInfo?.resolveInfo?.loadLabel(service.packageManager)?.toString()
-        val ignored = mutableListOf<Rect>()
+        val raw = snapshot(service)
+        val text = ScreenTextReader.read(raw)
+        return Capture(text.blocks.map(ScreenBlock::textBlock), text.source, text.ignored.map(Box::rect), raw)
+    }
+
+    /**
+     * The windows on screen and their views, with what reading the text takes from them, and
+     * where the characters of visible Japanese text are. An invisible view's children are left out.
+     */
+    fun snapshot(service: AccessibilityService): RawScreen {
+        val windows = mutableListOf<Pair<AccessibilityWindowInfo, Walked>>()
         for (window in service.windows) {
             val root = window.root ?: continue
             if (root.packageName == service.packageName && LookupActivity.showing) continue
-            // Android's accessibility button (floating, with Hiroi's icon) lists its features by
-            // their labels, Hiroi's (Hiroi 拾い screen text) and others' (拡大): none of it is text
-            // on screen. It's the system's window that has Hiroi's label.
-            if (window.type == AccessibilityWindowInfo.TYPE_SYSTEM && buttonLabel != null &&
-                root.findAccessibilityNodeInfosByText(buttonLabel).any { it.contentDescription?.toString() == buttonLabel }
-            ) {
-                ignored += Rect().also(window::getBoundsInScreen)
-                continue
-            }
-            val app = window.isActive && window.type == AccessibilityWindowInfo.TYPE_APPLICATION
-            if (app) windowTitle = window.title?.toString()
-            collect(root, found, source.takeIf { app }, false)
+            windows += window to walk(root)
         }
-        val characters = found.map { it.text?.let { text -> characterBounds(it.node, text) } }.toMutableList()
+        val withText = windows.flatMap { (_, root) -> root.all() }.filter { it.node.visible && !it.node.text.isNullOrBlank() }
+        for (view in withText) view.characters = characterBounds(view.info, view.node.text!!)
         // Chrome (and its WebView) loads where a page's characters are on the first request, and
         // answers that with the whole node's bounds for each one: ask those again once it has them.
         val started = SystemClock.uptimeMillis()
-        var waiting = characters.indices.filter { placeholder(characters[it]) }
+        var waiting = withText.filter { ScreenTextReader.placeholder(it.characters) }
         while (waiting.isNotEmpty() && SystemClock.uptimeMillis() - started < LOAD_TIMEOUT_MS) {
             Thread.sleep(LOAD_POLL_MS)
-            for (i in waiting) characters[i] = characterBounds(found[i].node, found[i].text!!)
-            waiting = waiting.filter { placeholder(characters[it]) }
+            for (view in waiting) view.characters = characterBounds(view.info, view.node.text!!)
+            waiting = waiting.filter { ScreenTextReader.placeholder(it.characters) }
         }
         if (waiting.isNotEmpty()) Log.d(TAG, "${waiting.size} boxes without character positions after ${LOAD_TIMEOUT_MS} ms")
-        val blocks = found.mapIndexed { i, f ->
-            if (f.text != null) TextBlock(f.text, f.bounds, characters[i]?.takeUnless { i in waiting }) else TextBlock(f.description!!, f.bounds)
-        }
-        val joined = blocks.indices.groupBy { found[it].lines ?: -1 - it }.values.flatMap { group -> joinLines(group.map(blocks::get)) }
-        return Capture(joined, source.result(windowTitle), ignored)
+        for (view in waiting) view.characters = null
+        val label = service.serviceInfo?.resolveInfo?.loadLabel(service.packageManager)?.toString()
+        return RawScreen(
+            windows.map { (window, root) ->
+                RawWindow(window.type, window.isActive, window.title?.toString(), root.info.packageName?.toString(), Rect().also(window::getBoundsInScreen).box(), root.raw())
+            },
+            label,
+        )
     }
 
-    /**
-     * A node with text (or, for want of it, a description) and where it is. Nodes that are the
-     * [lines] of one web page element share its number.
-     */
-    private class Found(val node: AccessibilityNodeInfo, val text: String?, val description: String?, val bounds: Rect, val lines: Int? = null)
+    /** A view captured, with its children ([node] has none yet) and where its characters are */
+    private class Walked(val info: AccessibilityNodeInfo, val node: RawNode, val children: List<Walked>) {
+        var characters: List<BoxF?>? = null
 
-    /**
-     * [source]: the app in front's window, whose nodes also go there; [inToolbar]: [node] is in its
-     * app bar; [web]: it's in a web page; [lines]: it's a line of the element with that number.
-     */
-    private fun collect(
-        node: AccessibilityNodeInfo,
-        out: MutableList<Found>,
-        source: ScreenSourceCollector?,
-        inToolbar: Boolean,
-        web: Boolean = false,
-        lines: Int? = null,
-    ) {
-        if (!node.isVisibleToUser) return
-        val inWeb = web || node.className == "android.webkit.WebView"
-        val text = node.text?.toString()
-        // An icon's description (back arrow, status bar icons) isn't text on screen.
-        val description = node.contentDescription?.toString()
-            ?.takeUnless { node.className?.contains("Image") == true }
+        fun all(): List<Walked> = listOf(this) + children.flatMap { it.all() }
+
+        fun raw(): RawNode = node.copy(characters = characters, children = children.map { it.raw() })
+    }
+
+    private fun walk(info: AccessibilityNodeInfo): Walked {
         val bounds = Rect()
-        node.getBoundsInScreen(bounds)
-        val hasText = !text.isNullOrBlank() || !description.isNullOrBlank()
-        if (hasText) {
-            out += Found(node, text?.takeIf { it.isNotBlank() }, description, bounds, lines)
-        }
-        var toolbar = inToolbar
-        if (source != null) {
-            val view = SourceNode(
-                node.className?.toString(), node.viewIdResourceName?.substringAfter(":id/"), text, node.contentDescription?.toString(),
-                node.stateDescription?.toString(), bounds.box(), node.isEditable, node.isShowingHintText,
-            )
-            toolbar = inToolbar || source.toolbar(view)
-            source.visit(view, toolbar)
-        }
-        // Chrome reports a block's lines as nodes of their own when the page sets each line
-        // apart, as mokuro's speech bubbles do: one text-less node with only lines in it.
-        val childLines = out.size.takeIf {
-            inWeb && !hasText && node.childCount > 1 && (0 until node.childCount).all { i -> node.getChild(i)?.let(::isLine) == true }
-        }
-        for (i in 0 until node.childCount) {
-            node.getChild(i)?.let { collect(it, out, source, toolbar, inWeb, childLines) }
-        }
+        info.getBoundsInScreen(bounds)
+        val node = RawNode(
+            className = info.className?.toString(),
+            viewId = info.viewIdResourceName,
+            text = info.text?.toString(),
+            description = info.contentDescription?.toString(),
+            state = info.stateDescription?.toString(),
+            box = bounds.box(),
+            visible = info.isVisibleToUser,
+            editable = info.isEditable,
+            clickable = info.isClickable,
+            hint = info.isShowingHintText,
+        )
+        val children = if (!node.visible) emptyList() else (0 until info.childCount).mapNotNull { i -> info.getChild(i)?.let(::walk) }
+        return Walked(info, node, children)
     }
-
-    /** Plain text with nothing in it: not a link, a button or a field */
-    private fun isLine(node: AccessibilityNodeInfo) =
-        node.isVisibleToUser && node.childCount == 0 && !node.text.isNullOrBlank() && !node.isClickable && !node.isEditable
-
-    /**
-     * Joins the [lines] of one element into a block, if they read on from each other: each line
-     * within three quarters of a character of the next (the next column of a bubble, the next
-     * row; mokuro sets a column in a smaller font where it's narrower), so paragraphs, a line
-     * apart, stay apart. Japanese lines without character positions stay as they are (others,
-     * such as a bubble's …, aren't asked for theirs).
-     */
-    private fun joinLines(lines: List<TextBlock>): List<TextBlock> {
-        if (lines.size < 2) return lines
-        val characters = lines.flatMap { it.characters.orEmpty().filterNotNull() }
-        if (lines.any { it.characters == null && it.hasJapanese() } || characters.isEmpty()) return lines
-        val slack = characters.map { minOf(it.width(), it.height()) }.sorted()[characters.size / 2] * 3 / 4
-        val readsOn = lines.zipWithNext().all { (a, b) ->
-            RectF.intersects(RectF(a.bounds).apply { inset(-slack, -slack) }, RectF(b.bounds))
-        }
-        if (!readsOn) return lines
-        val text = StringBuilder()
-        val joined = mutableListOf<RectF?>()
-        val bounds = Rect(lines[0].bounds)
-        for (line in lines) {
-            val first = line.text.first()
-            // A space only between two words in Latin script, never inside Japanese
-            if (text.isNotEmpty() && text.last().isLetterOrDigit() && first.isLetterOrDigit() &&
-                !Japanese.isJapanese(text.last()) && !Japanese.isJapanese(first)
-            ) {
-                text.append(' ')
-                joined += null
-            }
-            text.append(line.text)
-            joined += line.text.indices.map { line.characters?.getOrNull(it) }
-            bounds.union(line.bounds)
-        }
-        return listOf(TextBlock(text.toString(), bounds, joined))
-    }
-
-    /** Every character in the same place, which is no answer: Chrome's before it has loaded them. */
-    private fun placeholder(characters: List<RectF?>?): Boolean =
-        characters != null && characters.size > 1 && characters.all { it == characters[0] }
 
     /**
      * Where each character of [text] is on screen, so a tap on a box can look up the word under it
@@ -171,7 +107,7 @@ object AccessibilityCapture {
      * them under AndroidX's names for the same request ([COMPAT_KEYS]), the framework's apps
      * under the framework's.
      */
-    private fun characterBounds(node: AccessibilityNodeInfo, text: String): List<RectF?>? {
+    private fun characterBounds(node: AccessibilityNodeInfo, text: String): List<BoxF?>? {
         val keys = listOf(FRAMEWORK_KEYS, COMPAT_KEYS).firstOrNull { it.key in node.availableExtraData } ?: return null
         if (text.none(Japanese::isJapanese)) return null
         val args = Bundle().apply {
@@ -185,7 +121,7 @@ object AccessibilityCapture {
             @Suppress("DEPRECATION")
             node.extras.getParcelableArray(keys.key)
         }
-        return array?.map { it as? RectF }
+        return array?.map { (it as? RectF)?.boxF() }
     }
 
     /** The extra data request for character positions: its key, and its arguments' */
@@ -250,3 +186,11 @@ object AssistStructureCapture {
 fun Rect.box() = Box(left, top, right, bottom)
 
 fun Box.rect() = Rect(left, top, right, bottom)
+
+fun RectF.boxF() = BoxF(left, top, right, bottom)
+
+fun BoxF.rectF() = RectF(left, top, right, bottom)
+
+fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr)
+
+fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr)

@@ -114,7 +114,8 @@ class SavedScreensActivity : Activity() {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
         background = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).run { getDrawable(0).also { recycle() } }
-        setOnClickListener { replay(screen) }
+        setOnClickListener { replay(screen, reread = true) }
+        setOnLongClickListener { openMenu(screen); true }
         addView(ImageView(this@SavedScreensActivity).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
@@ -161,16 +162,35 @@ class SavedScreensActivity : Activity() {
         render()
     }
 
-    /** Opens the overlay on [screen], fitted to the screen as it is now (it may have turned since). */
-    private fun replay(screen: SavedScreen) {
+    /** Opening [screen] as it was saved, or with its views read as Hiroi reads screens now */
+    private fun openMenu(screen: SavedScreen) {
+        val items = listOfNotNull(
+            getString(R.string.saved_screens_open_now).takeIf { screen.hasTree },
+            getString(R.string.saved_screens_open_saved),
+        )
+        AlertDialog.Builder(this)
+            .setTitle(screen.title ?: screen.appLabel ?: getString(R.string.saved_screens_unknown_app))
+            .setItems(items.toTypedArray()) { _, which -> replay(screen, reread = screen.hasTree && which == 0) }
+            .show()
+    }
+
+    /**
+     * Opens the overlay on [screen], fitted to the screen as it is now (it may have turned since):
+     * with its views read again ([reread], when it has them), else with the boxes as saved.
+     */
+    private fun replay(screen: SavedScreen, reread: Boolean) {
         val bounds = windowManager.currentWindowMetrics.bounds
         background.execute {
-            val snapshot = runCatching { saved.load(screen.file).fitted(bounds.width(), bounds.height()) }
+            val loaded = runCatching {
+                val snapshot = saved.load(screen.file)
+                val again = reread && snapshot.tree != null
+                Replay(screen, snapshot.blocks.count { !it.ocr }, again) to (if (again) snapshot.reread() else snapshot).fitted(bounds.width(), bounds.height())
+            }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                snapshot.fold(
-                    {
-                        CaptureStore.restore(it, screen)
+                loaded.fold(
+                    { (replay, snapshot) ->
+                        CaptureStore.restore(snapshot, replay)
                         startActivity(LookupActivity.intent(this))
                     },
                     { error -> failed(R.string.saved_screens_open_failed, error) },

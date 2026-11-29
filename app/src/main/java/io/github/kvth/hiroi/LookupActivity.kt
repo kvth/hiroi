@@ -104,7 +104,7 @@ class LookupActivity : Activity() {
         lookup = DictionaryLookup(
             this,
             // The page's or book's title, else the app's name (a saved screen's may be from another phone)
-            { CaptureStore.source.title ?: CaptureStore.replay?.appLabel ?: appLabel(CaptureStore.sourcePackage) },
+            { CaptureStore.source.title ?: CaptureStore.replay?.saved?.appLabel ?: appLabel(CaptureStore.sourcePackage) },
             { CaptureStore.screenshot },
             ::selectedText,
             { CaptureStore.source.copy(url = CaptureStore.pageUrl) },
@@ -459,8 +459,17 @@ class LookupActivity : Activity() {
             scanning -> getString(R.string.hint_none_scanning)
             else -> getString(R.string.hint_none)
         }
-        val replay = CaptureStore.replay?.let { saved ->
-            getString(R.string.replay_hint, saved.appLabel ?: "?", DateUtils.formatDateTime(this, saved.savedAt.toInstant().toEpochMilli(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME))
+        val replay = CaptureStore.replay?.let { replay ->
+            val saved = replay.saved
+            val boxes = overlay.blocks.count { !it.ocr }
+            listOfNotNull(
+                getString(R.string.replay_hint, saved.appLabel ?: "?", DateUtils.formatDateTime(this, saved.savedAt.toInstant().toEpochMilli(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)),
+                when {
+                    !replay.reread -> getString(R.string.replay_as_saved)
+                    boxes != replay.savedBoxes -> getString(R.string.replay_changed, replay.savedBoxes, boxes)
+                    else -> null
+                },
+            ).joinToString(" · ")
         }
         setPanelText(withCoverage(listOfNotNull(hint, replay).joinToString("\n")), atTop = hintAtTop(), isText = false)
         chip.text = chipText(count)
@@ -835,6 +844,7 @@ class LookupActivity : Activity() {
             assistUrl = CaptureStore.assistUrl,
             via = CaptureStore.via,
             ocrDone = !scanning,
+            tree = CaptureStore.tree,
         )
         val app = applicationContext
         saver.execute {

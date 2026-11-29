@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
 import io.github.kvth.hiroi.japanese.Japanese
-import io.github.kvth.hiroi.saved.SavedScreen
+import io.github.kvth.hiroi.saved.Replay
 import io.github.kvth.hiroi.saved.Snapshot
 
 /**
@@ -106,26 +106,30 @@ object CaptureStore {
     var via: String = VIA_ACCESSIBILITY
         private set
 
-    /** The saved screen the overlay replays ([restore]); null for a capture of the screen now */
+    /** The windows and views the text was read from (for a saved screen); null from the assistant */
     @Volatile
-    var replay: SavedScreen? = null
+    var tree: RawScreen? = null
         private set
 
-    fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList(), via: String = VIA_ACCESSIBILITY) {
+    /** The saved screen the overlay replays ([restore]); null for a capture of the screen now */
+    @Volatile
+    var replay: Replay? = null
+        private set
+
+    /** [raw] boxes as the overlay shows them ([ScreenTextReader.boxes]) */
+    fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList(), via: String = VIA_ACCESSIBILITY, tree: RawScreen? = null) {
         replay = null
         this.via = via
+        this.tree = tree
         this.ignored = ignored
-        blocks = raw
-            .map { it.copy(text = it.text.trim(), textOffset = it.textOffset + it.text.length - it.text.trimStart().length) }
-            .filter { it.hasJapanese() && !it.bounds.isEmpty }
-            .let(::withoutDuplicates)
-            .let(::withoutRepeats)
+        blocks = ScreenTextReader.boxes(raw.map { it.screenBlock() }).map { it.textBlock() }
     }
 
-    /** A saved screen ([saved]), to replay: the app's boxes as they were, OCR reads the screenshot again. */
-    fun restore(snapshot: Snapshot, saved: SavedScreen) {
-        replay = saved
+    /** A saved screen, to replay: the app's boxes as [replay] says, OCR reads the screenshot again. */
+    fun restore(snapshot: Snapshot, replay: Replay) {
+        this.replay = replay
         via = snapshot.via
+        tree = snapshot.tree
         ignored = snapshot.ignored
         blocks = snapshot.blocks.filterNot { it.ocr }
         source = snapshot.source
@@ -137,29 +141,4 @@ object CaptureStore {
 
     const val VIA_ACCESSIBILITY = "accessibility"
     const val VIA_ASSISTANT = "assistant"
-
-    /**
-     * One box per text and place: the first, or the first that knows where its characters are
-     * (a web page's link has its text as a description, the text node inside it the positions).
-     */
-    private fun withoutDuplicates(blocks: List<TextBlock>): List<TextBlock> {
-        val kept = LinkedHashMap<Pair<String, Rect>, TextBlock>()
-        for (block in blocks) {
-            val key = block.text to block.bounds
-            val other = kept[key]
-            if (other == null || (other.characters == null && block.characters != null)) kept[key] = block
-        }
-        return kept.values.toList()
-    }
-
-    /**
-     * Drops containers that only repeat the text of a box inside them (a toolbar around its
-     * title, a link around its text); of two in the same place, the one without character positions.
-     */
-    private fun withoutRepeats(blocks: List<TextBlock>): List<TextBlock> = blocks.filterNot { outer ->
-        blocks.any { inner ->
-            inner !== outer && inner.text == outer.text && outer.bounds.contains(inner.bounds) &&
-                (outer.bounds != inner.bounds || (outer.characters == null && inner.characters != null))
-        }
-    }
 }

@@ -249,15 +249,16 @@ Apps don't expose text inside images; at most they describe the picture (Instagr
 
 ## Saved screens
 
-The overlay's **Save** button (on the full hint: tap the box count in the corner) keeps the screen as Hiroi captured it: the screenshot, the boxes from the app with their characters' positions, the boxes OCR found (it waits for OCR to finish), and what the app showed about where its text is from (title, address, pictures, playback time). *Saved screens* on the main screen lists them. Tapping one opens the overlay on it again over the screenshot, as it was: lookups, cards, marks and the translation work as they did, and OCR reads the screenshot again, so a change to it shows. A screen saved on a phone held the other way, or on another phone, is scaled to fit.
+The overlay's **Save** button (on the full hint: tap the box count in the corner) keeps the screen as Hiroi captured it: the screenshot, the boxes from the app with their characters' positions, the boxes OCR found (it waits for OCR to finish), and what the app showed about where its text is from (title, address, pictures, playback time). It also keeps the windows and views the app's boxes were read from, so they can be read again. *Saved screens* on the main screen lists them. Tapping one opens the overlay on it again over the screenshot: Hiroi reads the app's views as it reads screens now, and OCR the screenshot, so a change to either shows (the hint says when the app's boxes are more or fewer than when it was saved). Long-press for the boxes exactly as they were saved. Lookups, cards, marks and the translation work as they did. A screen saved on a phone held the other way, or on another phone, is scaled to fit.
 
 Ticked screens can be exported: one as its own file, several as a zip of them. *Import…* takes either, several files at once. A saved screen is a zip, named after when it was saved and the app (`…_Kindle.hiroi.zip`), with:
 - `capture.json`: the format's version, the Hiroi version (`{hiroi-version}`'s), when it was saved, the app, how it was captured (accessibility service or assistant), the screen's size and the phone
 - `blocks.json`: the boxes, each with its text, where it is, its characters' positions if known, and whether OCR found it
 - `source.json`: the title, address, pictures and playback time, and the areas left out (Android's accessibility button)
+- `tree.json`: every window and its views as the accessibility service captured them: class, ID, text, description, state, where it is, whether it's visible, editable, clickable or a hint, where its characters are, and the views in it. Not for screens captured with the assistant.
 - `screenshot.webp` (lossless) and `thumbnail.jpg`
 
-That makes them good for bug reports, and for checking a change to the capture or OCR on the same screen again. They hold everything that was on screen, so look at one before you share it.
+That makes them good for bug reports, and for checking a change to the capture or OCR on the same screen again. Reading the views is plain Kotlin in `core` (`ScreenTextReader`), so a saved screen put into `core/src/test/resources/captures/` becomes a test: `SavedScreenFixturesTest` checks that Hiroi still reads its views into the boxes it saved. They hold everything that was on screen, so look at one before you share it.
 
 ## Anki
 

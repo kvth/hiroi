@@ -13,8 +13,15 @@ import android.os.Build
 import io.github.kvth.hiroi.Box
 import io.github.kvth.hiroi.CaptureStore
 import io.github.kvth.hiroi.HIROI_VERSION
+import io.github.kvth.hiroi.RawScreen
+import io.github.kvth.hiroi.ScreenJson
 import io.github.kvth.hiroi.ScreenSource
+import io.github.kvth.hiroi.ScreenTextReader
 import io.github.kvth.hiroi.TextBlock
+import io.github.kvth.hiroi.box
+import io.github.kvth.hiroi.rect
+import io.github.kvth.hiroi.screenBlock
+import io.github.kvth.hiroi.textBlock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -33,9 +40,10 @@ import kotlin.math.roundToInt
  * (the app's, and those OCR found in [screenshot]), what the app showed about where its text is
  * from, where Android's accessibility button was, the app, the page's address the browser told
  * the assistant, and how it was captured ([CaptureStore.via]). [width] and [height] are the
- * screen's, which the boxes are on. [ocrDone]: OCR had read the whole screenshot.
+ * screen's, which the boxes are on. [ocrDone]: OCR had read the whole screenshot. [tree]: the
+ * windows and views the app's boxes were read from; null from the assistant (or saved before).
  */
-class Snapshot(
+data class Snapshot(
     val blocks: List<TextBlock>,
     val screenshot: Bitmap?,
     val width: Int,
@@ -47,10 +55,22 @@ class Snapshot(
     val assistUrl: String?,
     val via: String,
     val ocrDone: Boolean,
+    val tree: RawScreen? = null,
 ) {
+    /**
+     * The app's boxes, where the text is from and the areas left out as Hiroi reads [tree] now,
+     * which may have changed since; as saved without a tree. Without OCR's boxes: OCR reads the
+     * screenshot again.
+     */
+    fun reread(): Snapshot {
+        val text = ScreenTextReader.read(tree ?: return this)
+        return copy(blocks = ScreenTextReader.boxes(text.blocks).map { it.textBlock() }, source = text.source, ignored = text.ignored.map { it.rect() })
+    }
+
     /**
      * The same screen on one of [screenWidth] × [screenHeight] (the phone turned, or another
      * phone's): the screenshot scaled to fit in the middle, black around it, and the boxes with it.
+     * The tree stays as it was captured.
      */
     fun fitted(screenWidth: Int, screenHeight: Int): Snapshot {
         if (width <= 0 || height <= 0 || (width == screenWidth && height == screenHeight)) return this
@@ -68,16 +88,16 @@ class Snapshot(
                 canvas.drawBitmap(original, Matrix().apply { setScale(scale, scale); postTranslate(dx, dy) }, Paint(Paint.FILTER_BITMAP_FLAG))
             }
         }
-        return Snapshot(
-            blocks.map { block ->
+        return copy(
+            blocks = blocks.map { block ->
                 block.copy(
                     bounds = rect(block.bounds),
                     characters = block.characters?.map { it?.let { r -> RectF(x(r.left), y(r.top), x(r.right), y(r.bottom)) } },
                 )
             },
-            picture, screenWidth, screenHeight,
-            source.copy(pictures = source.pictures.map(::box)),
-            ignored.map(::rect), sourcePackage, appLabel, assistUrl, via, ocrDone,
+            screenshot = picture, width = screenWidth, height = screenHeight,
+            source = source.copy(pictures = source.pictures.map(::box)),
+            ignored = ignored.map(::rect),
         )
     }
 }
@@ -91,7 +111,15 @@ class SavedScreen(
     val boxes: Int,
     val ocrBoxes: Int,
     val hiroiVersion: String,
+    /** It has the windows and views it was read from, so it can be read again as Hiroi reads screens now */
+    val hasTree: Boolean,
 )
+
+/**
+ * A saved screen the overlay shows: [savedBoxes] is how many boxes the app had when it was saved,
+ * [reread]: its tree was read again ([Snapshot.reread]) rather than shown as saved.
+ */
+class Replay(val saved: SavedScreen, val savedBoxes: Int, val reread: Boolean)
 
 /**
  * Screens saved from the overlay, to replay later: one zip each, in the app's files.
@@ -99,6 +127,7 @@ class SavedScreen(
  * - capture.json: the format, Hiroi's version, when, the app, the screen and the phone, the boxes' count
  * - blocks.json: the boxes, the app's and OCR's, with their characters' positions
  * - source.json: what the app showed about where its text is from, and the areas left out
+ * - tree.json: the windows and views the app's boxes were read from ([RawScreen]), if they were
  * - screenshot.webp (lossless) and thumbnail.jpg, if there was a screenshot
  */
 class SavedScreens(private val context: Context) {
@@ -126,8 +155,9 @@ class SavedScreens(private val context: Context) {
             }
             fun json(name: String, json: Any) = entry(name) { it.write(json.toString().toByteArray()) }
             json(CAPTURE, captureJson(snapshot, now))
-            json(BLOCKS, JSONArray(snapshot.blocks.map(::blockJson)))
-            json(SOURCE, sourceJson(snapshot.source, snapshot.ignored))
+            json(BLOCKS, ScreenJson.blocks(snapshot.blocks.map { it.screenBlock() }))
+            json(SOURCE, ScreenJson.source(snapshot.source, snapshot.ignored.map { it.box() }))
+            snapshot.tree?.let { json(TREE, ScreenJson.tree(it)) }
             snapshot.screenshot?.let { picture ->
                 entry(SCREENSHOT) { picture.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, SCREENSHOT_EFFORT, it) }
                 val width = minOf(THUMBNAIL_WIDTH, picture.width)
@@ -145,26 +175,22 @@ class SavedScreens(private val context: Context) {
     fun load(file: File): Snapshot = ZipFile(file).use { zip ->
         val capture = JSONObject(zip.text(CAPTURE))
         checkFormat(capture)
-        val source = JSONObject(zip.text(SOURCE))
+        val (source, ignored) = ScreenJson.source(JSONObject(zip.text(SOURCE)))
         val app = capture.optJSONObject("app")
         val screen = capture.getJSONObject("screen")
         Snapshot(
-            blocks = JSONArray(zip.text(BLOCKS)).let { a -> List(a.length()) { block(a.getJSONObject(it)) } },
+            blocks = ScreenJson.blocks(JSONArray(zip.text(BLOCKS))).map { it.textBlock() },
             screenshot = zip.getEntry(SCREENSHOT)?.let { entry -> zip.getInputStream(entry).use(BitmapFactory::decodeStream) },
             width = screen.getInt("width"),
             height = screen.getInt("height"),
-            source = ScreenSource(
-                title = source.string("title"),
-                url = source.string("url"),
-                pictures = source.optJSONArray("pictures").rects().map { Box(it.left, it.top, it.right, it.bottom) },
-                playbackTime = source.string("playbackTime"),
-            ),
-            ignored = source.optJSONArray("ignored").rects(),
+            source = source,
+            ignored = ignored.map { it.rect() },
             sourcePackage = app?.string("package"),
             appLabel = app?.string("label"),
             assistUrl = capture.string("assistUrl"),
             via = capture.optString("via", CaptureStore.VIA_ACCESSIBILITY),
             ocrDone = capture.optBoolean("ocrDone", true),
+            tree = zip.getEntry(TREE)?.let { ScreenJson.tree(JSONObject(zip.text(TREE))) },
         )
     }
 
@@ -244,6 +270,7 @@ class SavedScreens(private val context: Context) {
             capture.optInt("boxes"),
             capture.optInt("ocrBoxes"),
             capture.optString("hiroiVersion"),
+            zip.getEntry(TREE) != null,
         )
     }
 
@@ -266,38 +293,6 @@ class SavedScreens(private val context: Context) {
         .put("ocrBoxes", snapshot.blocks.count { it.ocr })
         .put("ocrDone", snapshot.ocrDone)
         .put("screenshot", snapshot.screenshot != null)
-
-    private fun blockJson(block: TextBlock) = JSONObject()
-        .put("text", block.text)
-        .put("bounds", rectJson(block.bounds))
-        .put("characters", block.characters?.let { characters -> JSONArray(characters.map { r -> r?.let { rectJson(it) } ?: JSONObject.NULL }) } ?: JSONObject.NULL)
-        .put("textOffset", block.textOffset)
-        .put("ocr", block.ocr)
-
-    private fun block(o: JSONObject) = TextBlock(
-        text = o.getString("text"),
-        bounds = rect(o.getJSONArray("bounds")),
-        characters = o.optJSONArray("characters")?.let { a ->
-            List(a.length()) { i -> a.optJSONArray(i)?.let { r -> RectF(r.getDouble(0).toFloat(), r.getDouble(1).toFloat(), r.getDouble(2).toFloat(), r.getDouble(3).toFloat()) } }
-        },
-        textOffset = o.optInt("textOffset"),
-        ocr = o.optBoolean("ocr"),
-    )
-
-    private fun sourceJson(source: ScreenSource, ignored: List<Rect>) = JSONObject()
-        .putOpt("title", source.title)
-        .putOpt("url", source.url)
-        .put("pictures", JSONArray(source.pictures.map { JSONArray(listOf(it.left, it.top, it.right, it.bottom)) }))
-        .putOpt("playbackTime", source.playbackTime)
-        .put("ignored", JSONArray(ignored.map(::rectJson)))
-
-    private fun rectJson(r: Rect) = JSONArray(listOf(r.left, r.top, r.right, r.bottom))
-
-    private fun rectJson(r: RectF) = JSONArray(listOf(r.left.toDouble(), r.top.toDouble(), r.right.toDouble(), r.bottom.toDouble()))
-
-    private fun rect(a: JSONArray) = Rect(a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3))
-
-    private fun JSONArray?.rects(): List<Rect> = if (this == null) emptyList() else List(length()) { rect(getJSONArray(it)) }
 
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 
@@ -322,6 +317,7 @@ class SavedScreens(private val context: Context) {
         private const val CAPTURE = "capture.json"
         private const val BLOCKS = "blocks.json"
         private const val SOURCE = "source.json"
+        private const val TREE = "tree.json"
         private const val SCREENSHOT = "screenshot.webp"
         private const val THUMBNAIL = "thumbnail.jpg"
         private const val THUMBNAIL_WIDTH = 270
