@@ -201,8 +201,8 @@ Recordings are downloaded once per lookup and played on the phone; nothing else 
 - the **box**: all of the panel's text, or the **region** you dragged out, or **all** boxes;
 - your **selection**, if you selected text in the panel.
 
-It starts with your selection, otherwise the sentence. Below are the places to send it:
-- **Copy**. Long-press **Share** to copy right away.
+It starts with your selection, otherwise the word. Below are the places to send it:
+- **Copy**. The panel's **Copy** button, next to **Share**, copies that right away.
 - **Share…**: Android's share sheet, for any app.
 - **Your targets**, in their order (*Sharing → Share targets* in the setup screen, or *Edit targets* in the menu). Add one from the presets: DeepL, Google Translate, ChatGPT, Claude, Jisho, Google. Or add an app, sent the text directly (anything that takes shared or selected text), or a custom URL with `{text}` and `{target}` (the translation language's code). Each target also has what it sends: `{text}` as it is, or words around it, e.g. ChatGPT's and Claude's preset prompt *"Explain this Japanese text in {language}: its meaning, vocabulary and grammar."* A link opens in the app that handles it (DeepL's, ChatGPT's), or in the browser.
 

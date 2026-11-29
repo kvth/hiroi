@@ -230,7 +230,7 @@
     <string name="pitch_accent_graph">Graph: a dot per mora, high or low</string>
     <string name="count_kanji">%d kanji</string>
     <string name="count_images">%d images</string>
-    <string name="usage_hint">Trigger Hiroi with the accessibility button, the accessibility shortcut, or the assistant gesture, then tap a word in one of the boxes to look it up. Text in pictures is read with OCR as soon as Hiroi opens and gets a dashed box. Drag over the screen to take just the text in that region. In the panel, long-press to select text yourself; Share sends the word, sentence, box or selection to the clipboard, an app, DeepL, ChatGPT and so on, and \"Look up\" opens it in a dictionary app. Long-press \"Look up\" to pick a different app.</string>
+    <string name="usage_hint">Trigger Hiroi with the accessibility button, the accessibility shortcut, or the assistant gesture, then tap a word in one of the boxes to look it up. Text in pictures is read with OCR as soon as Hiroi opens and gets a dashed box. Drag over the screen to take just the text in that region. In the panel, long-press to select text yourself; Copy copies the word (or your selection), Share sends the word, sentence, box or selection to the clipboard, an app, DeepL, ChatGPT and so on, and \"Look up\" opens it in a dictionary app. Long-press \"Look up\" to pick a different app.</string>
     <string name="step_anki">4. Optional: Anki</string>
     <string name="step_anki_hint">Shows whether a looked-up word already has a note in one of your Anki decks, and adds cards. For \"Open in Anki\", switch AnkiDroid\'s card browser to \"All decks\" once: it only searches the deck it last showed.</string>
     <string name="anki_backend">Anki: %s</string>
@@ -538,7 +538,7 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     <string name="share_targets_title">Share targets</string>
     <string name="share_targets_help">Where the Share menu sends text, after Copy and Share…. Tap one to change its name, address or what it sends.</string>
     <string name="share_targets">Share targets: %1$s</string>
-    <string name="share_hint">The panel\'s Share button sends the word, its sentence, the box, a region or your selection: to the clipboard (long-press Share to copy right away), any app, or the targets here, e.g. DeepL or ChatGPT with a prompt around the text.</string>
+    <string name="share_hint">The panel\'s Share button sends the word, its sentence, the box, a region or your selection: to the clipboard (the panel\'s Copy button copies the word or your selection right away), any app, or the targets here, e.g. DeepL or ChatGPT with a prompt around the text.</string>
     <string name="share_title">Sharing</string>
     <string name="share_add_target">Add a target</string>
     <string name="share_add_app">An app…</string>

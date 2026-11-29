@@ -205,20 +205,23 @@ class LookupActivity : Activity() {
         fun action(label: Int, onClick: () -> Unit) =
             Button(this, null, android.R.attr.borderlessButtonStyle).apply {
                 setText(label)
+                // Without the 88dp minimum, Copy, Share, Look up, All and Close fit on a phone
+                minWidth = 0
+                minimumWidth = 0
                 setOnClickListener { onClick() }
                 buttons.addView(this)
             }
         marksButton = action(R.string.marks_button) { showMarksMenu() }
         saveButton = action(R.string.save_screen) { saveScreen() }
         compareButton = action(R.string.compare) { toggleCompare() }
-        // Long-press copies right away what the menu would start with
+        // Copies right away what the Share menu would start with
+        val copy = action(R.string.copy) { shareScopes().let { (scopes, chosen) -> ShareMenu.copy(this, scopes[chosen].text) } }
         val share = action(R.string.share) { showShareMenu() }
-        share.setOnLongClickListener { shareScopes().let { (scopes, chosen) -> ShareMenu.copy(this, scopes[chosen].text) }; true }
         val lookUp = action(R.string.look_up) { lookUp(selectedOrAllText(), choose = false) }
         lookUp.setOnLongClickListener { lookUp(selectedOrAllText(), choose = true); true }
         action(R.string.all) { showAll() }
         action(R.string.close) { finish() }
-        textActions = listOf(share, lookUp)
+        textActions = listOf(copy, share, lookUp)
 
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -697,7 +700,7 @@ class LookupActivity : Activity() {
 
     /**
      * What the Share menu offers: the looked-up word, its sentence, the panel's text (a box, a
-     * region or all), the selection; and which it starts with (the selection, else the sentence).
+     * region or all), the selection; and which it starts with (the selection, else the word).
      */
     private fun shareScopes(): Pair<List<ShareMenu.Scope>, Int> {
         val text = textView.text.toString()
@@ -714,7 +717,7 @@ class LookupActivity : Activity() {
         )
         val chosen = when {
             selection.isNotEmpty() -> 3
-            sentence.isNotEmpty() -> 1
+            word != null && word.first < word.second -> 0
             else -> 2
         }
         return scopes to chosen
