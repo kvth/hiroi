@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.ScrollView
 import android.widget.TextView
 import io.github.kvth.hiroi.R
 import java.util.concurrent.Executors
@@ -16,7 +17,7 @@ import java.util.concurrent.Executors
  * A line under the text being read that translates it: "文A Translate" until tapped (or right
  * away, with automatic translation), then the translation. What it translates comes from
  * [source] at that moment (null hides the strip). Long-press: other services, a translation
- * app, copying the translation.
+ * app, copying the translation. A long translation scrolls within a few lines.
  */
 class TranslationStrip(private val activity: Activity, private val source: () -> String?) {
     private val dp = activity.resources.displayMetrics.density
@@ -31,11 +32,22 @@ class TranslationStrip(private val activity: Activity, private val source: () ->
     private var translation: String? = null
     private val autoTranslate = Runnable { source()?.let { translate(it, auto = true) } }
 
-    val view: TextView = TextView(activity).apply {
+    private val textView = TextView(activity).apply {
         textSize = 16f
         setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
         setOnClickListener { source()?.let { text -> if (text != shownFor || translation == null) translate(text, auto = false) } }
         setOnLongClickListener { menu(); true }
+    }
+
+    private val maxHeight = (activity.resources.displayMetrics.heightPixels * MAX_HEIGHT_OF_SCREEN).toInt()
+
+    val view: View = object : ScrollView(activity) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = super.onMeasure(
+            widthMeasureSpec,
+            MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST),
+        )
+    }.apply {
+        addView(textView)
         visibility = View.GONE
     }
 
@@ -91,7 +103,7 @@ class TranslationStrip(private val activity: Activity, private val source: () ->
                     { translated ->
                         translation = translated.text
                         show(translated.text, primary)
-                        view.contentDescription = activity.getString(R.string.translation_by, translated.text, TranslationServices.label(activity, translated.service, withDetail = false))
+                        textView.contentDescription = activity.getString(R.string.translation_by, translated.text, TranslationServices.label(activity, translated.service, withDetail = false))
                     },
                     { error ->
                         // Tapping again tries again.
@@ -125,9 +137,10 @@ class TranslationStrip(private val activity: Activity, private val source: () ->
     }
 
     private fun show(text: String, color: Int) {
-        view.text = text
-        view.setTextColor(color)
-        view.contentDescription = null
+        textView.text = text
+        textView.setTextColor(color)
+        textView.contentDescription = null
+        view.scrollTo(0, 0)
     }
 
     fun close() {
@@ -146,5 +159,6 @@ class TranslationStrip(private val activity: Activity, private val source: () ->
 
     private companion object {
         const val AUTO_DELAY_MS = 600L
+        const val MAX_HEIGHT_OF_SCREEN = 0.15f
     }
 }
