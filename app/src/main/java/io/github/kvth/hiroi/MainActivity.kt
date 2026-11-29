@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Intent
@@ -27,7 +29,9 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.Editable
+import android.text.Html
 import android.text.TextWatcher
+import android.text.method.LinkMovementMethod
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -202,6 +206,7 @@ class MainActivity : Activity() {
         SHARING(R.id.page_sharing, R.string.share_title),
         BACKUP(R.id.page_backup, R.string.settings_backup_title),
         USAGE(R.id.page_usage, R.string.page_usage),
+        ABOUT(R.id.page_about, R.string.about_title),
     }
 
     /** The page showing; null while the home screen is */
@@ -224,6 +229,7 @@ class MainActivity : Activity() {
                 if (shown == Page.SETUP) placeSetupSteps(onHome = false)
                 // A database copied there by hand meanwhile
                 if (shown == Page.AUDIO) showLocalAudio()
+                if (shown == Page.ABOUT) showAbout()
                 findViewById<ScrollView>(shown.view).scrollTo(0, 0)
             }
         }
@@ -260,6 +266,31 @@ class MainActivity : Activity() {
         row(Page.SHARING, getString(R.string.page_sharing_summary))
         row(Page.BACKUP, getString(R.string.page_backup_summary))
         if (ready) row(Page.USAGE, getString(R.string.page_usage_summary))
+        row(Page.ABOUT, getString(R.string.page_about_summary, versionName(), BuildConfig.GIT_COMMIT))
+    }
+
+    private fun versionName() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+
+    /**
+     * The About page: the version and the commit the APK was built from (podman-build-apk.sh puts
+     * it in), Yomitan's code and Android's version, to copy into a bug report; and the licenses.
+     */
+    private fun showAbout() {
+        val dirty = BuildConfig.GIT_COMMIT.endsWith("-dirty")
+        val commit = BuildConfig.GIT_COMMIT.removeSuffix("-dirty") + BuildConfig.GIT_DATE.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
+        val version = getString(
+            R.string.about_version, versionName(), commit, if (dirty) getString(R.string.about_dirty) else "",
+            AnkiTemplates.version(this), Build.VERSION.RELEASE,
+        )
+        findViewById<TextView>(R.id.about_version).text = version
+        findViewById<Button>(R.id.about_copy).setOnClickListener {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.about_title), version))
+            Toast.makeText(this, R.string.about_copied, Toast.LENGTH_SHORT).show()
+        }
+        findViewById<TextView>(R.id.about_text).apply {
+            text = Html.fromHtml(getString(R.string.about_text), Html.FROM_HTML_MODE_LEGACY)
+            movementMethod = LinkMovementMethod.getInstance()
+        }
     }
 
     /** The setup steps on the home screen, or on their own page. */

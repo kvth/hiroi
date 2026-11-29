@@ -62,4 +62,5 @@
     <include layout="@layout/settings_sharing" />
     <include layout="@layout/settings_backup" />
     <include layout="@layout/settings_usage" />
+    <include layout="@layout/settings_about" />
 </FrameLayout>

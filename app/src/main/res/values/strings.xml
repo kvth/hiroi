@@ -500,6 +500,17 @@
     <string name="page_marks_summary">Colours for the words you have in Anki</string>
     <string name="page_sharing_summary">Where the panel\'s Share button sends text</string>
     <string name="page_backup_summary">All settings in one file</string>
+    <string name="about_title">About</string>
+    <string name="page_about_summary">Version %1$s · %2$s</string>
+    <string name="about_version">Hiroi 拾い %1$s\nBuilt from commit %2$s%3$s\nYomitan\'s code: %4$s\nAndroid %5$s</string>
+    <string name="about_dirty">, with changes that weren\'t committed</string>
+    <string name="about_copy">Copy</string>
+    <string name="about_copied">Copied</string>
+    <string name="about_text"><![CDATA[Source code: <a href="https://github.com/kvth/hiroi">github.com/kvth/hiroi</a><br><br>
+Copyright © 2026 Kevin Thomas. Hiroi is free software under the GNU General Public License, version 3 or later.<br><br>
+From <a href="https://github.com/yomidevs/yomitan">Yomitan</a> (GPL-3.0-or-later, © 2023–2026 Yomitan Authors, 2020–2022 Yomichan Authors): the deinflection rules and the Anki note building, with <a href="https://github.com/yomidevs/yomitan-handlebars">yomitan-handlebars</a> and <a href="https://handlebarsjs.com">Handlebars</a> (MIT) and <a href="https://github.com/WebReflection/linkedom">linkedom</a> (ISC), and the fallback sounds; the bloop is by <a href="https://pixabay.com/sound-effects/error-8-206492/">UNIVERSFIELD</a> (Pixabay Content License).<br><br>
+The icon is 拾 from <a href="https://github.com/notofonts/noto-cjk">Noto Sans CJK JP</a> (SIL Open Font License). The kanji parts come from <a href="https://github.com/cjkvi/cjkvi-ids">cjkvi-ids</a>, based on the <a href="https://www.chise.org/ids/">CHISE IDS Database</a> (GPL-2.0-or-later). The example dictionary has entries from <a href="https://jitendex.org">Jitendex</a> (CC BY-SA 4.0, by Stephen Kraus, based on JMdict by the Electronic Dictionaries Research Group).<br><br>
+The OCR and the on-device translation are Google\'s ML Kit, which is closed source (Google APIs Terms of Service).]]></string>
     <string name="page_usage">How to use</string>
     <string name="page_usage_summary">Example sentences to try Hiroi on</string>
     <string name="page_try">Try it</string>

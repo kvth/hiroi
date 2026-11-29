@@ -382,6 +382,8 @@ The build runs in podman, so the Android SDK never touches the host (see `Contai
 ./podman-build-apk.sh --install  # also adb install -r (needs adb on the host)
 ```
 
+The APK knows which commit it was built from: *About* at the bottom of the main screen shows it, with its date, the version, Yomitan's code and Android's, and copies that for a bug report. `podman-build-apk.sh` passes it in, since the build container has no `.git`; a build with changes that aren't committed is marked so (`9ebbd92-dirty`).
+
 The code is in two modules:
 - `core`: everything that doesn't need Android, in plain Kotlin on the JVM. That's the dictionaries and lookups, Japanese, the results' HTML, Anki cards and AnkiConnect, and the settings (through `KeyValueStore`). `LookupSession` runs the results panel: lookups, lookups from definitions, Anki and audio. It works through a `LookupHost` (the page, the main thread, texts, sound), and the page's taps reach it as JSON messages.
 - `app`: the Android app on top of it. That's the accessibility service and overlay, OCR, the WebViews (`DictionaryLookup` is the results panel's host), AnkiDroid, the screens, and where settings and files are kept on the phone.

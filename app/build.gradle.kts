@@ -5,9 +5,27 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+/**
+ * The commit the APK is built from and its date, for the About page: from podman-build-apk.sh
+ * (the build container has no .git), else from git itself (a build on the computer).
+ */
+fun git(vararg args: String): String? = runCatching {
+    val process = ProcessBuilder("git", *args).directory(rootDir).redirectErrorStream(true).start()
+    process.inputStream.bufferedReader().readText().trim().takeIf { process.waitFor() == 0 && it.isNotEmpty() }
+}.getOrNull()
+
+val gitCommit = System.getenv("GIT_COMMIT")?.takeIf { it.isNotEmpty() }
+    ?: git("rev-parse", "--short", "HEAD")?.let { if (git("status", "--porcelain") != null) "$it-dirty" else it }
+    ?: "unknown"
+val gitDate = System.getenv("GIT_DATE")?.takeIf { it.isNotEmpty() } ?: git("log", "-1", "--format=%cs").orEmpty()
+
 android {
     namespace = "io.github.kvth.hiroi"
     compileSdk = 35
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     defaultConfig {
         applicationId = "io.github.kvth.hiroi"
@@ -15,6 +33,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+        buildConfigField("String", "GIT_DATE", "\"$gitDate\"")
         // ML Kit's OCR model comes with native code; only phones (arm64) and the emulator (x86_64).
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

@@ -29,13 +29,23 @@ fi
 OUT_DIR="$REPO_ROOT/build/outputs"
 mkdir -p "$OUT_DIR"
 
-echo "==> Building debug APK inside podman (toolchain layers are cached after the first run)"
+# The commit the APK is built from, for the About page: the build context has no .git, so it's
+# worked out here. "-dirty" marks a build with changes that aren't committed.
+GIT_COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+if [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
+  GIT_COMMIT="$GIT_COMMIT-dirty"
+fi
+GIT_DATE="$(git -C "$REPO_ROOT" log -1 --format=%cs 2>/dev/null || true)"
+
+echo "==> Building debug APK inside podman (toolchain layers are cached after the first run), commit $GIT_COMMIT"
 # --ulimit nofile: RUN steps get a low open-files limit by default, which is
 # too little for Gradle ("Too many open files" while configuring the build).
 podman build \
   --ulimit nofile=65536:65536 \
   -f Containerfile.android \
   --target out \
+  --build-arg GIT_COMMIT="$GIT_COMMIT" \
+  --build-arg GIT_DATE="$GIT_DATE" \
   -o type=local,dest="$OUT_DIR" \
   .
 

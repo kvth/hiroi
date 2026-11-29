@@ -45,6 +45,10 @@ FROM toolchain AS build
 
 COPY . /app
 
+# The commit it's built from, and its date (podman-build-apk.sh), for the About page
+ARG GIT_COMMIT=unknown
+ARG GIT_DATE=
+
 # Cache mounts survive across builds but aren't part of any layer:
 #   /root/.gradle   Gradle distribution + dependency downloads
 #   /root/.android  debug.keystore, so every build is signed with the same
