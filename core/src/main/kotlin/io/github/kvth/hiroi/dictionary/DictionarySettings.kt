@@ -28,6 +28,11 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         get() = prefs.getBoolean("average_frequencies", false)
         set(value) = prefs.edit().putBoolean("average_frequencies", value).apply()
 
+    /** Check the dictionaries for updates once a week, when the dictionaries page opens (on by default) */
+    var weeklyUpdateCheck: Boolean
+        get() = prefs.getBoolean("weekly_update_check", true)
+        set(value) = prefs.edit().putBoolean("weekly_update_check", value).apply()
+
     /** Pitch accents as the reading with a line over its high part, as Yomitan's "Show downstep notation" (on by default). */
     var pitchAccentText: Boolean
         get() = prefs.getBoolean("pitch_accent_text", true)

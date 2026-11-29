@@ -41,6 +41,24 @@ object DictionaryUpdates {
         return Update(latest, index.optString("downloadUrl").takeIf { it.startsWith("http") } ?: source.downloadUrl)
     }
 
+    /** What a check of several dictionaries found: the newer revisions, the ones up to date, and the ones it couldn't check */
+    data class Checked<T>(val found: Map<T, Update>, val current: List<T>, val failed: Map<T, Exception>)
+
+    /** Checks each of [sources] ([check]), one after the other; one failing doesn't stop the rest. */
+    fun <T> checkAll(sources: List<Pair<T, Source>>, fetch: (String) -> String = ::httpGet): Checked<T> {
+        val found = LinkedHashMap<T, Update>()
+        val current = ArrayList<T>()
+        val failed = LinkedHashMap<T, Exception>()
+        for ((dictionary, source) in sources) {
+            try {
+                check(source, fetch)?.let { found[dictionary] = it } ?: current.add(dictionary)
+            } catch (e: Exception) {
+                failed[dictionary] = e
+            }
+        }
+        return Checked(found, current, failed)
+    }
+
     /**
      * Whether [latest] is a newer revision than [current], as Yomitan compares them
      * (compareRevisions): dot-separated numbers part by part, anything else as text.

@@ -193,13 +193,18 @@
     <string name="updates_available">Updates: %1$s</string>
     <string name="updates_failed">Couldn\'t check %1$s</string>
     <string name="updates_confirm_title">Update dictionaries</string>
-    <string name="updates_confirm">Download and import the new versions? %1$s\n\nEach one replaces the old one once it\'s imported, keeping its place, its switch and the settings that name it. Big dictionaries take a few minutes.</string>
+    <string name="updates_confirm">Download and import the new versions of the ones ticked? Each one replaces the old one once it\'s imported, keeping its place, its switch and the settings that name it. Big dictionaries take a few minutes.</string>
+    <string name="updates_confirm_line">%1$s\n%2$s → %3$s</string>
     <string name="updates_metered">You\'re on mobile data: Jitendex and JMdict are big downloads.</string>
     <string name="updates_update">Update</string>
     <string name="updates_later">Later</string>
     <string name="updates_downloading">Downloading %1$s: %2$s</string>
     <string name="updates_downloading_of">Downloading %1$s: %2$s of %3$s</string>
     <string name="updates_done">Updated: %1$s</string>
+    <string name="updates_banner">Updates available: %1$s</string>
+    <string name="updates_choose">Update…</string>
+    <string name="updates_weekly">Check for updates once a week</string>
+    <string name="updates_weekly_hint">When this page opens, a week after the last check. It only asks each dictionary\'s update link for its latest revision (a small file); new versions are only downloaded when you choose them.</string>
     <string name="update_available_line">↑ Update available: %1$s (tap for details)</string>
     <string name="dictionary_settings_updates">Updates from %1$s</string>
     <string name="dictionary_settings_no_updates">No updates: its index.json has no update links.</string>
@@ -490,6 +495,7 @@
         <item quantity="one">%d dictionary</item>
         <item quantity="other">%d dictionaries</item>
     </plurals>
+    <string name="page_dictionaries_updates">%1$s · %2$d with updates</string>
     <string name="page_collections">Collections</string>
     <string name="page_results">Results</string>
     <string name="page_results_summary">Sorting and grouping, as in Yomitan</string>

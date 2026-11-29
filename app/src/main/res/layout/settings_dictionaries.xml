@@ -16,6 +16,31 @@
             android:layout_height="wrap_content"
             android:text="@string/step_dictionaries_hint" />
 
+        <!-- The updates found, with a button to choose which to install -->
+        <LinearLayout
+            android:id="@+id/update_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="#22888888"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/update_banner_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+
+            <Button
+                android:id="@+id/update_banner_button"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/updates_choose" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/dictionary_list"
             android:layout_width="match_parent"
@@ -34,6 +59,17 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/updates_check" />
+
+        <CheckBox
+            android:id="@+id/weekly_update_check"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/updates_weekly" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/updates_weekly_hint" />
 
 
         <TextView

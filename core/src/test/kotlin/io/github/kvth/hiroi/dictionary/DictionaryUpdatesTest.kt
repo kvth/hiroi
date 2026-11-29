@@ -45,4 +45,20 @@ class DictionaryUpdatesTest {
         assertNull(DictionaryUpdates.check(source) { """{"title":"J","revision":"2026.10.03.0"}""" })
         assertThrows(IOException::class.java) { DictionaryUpdates.check(source) { "<html>Not found</html>" } }
     }
+
+    @Test
+    fun checksEachDictionaryEvenWhenOneFails() {
+        val source = DictionaryUpdates.source(jitendex)!!
+        val sources = listOf("Jitendex" to source, "JMdict" to source.copy(indexUrl = "https://example.com/jmdict.json"), "Gone" to source.copy(indexUrl = "https://example.com/gone.json"))
+        val checked = DictionaryUpdates.checkAll(sources) { url ->
+            when (url) {
+                source.indexUrl -> """{"title":"J","revision":"2026.11.05.0"}"""
+                "https://example.com/jmdict.json" -> """{"title":"JMdict","revision":"2026.10.03.0"}"""
+                else -> throw IOException("HTTP 404: $url")
+            }
+        }
+        assertEquals(mapOf("Jitendex" to DictionaryUpdates.Update("2026.11.05.0", source.downloadUrl)), checked.found)
+        assertEquals(listOf("JMdict"), checked.current)
+        assertEquals(listOf("Gone"), checked.failed.keys.toList())
+    }
 }

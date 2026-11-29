@@ -75,6 +75,7 @@ import io.github.kvth.hiroi.dictionary.DictionaryInfo
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.ResultTabs
 import io.github.kvth.hiroi.dictionary.DictionaryUpdates
+import io.github.kvth.hiroi.dictionary.FoundUpdates
 import io.github.kvth.hiroi.dictionary.Grouping
 import io.github.kvth.hiroi.dictionary.HiroiCollection
 import io.github.kvth.hiroi.dictionary.get
@@ -152,6 +153,11 @@ class MainActivity : Activity() {
             }
         }
         findViewById<Button>(R.id.check_updates).setOnClickListener { checkForUpdates() }
+        findViewById<Button>(R.id.update_banner_button).setOnClickListener { confirmUpdate(dictionaries.dictionaries()) }
+        findViewById<CheckBox>(R.id.weekly_update_check).apply {
+            isChecked = DictionarySettings(this@MainActivity).weeklyUpdateCheck
+            setOnCheckedChangeListener { _, checked -> DictionarySettings(this@MainActivity).weeklyUpdateCheck = checked }
+        }
         findViewById<Button>(R.id.export_collection).setOnClickListener {
             val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/zip")
@@ -232,6 +238,7 @@ class MainActivity : Activity() {
                 // A database copied there by hand meanwhile
                 if (shown == Page.AUDIO) showLocalAudio()
                 if (shown == Page.ABOUT) showAbout()
+                if (shown == Page.DICTIONARIES) checkForUpdatesWeekly()
                 findViewById<ScrollView>(shown.view).scrollTo(0, 0)
             }
         }
@@ -248,9 +255,13 @@ class MainActivity : Activity() {
         val list = findViewById<LinearLayout>(R.id.home_pages)
         list.removeAllViews()
         fun row(page: Page, summary: String, title: String = getString(page.title)) = list.addView(pageRow(title, summary) { showPage(page) })
-        val installed = dictionaries.dictionaries().size
+        val all = dictionaries.dictionaries()
+        val installed = all.size
+        val updateCount = foundUpdates.pending(all).size
         val dictionariesSummary = if (installed == 0) getString(R.string.page_dictionaries_none)
-        else resources.getQuantityString(R.plurals.page_dictionaries_summary, installed, installed)
+        else resources.getQuantityString(R.plurals.page_dictionaries_summary, installed, installed).let { count ->
+            if (updateCount == 0) count else getString(R.string.page_dictionaries_updates, count, updateCount)
+        }
         if (ready) {
             val assistant = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)
             row(Page.SETUP, getString(R.string.page_setup_summary, getString(R.string.status_on), getString(if (assistant) R.string.status_on else R.string.status_off)))
@@ -1113,7 +1124,7 @@ class MainActivity : Activity() {
 
     /** Runs [work] in the background with its progress in the import status line and bar, keeping the screen on. */
     private fun dictionaryWork(start: Int, work: ((DictionaryDb.Progress) -> Unit) -> String) {
-        val buttons = listOf(R.id.import_dictionary, R.id.check_updates, R.id.export_collection, R.id.import_collection).map { findViewById<Button>(it) }
+        val buttons = listOf(R.id.import_dictionary, R.id.check_updates, R.id.update_banner_button, R.id.export_collection, R.id.import_collection).map { findViewById<Button>(it) }
         buttons.forEach { it.isEnabled = false }
         val progress = startProgress(start)
         background.execute {
@@ -1283,6 +1294,8 @@ class MainActivity : Activity() {
         }
         showSorting()
         showGrouping()
+        val pending = foundUpdates.pending(installed)
+        showUpdateBanner(installed.filter { it.id in pending })
         for (info in installed) {
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             // On or off, as Yomitan's switch per dictionary
@@ -1293,7 +1306,7 @@ class MainActivity : Activity() {
             })
             row.addView(
                 TextView(this).apply {
-                    text = describe(info) + (updates[info.id]?.let { "\n" + getString(R.string.update_available_line, it.revision) } ?: "")
+                    text = describe(info) + (pending[info.id]?.let { "\n" + getString(R.string.update_available_line, it.revision) } ?: "")
                     alpha = if (info.enabled) 1f else 0.5f
                     // Its details and settings, as Yomitan's per dictionary
                     setOnClickListener { showDictionaryDetails(info) }
@@ -1820,58 +1833,113 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Updates found by the last check, by dictionary */
-    private val updates = java.util.concurrent.ConcurrentHashMap<Long, DictionaryUpdates.Update>()
+    /** Updates found by the checks, kept until they're installed */
+    private val foundUpdates by lazy { FoundUpdates(this) }
 
-    /** Asks each dictionary's update link for its latest revision, then offers the newer ones. */
-    private fun checkForUpdates(only: DictionaryInfo? = null) {
+    /** The dictionaries with updates at the top of the dictionaries page, with a button to choose which to install */
+    private fun showUpdateBanner(withUpdates: List<DictionaryInfo>) {
+        findViewById<View>(R.id.update_banner).visibility = if (withUpdates.isEmpty()) View.GONE else View.VISIBLE
+        val settings = DictionarySettings(this)
+        findViewById<TextView>(R.id.update_banner_text).text = getString(R.string.updates_banner, withUpdates.joinToString(", ") { settings.name(it.title) })
+    }
+
+    /**
+     * The weekly check, when the dictionaries page opens, if it's on and a week has passed since the
+     * last one. It shows nothing unless it finds updates, and then only on the page.
+     */
+    private fun checkForUpdatesWeekly() {
+        if (!DictionarySettings(this).weeklyUpdateCheck || !foundUpdates.due(System.currentTimeMillis())) return
+        checkForUpdates(quiet = true)
+    }
+
+    /**
+     * Asks each dictionary's update link for its latest revision, then offers the newer ones;
+     * [quiet] (the weekly check) shows only what it found, in the list, the page's banner and the
+     * home screen.
+     */
+    private fun checkForUpdates(only: DictionaryInfo? = null, quiet: Boolean = false) {
         val status = findViewById<TextView>(R.id.import_status)
         val button = findViewById<Button>(R.id.check_updates)
-        status.visibility = View.VISIBLE
-        status.setText(R.string.updates_checking)
-        button.isEnabled = false
-        background.execute {
+        if (!quiet) {
+            status.visibility = View.VISIBLE
+            status.setText(R.string.updates_checking)
+            button.isEnabled = false
+        }
+        updateChecks.execute {
+            // One queued behind another (the page opened again meanwhile) finds it done
+            if (quiet && !foundUpdates.due(System.currentTimeMillis())) return@execute
             val installed = (only?.let(::listOf) ?: dictionaries.dictionaries())
             val sources = installed.mapNotNull { info -> DictionaryUpdates.source(dictionaries.summary(info.id))?.let { info to it } }
-            val found = LinkedHashMap<DictionaryInfo, DictionaryUpdates.Update>()
-            val current = mutableListOf<String>()
-            val failed = mutableListOf<String>()
-            for ((info, source) in sources) {
-                runCatching { DictionaryUpdates.check(source) }.fold(
-                    { update -> if (update != null) found[info] = update else current += info.title },
-                    { error ->
-                        Log.w(TAG, "Update check of ${info.title} failed", error)
-                        failed += "${info.title} (${error.message ?: error.javaClass.simpleName})"
-                    },
-                )
-            }
+            val checked = DictionaryUpdates.checkAll(sources)
+            for ((info, error) in checked.failed) Log.w(TAG, "Update check of ${info.title} failed", error)
+            // The weekly check tries again the next time the page opens if none was reached (most likely no
+            // connection), or there were none to check yet (no dictionary has update links till Jitendex is imported)
+            val reached = checked.failed.size < sources.size
+            foundUpdates.record(checked.found.keys + checked.current, checked.found, all = only == null && reached, now = System.currentTimeMillis())
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                button.isEnabled = true
-                for (info in installed) updates.remove(info.id)
-                for ((info, update) in found) updates[info.id] = update
-                status.text = when {
-                    sources.isEmpty() -> getString(R.string.updates_none_updatable)
-                    else -> listOfNotNull(
-                        found.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_available, it.entries.joinToString(", ") { (i, u) -> "${i.title} → ${u.revision}" }) },
-                        current.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_up_to_date, it.joinToString(", ")) },
-                        failed.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_failed, it.joinToString(", ")) },
-                    ).joinToString("\n")
+                if (!quiet) {
+                    // Unless dictionary work started meanwhile (it turns the buttons back on when done)
+                    button.isEnabled = findViewById<Button>(R.id.import_dictionary).isEnabled
+                    status.text = when {
+                        sources.isEmpty() -> getString(R.string.updates_none_updatable)
+                        else -> listOfNotNull(
+                            checked.found.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_available, it.entries.joinToString(", ") { (i, u) -> "${i.title} → ${u.revision}" }) },
+                            checked.current.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_up_to_date, it.joinToString(", ") { i -> i.title }) },
+                            checked.failed.takeIf { it.isNotEmpty() }?.let {
+                                getString(R.string.updates_failed, it.entries.joinToString(", ") { (i, e) -> "${i.title} (${e.message ?: e.javaClass.simpleName})" })
+                            },
+                        ).joinToString("\n")
+                    }
                 }
                 showDictionaries()
-                if (found.isNotEmpty()) confirmUpdate(found.keys.toList())
+                if (page == null) showHome()
+                if (!quiet && checked.found.isNotEmpty()) confirmUpdate(checked.found.keys.toList())
             }
         }
     }
 
-    /** Asks before downloading (saying so on mobile data), then updates [list]. */
+    /**
+     * Asks which of [list]'s updates to install, all ticked to start (and says so on mobile data),
+     * then updates the ones ticked.
+     */
     private fun confirmUpdate(list: List<DictionaryInfo>) {
-        val names = list.joinToString(", ") { info -> "${info.title} → ${updates[info.id]?.revision}" }
+        val pending = foundUpdates.pending(list)
+        val offered = list.filter { it.id in pending }
+        if (offered.isEmpty()) return
+        val settings = DictionarySettings(this)
         val metered = getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
-        AlertDialog.Builder(this)
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val ticked = LinkedHashSet(offered)
+        var dialog: AlertDialog? = null
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(TextView(this@MainActivity).apply {
+                setText(R.string.updates_confirm)
+                setPadding(0, 0, 0, pad / 2)
+            })
+            for (info in offered) {
+                addView(CheckBox(this@MainActivity).apply {
+                    text = getString(R.string.updates_confirm_line, settings.name(info.title), info.revision, pending.getValue(info.id).revision)
+                    isChecked = true
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) ticked += info else ticked -= info
+                        dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = ticked.isNotEmpty()
+                    }
+                })
+            }
+            if (metered) {
+                addView(TextView(this@MainActivity).apply {
+                    setText(R.string.updates_metered)
+                    setPadding(0, pad / 2, 0, 0)
+                })
+            }
+        }
+        dialog = AlertDialog.Builder(this)
             .setTitle(R.string.updates_confirm_title)
-            .setMessage(getString(R.string.updates_confirm, names) + if (metered) "\n\n" + getString(R.string.updates_metered) else "")
-            .setPositiveButton(R.string.updates_update) { _, _ -> updateDictionaries(list) }
+            .setView(ScrollView(this).apply { addView(form) })
+            .setPositiveButton(R.string.updates_update) { _, _ -> updateDictionaries(offered.filter { it in ticked }) }
             .setNegativeButton(R.string.updates_later, null)
             .show()
     }
@@ -1883,8 +1951,9 @@ class MainActivity : Activity() {
      */
     private fun updateDictionaries(list: List<DictionaryInfo>) = dictionaryWork(R.string.updates_updating) { progress ->
         val done = mutableListOf<String>()
+        val pending = foundUpdates.pending(list)
         for (old in list) {
-            val update = updates[old.id] ?: continue
+            val update = pending[old.id] ?: continue
             val zip = File(cacheDir, "update.zip")
             try {
                 DictionaryUpdates.download(update.downloadUrl, zip) { bytes, total ->
@@ -1895,7 +1964,7 @@ class MainActivity : Activity() {
                 }
                 val info = dictionaries.replace(old.id, zip, progress)
                 renameDictionary(old.title, info.title)
-                updates.remove(old.id)
+                foundUpdates.remove(old.id)
                 done += info.title
             } finally {
                 zip.delete()
@@ -1975,7 +2044,7 @@ class MainActivity : Activity() {
                 text = dictionaryDetails(info, facts, index).joinToString("\n") { (label, value) -> getString(R.string.dictionary_detail, getString(label), value) }
             })
         }
-        val update = updates[info.id]
+        val update = foundUpdates.pending(listOf(info))[info.id]
         AlertDialog.Builder(this)
             .setTitle(listOf(settings.name(info.title), info.revision).filter { it.isNotEmpty() }.joinToString(" "))
             .setView(ScrollView(this).apply { addView(form) })
@@ -2058,6 +2127,9 @@ class MainActivity : Activity() {
 
         /** Imports and deletes run one at a time, and outlive the activity if the user leaves. */
         val background = Executors.newSingleThreadExecutor()
+
+        /** Update checks, apart from [background], so waiting on the network doesn't hold up the rest */
+        val updateChecks = Executors.newSingleThreadExecutor()
 
         /** For ML Kit's translation models, apart from imports (which can take minutes) */
         private val translationWorker = Executors.newSingleThreadExecutor()
