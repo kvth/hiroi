@@ -3,8 +3,36 @@ package io.github.kvth.hiroi.settings
 import android.content.Context
 import android.content.SharedPreferences
 
-/** The settings group [name], kept in the SharedPreferences file of that name */
-fun Context.preferences(name: String): KeyValueStore = PreferencesStore(getSharedPreferences(name, Context.MODE_PRIVATE))
+/** The settings group [name] of [profile] (the one in use by default), kept in its SharedPreferences file ([Profiles.file]) */
+fun Context.preferences(name: String, profile: Int = activeProfile()): KeyValueStore = PreferencesStore(profilePreferences(name, profile))
+
+/**
+ * Settings file [name] of [profile] (the one in use by default). Files that aren't a profile's
+ * ([SettingsBackup.FILES] has those that are), such as the updates found for the dictionaries,
+ * which all profiles share, are kept once.
+ */
+fun Context.profilePreferences(name: String, profile: Int = activeProfile()): SharedPreferences =
+    getSharedPreferences(if (name in SettingsBackup.FILES) Profiles.file(name, profile) else name, Context.MODE_PRIVATE)
+
+/** The settings profiles, kept in a settings file of their own */
+fun Profiles(context: Context) = Profiles(PreferencesStore(context.getSharedPreferences(Profiles.PREFS, Context.MODE_PRIVATE)))
+
+/** The profile settings are read for now: the overlay's, the settings pages', else the default one ([ActiveProfile]) */
+fun Context.activeProfile(): Int = ActiveProfile.current { Profiles(this).default }
+
+/** Puts [values] (as SharedPreferences' all gives them) in this editor */
+fun SharedPreferences.Editor.putAll(values: Map<String, Any?>): SharedPreferences.Editor = apply {
+    for ((key, value) in values) {
+        when (value) {
+            is String -> putString(key, value)
+            is Boolean -> putBoolean(key, value)
+            is Int -> putInt(key, value)
+            is Long -> putLong(key, value)
+            is Float -> putFloat(key, value)
+            is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+        }
+    }
+}
 
 private class PreferencesStore(private val prefs: SharedPreferences) : KeyValueStore {
     override fun getString(key: String, default: String?): String? = prefs.getString(key, default)

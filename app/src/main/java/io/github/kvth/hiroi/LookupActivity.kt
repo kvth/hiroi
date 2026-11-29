@@ -47,6 +47,9 @@ import io.github.kvth.hiroi.marks.MarksActivity
 import io.github.kvth.hiroi.ocr.ScreenOcr
 import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.Snapshot
+import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.Profiles
+import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.share.ShareMenu
 import io.github.kvth.hiroi.translation.TranslationStrip
 import java.util.IdentityHashMap
@@ -99,8 +102,12 @@ class LookupActivity : Activity() {
     private var marksAvailable = false // synced at least once, so the Marks button has something to switch
     private val onKnownWordsChanged: () -> Unit = { refreshMarks() }
 
+    /** The settings profile for the app the screen is from, while the overlay is open */
+    private lateinit var profile: ActiveProfile.Use
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        profile = ActiveProfile.use(Profiles(this).forApp(CaptureStore.sourcePackage))
         // Edge-to-edge is the default from Android 15 on, but still has to be requested on 14.
         @Suppress("DEPRECATION")
         window.setDecorFitsSystemWindows(false)
@@ -127,6 +134,8 @@ class LookupActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // A screen from an app with another profile: its settings, from the start
+        if (Profiles(this).forApp(CaptureStore.sourcePackage) != profile.profile) return recreate()
         overlay.blocks = CaptureStore.blocks
         overlay.frozen = frozenScreen()
         startScan()
@@ -140,7 +149,13 @@ class LookupActivity : Activity() {
         showing = true
     }
 
+    override fun onResume() {
+        super.onResume()
+        profile.resume()
+    }
+
     override fun onStop() {
+        profile.release()
         showing = false
         // The keyboard Hiroi hid for the capture may show again, for the app it belongs to.
         HiroiAccessibilityService.instance?.restoreKeyboard()
@@ -160,6 +175,7 @@ class LookupActivity : Activity() {
         saver.shutdown() // a save under way finishes
         marker.shutdownNow()
         KnownWords.listeners -= onKnownWordsChanged
+        profile.release()
         if (isFinishing) {
             CaptureStore.onClosed?.invoke()
             CaptureStore.onClosed = null
@@ -630,7 +646,7 @@ class LookupActivity : Activity() {
                 refreshMarks()
             }
             .setNeutralButton(R.string.marks_sync) { _, _ -> syncMarks() }
-            .setNegativeButton(R.string.marks_settings) { _, _ -> startActivity(Intent(this, MarksActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .setNegativeButton(R.string.marks_settings) { _, _ -> startActivity(Intent(this, MarksActivity::class.java).putExtra(MarksActivity.EXTRA_PROFILE, profile.profile).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .setPositiveButton(R.string.done, null)
             .show()
     }
@@ -774,7 +790,7 @@ class LookupActivity : Activity() {
      */
     private fun frozenScreen(): Bitmap? {
         // A saved screen is always shown: the app it's from isn't there
-        if (CaptureStore.replay == null && !getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_FREEZE, true)) return null
+        if (CaptureStore.replay == null && !profilePreferences(PREFS).getBoolean(KEY_FREEZE, true)) return null
         val picture = CaptureStore.screenshot ?: return null
         val screen = windowManager.currentWindowMetrics.bounds
         if (picture.width != screen.width() || picture.height != screen.height()) return null
@@ -961,7 +977,7 @@ class LookupActivity : Activity() {
             .setType("text/plain")
             .putExtra(Intent.EXTRA_PROCESS_TEXT, text)
             .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val prefs = profilePreferences(PREFS)
 
         val saved = prefs.getString(KEY_DICTIONARY, null)?.let(ComponentName::unflattenFromString)
         if (!choose && saved != null) {
@@ -1025,7 +1041,7 @@ class LookupActivity : Activity() {
 
         /** Whether the overlay is open showing the screen frozen as it was, which a new trigger keeps. */
         fun keepsFrozen(context: Context) = showing && CaptureStore.screenshot != null &&
-            (CaptureStore.replay != null || context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FREEZE, true))
+            (CaptureStore.replay != null || context.profilePreferences(PREFS).getBoolean(KEY_FREEZE, true))
 
         /** True while the overlay is on screen; captures then skip Hiroi's own windows. */
         @Volatile

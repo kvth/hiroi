@@ -28,10 +28,15 @@ import java.util.zip.ZipOutputStream
  * switches. The list is kept in memory, so a lookup only opens the files of the dictionaries it
  * needs; each change writes the file anew. [rasterSize] tells a PNG's, JPEG's… width and height
  * (null if it can't), for the images some dictionaries come with.
+ *
+ * Each settings profile ([io.github.kvth.hiroi.settings.Profiles]) has its own order and
+ * switches, as in Yomitan: [profileInUse] is the one in use. Profile 0's are the list's own; the
+ * others' are kept beside it, by the dictionaries' ids ([Layout]).
  */
 class DictionaryDb(
     private val folder: File,
     private val list: File,
+    private val profileInUse: () -> Int = { 0 },
     private val rasterSize: (ByteArray) -> Pair<Int, Int>?,
 ) : DictionaryStore {
 
@@ -41,21 +46,47 @@ class DictionaryDb(
      * A dictionary in the list; [file] is its file's name in [folder], [position] its place (1
      * the first). [styles] is its styles.css, [summary] its index.json (with its update links).
      */
-    private class Entry(val info: DictionaryInfo, val position: Int, val file: String, val styles: String?, val summary: String?)
+    private class Entry(val info: DictionaryInfo, val position: Int, val file: String, val styles: String?, val summary: String?) {
+        fun with(info: DictionaryInfo = this.info, position: Int = this.position) = Entry(info, position, file, styles, summary)
+    }
+
+    /** A profile's order of the dictionaries (their ids; those it leaves out go after them, in the list's order) and those it has off */
+    private class Layout(val order: List<Long>, val off: Set<Long>)
+
+    /** The list as stored: the dictionaries in profile 0's order with its switches, and the other profiles' [Layout]s by id */
+    private class Stored(val entries: List<Entry>, val layouts: Map<Int, Layout>)
 
     @Volatile
-    private var cached: List<Entry>? = null
+    private var cached: Stored? = null
 
-    /** The dictionaries in their order */
-    private fun entries(): List<Entry> = cached ?: synchronized(this) {
+    private fun stored(): Stored = cached ?: synchronized(this) {
         cached ?: load().also { cached = it }
+    }
+
+    /** [entries] and what they're of: the list and the profile */
+    @Volatile
+    private var arranged: Triple<Stored, Int, List<Entry>>? = null
+
+    /** The dictionaries in the order of profile [id] (the one in use), with its switches */
+    private fun entries(id: Int = profileInUse()): List<Entry> {
+        val stored = stored()
+        val layout = stored.layouts[id] ?: return stored.entries
+        arranged?.let { (of, profile, entries) -> if (of === stored && profile == id) return entries }
+        return arrange(stored.entries, layout).also { arranged = Triple(stored, id, it) }
+    }
+
+    private fun arrange(entries: List<Entry>, layout: Layout): List<Entry> {
+        val place = layout.order.withIndex().associate { (i, id) -> id to i }
+        return entries.sortedBy { place[it.info.id] ?: (layout.order.size + it.position) }
+            .mapIndexed { i, e -> e.with(e.info.copy(enabled = e.info.id !in layout.off), i + 1) }
     }
 
     /** Whether files no dictionary has (left by an import that didn't finish) were deleted, as they are on first use */
     private var tidied = false
 
-    private fun load(): List<Entry> {
-        val entries = if (list.isFile) parseList(list.readText()) else emptyList()
+    private fun load(): Stored {
+        val stored = if (list.isFile) parseList(list.readText()) else Stored(emptyList(), emptyMap())
+        val entries = stored.entries
         if (!tidied) {
             tidied = true
             // A dictionary's file and its suffix search keys ("x.hd.rev"); not what imports leave
@@ -63,16 +94,49 @@ class DictionaryDb(
             val known = entries.flatMapTo(HashSet()) { listOf(it.file, it.file + ".rev") }
             folder.listFiles()?.filter { it.name !in known }?.forEach { it.delete() }
         }
-        return entries
+        return stored
     }
 
-    /** Changes the list with [change], which gets the dictionaries in their order to put them as they're to be, and writes it ([save]). */
-    private fun update(change: (MutableList<Entry>) -> Unit) = synchronized(this) {
-        val entries = entries().toMutableList().also(change)
-            .mapIndexed { i, e -> if (e.position == i + 1) e else Entry(e.info, i + 1, e.file, e.styles, e.summary) }
-        save(list, entries)
-        cached = entries
+    /**
+     * Changes the list with [change], which gets the dictionaries in profile 0's order to put
+     * them as they're to be, and the other profiles' layouts; then writes it ([save]).
+     */
+    private fun update(layouts: (MutableMap<Int, Layout>) -> Unit = {}, change: (MutableList<Entry>) -> Unit = {}) = synchronized(this) {
+        val stored = stored()
+        val entries = stored.entries.toMutableList().also(change)
+            .mapIndexed { i, e -> if (e.position == i + 1) e else e.with(position = i + 1) }
+        val ids = entries.mapTo(HashSet()) { it.info.id }
+        // Those of dictionaries that are gone are left out, as ids are used again.
+        val changed = stored.layouts.toMutableMap().also(layouts)
+            .mapValues { (_, l) -> Layout(l.order.filter { it in ids }, l.off.filterTo(HashSet()) { it in ids }) }
+        val next = Stored(entries, changed)
+        save(list, next)
+        cached = next
     }
+
+    /**
+     * Changes the order and switches of the profile in use with [change], which gets the
+     * dictionaries in its order with its switches to put them as they're to be.
+     */
+    private fun rearrange(id: Int = profileInUse(), change: (MutableList<Entry>) -> Unit) = synchronized(this) {
+        // Profile 0's order and switches are the list's own.
+        if (id == 0) return@synchronized update(change = change)
+        val entries = entries(id).toMutableList().also(change)
+        update(layouts = { it[id] = layout(entries) })
+    }
+
+    private fun layout(entries: List<Entry>) = Layout(entries.map { it.info.id }, entries.filter { !it.info.enabled }.mapTo(HashSet()) { it.info.id })
+
+    /** Gives profile [to] the order and switches of profile [from] (a new profile copied from it). */
+    fun copyProfile(from: Int, to: Int) = synchronized(this) {
+        if (to == 0) return@synchronized
+        val stored = stored()
+        val source = stored.layouts[from]?.let { arrange(stored.entries, it) } ?: stored.entries
+        update(layouts = { it[to] = layout(source) })
+    }
+
+    /** Forgets profile [id]'s order and switches (it was removed). Profile 0's are the list's own and stay. */
+    fun removeProfile(id: Int) = update(layouts = { it.remove(id) })
 
     /** [change]d entry [id], if it's there */
     private fun updateEntry(id: Long, change: (Entry) -> Entry) = update { entries ->
@@ -80,7 +144,8 @@ class DictionaryDb(
         if (i >= 0) entries[i] = change(entries[i])
     }
 
-    fun dictionaries(): List<DictionaryInfo> = entries().map { it.info }
+    /** The dictionaries in the order of [profile] (the one in use), with its switches */
+    fun dictionaries(profile: Int = profileInUse()): List<DictionaryInfo> = entries(profile).map { it.info }
 
     fun hasDictionaries(): Boolean = entries().isNotEmpty()
 
@@ -118,7 +183,10 @@ class DictionaryDb(
      * Turns dictionary [id] on or off, as Yomitan's switch per dictionary: one that's off stays
      * installed but is left out of lookups, frequency sorting and Anki's per-dictionary markers.
      */
-    fun setEnabled(id: Long, enabled: Boolean) = updateEntry(id) { e -> Entry(e.info.copy(enabled = enabled), e.position, e.file, e.styles, e.summary) }
+    fun setEnabled(id: Long, enabled: Boolean) = rearrange { entries ->
+        val i = entries.indexOfFirst { it.info.id == id }
+        if (i >= 0) entries[i] = entries[i].with(entries[i].info.copy(enabled = enabled))
+    }
 
     /**
      * Moves dictionary [id] up ([by] < 0) or down in the order, which is their priority as in
@@ -141,37 +209,43 @@ class DictionaryDb(
     }
 
     /** Puts the dictionaries in [order] (their ids); any it leaves out go after them. */
-    private fun setOrder(order: List<Long>) = update { entries ->
+    private fun setOrder(order: List<Long>) = rearrange { entries ->
         entries.sortBy { e -> order.indexOf(e.info.id).let { if (it < 0) order.size else it } }
     }
 
     /**
      * Puts the dictionaries [states] names first, in its order and switched on or off as it
-     * says; the others keep their order after them. Returns the titles that aren't installed.
+     * says; the others keep their order after them, in [profile]'s order (the one in use).
+     * Returns the titles that aren't installed.
      */
-    fun applyOrder(states: List<SettingsBackup.DictionaryState>): List<String> {
-        val installed = dictionaries()
+    fun applyOrder(states: List<SettingsBackup.DictionaryState>, profile: Int = profileInUse()): List<String> {
+        val installed = dictionaries(profile)
         val byTitle = installed.associateBy { it.title }
         val listed = states.mapNotNull { state -> byTitle[state.title]?.let { it to state.enabled } }
         val order = listed.map { it.first.id }.distinct() + installed.map { it.id }.filter { id -> listed.none { it.first.id == id } }
         val switches = listed.associate { (info, enabled) -> info.id to enabled }
-        update { entries ->
+        rearrange(profile) { entries ->
             entries.sortBy { order.indexOf(it.info.id) }
-            entries.replaceAll { e -> switches[e.info.id]?.let { Entry(e.info.copy(enabled = it), e.position, e.file, e.styles, e.summary) } ?: e }
+            entries.replaceAll { e -> switches[e.info.id]?.let { e.with(e.info.copy(enabled = it)) } ?: e }
         }
         return states.map { it.title }.filter { it !in byTitle }
     }
 
-    /** Adds the dictionary in file [name] (in [folder]) to the end of the list, with what the file says about it. */
+    /**
+     * Adds the dictionary in file [name] (in [folder]) to the end of the list, with what the file
+     * says about it: last in every profile's order, and on or off in all of them.
+     */
     private fun register(facts: DictionaryFacts, name: String, enabled: Boolean = true): DictionaryInfo {
         lateinit var info: DictionaryInfo
-        update { entries ->
+        val id = (stored().entries.maxOfOrNull { it.info.id } ?: 0) + 1
+        update(
+            layouts = { layouts -> if (!enabled) layouts.replaceAll { _, l -> Layout(l.order, l.off + id) } },
+        ) { entries ->
             require(entries.none { it.info.title == facts.title }) { "\"${facts.title}\" is already imported" }
-            val id = (entries.maxOfOrNull { it.info.id } ?: 0) + 1
             info = DictionaryInfo(id, facts.title, facts.revision, facts.terms, facts.meta, facts.kanji, facts.frequencies, facts.frequencyMode, enabled, facts.images, facts.forms)
             entries += Entry(info, entries.size + 1, name, facts.styles, facts.index)
         }
-        return info
+        return dictionaries().first { it.id == id }
     }
 
     /** A name for a new dictionary file; while it's written, it has ".importing" after it. */
@@ -382,9 +456,9 @@ class DictionaryDb(
      * same: the old one is renamed meanwhile, and gets its title back if the import fails.
      */
     fun replace(oldId: Long, zip: File, onProgress: (Progress) -> Unit): DictionaryInfo {
-        val old = entries().firstOrNull { it.info.id == oldId } ?: throw IllegalArgumentException("The dictionary to update is gone")
+        val old = stored().entries.firstOrNull { it.info.id == oldId } ?: throw IllegalArgumentException("The dictionary to update is gone")
         val title = old.info.title
-        fun rename(to: String) = updateEntry(oldId) { e -> Entry(e.info.copy(title = to), e.position, e.file, e.styles, e.summary) }
+        fun rename(to: String) = updateEntry(oldId) { e -> e.with(e.info.copy(title = to)) }
         rename("$title (updating)")
         val info = try {
             import(zip, onProgress)
@@ -392,17 +466,25 @@ class DictionaryDb(
             rename(title)
             throw e
         }
-        update { entries ->
+        // In each profile, where the old one was and on or off as it was
+        update(layouts = { layouts ->
+            layouts.replaceAll { _, l ->
+                val order = l.order.filter { it != info.id }.toMutableList()
+                val at = order.indexOf(oldId)
+                if (at >= 0) order.add(at, info.id)
+                Layout(order, if (oldId in l.off) l.off + info.id else l.off - info.id)
+            }
+        }) { entries ->
             val new = entries.first { it.info.id == info.id }
             entries.remove(new)
-            entries.add(entries.indexOfFirst { it.info.id == oldId }.coerceAtLeast(0), Entry(new.info.copy(enabled = old.info.enabled), 0, new.file, new.styles, new.summary))
+            entries.add(entries.indexOfFirst { it.info.id == oldId }.coerceAtLeast(0), new.with(new.info.copy(enabled = old.info.enabled), 0))
         }
         delete(oldId)
         return dictionaries().first { it.id == info.id }
     }
 
     fun delete(id: Long) {
-        val name = entries().firstOrNull { it.info.id == id }?.file
+        val name = stored().entries.firstOrNull { it.info.id == id }?.file
         update { entries -> entries.removeAll { it.info.id == id } }
         if (name != null) {
             files.remove(name)?.close()
@@ -660,19 +742,24 @@ class DictionaryDb(
          * Writes [entries] as the list at [list]: to a file beside it first, which then takes its
          * place, so the list is either as it was or as it's to be.
          */
-        private fun save(list: File, entries: List<Entry>) {
+        private fun save(list: File, stored: Stored) {
             val temporary = File(list.path + ".new")
             FileOutputStream(temporary).use { out ->
-                out.write(listJson(entries).toByteArray())
+                out.write(listJson(stored).toByteArray())
                 out.fd.sync()
             }
             if (!temporary.renameTo(list)) throw IOException("Couldn't write the dictionary list")
         }
 
-        /** The list as [DictionaryDb] keeps it: the dictionaries in their order */
-        private fun listJson(entries: List<Entry>): String = JSONObject()
+        /** The list as [DictionaryDb] keeps it: the dictionaries in their order, and the profiles' layouts */
+        private fun listJson(stored: Stored): String = JSONObject()
             .put("version", 1)
-            .put("dictionaries", JSONArray(entries.map { e ->
+            .put("profiles", JSONObject().also { profiles ->
+                for ((id, layout) in stored.layouts.toSortedMap()) {
+                    profiles.put(id.toString(), JSONObject().put("order", JSONArray(layout.order)).put("off", JSONArray(layout.off.sorted())))
+                }
+            })
+            .put("dictionaries", JSONArray(stored.entries.map { e ->
                 val info = e.info
                 JSONObject()
                     .put("id", info.id)
@@ -692,9 +779,10 @@ class DictionaryDb(
             }))
             .toString(1)
 
-        private fun parseList(json: String): List<Entry> {
-            val array = JSONObject(json).getJSONArray("dictionaries")
-            return List(array.length()) { i ->
+        private fun parseList(json: String): Stored {
+            val list = JSONObject(json)
+            val array = list.getJSONArray("dictionaries")
+            val entries = List(array.length()) { i ->
                 val o = array.getJSONObject(i)
                 fun string(key: String) = if (o.isNull(key)) null else o.getString(key)
                 val info = DictionaryInfo(
@@ -704,6 +792,13 @@ class DictionaryDb(
                 )
                 Entry(info, i + 1, o.getString("file"), string("styles"), string("index"))
             }
+            val profiles = list.optJSONObject("profiles") ?: JSONObject()
+            fun ids(array: JSONArray?) = if (array == null) emptyList() else List(array.length()) { array.getLong(it) }
+            val layouts = profiles.keys().asSequence().associate { key ->
+                val o = profiles.getJSONObject(key)
+                key.toInt() to Layout(ids(o.optJSONArray("order")), ids(o.optJSONArray("off")).toSet())
+            }
+            return Stored(entries, layouts)
         }
     }
 }

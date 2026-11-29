@@ -82,7 +82,13 @@ import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.marks.MarksActivity
 import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.SavedScreensActivity
+import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.Profile
+import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.SettingsFile
+import io.github.kvth.hiroi.settings.copy
+import io.github.kvth.hiroi.settings.profilePreferences
+import io.github.kvth.hiroi.settings.remove
 import io.github.kvth.hiroi.share.ShareTargets
 import io.github.kvth.hiroi.translation.OnDeviceTranslation
 import io.github.kvth.hiroi.translation.TargetLanguage
@@ -101,8 +107,12 @@ class MainActivity : Activity() {
     private val dictionaries by lazy { DictionaryDb.get(this) }
     private val anki by lazy { AnkiSettings(this) }
 
+    /** The profile the settings pages show, while they're there */
+    private lateinit var profile: ActiveProfile.Use
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        profile = ActiveProfile.use(Profiles(this).edited)
         setContentView(R.layout.activity_main)
 
         findViewById<Button>(R.id.open_accessibility).setOnClickListener {
@@ -133,7 +143,7 @@ class MainActivity : Activity() {
             showSorting()
         }
         findViewById<CheckBox>(R.id.freeze_screen).apply {
-            val prefs = getSharedPreferences(LookupActivity.PREFS, MODE_PRIVATE)
+            val prefs = profilePreferences(LookupActivity.PREFS)
             isChecked = prefs.getBoolean(LookupActivity.KEY_FREEZE, true)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_FREEZE, checked).apply() }
         }
@@ -178,6 +188,7 @@ class MainActivity : Activity() {
         }
         showShareTargets()
         shareTargets.setOnClickListener { ShareTargets.edit(this) { showShareTargets() } }
+        findViewById<Button>(R.id.add_profile).setOnClickListener { askAddProfile() }
         findViewById<Button>(R.id.export_settings).setOnClickListener { askExportSettings() }
         findViewById<Button>(R.id.import_settings).setOnClickListener {
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
@@ -212,6 +223,7 @@ class MainActivity : Activity() {
         ANKI(R.id.page_anki, R.string.page_anki),
         MARKS(R.id.page_marks, R.string.marks_section),
         SHARING(R.id.page_sharing, R.string.share_title),
+        PROFILES(R.id.page_profiles, R.string.profiles_title),
         BACKUP(R.id.page_backup, R.string.settings_backup_title),
         USAGE(R.id.page_usage, R.string.page_usage),
         ABOUT(R.id.page_about, R.string.about_title),
@@ -231,6 +243,9 @@ class MainActivity : Activity() {
         for (p in Page.entries) findViewById<View>(p.view).visibility = if (p == shown) View.VISIBLE else View.GONE
         setTitle(shown?.title ?: R.string.app_name)
         actionBar?.setDisplayHomeAsUpEnabled(shown != null)
+        // With more than one profile, which one's settings these are
+        val profiles = Profiles(this)
+        actionBar?.subtitle = profiles.list().takeIf { it.size > 1 }?.let { getString(R.string.profile_subtitle, profiles.get(profile.profile)?.name) }
         when (shown) {
             null -> showHome()
             else -> {
@@ -239,6 +254,7 @@ class MainActivity : Activity() {
                 if (shown == Page.AUDIO) showLocalAudio()
                 if (shown == Page.ABOUT) showAbout()
                 if (shown == Page.DICTIONARIES) checkForUpdatesWeekly()
+                if (shown == Page.PROFILES) showProfiles()
                 findViewById<ScrollView>(shown.view).scrollTo(0, 0)
             }
         }
@@ -271,6 +287,13 @@ class MainActivity : Activity() {
             row(Page.ANKI, getString(R.string.page_anki_summary), getString(R.string.step_anki))
             row(Page.USAGE, getString(R.string.page_usage_summary), getString(R.string.step_example))
         }
+        val profiles = Profiles(this)
+        val profileCount = profiles.list().size
+        row(
+            Page.PROFILES,
+            if (profileCount < 2) getString(R.string.page_profiles_one)
+            else resources.getQuantityString(R.plurals.page_profiles_summary, profileCount, profileCount, profiles.get(profile.profile)?.name),
+        )
         row(Page.RESULTS, getString(R.string.page_results_summary))
         row(Page.AUDIO, getString(R.string.page_audio_summary))
         row(Page.TRANSLATION, getString(R.string.page_translation_summary))
@@ -357,6 +380,17 @@ class MainActivity : Activity() {
         if (item.itemId != android.R.id.home) return super.onOptionsItemSelected(item)
         showPage(null)
         return true
+    }
+
+    override fun onStop() {
+        // Hidden: settings read meanwhile (a search from the launcher) aren't this screen's
+        profile.release()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        profile.release()
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1050,6 +1084,153 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_LOCAL_AUDIO && resultCode == RESULT_OK && uri != null) importLocalAudio(uri)
     }
 
+    /**
+     * Shows the settings anew, on [page] (the home screen if null): every section reads them
+     * again. Not recreate(): it restores the old switches and sliders, whose listeners would save
+     * them over the new ones.
+     */
+    private fun restart(page: Page?) {
+        finish()
+        startActivity(Intent(this, MainActivity::class.java).putExtra(EXTRA_PAGE, page?.name))
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
+
+    /**
+     * The Profiles page, as Yomitan's: each profile with what it's used for (by default, for some
+     * apps) and whether the settings pages show it; a tap opens its menu.
+     */
+    private fun showProfiles() {
+        val profiles = Profiles(this)
+        val list = findViewById<LinearLayout>(R.id.profile_list)
+        list.removeAllViews()
+        val all = profiles.list()
+        for (p in all) {
+            val lines = listOfNotNull(
+                getString(R.string.profile_is_default).takeIf { p.id == profiles.default },
+                p.apps.takeIf { it.isNotEmpty() }?.let { apps -> getString(R.string.profile_apps, apps.map(::appName).sorted().joinToString(", ")) },
+                getString(R.string.profile_is_edited).takeIf { p.id == profile.profile },
+            )
+            val row = pageRow(p.name, lines.joinToString("\n").ifEmpty { getString(R.string.profile_unused) }) {}
+            row.setOnClickListener { showProfileMenu(row, p, all.size) }
+            list.addView(row)
+        }
+    }
+
+    /** What app [packageName] is called; its package name if it isn't installed */
+    private fun appName(packageName: String): String =
+        runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString() }.getOrDefault(packageName)
+
+    private fun showProfileMenu(anchor: View, p: Profile, count: Int) {
+        val profiles = Profiles(this)
+        PopupMenu(this, anchor).apply {
+            if (p.id != profile.profile) menu.add(0, 1, 0, R.string.profile_menu_edit)
+            if (p.id != profiles.default) menu.add(0, 2, 1, R.string.profile_menu_default)
+            menu.add(0, 3, 2, R.string.profile_menu_apps)
+            menu.add(0, 4, 3, R.string.profile_menu_rename)
+            menu.add(0, 5, 4, R.string.profile_menu_copy)
+            menu.add(0, 6, 5, R.string.profile_menu_delete).isEnabled = count > 1
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> {
+                        profiles.edited = p.id
+                        restart(Page.PROFILES)
+                    }
+                    2 -> {
+                        profiles.default = p.id
+                        showProfiles()
+                    }
+                    3 -> askProfileApps(p)
+                    4 -> askProfileName(R.string.profile_menu_rename, null, p.name) { name ->
+                        profiles.rename(p.id, name)
+                        showPage(Page.PROFILES)
+                    }
+                    5 -> askProfileName(R.string.profile_add_title, getString(R.string.profile_copy_of, p.name), getString(R.string.profile_copy_name, p.name)) { name ->
+                        Profiles.copy(this@MainActivity, p.id, name)
+                        showPage(Page.PROFILES)
+                    }
+                    6 -> confirmDeleteProfile(p)
+                }
+                true
+            }
+        }.show()
+    }
+
+    /** Adds a profile, a copy of the one the settings pages show (as Yomitan's "Add"), and shows its settings. */
+    private fun askAddProfile() {
+        val profiles = Profiles(this)
+        val from = profiles.get(profile.profile) ?: return
+        askProfileName(R.string.profile_add_title, getString(R.string.profile_copy_of, from.name), getString(R.string.profile_new_name, profiles.list().size + 1)) { name ->
+            profiles.edited = Profiles.copy(this, from.id, name).id
+            restart(Page.PROFILES)
+        }
+    }
+
+    /** Asks for a profile's name, [message] under the title, [name] filled in; [then] gets it if it isn't blank. */
+    private fun askProfileName(title: Int, message: String?, name: String, then: (String) -> Unit) {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val input = EditText(this).apply {
+            setSingleLine()
+            setText(name)
+            selectAll()
+            setHint(R.string.profile_name_hint)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .apply { if (message != null) setMessage(message) }
+            .setView(LinearLayout(this).apply {
+                setPadding(pad, pad / 2, pad, 0)
+                addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, WRAP_CONTENT))
+            })
+            .setPositiveButton(android.R.string.ok) { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let(then) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Asks which apps use profile [p], as Yomitan's profile conditions on the page's address: the
+     * overlay over one of them uses its settings. An app is in one profile at most.
+     */
+    private fun askProfileApps(p: Profile) {
+        background.execute {
+            val others = Profiles(this).list().filter { it.id != p.id }
+            val launchable = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.activityInfo.packageName }
+            val apps = (launchable + p.apps + others.flatMap { it.apps }).distinct().map { it to appName(it) }
+                .sortedWith(compareBy({ it.first !in p.apps }, { it.second.lowercase() }))
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val checked = BooleanArray(apps.size) { apps[it].first in p.apps }
+                val labels = apps.map { (app, name) ->
+                    others.firstOrNull { app in it.apps }?.let { getString(R.string.profile_app_elsewhere, name, it.name) } ?: name
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.profile_apps_title, p.name))
+                    .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        Profiles(this).setApps(p.id, apps.indices.filter { checked[it] }.mapTo(LinkedHashSet()) { apps[it].first })
+                        showProfiles()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+    }
+
+    private fun confirmDeleteProfile(p: Profile) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.profile_menu_delete)
+            .setMessage(getString(R.string.profile_delete_confirm, p.name))
+            .setPositiveButton(R.string.profile_menu_delete) { _, _ ->
+                val shown = p.id == profile.profile
+                if (!Profiles.remove(this, p.id)) return@setPositiveButton
+                // The settings pages showed it: they show the default one now.
+                if (shown) restart(Page.PROFILES) else showPage(Page.PROFILES)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     /** Whether the settings file being exported gets the API keys (asked before picking the file) */
     private var exportKeys = false
 
@@ -1095,28 +1276,30 @@ class MainActivity : Activity() {
             Toast.makeText(this, getString(R.string.settings_failed, it.message ?: it.javaClass.simpleName), Toast.LENGTH_LONG).show()
             return
         }
+        val profiles = Profiles(this)
         val about = listOfNotNull(
             getString(R.string.settings_import_from, backup.exported.substringBefore('T'), backup.app),
             getString(R.string.settings_import_no_keys).takeIf { !backup.includesKeys },
+            when {
+                backup.profiles.isNotEmpty() && (backup.profiles.size > 1 || profiles.list().size > 1) ->
+                    getString(R.string.settings_import_profiles, backup.profiles.joinToString(", ") { it.name })
+                backup.profiles.isEmpty() && profiles.list().size > 1 -> getString(R.string.settings_import_one_profile, profiles.get(profile.profile)?.name)
+                else -> null
+            },
         ).joinToString(" ")
         AlertDialog.Builder(this)
             .setTitle(R.string.settings_import)
             .setMessage(getString(R.string.settings_import_confirm, about))
             .setPositiveButton(R.string.settings_import_button) { _, _ ->
                 val message = runCatching {
-                    val missing = SettingsFile.apply(this, backup)
+                    val missing = SettingsFile.apply(this, backup, profile.profile)
                     if (missing.isEmpty()) getString(R.string.settings_imported) else getString(R.string.settings_imported_missing, missing.joinToString(", "))
                 }.getOrElse {
                     Log.w(TAG, "Settings import failed", it)
                     getString(R.string.settings_failed, it.message ?: it.javaClass.simpleName)
                 }
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                // Every section shows the new settings. Not recreate(): it restores the old
-                // switches and sliders, whose listeners would save them over the imported ones.
-                finish()
-                startActivity(Intent(this, MainActivity::class.java))
-                @Suppress("DEPRECATION")
-                overridePendingTransition(0, 0)
+                restart(null)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -1227,6 +1410,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        profile.resume()
         setStatus(R.id.accessibility_status, accessibilityServiceEnabled())
         setStatus(R.id.assistant_status, getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT))
         showAnkiBackend()
@@ -1973,14 +2157,20 @@ class MainActivity : Activity() {
         getString(R.string.updates_done, done.joinToString(", "))
     }
 
-    /** Settings that name dictionary [old] name [new]: sorting, grouping, the part of speech switch, and the card format's per-dictionary markers. */
+    /**
+     * Settings that name dictionary [old] name [new], in every profile: sorting, grouping, the
+     * part of speech switch, and the card format's per-dictionary markers.
+     */
     private fun renameDictionary(old: String, new: String) {
         if (old == new) return
-        DictionarySettings(this).rename(old, new)
-        val format = anki.cardFormat
         val markers = listOf("single-glossary-", "single-frequency-number-").associate { "{$it${AnkiMarkers.kebabCase(old)}}" to "{$it${AnkiMarkers.kebabCase(new)}}" }
-        val fields = format.fields.mapValuesTo(LinkedHashMap()) { (_, value) -> markers.entries.fold(value) { v, (from, to) -> v.replace(from, to) } }
-        if (fields != format.fields) anki.cardFormat = format.copy(fields = fields)
+        for (profile in Profiles(this).list()) {
+            DictionarySettings(this, profile.id).rename(old, new)
+            val anki = AnkiSettings(this, profile.id)
+            val format = anki.cardFormat
+            val fields = format.fields.mapValuesTo(LinkedHashMap()) { (_, value) -> markers.entries.fold(value) { v, (from, to) -> v.replace(from, to) } }
+            if (fields != format.fields) anki.cardFormat = format.copy(fields = fields)
+        }
     }
 
     /**

@@ -35,6 +35,9 @@ import io.github.kvth.hiroi.marks.KnownWords
 import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.MarkStyle
 import io.github.kvth.hiroi.marks.MarkedTextView
+import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.activeProfile
+import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.translation.TranslationStrip
 import java.util.concurrent.Executors
 
@@ -59,7 +62,7 @@ class SearchActivity : Activity() {
     private val dp by lazy { resources.displayMetrics.density }
     private val searchSoon = Runnable { search() }
 
-    private val prefs by lazy { getSharedPreferences("hiroi", MODE_PRIVATE) }
+    private val prefs by lazy { profilePreferences(LookupActivity.PREFS) }
 
     /** Typed romaji is searched as kana (taberu → たべる, TEREBI → テレビ), like Yomitan's search box. */
     private var romaji: Boolean
@@ -69,9 +72,13 @@ class SearchActivity : Activity() {
     /** The app the text came from, for a card's {document-title}; empty when typed here. */
     private var source = ""
 
+    /** The profile in use when the search was opened (the overlay's, the settings pages'), for as long as it's open */
+    private lateinit var profile: ActiveProfile.Use
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        profile = ActiveProfile.use(activeProfile())
         lookup = DictionaryLookup(this, { source }, { null })
         val pad = (16 * dp).toInt()
 
@@ -200,10 +207,22 @@ class SearchActivity : Activity() {
         if (!(::lookup.isInitialized && lookup.back())) @Suppress("DEPRECATION") super.onBackPressed()
     }
 
+    override fun onResume() {
+        super.onResume()
+        profile.resume()
+    }
+
+    override fun onStop() {
+        // Hidden: settings read meanwhile aren't this screen's
+        profile.release()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         main.removeCallbacks(searchSoon)
         marker.shutdownNow()
         lookup.close()
+        profile.release()
         translation.close()
         super.onDestroy()
     }

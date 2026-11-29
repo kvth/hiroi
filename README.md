@@ -371,15 +371,27 @@ Like [AnkiMark](https://github.com/kvth/ankimark) does on web pages, Hiroi can m
 
 Matching works as in AnkiMark: fields are cleaned of HTML, furigana, cloze markers and `(する)`-style parts, lists like `食べる、喰べる` are split, and the longest known word at each position wins. Before a box is tapped, the chip in the corner shows how much of the screen's Japanese text is marked, in characters; tapping it shows the full hint, which also has how many different words that is, per rule. Boxes whose app doesn't report character positions are only marked in the panel.
 
+## Profiles
+
+*Profiles* in the app works like Yomitan's profiles: each profile has its own copy of every setting, and the dictionaries are shared. That covers the dictionaries' order and switches and their per-dictionary options, sorting and grouping, audio, translation, Anki and card formats, marks with their synced words, share targets, freezing the screen and romaji search. A game can then use other dictionaries, a simpler card format or another deck than your reading apps.
+
+- **Which profile a lookup uses**: Yomitan picks one by the page's address; Hiroi picks one by the app the overlay is over. *Apps…* in a profile's menu lists the apps that use it, and each app can be in one profile at most. Every other app uses the **default** profile (*Use by default*). Saved screens use the profile of the app they're from. The search page uses the profile that was in use when it opened: the overlay's, the settings pages', or the default one.
+- **Which profile the settings pages show**: the one marked *Settings shown*, as with Yomitan's "Configuring profile". *Show its settings* switches to another one. With more than one profile, every settings page has the profile's name under its title. The overlay's *Marks settings* opens the marks of the overlay's profile.
+- **Add profile** starts from a copy of the profile being shown. *Copy* in a profile's menu copies that one. *Rename…* and *Delete* do what they say, and the last profile can't be deleted.
+- A new dictionary goes last in every profile and is on in all of them. An update keeps the old version's place and switch in each profile. If its title changes, the settings that name it follow in every profile.
+
+The settings from before there were profiles become the first profile, "Default".
+
 ## Settings backup
 
 *Export settings* (*Backup* in the app) writes all of Hiroi's settings into one JSON file, and *Import settings* reads one back, e.g. on another phone. It has:
 - Anki: the address, deck and field, card formats with their templates, and the compact glossary, compact tags and word audio options;
 - marks: rules, filters, fields, field script, display and syncing;
 - audio, translation (services, language, automatic), share targets, sorting and frequencies, freezing the screen, romaji search;
-- the dictionaries' order and on/off switches, by title.
+- the dictionaries' order and on/off switches, by title;
+- all of the above for every [profile](#profiles), with its name and apps. The default profile's settings are where Hiroi versions before profiles read them.
 
-The dictionaries themselves go in a [collection](#dictionaries). Importing settings sets the order of the dictionaries that are installed and reports the others.
+The dictionaries themselves go in a [collection](#dictionaries). Importing settings sets the order of the dictionaries that are installed and reports the others. A file with profiles replaces all the profiles on the phone, and its first profile becomes the default one. A file from before profiles only replaces the settings of the profile being shown.
 
 API keys (AnkiConnect's, DeepL's, LibreTranslate's) are only in the file if you tick *Include API keys* when exporting. Without them the file is safe to share, and importing it keeps the keys the phone already has. Importing replaces the settings it has, and asks first.
 

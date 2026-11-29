@@ -22,8 +22,9 @@ class SettingsBackupTest {
 
     private val dictionaries = listOf(DictionaryState("JPDB", true), DictionaryState("Jitendex", false))
 
-    private fun roundTrip(includeKeys: Boolean) =
-        SettingsBackup.parse(SettingsBackup.toJson(preferences, dictionaries, includeKeys, "1.0", "2026-11-18T10:00:00+01:00").toString(2))
+    private fun roundTrip(includeKeys: Boolean) = SettingsBackup.parse(
+        SettingsBackup.toJson(listOf(SettingsBackup.ProfileSettings("Default", emptySet(), preferences, dictionaries)), includeKeys, "1.0", "2026-11-18T10:00:00+01:00").toString(2),
+    )
 
     @Test
     fun valuesComeBackAsTheyWere() {
@@ -65,6 +66,28 @@ class SettingsBackupTest {
         // A file with keys replaces them
         val withKeys = roundTrip(includeKeys = true).preferences
         assertEquals("anki-secret", SettingsBackup.merged("anki", withKeys.getValue("anki"), mapOf("key" to "here"))["key"])
+    }
+
+    @Test
+    fun everyProfile() {
+        val games = SettingsBackup.ProfileSettings(
+            "Games", setOf("com.game.b", "com.game.a"),
+            mapOf("anki" to mapOf("deck" to "Games", "key" to "games-secret"), "hiroi" to mapOf("freeze_screen" to true)),
+            listOf(DictionaryState("Jitendex", true), DictionaryState("JPDB", false)),
+        )
+        val default = SettingsBackup.ProfileSettings("Reading", emptySet(), preferences, dictionaries)
+        val json = SettingsBackup.toJson(listOf(default, games), includeKeys = false, "1.0", "2026-11-18T10:00:00+01:00")
+        // The default profile's settings stay where Hiroi before profiles reads them.
+        assertEquals("Mining", json.getJSONObject("preferences").getJSONObject("anki").getString("deck"))
+        val backup = SettingsBackup.parse(json.toString())
+        assertEquals(listOf("Reading", "Games"), backup.profiles.map { it.name })
+        assertEquals(backup.preferences, backup.profiles[0].preferences)
+        assertEquals(dictionaries, backup.profiles[0].dictionaries)
+        assertEquals(setOf("com.game.a", "com.game.b"), backup.profiles[1].apps)
+        assertEquals(mapOf("anki" to mapOf("deck" to "Games"), "hiroi" to mapOf("freeze_screen" to true)), backup.profiles[1].preferences)
+        assertEquals(games.dictionaries, backup.profiles[1].dictionaries)
+        // A file of one profile's settings, from Hiroi before profiles
+        assertEquals(emptyList<Any>(), SettingsBackup.parse("""{"format":"hiroi-settings","version":1,"preferences":{"audio":{"volume":50}}}""").profiles)
     }
 
     @Test

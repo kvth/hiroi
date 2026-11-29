@@ -27,6 +27,8 @@ import io.github.kvth.hiroi.dictionary.Translator
 import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.Profiles
 import java.util.concurrent.Executors
 
 /**
@@ -42,8 +44,12 @@ class TemplatesActivity : Activity() {
     private lateinit var result: TextView
     private lateinit var default: String
 
+    private lateinit var profile: ActiveProfile.Use
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The settings pages show the profile edited.
+        profile = ActiveProfile.use(Profiles(this).edited)
         default = AnkiTemplates.defaultTemplates(this)
         val pad = (16 * dp).toInt()
         val content = LinearLayout(this).apply {
@@ -134,8 +140,20 @@ class TemplatesActivity : Activity() {
     }
 
     override fun onDestroy() {
+        profile.release()
         background.shutdownNow()
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        profile.resume()
+    }
+
+    override fun onStop() {
+        // Hidden: settings read meanwhile aren't this screen's
+        profile.release()
+        super.onStop()
     }
 
     /** Fills [fieldValue] for the first word of [text] with the templates in the editor, without media. */

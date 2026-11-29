@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import io.github.kvth.hiroi.R
+import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.translation.TargetLanguage
 import io.github.kvth.hiroi.translation.TranslationSettings
 import org.json.JSONArray
@@ -26,12 +27,12 @@ object ShareTargets {
     const val PREFS = "share"
 
     fun load(context: Context): List<ShareTarget> =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("targets", null)
+        context.profilePreferences(PREFS).getString("targets", null)
             ?.let { runCatching { JSONArray(it).let { a -> List(a.length()) { i -> ShareTarget.fromJson(a.getJSONObject(i)) } } }.getOrNull() }
             ?: ShareTarget.DEFAULTS
 
     fun save(context: Context, targets: List<ShareTarget>) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("targets", JSONArray(targets.map { it.toJson() }).toString()).apply()
+        context.profilePreferences(PREFS).edit().putString("targets", JSONArray(targets.map { it.toJson() }).toString()).apply()
     }
 
     /** Sends [text] to [target]: opens its link, or hands it to its app. */

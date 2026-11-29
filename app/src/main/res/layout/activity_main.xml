@@ -60,6 +60,7 @@
     <include layout="@layout/settings_anki" />
     <include layout="@layout/settings_marks" />
     <include layout="@layout/settings_sharing" />
+    <include layout="@layout/settings_profiles" />
     <include layout="@layout/settings_backup" />
     <include layout="@layout/settings_usage" />
     <include layout="@layout/settings_about" />

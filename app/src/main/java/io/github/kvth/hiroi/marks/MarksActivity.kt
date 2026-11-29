@@ -28,6 +28,8 @@ import android.widget.TextView
 import io.github.kvth.hiroi.R
 import io.github.kvth.hiroi.anki.AnkiBackend
 import io.github.kvth.hiroi.anki.AnkiSettings
+import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.Profiles
 import java.time.LocalDate
 import java.util.concurrent.Executors
 
@@ -56,8 +58,12 @@ class MarksActivity : Activity() {
     private var ruleResults: Map<String, Result<Int>> = emptyMap()
     private var loadedFields: List<String> = emptyList()
 
+    private lateinit var profile: ActiveProfile.Use
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The profile edited in the settings pages, or the overlay's
+        profile = ActiveProfile.use(intent.getIntExtra(EXTRA_PROFILE, Profiles(this).edited))
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = (24 * dp).toInt()
@@ -72,12 +78,20 @@ class MarksActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        profile.resume()
         // The overlay's switches change these too.
         if (::appsBox.isInitialized) renderApps()
         showStatus()
     }
 
+    override fun onStop() {
+        // Hidden: settings read meanwhile aren't this screen's
+        profile.release()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        profile.release()
         background.shutdownNow()
         super.onDestroy()
     }
@@ -685,13 +699,16 @@ class MarksActivity : Activity() {
         override fun afterTextChanged(s: Editable?) = save(s.toString())
     })
 
-    private companion object {
-        const val TAG = "HiroiMarks"
-        const val REQUEST_EXPORT = 1
-        const val REQUEST_IMPORT = 2
-        const val ERROR_COLOR = 0xFFE5484D.toInt()
+    companion object {
+        /** The profile whose marks to edit (the overlay's); the one the settings pages show without it */
+        const val EXTRA_PROFILE = "profile"
 
-        val PALETTE = listOf(
+        private const val TAG = "HiroiMarks"
+        private const val REQUEST_EXPORT = 1
+        private const val REQUEST_IMPORT = 2
+        private const val ERROR_COLOR = 0xFFE5484D.toInt()
+
+        private val PALETTE = listOf(
             "#e5484d", "#ff6b3d", "#ffa600", "#f5d90a", "#28c85a", "#00b3b3",
             "#408cff", "#6e56cf", "#b45cff", "#e93d82", "#9a9aa3", "#8d6e63",
         )

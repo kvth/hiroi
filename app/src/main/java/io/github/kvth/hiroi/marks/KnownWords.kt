@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import io.github.kvth.hiroi.anki.AnkiSettings
+import io.github.kvth.hiroi.settings.Profiles
+import io.github.kvth.hiroi.settings.activeProfile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -12,8 +14,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
 /**
- * The words from Anki to mark, kept in a file between syncs, and the matcher made from them.
- * Syncs run one at a time on their own thread and outlive the screen that started them.
+ * The words from Anki to mark, kept in a file between syncs, and the matcher made from them; each
+ * settings profile has its own. Syncs run one at a time on their own thread and outlive the
+ * screen that started them.
  */
 object KnownWords {
     private const val TAG = "HiroiMarks"
@@ -22,40 +25,46 @@ object KnownWords {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    private var loaded = false
-    private var dict: Map<String, List<RuleNote>> = emptyMap()
-    private var dictVersion = 0
-    private var info: SyncInfo? = null
-    private var matcherKey: Any? = null
-    private var matcher: WordMatcher<RuleNote>? = null
+    /** What's known about a profile's words: each profile has its own rules and Anki settings, so its own words. */
+    private class State {
+        var loaded = false
+        var dict: Map<String, List<RuleNote>> = emptyMap()
+        var dictVersion = 0
+        var info: SyncInfo? = null
+        var matcherKey: Any? = null
+        var matcher: WordMatcher<RuleNote>? = null
+        var syncing = false
+        val waiting = mutableListOf<(kotlin.Result<SyncInfo>) -> Unit>()
+    }
 
-    private var syncing = false
-    private val waiting = mutableListOf<(kotlin.Result<SyncInfo>) -> Unit>()
+    private val states = HashMap<Int, State>()
+
+    @Synchronized
+    private fun state(profile: Int) = states.getOrPut(profile, ::State)
 
     /** Called on the main thread when a sync changed the word list. */
     val listeners = CopyOnWriteArrayList<() -> Unit>()
 
-    private fun dictFile(context: Context) = File(context.filesDir, "marks.json")
-    private fun cacheFile(context: Context) = File(context.filesDir, "marks-notes.json")
+    private fun dictFile(context: Context, profile: Int) = File(context.filesDir, Profiles.file("marks", profile) + ".json")
+    private fun cacheFile(context: Context, profile: Int) = File(context.filesDir, Profiles.file("marks-notes", profile) + ".json")
 
     @Synchronized
-    private fun load(context: Context) {
-        if (loaded) return
-        loaded = true
-        val file = dictFile(context)
-        if (!file.exists()) return
+    private fun load(context: Context, profile: Int): State {
+        val state = state(profile)
+        if (state.loaded) return state
+        state.loaded = true
+        val file = dictFile(context, profile)
+        if (!file.exists()) return state
         runCatching {
             val json = JSONObject(file.readText())
-            info = json.optJSONObject("syncInfo")?.let(SyncInfo::fromJson)
-            dict = parseDict(json.getJSONObject("dict"))
+            state.info = json.optJSONObject("syncInfo")?.let(SyncInfo::fromJson)
+            state.dict = parseDict(json.getJSONObject("dict"))
         }.onFailure { Log.w(TAG, "Couldn't read the marked words", it) }
+        return state
     }
 
     @Synchronized
-    fun syncInfo(context: Context): SyncInfo? {
-        load(context)
-        return info
-    }
+    fun syncInfo(context: Context, profile: Int = context.activeProfile()): SyncInfo? = load(context, profile).info
 
     /**
      * The matcher for the enabled rules, each word with the first of them (top to bottom) that
@@ -63,82 +72,100 @@ object KnownWords {
      * so call it off the main thread.
      */
     @Synchronized
-    fun matcher(context: Context, settings: MarkSettings): WordMatcher<RuleNote>? {
-        load(context)
+    fun matcher(context: Context, settings: MarkSettings, profile: Int = context.activeProfile()): WordMatcher<RuleNote>? {
+        val state = load(context, profile)
         val rules = settings.rules.filter { it.enabled }.map { it.id }
         val options = settings.matcherOptions
-        val key = listOf(dictVersion, rules, options)
-        if (key != matcherKey) {
+        val key = listOf(state.dictVersion, rules, options)
+        if (key != state.matcherKey) {
             val rank = rules.withIndex().associate { (i, id) -> id to i }
             val entries = HashMap<String, RuleNote>()
-            for ((word, matches) in dict) {
+            for ((word, matches) in state.dict) {
                 matches.filter { it.ruleId in rank }.minByOrNull { rank.getValue(it.ruleId) }?.let { entries[word] = it }
             }
-            matcher = if (entries.isEmpty()) null else WordMatcher(entries, options)
-            matcherKey = key
+            state.matcher = if (entries.isEmpty()) null else WordMatcher(entries, options)
+            state.matcherKey = key
         }
-        return matcher
+        return state.matcher
     }
 
     /** The words from Anki in [text], in their rules' colours; none where marking is off for [app]. Call it off the main thread. */
     fun marksIn(context: Context, text: String, app: String? = null): List<MarkedTextView.Mark> {
-        val settings = MarkSettings(context)
+        val profile = context.activeProfile()
+        val settings = MarkSettings(context, profile)
         if (settings.isOffFor(app)) return emptyList()
-        val matcher = matcher(context, settings) ?: return emptyList()
+        val matcher = matcher(context, settings, profile) ?: return emptyList()
         val colors = settings.rules.filter { it.enabled }.associate { it.id to it.argb }
         return matcher.find(text).mapNotNull { m -> colors[m.entry.ruleId]?.let { MarkedTextView.Mark(m.start, m.end, it) } }
     }
 
     /** Syncs when the last sync is older than the setting (if marking is on at all). */
     fun syncIfDue(context: Context) {
-        val settings = MarkSettings(context)
+        val profile = context.activeProfile()
+        val settings = MarkSettings(context, profile)
         if (!settings.enabled || settings.syncMinutes <= 0) return
         executor.execute {
-            val last = syncInfo(context)?.time ?: 0
-            if (System.currentTimeMillis() - last > settings.syncMinutes * 60_000L) sync(context) { result ->
+            val last = syncInfo(context, profile)?.time ?: 0
+            if (System.currentTimeMillis() - last > settings.syncMinutes * 60_000L) sync(context, profile) { result ->
                 result.exceptionOrNull()?.let { Log.w(TAG, "Sync failed: ${it.message}") }
             }
         }
     }
 
-    /** Syncs now, or joins the sync already running; [onDone] runs on the main thread. */
-    fun sync(context: Context, onDone: (kotlin.Result<SyncInfo>) -> Unit = {}) {
+    /** Syncs [profile]'s words now, or joins its sync already running; [onDone] runs on the main thread. */
+    fun sync(context: Context, profile: Int = context.activeProfile(), onDone: (kotlin.Result<SyncInfo>) -> Unit = {}) {
         val app = context.applicationContext
+        val state = state(profile)
         synchronized(this) {
-            waiting += onDone
-            if (syncing) return
-            syncing = true
+            state.waiting += onDone
+            if (state.syncing) return
+            state.syncing = true
         }
         executor.execute {
-            val result = runCatching { runSync(app) }
+            val result = runCatching { runSync(app, profile) }
             val callbacks = synchronized(this) {
-                syncing = false
-                waiting.toList().also { waiting.clear() }
+                state.syncing = false
+                state.waiting.toList().also { state.waiting.clear() }
             }
             main.post { callbacks.forEach { it(result) } }
         }
     }
 
-    private fun runSync(context: Context): SyncInfo {
-        load(context)
-        val settings = MarkSettings(context)
-        val anki = AnkiSettings(context)
+    /** Gives profile [to] the words of profile [from] (a copy of it, with the same rules and Anki settings) */
+    fun copy(context: Context, from: Int, to: Int) {
+        for (file in listOf(::dictFile, ::cacheFile)) {
+            file(context, from).takeIf { it.exists() }?.copyTo(file(context, to), overwrite = true)
+        }
+        synchronized(this) { states.remove(to) }
+    }
+
+    /** Forgets [profile]'s words (it was removed). */
+    fun remove(context: Context, profile: Int) {
+        synchronized(this) { states.remove(profile) }
+        dictFile(context, profile).delete()
+        cacheFile(context, profile).delete()
+    }
+
+    private fun runSync(context: Context, profile: Int): SyncInfo {
+        val state = load(context, profile)
+        val settings = MarkSettings(context, profile)
+        val anki = AnkiSettings(context, profile)
         val config = MarkSync.Config(settings.baseQuery, settings.rules, settings.fields, settings.fieldScript, anki.source, settings.notesBatch)
-        val cache = runCatching { cacheFile(context).takeIf { it.exists() }?.readText()?.let { MarkSync.NoteCache.fromJson(JSONObject(it)) } }.getOrNull()
+        val cache = runCatching { cacheFile(context, profile).takeIf { it.exists() }?.readText()?.let { MarkSync.NoteCache.fromJson(JSONObject(it)) } }.getOrNull()
         val result = FieldScript(context).use { script ->
             MarkSync(anki.client(SYNC_TIMEOUT_MS), script::run).run(config, cache)
         }
-        cacheFile(context).writeText(result.cache.toJson().toString())
+        cacheFile(context, profile).writeText(result.cache.toJson().toString())
         val changed = synchronized(this) {
-            val changed = result.dict != dict
+            val changed = result.dict != state.dict
             if (changed) {
-                dict = result.dict
-                dictVersion++
+                state.dict = result.dict
+                state.dictVersion++
             }
-            info = result.info
+            state.info = result.info
             changed
         }
-        dictFile(context).writeText(JSONObject().put("syncInfo", result.info.toJson()).put("dict", dictJson(result.dict)).toString())
+        dictFile(context, profile).writeText(JSONObject().put("syncInfo", result.info.toJson()).put("dict", dictJson(result.dict)).toString())
         Log.i(TAG, "Synced ${result.info.words} words from ${result.info.notes} notes (${result.info.read} read)")
         if (changed) main.post { listeners.forEach { it() } }
         return result.info
