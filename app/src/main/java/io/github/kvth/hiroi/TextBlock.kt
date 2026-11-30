@@ -88,7 +88,7 @@ object CaptureStore {
     /** The address of the page the text is from, if it's from one: the browser's own, else its address bar's */
     val pageUrl get() = assistUrl ?: source.url
 
-    /** Where Android's accessibility button is, which OCR leaves out as the capture does ([Capture.ignored]) */
+    /** Where Android's accessibility button and the status and navigation bars are, which OCR leaves out ([Capture.ignored]) */
     @Volatile
     var ignored: List<Rect> = emptyList()
         private set

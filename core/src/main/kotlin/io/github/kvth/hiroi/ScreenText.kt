@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi
 
 import io.github.kvth.hiroi.japanese.Japanese
+import kotlin.math.ceil
 
 /**
  * A piece of text on screen and where it is: core's side of the app's TextBlock. [characters] are
@@ -65,7 +66,7 @@ data class RawWindow(
  */
 data class RawScreen(val windows: List<RawWindow>, val accessibilityButtonLabel: String? = null)
 
-/** The text on screen as [ScreenTextReader] read it, what the app showed about where it's from, and the areas left out */
+/** The text on screen as [ScreenTextReader] read it, what the app showed about where it's from, and the areas OCR leaves out */
 class ScreenText(val blocks: List<ScreenBlock>, val source: ScreenSource, val ignored: List<Box>)
 
 /**
@@ -79,17 +80,24 @@ object ScreenTextReader {
         var windowTitle: String? = null
         val ignored = mutableListOf<Box>()
         val label = screen.accessibilityButtonLabel
+        val whole = screen.windows.map { it.box }.fold(Box(0, 0, 0, 0), Box::union)
+        val shortSide = minOf(whole.width, whole.height)
         for (window in screen.windows) {
+            val system = window.type == RawWindow.TYPE_SYSTEM
             // Android's accessibility button (floating, with Hiroi's icon) lists its features by
             // their labels, Hiroi's (Hiroi 拾い screen text) and others' (拡大): none of it is text
             // on screen. It's the system's window that has Hiroi's label.
-            if (window.type == RawWindow.TYPE_SYSTEM && label != null && window.root.any { it.description == label }) {
+            if (system && label != null && window.root.any { it.description == label }) {
                 ignored += window.box
                 continue
             }
+            // The status and navigation bars, thin and across the screen: OCR reads their icons
+            // as text (20:06イb), so it leaves them out; their text (the clock) is read as any other.
+            val bar = minOf(window.box.width, window.box.height) <= shortSide / 6 && maxOf(window.box.width, window.box.height) >= shortSide
+            if (system && window.packageName == SYSTEM_UI && bar) ignored += window.box
             val app = window.active && window.type == RawWindow.TYPE_APPLICATION
             if (app) windowTitle = window.title
-            collect(window.root, found, source.takeIf { app }, false)
+            collect(window.root, found, source.takeIf { app }, false, Labels(!system, shortSide))
         }
         val blocks = found.map { f -> if (f.text != null) ScreenBlock(f.text, f.node.box, f.node.characters) else ScreenBlock(f.description!!, f.node.box) }
         val joined = blocks.indices.groupBy { found[it].lines ?: -1 - it }.values.flatMap { group -> joinLines(group.map(blocks::get)) }
@@ -117,15 +125,48 @@ object ScreenTextReader {
     private class Found(val node: RawNode, val text: String?, val description: String?, val lines: Int?)
 
     /**
-     * [source]: the app in front's window, whose views also go there; [inToolbar]: [node] is in its
-     * app bar; [web]: it's in a web page; [lines]: it's a line of the element with that number.
+     * Which descriptions to take, for want of text: none in the system's windows (the status
+     * bar's 電波状態:レベル3), and none that [isLabel] says are only for screen readers.
+     * [shortSide]: the screen's shorter side.
      */
-    private fun collect(node: RawNode, out: MutableList<Found>, source: ScreenSourceCollector?, inToolbar: Boolean, web: Boolean = false, lines: Int? = null) {
+    private class Labels(val inWindow: Boolean, val shortSide: Int)
+
+    /**
+     * Whether [description] of [node] is only what a screen reader says, not text on screen: an
+     * icon's (the back arrow; Instagram's heart, いいね！, a small square button), or one that
+     * would have to be drawn huge to fill its view (Instagram's リール動画です。ダブルタップで再生… over
+     * the whole reel), as no text is.
+     */
+    internal fun isLabel(node: RawNode, description: String, shortSide: Int): Boolean {
+        if (node.className?.contains("Image") == true) return true
+        val box = node.box
+        val long = maxOf(box.width, box.height)
+        if (node.clickable && long <= shortSide / 7 && long * 2 <= minOf(box.width, box.height) * 3) return true
+        return largestCharacter(description, box) > shortSide / 10.0
+    }
+
+    /**
+     * The biggest characters [text] could be drawn in to fit in [box], in as many lines as
+     * that takes: square, a line apart, and half as wide outside Japanese (Latin letters, digits).
+     */
+    internal fun largestCharacter(text: String, box: Box): Double {
+        val size = text.sumOf { if (it.isWhitespace()) 0.0 else if (Japanese.isJapanese(it)) 1.0 else 0.5 }
+        if (size == 0.0 || box.isEmpty) return 0.0
+        return (1..ceil(size).toInt()).maxOf { lines -> minOf(box.height.toDouble() / lines, box.width / ceil(size / lines)) }
+    }
+
+    /**
+     * [source]: the app in front's window, whose views also go there; [inToolbar]: [node] is in its
+     * app bar; [labels]: which descriptions count; [web]: it's in a web page; [lines]: it's a line
+     * of the element with that number.
+     */
+    private fun collect(
+        node: RawNode, out: MutableList<Found>, source: ScreenSourceCollector?, inToolbar: Boolean, labels: Labels, web: Boolean = false, lines: Int? = null,
+    ) {
         if (!node.visible) return
         val inWeb = web || node.className == ScreenSourceCollector.WEB_VIEW
         val text = node.text
-        // An icon's description (back arrow, status bar icons) isn't text on screen.
-        val description = node.description?.takeUnless { node.className?.contains("Image") == true }
+        val description = node.description?.takeIf { labels.inWindow && !isLabel(node, it, labels.shortSide) }
         val hasText = !text.isNullOrBlank() || !description.isNullOrBlank()
         if (hasText) out += Found(node, text?.takeIf { it.isNotBlank() }, description, lines)
         var toolbar = inToolbar
@@ -139,7 +180,7 @@ object ScreenTextReader {
         // Chrome reports a block's lines as nodes of their own when the page sets each line
         // apart, as mokuro's speech bubbles do: one text-less node with only lines in it.
         val childLines = out.size.takeIf { inWeb && !hasText && node.children.size > 1 && node.children.all(::isLine) }
-        for (child in node.children) collect(child, out, source, toolbar, inWeb, childLines)
+        for (child in node.children) collect(child, out, source, toolbar, labels, inWeb, childLines)
     }
 
     /** Plain text with nothing in it: not a link, a button or a field */
@@ -203,4 +244,6 @@ object ScreenTextReader {
                 (outer.bounds != inner.bounds || (outer.characters == null && inner.characters != null))
         }
     }
+
+    private const val SYSTEM_UI = "com.android.systemui"
 }

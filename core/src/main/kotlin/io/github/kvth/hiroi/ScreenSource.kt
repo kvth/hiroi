@@ -2,7 +2,9 @@ package io.github.kvth.hiroi
 
 /** A rectangle on the screen, in pixels; its operations work as Android's Rect's */
 data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
-    val area get() = maxOf(0, right - left).toLong() * maxOf(0, bottom - top)
+    val width get() = right - left
+    val height get() = bottom - top
+    val area get() = maxOf(0, width).toLong() * maxOf(0, height)
 
     val isEmpty get() = left >= right || top >= bottom
 

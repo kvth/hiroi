@@ -36,12 +36,11 @@ class OverlayView(
             selected = null
         }
 
-    /** Adds boxes (from OCR) without losing the current selection. */
-    fun addBlocks(more: List<TextBlock>) {
-        if (more.isEmpty()) return
+    /** Shows [all] boxes (the app's OCR checked, OCR's added) without losing the selection, if it's still there. */
+    fun showBlocks(all: List<TextBlock>) {
         val keep = selected
-        blocks = blocks + more
-        selected = keep
+        blocks = all
+        selected = keep?.takeIf { it in all }
     }
 
     /** The looked-up word's characters on screen, one rectangle per line. */

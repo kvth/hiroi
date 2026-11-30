@@ -19,7 +19,8 @@ import io.github.kvth.hiroi.japanese.Japanese
 
 /**
  * The text on screen, and what the app it's from showed about where it's from (for cards).
- * [ignored]: where Android's accessibility button is, whose labels aren't the screen's text.
+ * [ignored]: where Android's accessibility button is, whose labels aren't the screen's text, and
+ * the status and navigation bars, which OCR leaves out.
  * [raw]: the windows and views it was read from, for a saved screen; null from the assistant.
  */
 class Capture(val blocks: List<TextBlock>, val source: ScreenSource = ScreenSource(), val ignored: List<Rect> = emptyList(), val raw: RawScreen? = null)

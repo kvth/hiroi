@@ -915,16 +915,15 @@ class LookupActivity : Activity() {
         val picture = CaptureStore.screenshot ?: return null
         val screen = windowManager.currentWindowMetrics.bounds
         if (picture.width != screen.width() || picture.height != screen.height()) return null
-        val black = (1..9).all { i -> (1..9).all { j ->
-            val pixel = picture.getPixel(picture.width * i / 10, picture.height * j / 10)
-            Color.red(pixel) < 16 && Color.green(pixel) < 16 && Color.blue(pixel) < 16
-        } }
-        return picture.takeUnless { black }
+        return picture.takeUnless { ScreenOcr.isBlack(it) }
     }
 
     /**
      * Reads the screenshot in the background as soon as the overlay opens, on its own thread so
-     * lookups don't wait. Japanese lines from images are added as dashed boxes when it's done.
+     * lookups don't wait. Japanese lines from images are added as dashed boxes when it's done, and
+     * the app's boxes OCR doesn't find on screen go (see [ScreenOcr.scan]): only for the
+     * accessibility service, whose views say where their characters are if they draw them (the
+     * assistant's never do), and not for a saved screen shown as it was saved.
      */
     private fun startScan() {
         scanning = false
@@ -937,18 +936,21 @@ class LookupActivity : Activity() {
         scanning = true
         val appText = overlay.blocks
         val ignored = CaptureStore.ignored
+        val check = CaptureStore.via == CaptureStore.VIA_ACCESSIBILITY && CaptureStore.replay?.reread != false
         scanner.execute {
             val started = SystemClock.elapsedRealtime()
-            val lines = runCatching { ScreenOcr.newLines(screenshot, appText, ignored) }.onFailure { Log.e(TAG, "OCR failed", it) }.getOrDefault(emptyList())
-            Log.d(TAG, "OCR took ${SystemClock.elapsedRealtime() - started} ms: ${lines.size} new lines")
-            runOnUiThread { if (generation == captureGeneration && !isDestroyed) scanDone(lines) }
+            val scan = runCatching { ScreenOcr.scan(screenshot, appText, ignored, check) }.onFailure { Log.e(TAG, "OCR failed", it) }
+                .getOrDefault(ScreenOcr.Scan(appText, emptyList()))
+            Log.d(TAG, "OCR took ${SystemClock.elapsedRealtime() - started} ms: ${scan.newLines.size} new lines, ${appText.size - scan.appText.size} app boxes not on screen")
+            runOnUiThread { if (generation == captureGeneration && !isDestroyed) scanDone(scan) }
         }
     }
 
-    private fun scanDone(lines: List<TextBlock>) {
+    private fun scanDone(scan: ScreenOcr.Scan) {
         scanning = false
-        overlay.addBlocks(lines)
-        if (lines.isNotEmpty()) refreshMarks()
+        val changed = scan.newLines.isNotEmpty() || scan.appText != overlay.blocks
+        overlay.showBlocks(scan.appText + scan.newLines)
+        if (changed) refreshMarks()
         if (pendingSave) {
             pendingSave = false
             saveNow()

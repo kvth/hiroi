@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi.ocr
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import com.google.android.gms.tasks.Tasks
@@ -8,8 +9,11 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import io.github.kvth.hiroi.OcrCheck
 import io.github.kvth.hiroi.TextBlock
 import io.github.kvth.hiroi.hasJapanese
+import io.github.kvth.hiroi.screenBlock
+import io.github.kvth.hiroi.textBlock
 import io.github.kvth.hiroi.japanese.Japanese
 import java.text.Normalizer
 
@@ -27,15 +31,37 @@ object ScreenOcr {
         return text.textBlocks.flatMap { it.lines }.mapNotNull(::toBlock)
     }
 
+    /** The app's boxes once OCR has checked them ([appText]), and the lines OCR adds ([newLines]) */
+    class Scan(val appText: List<TextBlock>, val newLines: List<TextBlock>)
+
     /**
-     * The lines the overlay adds from [screenshot]: Japanese, not text the app already provides
-     * ([appText], see [duplicates]), and not in an area left out ([ignored]: Android's
-     * accessibility button). Blocks like [recognize].
+     * Reads [screenshot] for the overlay. With [check], the app's boxes that don't say where
+     * their characters are ([appText]) are kept only if OCR read their text there ([OcrCheck]),
+     * unless the screenshot is black (an app that forbids screenshots). The lines added are
+     * Japanese, not text the app already provides (see [duplicates]), and not in an area left out
+     * ([ignored]: Android's accessibility button, the status bar). Blocks like [recognize].
      */
-    fun newLines(screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>): List<TextBlock> =
-        recognize(screenshot).filter { line ->
-            line.hasJapanese() && !duplicates(line, appText) && ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) }
+    fun scan(screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>, check: Boolean): Scan {
+        val lines = recognize(screenshot).filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
+        var app = appText
+        var used = emptySet<Int>()
+        if (check && !isBlack(screenshot)) {
+            val asScreen = appText.map { it.screenBlock() }
+            val checked = OcrCheck.check(asScreen, lines.map { it.screenBlock() })
+            app = appText.indices.mapNotNull { i -> checked.boxes[i]?.let { if (it === asScreen[i]) appText[i] else it.textBlock() } }
+            used = checked.used
         }
+        val newLines = lines.filterIndexed { i, line -> i !in used && line.hasJapanese() && !duplicates(line, app) }
+        return Scan(app, newLines)
+    }
+
+    /** Whether [picture] is black all over, as apps that forbid screenshots give it */
+    fun isBlack(picture: Bitmap) = (1..9).all { i ->
+        (1..9).all { j ->
+            val pixel = picture.getPixel(picture.width * i / 10, picture.height * j / 10)
+            Color.red(pixel) < 16 && Color.green(pixel) < 16 && Color.blue(pixel) < 16
+        }
+    }
 
     /**
      * Builds the line's text from its symbols (characters) rather than taking Line.text, so every

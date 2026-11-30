@@ -28,6 +28,14 @@ The screen stays as it was at that moment while the overlay is open: Hiroi shows
 
 When the accessibility service is off, the assistant trigger still works. It then uses the view tree the system gives assistant apps, which covers only the foreground app and has less accurate positions.
 
+Views without text can still have a description, which is what a screen reader such as TalkBack says for them. Some apps draw text that way (Instagram's 表示を増やす), so Hiroi takes descriptions as text, except where they're clearly only for screen readers:
+- an image's (the back arrow);
+- a small, square button's (Instagram's heart, いいね！);
+- one that would have to be drawn huge to fill its view (Instagram's リール動画です。ダブルタップで再生… over the whole reel);
+- any in the status bar (電波状態:レベル3).
+
+Other text only for screen readers, such as Instagram's 「いいね！」の数は1621件です under the 1,621 it shows, goes once OCR has read the screen ([OCR](#ocr)).
+
 ## Setup on the phone
 
 1. Install the APK.
@@ -242,6 +250,8 @@ Apps don't expose text inside images; at most they describe the picture (Instagr
 - ML Kit reads horizontal text well; vertical text (manga) is hit and miss.
 - The first scan after starting the app takes a moment while the model loads.
 - Text the app draws itself isn't read twice: a line lying on characters the app reported is dropped, even where ML Kit misreads it, and a tap there goes to the app's text.
+- The app's boxes that don't say where their characters are, mostly what an app says to screen readers, are checked against what ML Kit read there. A box ML Kit read mostly the same text in (it misreads some characters) stays, moved to where the text is; if ML Kit read exactly its text, it also gets the line's characters, so a tap looks up the word under it. A box ML Kit read nothing like it in goes. This only applies with the accessibility service (the assistant's views never say where their characters are) and not to apps that forbid screenshots. Text that is on screen but that ML Kit can't read, such as vertical text, can be lost from such a box.
+- The status and navigation bars aren't read: ML Kit takes their icons for characters.
 
 **Manga with [mokuro](https://github.com/kha-white/mokuro):** in its web reader ([reader.mokuro.app](https://reader.mokuro.app)), turn on *Always show OCR*. Its text is then on the page, so Hiroi takes it from the browser rather than reading the pictures: mokuro's text, with each character where it is. The browser reports a speech bubble's lines one by one; Hiroi joins the lines of a block that read on from each other into one box, so a sentence runs on from one line to the next.
 
@@ -256,7 +266,7 @@ With *Keep the last 5 screens the overlay opens on* (at the bottom of *Saved scr
 Ticked screens can be exported: one as its own file, several as a zip of them. *Import…* takes either, several files at once. A saved screen is a zip, named after when it was saved and the app (`…_Kindle.hiroi.zip`), with:
 - `capture.json`: the format's version, the Hiroi version (`{hiroi-version}`'s), when it was saved, the app, how it was captured (accessibility service or assistant), the screen's size and the phone
 - `blocks.json`: the boxes, each with its text, where it is, its characters' positions if known, and whether OCR found it
-- `source.json`: the title, address, pictures and playback time, and the areas left out (Android's accessibility button)
+- `source.json`: the title, address, pictures and playback time, and the areas left out (Android's accessibility button; the status and navigation bars, for OCR)
 - `tree.json`: every window and its views as the accessibility service captured them: class, ID, text, description, state, where it is, whether it's visible, editable, clickable or a hint, where its characters are, and the views in it. Not for screens captured with the assistant.
 - `screenshot.webp` (lossless) and `thumbnail.jpg`
 

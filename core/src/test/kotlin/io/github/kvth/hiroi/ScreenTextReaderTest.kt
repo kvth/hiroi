@@ -60,9 +60,48 @@ class ScreenTextReaderTest {
         val statusBar = RawWindow(RawWindow.TYPE_SYSTEM, false, null, "com.android.systemui", Box(0, 0, 1080, 80), text("通知", Box(0, 0, 100, 80)))
         val text = read(app(text("日本語", Box(0, 100, 300, 160))), button, statusBar, label = "Hiroi 拾い")
         assertEquals(listOf("日本語", "通知"), text.blocks.map { it.text })
-        assertEquals(listOf(Box(980, 1200, 1080, 1300)), text.ignored)
-        // Without Hiroi's label to go by, it's text like any other
-        assertEquals(listOf("日本語", "拡大", "通知"), read(app(text("日本語", Box(0, 100, 300, 160))), button, statusBar).blocks.map { it.text }.filter { it != "Hiroi 拾い" })
+        // The status bar is left out of OCR, its text is still read
+        assertEquals(listOf(Box(980, 1200, 1080, 1300), Box(0, 0, 1080, 80)), text.ignored)
+        // Without Hiroi's label to go by, it's a window of the system's, whose descriptions don't count
+        val unlabelled = read(app(text("日本語", Box(0, 100, 300, 160))), button, statusBar)
+        assertEquals(listOf("日本語", "通知"), unlabelled.blocks.map { it.text })
+        assertEquals(listOf(Box(0, 0, 1080, 80)), unlabelled.ignored)
+    }
+
+    @Test
+    fun leavesOutWhatInstagramSaysToScreenReaders() {
+        // Instagram's reel, as a phone 1080 pixels wide captured it
+        val status = RawWindow(
+            RawWindow.TYPE_SYSTEM, false, null, "com.android.systemui", Box(0, 0, 1080, 120),
+            RawNode(
+                "android.widget.FrameLayout", box = Box(0, 0, 1080, 120),
+                children = listOf(RawNode("android.widget.FrameLayout", description = "電波状態:レベル3", box = Box(882, 32, 942, 92))),
+            ),
+        )
+        val reel = app(
+            RawNode(
+                "android.view.ViewGroup", description = "shengongfutiさんのリール動画です。ダブルタップで再生または一時停止します。", box = Box(0, 120, 1080, 2184),
+                children = listOf(RawNode("android.widget.FrameLayout", description = "shengongfutiのリール動画です。ダブルタップで再生または一時停止します。", box = Box(0, 639, 1080, 1382))),
+            ),
+            RawNode("android.view.ViewGroup", description = "いいね！", box = Box(924, 880, 1056, 1012), clickable = true),
+            RawNode("android.widget.Button", description = "shengongfutiのプロフィール写真", box = Box(48, 1948, 156, 2056), clickable = true),
+            // Drawn without text: 表示を増やす is on screen
+            RawNode("android.view.ViewGroup", description = "表示を増やす", box = Box(48, 2071, 924, 2142), clickable = true),
+        )
+        val text = read(reel, status)
+        assertEquals(listOf("表示を増やす"), text.blocks.map { it.text })
+        assertEquals(listOf(Box(0, 0, 1080, 120)), text.ignored)
+    }
+
+    @Test
+    fun largestCharacterFitsTheTextInItsBox() {
+        // One line, as high as the box
+        assertEquals(71.0, ScreenTextReader.largestCharacter("表示を増やす", Box(48, 2071, 924, 2142)), 0.01)
+        // Two lines of two
+        assertEquals(66.0, ScreenTextReader.largestCharacter("いいね！", Box(924, 880, 1056, 1012)), 0.01)
+        // Latin is half as wide, spaces don't count
+        assertEquals(50.0, ScreenTextReader.largestCharacter("ab cd", Box(0, 0, 100, 50)), 0.01)
+        assertEquals(0.0, ScreenTextReader.largestCharacter(" ", Box(0, 0, 100, 50)), 0.01)
     }
 
     @Test
