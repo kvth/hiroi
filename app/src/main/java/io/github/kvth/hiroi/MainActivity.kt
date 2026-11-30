@@ -959,18 +959,23 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun screenshotFormatLabel(format: String) = if (format == "jpeg") R.string.cards_screenshot_jpeg else R.string.cards_screenshot_png
+    private fun screenshotFormatLabel(format: String) = when (format) {
+        "webp" -> R.string.cards_screenshot_webp
+        "webp-lossless" -> R.string.cards_screenshot_webp_lossless
+        "jpeg" -> R.string.cards_screenshot_jpeg
+        else -> R.string.cards_screenshot_png
+    }
 
-    /** {screenshot}'s format, and its JPEG quality (only for JPEG). */
+    /** {screenshot}'s format, and its quality (only for the lossy ones). */
     private fun showScreenshotOptions() {
-        val jpeg = anki.screenshotFormat == "jpeg"
+        val lossy = anki.screenshotFormat in AnkiSettings.LOSSY_SCREENSHOT_FORMATS
         findViewById<Button>(R.id.cards_screenshot_format).text = getString(R.string.cards_screenshot_format, getString(screenshotFormatLabel(anki.screenshotFormat)))
         val label = findViewById<TextView>(R.id.cards_screenshot_quality_label)
         val quality = findViewById<SeekBar>(R.id.cards_screenshot_quality)
         label.text = getString(R.string.cards_screenshot_quality, anki.screenshotQuality)
         quality.progress = anki.screenshotQuality
-        label.visibility = if (jpeg) View.VISIBLE else View.GONE
-        quality.visibility = if (jpeg) View.VISIBLE else View.GONE
+        label.visibility = if (lossy) View.VISIBLE else View.GONE
+        quality.visibility = if (lossy) View.VISIBLE else View.GONE
     }
 
     private fun showCardStatus(text: String) {

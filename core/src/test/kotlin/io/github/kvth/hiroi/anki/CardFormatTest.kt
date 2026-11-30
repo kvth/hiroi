@@ -81,8 +81,12 @@ class CardFormatTest {
         assertEquals("jpeg", jpeg.screenshotFormat)
         assertEquals(70, jpeg.screenshotQuality)
         val plain = YomitanSettings.cardFormats(export).first()
-        assertEquals("png", plain.screenshotFormat)
+        assertEquals("webp", plain.screenshotFormat)
         assertEquals(92, plain.screenshotQuality)
+        val png = YomitanSettings.cardFormats(
+            export.replace("\"tags\": [\"yomitan\"],", "\"tags\": [\"yomitan\"], \"screenshot\": {\"format\": \"png\", \"quality\": 92},"),
+        ).first()
+        assertEquals("webp", png.screenshotFormat)
     }
 
     @Test

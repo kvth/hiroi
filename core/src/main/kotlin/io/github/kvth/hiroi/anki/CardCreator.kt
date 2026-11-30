@@ -90,9 +90,9 @@ class CardData(
     }
 }
 
-/** A screenshot for a card, which can be stored as PNG or as JPEG of a [quality] (0–100) */
+/** A screenshot for a card, which can be stored in any of [AnkiSettings.SCREENSHOT_FORMATS]; [quality] (0–100) is for the lossy ones */
 fun interface Screenshot {
-    fun encode(jpeg: Boolean, quality: Int): ByteArray
+    fun encode(format: String, quality: Int): ByteArray
 }
 
 /**
@@ -288,8 +288,8 @@ class CardCreator(
     /** Where {audio} comes from: the audio sources, in their order */
     private val audioSources: List<AudioSource> = listOf(AudioSource("jpod101")),
     private val audio: WordAudio = WordAudio(WordAudio::httpFetch),
-    /** How {screenshot} is stored: "png", or "jpeg" with [screenshotQuality] */
-    private val screenshotFormat: String = "png",
+    /** How {screenshot} is stored: one of [AnkiSettings.SCREENSHOT_FORMATS], the lossy ones with [screenshotQuality] */
+    private val screenshotFormat: String = "webp",
     private val screenshotQuality: Int = 92,
     /** Where the dictionaries' stylesheets go when they're taken out of the cards; null keeps them in ([StyleDedup]) */
     private val styles: NoteTypeStyles? = null,
@@ -485,10 +485,15 @@ class CardCreator(
 
     private fun rootDeck(deck: String) = deck.substringBefore("::")
 
-    /** A screenshot as the settings say to store it (PNG, or JPEG of their quality), and its file extension */
+    /** A screenshot as the settings say to store it (lossy ones of their quality), and its file extension */
     private fun image(screenshot: Screenshot): Pair<ByteArray, String> {
-        val jpeg = screenshotFormat == "jpeg"
-        return screenshot.encode(jpeg, if (jpeg) screenshotQuality else 100) to if (jpeg) "jpg" else "png"
+        val lossy = screenshotFormat in AnkiSettings.LOSSY_SCREENSHOT_FORMATS
+        val extension = when (screenshotFormat) {
+            "jpeg" -> "jpg"
+            "webp", "webp-lossless" -> "webp"
+            else -> "png"
+        }
+        return screenshot.encode(screenshotFormat, if (lossy) screenshotQuality else 100) to extension
     }
 
     private companion object {

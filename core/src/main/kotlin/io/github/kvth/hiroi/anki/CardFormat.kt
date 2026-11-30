@@ -115,8 +115,8 @@ class YomitanCardFormat(
     val templates: String?,
     val compactGlossaries: Boolean,
     val compactTags: Boolean,
-    /** Yomitan's screenshot format ("png" or "jpeg") and JPEG quality */
-    val screenshotFormat: String = "png",
+    /** Yomitan's screenshot format and JPEG quality: "jpeg", or "webp" for its "png" (its default, which Hiroi stores smaller) */
+    val screenshotFormat: String = "webp",
     val screenshotQuality: Int = 92,
 )
 
@@ -161,7 +161,7 @@ object YomitanSettings {
                     "${profile.optString("name")}: ${format.optString("name", "Expression")}", cardFormat, templates,
                     compactGlossaries = general?.optString("glossaryLayoutMode") == "compact-popup-anki",
                     compactTags = general?.optBoolean("compactTags") == true,
-                    screenshotFormat = anki.optJSONObject("screenshot")?.optString("format")?.takeIf { it in AnkiSettings.SCREENSHOT_FORMATS } ?: "png",
+                    screenshotFormat = if (anki.optJSONObject("screenshot")?.optString("format") == "jpeg") "jpeg" else "webp",
                     screenshotQuality = anki.optJSONObject("screenshot")?.optInt("quality", 92)?.coerceIn(0, 100) ?: 92,
                 )
             }

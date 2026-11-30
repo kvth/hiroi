@@ -64,12 +64,12 @@ class AnkiSettings(
         get() = prefs.getBoolean("word_audio", true)
         set(value) = prefs.edit().putBoolean("word_audio", value).apply()
 
-    /** How {screenshot} is stored: "png" or "jpeg", as Yomitan's screenshot format */
+    /** How {screenshot} is stored: "png" or "jpeg" as Yomitan's screenshot format, or "webp" (lossy) or "webp-lossless" */
     var screenshotFormat: String
-        get() = prefs.getString("screenshot_format", null)?.takeIf { it in SCREENSHOT_FORMATS } ?: "png"
+        get() = prefs.getString("screenshot_format", null)?.takeIf { it in SCREENSHOT_FORMATS } ?: "webp"
         set(value) = prefs.edit().putString("screenshot_format", value).apply()
 
-    /** JPEG quality, 0–100 (Yomitan's default is 92) */
+    /** JPEG or lossy WebP quality, 0–100 (Yomitan's default is 92) */
     var screenshotQuality: Int
         get() = prefs.getInt("screenshot_quality", 92)
         set(value) = prefs.edit().putInt("screenshot_quality", value.coerceIn(0, 100)).apply()
@@ -104,7 +104,11 @@ class AnkiSettings(
         /** AnkiConnect Android on the same phone; desktop Anki's AnkiConnect uses the same port */
         const val DEFAULT_URL = "http://127.0.0.1:8765"
 
-        val SCREENSHOT_FORMATS = listOf("png", "jpeg")
+        val SCREENSHOT_FORMATS = listOf("webp", "webp-lossless", "png", "jpeg")
+
+        /** The formats that have a quality */
+        val LOSSY_SCREENSHOT_FORMATS = setOf("webp", "jpeg")
+
         val BACKENDS = listOf("ankiconnect", "ankidroid")
     }
 }

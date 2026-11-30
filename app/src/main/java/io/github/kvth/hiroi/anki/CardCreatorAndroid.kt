@@ -26,9 +26,18 @@ fun CardCreator(context: Context, settings: AnkiSettings, clipboard: () -> Strin
 
 fun NoteTypeStyles(context: Context) = NoteTypeStyles(File(context.filesDir, "note-type-styles.json"))
 
-fun Bitmap.asScreenshot() = Screenshot { jpeg, quality ->
-    ByteArrayOutputStream().also { compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, quality, it) }.toByteArray()
+fun Bitmap.asScreenshot() = Screenshot { format, quality ->
+    val (compressFormat, level) = when (format) {
+        "jpeg" -> Bitmap.CompressFormat.JPEG to quality
+        "webp" -> Bitmap.CompressFormat.WEBP_LOSSY to quality
+        "webp-lossless" -> Bitmap.CompressFormat.WEBP_LOSSLESS to LOSSLESS_EFFORT
+        else -> Bitmap.CompressFormat.PNG to 100
+    }
+    ByteArrayOutputStream().also { compress(compressFormat, level, it) }.toByteArray()
 }
+
+/** Lossless WebP's effort, as for saved screens: lower is faster and a bit bigger */
+private const val LOSSLESS_EFFORT = 30
 
 /**
  * Renders with Yomitan's own note builder and the user's templates (or Yomitan's default ones);

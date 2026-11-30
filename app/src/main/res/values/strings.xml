@@ -382,9 +382,11 @@
     <string name="dedup_update_failed_toast">Card added, but the note type\'s Styling wasn\'t updated: %s</string>
     <string name="dedup_changed_toast">The dictionary styles for the note type changed: copy them again (Hiroi → Anki → Note type CSS…)</string>
     <string name="cards_screenshot_format">{screenshot} format: %1$s</string>
-    <string name="cards_screenshot_png">PNG (lossless, larger)</string>
+    <string name="cards_screenshot_webp">WebP (smallest)</string>
+    <string name="cards_screenshot_webp_lossless">WebP lossless (smaller than PNG)</string>
+    <string name="cards_screenshot_png">PNG (lossless, largest)</string>
     <string name="cards_screenshot_jpeg">JPEG (smaller)</string>
-    <string name="cards_screenshot_quality">JPEG quality: %1$d</string>
+    <string name="cards_screenshot_quality">Quality: %1$d</string>
     <string name="cards_ready">\"＋ Anki\" adds %1$s notes to %2$s (%3$d fields filled).</string>
     <string name="cards_incomplete">Choose a deck and note type, or import your card format from Yomitan.</string>
     <string name="cards_unsupported">Not defined in the templates, these come out as {…-render-error}: %s</string>
