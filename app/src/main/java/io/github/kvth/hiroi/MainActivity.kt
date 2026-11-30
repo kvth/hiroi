@@ -91,6 +91,7 @@ import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.StatsActivity
 import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.AppPicker
 import io.github.kvth.hiroi.settings.Profile
 import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.SettingsFile
@@ -1207,28 +1208,12 @@ class MainActivity : Activity() {
      * overlay over one of them uses its settings. An app is in one profile at most.
      */
     private fun askProfileApps(p: Profile) {
-        background.execute {
-            val others = Profiles(this).list().filter { it.id != p.id }
-            val launchable = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                .map { it.activityInfo.packageName }
-            val apps = (launchable + p.apps + others.flatMap { it.apps }).distinct().map { it to appName(it) }
-                .sortedWith(compareBy({ it.first !in p.apps }, { it.second.lowercase() }))
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                val checked = BooleanArray(apps.size) { apps[it].first in p.apps }
-                val labels = apps.map { (app, name) ->
-                    others.firstOrNull { app in it.apps }?.let { getString(R.string.profile_app_elsewhere, name, it.name) } ?: name
-                }.toTypedArray()
-                AlertDialog.Builder(this)
-                    .setTitle(getString(R.string.profile_apps_title, p.name))
-                    .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        Profiles(this).setApps(p.id, apps.indices.filter { checked[it] }.mapTo(LinkedHashSet()) { apps[it].first })
-                        showProfiles()
-                    }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
-            }
+        val others = Profiles(this).list().filter { it.id != p.id }
+        AppPicker.show(this, getString(R.string.profile_apps_title, p.name), p.apps, { app ->
+            others.firstOrNull { app in it.apps }?.let { getString(R.string.profile_app_elsewhere, it.name) }
+        }) { apps ->
+            Profiles(this).setApps(p.id, apps)
+            showProfiles()
         }
     }
 

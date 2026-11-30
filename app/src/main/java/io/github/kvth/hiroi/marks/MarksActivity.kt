@@ -3,7 +3,6 @@ package io.github.kvth.hiroi.marks
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -29,6 +28,7 @@ import io.github.kvth.hiroi.R
 import io.github.kvth.hiroi.anki.AnkiBackend
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.AppPicker
 import io.github.kvth.hiroi.settings.Profiles
 import java.time.LocalDate
 import java.util.concurrent.Executors
@@ -267,7 +267,7 @@ class MarksActivity : Activity() {
         appsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(appsBox)
         renderApps()
-        content.addView(button(R.string.marks_add_app) { addApp() }, wrap())
+        content.addView(button(R.string.marks_apps_choose) { chooseApps() }, wrap())
 
         title(R.string.marks_sync_title)
         syncMinutesButton = button(0) { chooseSyncMinutes() }
@@ -549,21 +549,11 @@ class MarksActivity : Activity() {
         }
     }
 
-    private fun addApp() {
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcher, PackageManager.ResolveInfoFlags.of(0))
-            .map { it.activityInfo.packageName }
-            .distinct()
-            .filter { it != packageName && it !in settings.excludedApps }
-            .map { it to appLabel(it) }
-            .sortedBy { it.second.lowercase() }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.marks_add_app)
-            .setItems(apps.map { it.second }.toTypedArray()) { _, which ->
-                settings.setOffFor(apps[which].first, true)
-                renderApps()
-            }
-            .show()
+    private fun chooseApps() {
+        AppPicker.show(this, getString(R.string.marks_apps_choose_title), settings.excludedApps) { apps ->
+            settings.excludedApps = apps
+            renderApps()
+        }
     }
 
     private fun appLabel(packageName: String): String =

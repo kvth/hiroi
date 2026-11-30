@@ -32,6 +32,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -49,6 +50,8 @@ import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.Snapshot
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.Profiles
+import io.github.kvth.hiroi.settings.RecentApps
+import io.github.kvth.hiroi.settings.copy
 import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.share.ShareMenu
 import io.github.kvth.hiroi.stats.LookupHistory
@@ -74,6 +77,7 @@ class LookupActivity : Activity() {
     private lateinit var marksButton: Button
     private lateinit var saveButton: Button
     private lateinit var compareButton: Button
+    private lateinit var profileButton: Button
     private var comparing = false // a replayed screen's boxes outlined against those saved with it
 
     private lateinit var lookup: DictionaryLookup
@@ -115,6 +119,7 @@ class LookupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         profile = ActiveProfile.use(Profiles(this).forApp(CaptureStore.sourcePackage))
+        rememberApp()
         // Edge-to-edge is the default from Android 15 on, but still has to be requested on 14.
         @Suppress("DEPRECATION")
         window.setDecorFitsSystemWindows(false)
@@ -144,6 +149,7 @@ class LookupActivity : Activity() {
         setIntent(intent)
         // A screen from an app with another profile: its settings, from the start
         if (Profiles(this).forApp(CaptureStore.sourcePackage) != profile.profile) return recreate()
+        rememberApp()
         overlay.blocks = CaptureStore.blocks
         overlay.frozen = frozenScreen()
         startScan()
@@ -239,6 +245,7 @@ class LookupActivity : Activity() {
         marksButton = action(R.string.marks_button) { showMarksMenu() }
         saveButton = action(R.string.save_screen) { saveScreen() }
         compareButton = action(R.string.compare) { toggleCompare() }
+        profileButton = action(R.string.profile_button) { showProfileMenu() }
         // Copies right away what the Share menu would start with
         val copy = action(R.string.copy) { shareScopes().let { (scopes, chosen) -> ShareMenu.copy(this, scopes[chosen].text) } }
         val share = action(R.string.share) { showShareMenu() }
@@ -504,7 +511,10 @@ class LookupActivity : Activity() {
                 },
             ).joinToString(" · ")
         }
-        setPanelText(withCoverage(listOfNotNull(hint, replay, comparisonText()).joinToString("\n")), atTop = hintAtTop(), isText = false)
+        // With more than one profile, which one's settings the overlay uses here
+        val profiles = Profiles(this)
+        val profileName = profiles.list().takeIf { it.size > 1 }?.let { getString(R.string.profile_subtitle, profiles.get(profile.profile)?.name) }
+        setPanelText(withCoverage(listOfNotNull(hint, replay, profileName, comparisonText()).joinToString("\n")), atTop = hintAtTop(), isText = false)
         chip.text = chipText(count)
         val corner = chipCorner()
         if (corner != chipGravity) {
@@ -676,6 +686,73 @@ class LookupActivity : Activity() {
         }
     }
 
+    /** The app the screen is from goes first in the lists of apps to pick from; a saved screen's isn't opened over it. */
+    private fun rememberApp() {
+        val app = CaptureStore.sourcePackage ?: return
+        if (CaptureStore.replay == null && app != packageName) RecentApps(this).add(app)
+    }
+
+    /** The app the screen is from, unless it's Hiroi's own or unknown */
+    private fun sourceApp(): String? = CaptureStore.sourcePackage?.takeIf { it != packageName }
+
+    /**
+     * Which profile the app the screen is from uses, as the Profiles page's Apps… but from here:
+     * picking one lists the app in it, and a new one starts as a copy of the profile in use. The
+     * overlay then opens again with the profile's settings.
+     */
+    private fun showProfileMenu() {
+        val app = sourceApp() ?: return
+        val label = CaptureStore.replay?.saved?.appLabel ?: appLabel(app)
+        val profiles = Profiles(this)
+        val all = profiles.list()
+        // The default one says so, unless its name does ("Default")
+        val names = all.map {
+            if (it.id == profiles.default && !it.name.contains(Profiles.DEFAULT_NAME, ignoreCase = true)) getString(R.string.profile_default_name, it.name) else it.name
+        } + getString(R.string.profile_new)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.profile_for_app, label))
+            .setSingleChoiceItems(names.toTypedArray(), all.indexOfFirst { it.id == profile.profile }) { dialog, which ->
+                dialog.dismiss()
+                val chosen = all.getOrNull(which) ?: return@setSingleChoiceItems askNewProfile(app, label)
+                profiles.setApps(chosen.id, chosen.apps + app)
+                if (chosen.id != profile.profile) recreate()
+            }
+            .setNeutralButton(R.string.profile_open_settings) { _, _ ->
+                profiles.edited = profile.profile
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Adds a profile for [app], named after it ([label]) and a copy of the one in use, and opens the overlay again with it. */
+    private fun askNewProfile(app: String, label: String) {
+        val from = Profiles(this).get(profile.profile) ?: return
+        val input = EditText(this).apply {
+            setText(label)
+            setSelection(text.length)
+            setHint(R.string.profile_name_hint)
+            isSingleLine = true
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.profile_add_title)
+            .setMessage(getString(R.string.profile_copy_of, from.name))
+            .setView(FrameLayout(this).apply {
+                val pad = (20 * dp).toInt()
+                setPadding(pad, 0, pad, 0)
+                addView(input)
+            })
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val name = input.text.toString().trim().ifEmpty { return@setPositiveButton }
+                val created = Profiles.copy(this, from.id, name)
+                Profiles(this).setApps(created.id, setOf(app))
+                recreate()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     /** Switches for the marks, like AnkiMark's popup: everywhere, and for the app the text came from. */
     private fun showMarksMenu() {
         val settings = MarkSettings(this)
@@ -806,6 +883,7 @@ class LookupActivity : Activity() {
         marksButton.visibility = if (!isText && marksAvailable) View.VISIBLE else View.GONE
         saveButton.visibility = if (!isText && CaptureStore.replay == null) View.VISIBLE else View.GONE
         compareButton.visibility = if (!isText && CaptureStore.replay != null) View.VISIBLE else View.GONE
+        profileButton.visibility = if (!isText && sourceApp() != null) View.VISIBLE else View.GONE
         compareButton.setText(if (comparing) R.string.compare_off else R.string.compare)
         markPanel()
         refreshTranslation()
