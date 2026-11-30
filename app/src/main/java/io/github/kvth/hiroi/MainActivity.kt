@@ -22,6 +22,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -49,6 +50,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -61,6 +63,10 @@ import android.widget.Toast
 import io.github.kvth.hiroi.anki.AnkiBackend
 import io.github.kvth.hiroi.anki.AnkiDroidApi
 import io.github.kvth.hiroi.anki.AnkiSettings
+import io.github.kvth.hiroi.anki.FieldPreview
+import io.github.kvth.hiroi.anki.MarkerCatalog
+import io.github.kvth.hiroi.anki.MarkerPicker
+import io.github.kvth.hiroi.anki.MarkerSamples
 import io.github.kvth.hiroi.anki.CardFormat
 import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.NoteTypeStyles
@@ -764,7 +770,11 @@ class MainActivity : Activity() {
         return (AnkiTemplates.standardMarkers(this) + AnkiMarkers.HIROI_MARKERS + AnkiMarkers.dynamicMarkers(dictionaries.enabledDictionaries()) + custom).distinct()
     }
 
-    /** A form with a template per field of the note type, like Yomitan's card format editor. */
+    /**
+     * A form with a template per field of the note type, like Yomitan's card format editor. Under
+     * each field are the markers its name suggests, to put in with a tap; {…} has all of them,
+     * and the field's filled value for a test word can be shown under it.
+     */
     private fun editFieldTemplates() {
         val format = anki.cardFormat
         if (format.fields.isEmpty()) {
@@ -781,32 +791,102 @@ class MainActivity : Activity() {
         val modeLabels = resources.getStringArray(R.array.cards_overwrite_modes)
         val modes = HashMap<String, Spinner>()
         val markers = markerChoices()
+        val samples = MarkerSamples(this, anki, markers)
+        val previews = HashMap<String, TextView>()
+        val tryButton = Button(this).apply { setText(R.string.cards_fields_try) }
+        val tryStatus = TextView(this).apply {
+            textSize = 12f
+            visibility = View.GONE
+        }
+        form.addView(tryButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        form.addView(tryStatus)
+        // Once filled in, the previews follow the fields as they're changed
+        var filling = false
+        lateinit var fillIn: () -> Unit
+        val refill = Runnable { fillIn() }
+        val chipOutline = obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent)).run { getColor(0, 0).also { recycle() } }
         val inputs = format.fields.map { (name, template) ->
-            form.addView(TextView(this).apply { text = name; setPadding(0, pad / 2, 0, 0) })
+            form.addView(TextView(this).apply {
+                text = name
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, pad, 0, 0)
+            })
             val input = EditText(this).apply {
                 setText(template)
                 textSize = 14f
             }
-            // Like Yomitan's field menu: pick a marker to put in at the cursor.
+            /** Puts [marker] in at the cursor, in place of what's selected */
+            fun insert(marker: String) {
+                val start = maxOf(input.selectionStart, 0)
+                val end = maxOf(input.selectionEnd, 0)
+                input.text.replace(minOf(start, end), maxOf(start, end), "{$marker}")
+            }
+            /** Puts [marker] in for a suggestion: in place of the field's value if that's empty or one marker, else at the cursor */
+            fun put(marker: String) {
+                val value = input.text.toString().trim()
+                if (value.isNotEmpty() && AnkiMarkers.MARKER.matchEntire(value) == null) return insert(marker)
+                input.setText("{$marker}")
+                input.setSelection(input.text.length)
+            }
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            row.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-                text = "{…}"
+            row.addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            fun small(label: String, description: Int, onClick: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                text = label
                 minWidth = 0
                 minimumWidth = 0
-                contentDescription = getString(R.string.cards_marker_menu)
-                setOnClickListener {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle(R.string.cards_marker_menu)
-                        .setItems(markers.map { "{$it}" }.toTypedArray()) { _, which ->
-                            val start = maxOf(input.selectionStart, 0)
-                            val end = maxOf(input.selectionEnd, 0)
-                            input.text.replace(minOf(start, end), maxOf(start, end), "{${markers[which]}}")
-                        }
-                        .show()
-                }
-            })
+                contentDescription = getString(description)
+                setOnClickListener { onClick() }
+                row.addView(this)
+            }
+            // Like Yomitan's field menu, with the markers grouped and searchable
+            small("{…}", R.string.cards_marker_menu) {
+                MarkerPicker.show(this, name, markers, samples) { insert(it) }
+            }
+            small("✕", R.string.cards_field_clear) { input.setText("") }
+            input.onChange {
+                if (!filling) return@onChange
+                form.removeCallbacks(refill)
+                form.postDelayed(refill, PREVIEW_DELAY_MS)
+            }
             form.addView(row)
+            // The markers the field's name suggests, the one it has in bold
+            val suggestions = MarkerCatalog.suggestions(name, markers).take(MAX_SUGGESTED_MARKERS)
+            if (suggestions.isNotEmpty()) {
+                val chips = LinearLayout(this).apply { setPadding(0, pad / 4, 0, pad / 4) }
+                val chipButtons = suggestions.map { marker ->
+                    Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                        text = "{$marker}"
+                        isAllCaps = false
+                        textSize = 12f
+                        minWidth = 0
+                        minimumWidth = 0
+                        minHeight = 0
+                        minimumHeight = 0
+                        setPadding(pad * 3 / 4, pad / 4, pad * 3 / 4, pad / 4)
+                        background = GradientDrawable().apply {
+                            cornerRadius = pad.toFloat()
+                            setStroke((resources.displayMetrics.density).toInt().coerceAtLeast(1), chipOutline)
+                        }
+                        setOnClickListener { put(marker) }
+                        chips.addView(this, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = pad / 2 })
+                    }
+                }
+                fun markChosen() = chipButtons.zip(suggestions).forEach { (button, marker) ->
+                    button.setTypeface(null, if (input.text.toString().trim() == "{$marker}") Typeface.BOLD else Typeface.NORMAL)
+                }
+                markChosen()
+                input.onChange { markChosen() }
+                form.addView(HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(chips)
+                })
+            }
+            previews[name] = TextView(this).apply {
+                textSize = 12f
+                setTypeface(typeface, Typeface.ITALIC)
+                visibility = View.GONE
+                form.addView(this)
+            }
             if (overwriting) {
                 val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
                 row.addView(TextView(this).apply { setText(R.string.cards_overwrite_mode); textSize = 12f })
@@ -819,6 +899,35 @@ class MainActivity : Activity() {
             }
             name to input
         }
+        fillIn = {
+            filling = true
+            val fields = inputs.associateTo(LinkedHashMap()) { (name, input) -> name to input.text.toString() }
+            val text = getString(R.string.templates_test_word_default)
+            tryStatus.visibility = View.VISIBLE
+            tryStatus.setText(R.string.looking_up)
+            background.execute {
+                val result = runCatching { FieldPreview.fill(this, anki, text, fields, anki.fieldTemplates) }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    val note = result.getOrNull()
+                    tryStatus.text = when {
+                        result.isFailure -> getString(R.string.templates_test_failed, result.exceptionOrNull()?.message ?: "")
+                        note == null -> getString(R.string.templates_test_no_word)
+                        else -> listOfNotNull(
+                            getString(R.string.cards_fields_tried, note.word, text),
+                            note.errors.takeIf { it.isNotEmpty() }?.let { getString(R.string.templates_test_errors, it.joinToString("\n")) },
+                            note.media.takeIf { it.isNotEmpty() }?.let { getString(R.string.templates_test_media, it.joinToString(", ")) },
+                        ).joinToString("\n")
+                    }
+                    for ((name, view) in previews) {
+                        view.visibility = if (note == null) View.GONE else View.VISIBLE
+                        view.text = note?.fields?.get(name)?.let { MarkerSamples.plain(it, 300) }?.takeIf { it.isNotEmpty() }?.let { "→ $it" }
+                            ?: getString(R.string.cards_field_empty)
+                    }
+                }
+            }
+        }
+        tryButton.setOnClickListener { fillIn() }
         form.addView(TextView(this).apply {
             setText(R.string.cards_fields_help)
             textSize = 12f
@@ -836,6 +945,7 @@ class MainActivity : Activity() {
                 showAnkiChoices()
             }
             .setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { form.removeCallbacks(refill) }
             .show()
     }
 
@@ -2360,6 +2470,12 @@ class MainActivity : Activity() {
     private companion object {
         const val TAG = "HiroiImport"
         const val EXTRA_PAGE = "page"
+
+        /** How many of the markers a field's name suggests are under it */
+        private const val MAX_SUGGESTED_MARKERS = 5
+
+        /** How long after a field's last change its preview is filled in again */
+        private const val PREVIEW_DELAY_MS = 600L
         const val KEY_PAGE = "page"
         const val REQUEST_IMPORT = 1
         const val REQUEST_YOMITAN_SETTINGS = 2

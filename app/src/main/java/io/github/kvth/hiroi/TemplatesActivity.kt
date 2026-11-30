@@ -17,16 +17,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.AnkiTemplates
-import io.github.kvth.hiroi.anki.CardData
-import io.github.kvth.hiroi.anki.CardFormat
-import io.github.kvth.hiroi.anki.Furigana
-import io.github.kvth.hiroi.anki.YomitanRenderer
-import io.github.kvth.hiroi.dictionary.DictionaryDb
-import io.github.kvth.hiroi.dictionary.DictionarySettings
-import io.github.kvth.hiroi.dictionary.Translator
-import io.github.kvth.hiroi.dictionary.get
-import io.github.kvth.hiroi.japanese.Japanese
-import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.anki.FieldPreview
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.Profiles
 import java.util.concurrent.Executors
@@ -163,30 +154,12 @@ class TemplatesActivity : Activity() {
         result.setText(R.string.looking_up)
         background.execute {
             val output = runCatching {
-                val db = DictionaryDb.get(this)
-                val settings = DictionarySettings(this)
-                val translator = Translator(db, { settings.frequencySort(db) }, { settings.grouping() }) { settings.options() }
-                val start = text.indexOfFirst(Japanese::isJapanese)
-                val term = (if (start < 0) null else translator.lookUp(text, start))?.terms?.firstOrNull()
+                val note = FieldPreview.fill(this, anki, text, mapOf("Test" to fieldValue), templates)
                     ?: return@runCatching getString(R.string.templates_test_no_word)
-                val data = CardData(
-                    term, text, start, start + term.source.length, documentTitle = getString(R.string.app_name),
-                    parse = { sentence ->
-                        Furigana.forText(sentence) { t, i -> translator.lookUp(t, i, definitions = false)?.terms?.firstOrNull()?.let { Furigana.TermGroupLike(it.source, it.expression, it.reading) } }
-                    },
-                    frequencySort = settings.frequencySort(db),
-                    kanjiParts = KanjiParts.get(),
-                    aliases = settings.aliases,
-                    hiroiVersion = HIROI_VERSION,
-                    exampleSources = anki.exampleSources,
-                )
-                val format = CardFormat(deck = "Test", model = "Test", fields = mapOf("Test" to fieldValue))
-                val note = YomitanRenderer(this, anki, format, templates).render(data, null, null)
-                val media = List(note.requirements.length()) { note.requirements.getJSONObject(it).optString("type") }.distinct()
                 buildString {
                     append(note.fields["Test"].orEmpty())
                     if (note.errors.isNotEmpty()) append("\n\n").append(getString(R.string.templates_test_errors, note.errors.joinToString("\n")))
-                    if (media.isNotEmpty()) append("\n\n").append(getString(R.string.templates_test_media, media.joinToString(", ")))
+                    if (note.media.isNotEmpty()) append("\n\n").append(getString(R.string.templates_test_media, note.media.joinToString(", ")))
                 }
             }.getOrElse { getString(R.string.templates_test_failed, it.message ?: it.javaClass.simpleName) }
             runOnUiThread { if (!isDestroyed) result.text = output }

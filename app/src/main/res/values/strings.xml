@@ -310,7 +310,7 @@
     <string name="cards_deck">Deck: %s</string>
     <string name="cards_model">Note type: %s</string>
     <string name="cards_fields">Fields…</string>
-    <string name="cards_fields_help">Each field is text with markers such as {expression} or {glossary}, filled by the Anki card templates as Yomitan fills them. {…} lists the markers: Yomitan\'s, one per dictionary ({single-glossary-…}), and those your templates add.</string>
+    <string name="cards_fields_help">Each field is text with markers such as {expression} or {glossary}, filled by the Anki card templates as Yomitan fills them. Under a field are the markers its name suggests: a tap puts one in, in place of the field\'s marker if it has just one. {…} lists all of them by group, with what each gives for a test word: Yomitan\'s, Hiroi\'s, one per dictionary ({single-glossary-…}), and those your templates add.</string>
     <string name="templates_title">Anki card templates</string>
     <string name="templates_intro">The Handlebars templates that fill the fields, Yomitan\'s own (%s): every {marker} is the template of that name ({{#*inline \"expression\"}}…{{/inline}}), filled from the looked-up word as in Yomitan. Change them, or add your own markers, as described in Yomitan\'s docs (docs/templates.md). Changes are saved as you leave this page.</string>
     <string name="templates_compact_glossaries">Compact glossaries (Yomitan\'s \"Compact Popup and Anki\" layout)</string>
@@ -328,6 +328,27 @@
     <string name="templates_reset">Reset to Yomitan\'s default</string>
     <string name="templates_reset_confirm">Replace the templates with Yomitan\'s default ones? Your own markers in them are lost.</string>
     <string name="cards_marker_menu">Add a marker</string>
+    <string name="cards_marker_search">Search markers</string>
+    <string name="cards_marker_for_field">For %1$s</string>
+    <string name="cards_marker_none">No marker matches.</string>
+    <string name="cards_marker_samples">What each gives for %1$s</string>
+    <string name="cards_marker_samples_loading">Filling them in for a test word…</string>
+    <string-array name="cards_marker_groups">
+        <item>Word</item>
+        <item>Meaning</item>
+        <item>Kanji</item>
+        <item>Pronunciation</item>
+        <item>Frequency</item>
+        <item>Sentence</item>
+        <item>Pictures</item>
+        <item>Example sentences</item>
+        <item>Other</item>
+        <item>Your own</item>
+    </string-array>
+    <string name="cards_field_clear">Clear the field</string>
+    <string name="cards_field_empty">(empty)</string>
+    <string name="cards_fields_try">Fill in for a test word</string>
+    <string name="cards_fields_tried">For %1$s, in %2$s</string>
     <string name="cards_templates">Anki card templates…</string>
     <string name="cards_templates_default">Fields are filled with Yomitan\'s default templates (%s).</string>
     <string name="cards_templates_custom">Fields are filled with your own templates (Yomitan %s).</string>
