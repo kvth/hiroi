@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Insets
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
@@ -14,6 +15,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import io.github.kvth.hiroi.marks.MarkStyle
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -28,6 +30,8 @@ class OverlayView(
     private val onEmptyTap: (Int, Int) -> Unit,
     /** A region dragged out on the screen, in screen coordinates */
     private val onRegion: (Rect) -> Unit = {},
+    /** Two fingers dragged over the screen, to scroll the app below; false if it can't be */
+    private val onScroll: (AppScroll) -> Boolean = { false },
 ) : View(context) {
 
     var blocks: List<TextBlock> = blocks
@@ -148,6 +152,7 @@ class OverlayView(
 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(screenOffset)
+        canvas.translate(scrollShift.x, scrollShift.y)
         frozen?.let { picture ->
             canvas.save()
             canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
@@ -225,10 +230,21 @@ class OverlayView(
     private var dragging = false
     private var regionBefore: Rect? = null
 
-    /** A tap picks a box; a drag selects the region between where it started and ended. */
+    /** Where the point between the fingers went while two drag the app below, and when; null otherwise */
+    private var scrollPoints: MutableList<PointF>? = null
+    private val scrollTimes = mutableListOf<Long>()
+    private var scrollEnded = false // a finger was lifted: the rest of the gesture doesn't count
+    private val scrollShift = PointF() // how far the screen is drawn moved with the fingers
+
+    /**
+     * A tap picks a box; a drag selects the region between where it started and ended. A drag
+     * with two fingers scrolls the app below: the screen follows the fingers, and the drag is
+     * handed on ([onScroll]) when they're lifted.
+     */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         getLocationOnScreen(screenOffset)
+        if (scrollTouch(event)) return true
         val x = event.x.toInt() + screenOffset[0]
         val y = event.y.toInt() + screenOffset[1]
         when (event.actionMasked) {
@@ -253,6 +269,54 @@ class OverlayView(
             MotionEvent.ACTION_CANCEL -> if (dragging) region = regionBefore
         }
         return true
+    }
+
+    /** Two fingers: follows them and hands the drag on ([onScroll]); true while that's what the touch is. */
+    private fun scrollTouch(event: MotionEvent): Boolean {
+        val points = scrollPoints
+        if (points == null) {
+            if (event.actionMasked != MotionEvent.ACTION_POINTER_DOWN) return false
+            // The second finger: a region the first had started dragging out is dropped
+            if (dragging) region = regionBefore
+            dragging = false
+            scrollPoints = mutableListOf(between(event))
+            scrollTimes.clear()
+            scrollTimes += event.eventTime
+            scrollEnded = false
+            return true
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_UP -> if (!scrollEnded) {
+                val point = between(event)
+                points += point
+                scrollTimes += event.eventTime
+                scrollShift.set(point.x - points[0].x, point.y - points[0].y)
+                invalidate()
+                scrollEnded = event.actionMasked == MotionEvent.ACTION_POINTER_UP
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                scrollPoints = null
+                val moved = points.maxOf { hypot(it.x - points[0].x, it.y - points[0].y) }
+                // Stays where the fingers left it while the overlay closes
+                val handedOn = event.actionMasked == MotionEvent.ACTION_UP && moved > dragSlop && onScroll(AppScroll(points, scrollTimes.toList()))
+                if (!handedOn) {
+                    scrollShift.set(0f, 0f)
+                    invalidate()
+                }
+            }
+        }
+        return true
+    }
+
+    /** The point between the fingers on the screen, which the view moves with while they drag */
+    private fun between(event: MotionEvent): PointF {
+        var x = 0f
+        var y = 0f
+        for (i in 0 until event.pointerCount) {
+            x += event.getX(i)
+            y += event.getY(i)
+        }
+        return PointF(x / event.pointerCount + screenOffset[0], y / event.pointerCount + screenOffset[1])
     }
 
     /**

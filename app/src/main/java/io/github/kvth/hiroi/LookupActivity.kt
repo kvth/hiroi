@@ -106,6 +106,7 @@ class LookupActivity : Activity() {
     private var scanning = false
     private var pendingTap: Pair<Int, Int>? = null // a tap outside the boxes while scanning
     private var pendingSave = false // Save tapped while scanning: saved once the scan is done
+    private var shownScreenshot: Bitmap? = null // CaptureStore's when this screen was shown
     private val saver: ExecutorService = Executors.newSingleThreadExecutor()
     private var captureGeneration = 0 // tells a scan's result from an older capture's
     private val marker: ExecutorService = Executors.newSingleThreadExecutor() // words from Anki to mark
@@ -142,6 +143,7 @@ class LookupActivity : Activity() {
             overlay.region ?: shownBlock?.bounds
         }
         setContentView(buildContent())
+        shownScreenshot = CaptureStore.screenshot
         overlay.frozen = frozenScreen()
         startScan()
         showHint()
@@ -160,6 +162,7 @@ class LookupActivity : Activity() {
         loadPlaces()
         place()
         overlay.blocks = CaptureStore.blocks
+        shownScreenshot = CaptureStore.screenshot
         overlay.frozen = frozenScreen()
         startScan()
         showHint()
@@ -211,14 +214,15 @@ class LookupActivity : Activity() {
         if (isFinishing) {
             CaptureStore.onClosed?.invoke()
             CaptureStore.onClosed = null
-            CaptureStore.screenshot = null // ~10 MB
+            // ~10 MB; not a new capture's, which a scroll of the app below has taken by now (scrollApp)
+            if (shownScreenshot == null || CaptureStore.screenshot === shownScreenshot) CaptureStore.screenshot = null
         }
         super.onDestroy()
     }
 
     private fun buildContent(): FrameLayout {
         root = FrameLayout(this)
-        overlay = OverlayView(this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::showRegion)
+        overlay = OverlayView(this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::showRegion, ::scrollApp)
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         textView = MarkedTextView(this).apply {
@@ -1057,6 +1061,27 @@ class LookupActivity : Activity() {
             hasText -> showHint()
             else -> finish()
         }
+    }
+
+    /**
+     * Two fingers dragged over the screen: the overlay closes, the accessibility service scrolls
+     * the app below as one finger would, and opens the overlay again on the screen as it is then.
+     * A saved screen has no app below. False if the overlay stays.
+     */
+    private fun scrollApp(scroll: AppScroll): Boolean {
+        val service = HiroiAccessibilityService.instance
+        when {
+            CaptureStore.replay != null -> Toast.makeText(this, R.string.scroll_saved_screen, Toast.LENGTH_SHORT).show()
+            service == null -> Toast.makeText(this, R.string.scroll_needs_service, Toast.LENGTH_LONG).show()
+            else -> {
+                service.scrollAndShow(scroll)
+                finish()
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+                return true
+            }
+        }
+        return false
     }
 
     /**

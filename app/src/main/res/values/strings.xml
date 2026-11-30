@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Hiroi 拾い</string>
     <string name="accessibility_label">Hiroi 拾い screen text</string>
-    <string name="accessibility_description">Reads the text currently on screen when you press the accessibility button or invoke Hiroi as assistant, so you can copy it or look it up. Nothing is stored or sent anywhere.</string>
+    <string name="accessibility_description">Reads the text currently on screen when you press the accessibility button or invoke Hiroi as assistant, so you can copy it or look it up, and scrolls the app when you drag with two fingers over Hiroi\'s overlay. Nothing is stored or sent anywhere.</string>
 
     <string name="setup_intro">Hiroi grabs the text on your screen so you can copy it or send it to your dictionary app, even where an app doesn\'t let you select text.</string>
     <string name="step_accessibility">1. Turn on the accessibility service</string>
@@ -275,7 +275,7 @@
     <string name="pitch_accent_graph">Graph: a dot per mora, high or low</string>
     <string name="count_kanji">%,d\u00A0kanji</string>
     <string name="count_images">%,d\u00A0images</string>
-    <string name="usage_hint">Trigger Hiroi with the accessibility button, the accessibility shortcut, or the assistant gesture, then tap a word in one of the boxes to look it up. Text in pictures is read with OCR as soon as Hiroi opens and gets a dashed box. Drag over the screen to take just the text in that region. In the panel, long-press to select text yourself; Copy copies the word (or your selection), Share sends the word, sentence, box or selection to the clipboard, an app, DeepL, ChatGPT and so on, and \"Look up\" opens it in a dictionary app. Long-press \"Look up\" to pick a different app. The arrow (or Back) goes from a box back to the round button with how much of the screen is marked and how many boxes there are. Drag that button, or the panel by the bar at its top, if it covers something: it stays there for that app, though the panel still moves off the box you tap. Long-press either to put it back where it hides the least.</string>
+    <string name="usage_hint">Trigger Hiroi with the accessibility button, the accessibility shortcut, or the assistant gesture, then tap a word in one of the boxes to look it up. Text in pictures is read with OCR as soon as Hiroi opens and gets a dashed box. Drag over the screen to take just the text in that region. Drag with two fingers to scroll the app below: the overlay gets out of the way and comes back on what the app shows then. In the panel, long-press to select text yourself; Copy copies the word (or your selection), Share sends the word, sentence, box or selection to the clipboard, an app, DeepL, ChatGPT and so on, and \"Look up\" opens it in a dictionary app. Long-press \"Look up\" to pick a different app. The arrow (or Back) goes from a box back to the round button with how much of the screen is marked and how many boxes there are. Drag that button, or the panel by the bar at its top, if it covers something: it stays there for that app, though the panel still moves off the box you tap. Long-press either to put it back where it hides the least.</string>
     <string name="step_anki">4. Optional: Anki</string>
     <string name="step_anki_hint">Shows whether a looked-up word already has a note in one of your Anki decks, and adds cards. For \"Open in Anki\", switch AnkiDroid\'s card browser to \"All decks\" once: it only searches the deck it last showed.</string>
     <string name="anki_backend">Anki: %s</string>
@@ -597,8 +597,10 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     <string name="page_usage_summary">Example sentences to try Hiroi on</string>
     <string name="page_try">Try it</string>
 
-    <string name="hint_tap">Tap a word in a box, or drag over a region · %d found. Tap this bar to shrink it.</string>
-    <string name="hint_tap_scanning">Tap a word in a box, or drag over a region · %d found, looking for more in images… Tap this bar to shrink it.</string>
+    <string name="hint_tap">Tap a word in a box, drag over a region, or scroll with two fingers · %d found. Tap this bar to shrink it.</string>
+    <string name="hint_tap_scanning">Tap a word in a box, drag over a region, or scroll with two fingers · %d found, looking for more in images… Tap this bar to shrink it.</string>
+    <string name="scroll_needs_service">Scrolling the app with two fingers needs Hiroi\'s accessibility service</string>
+    <string name="scroll_saved_screen">A saved screen can\'t be scrolled</string>
     <string name="region_empty">No Japanese text in that region</string>
     <string name="region_empty_scanning">No Japanese text in that region yet: images are still being read</string>
     <string name="share">Share</string>

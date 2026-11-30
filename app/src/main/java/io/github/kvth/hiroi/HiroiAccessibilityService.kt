@@ -2,6 +2,7 @@ package io.github.kvth.hiroi
 
 import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Bitmap
 import android.util.Log
@@ -9,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityEvent
@@ -23,6 +25,15 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     /** Whether Hiroi hid the keyboard for the overlay; it's given back when the overlay closes. */
     private var keyboardHidden = false
+
+    /** While [scrollAndShow] has the overlay closed: the keyboard isn't given back meanwhile. */
+    private var scrolling = false
+
+    /** When the last screenshot was taken: Android allows one a second. */
+    private var lastScreenshotAt = 0L
+
+    /** When the app the screen is from last scrolled or changed what it shows, for [scrollAndShow] */
+    private var lastChangeAt = 0L
 
     override fun onServiceConnected() {
         instance = this
@@ -43,7 +54,11 @@ class HiroiAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || event.eventType and (AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) == 0) return
+        val app = event.packageName?.toString() ?: return
+        if (app != packageName && (CaptureStore.sourcePackage == null || app == CaptureStore.sourcePackage)) lastChangeAt = SystemClock.uptimeMillis()
+    }
 
     override fun onInterrupt() {}
 
@@ -71,6 +86,80 @@ class HiroiAccessibilityService : AccessibilityService() {
             then()
             return
         }
+        captureFresh(then)
+    }
+
+    /**
+     * Does [scroll] again with one finger on the app below once the overlay has closed, waits
+     * until the app has stopped moving, then opens the overlay again on the screen as it is then.
+     * The overlay has to close: from Android 15 on, touches don't go through an app's activity
+     * to another app's, even where its window doesn't take them. The keyboard stays as it was.
+     */
+    fun scrollAndShow(scroll: AppScroll) {
+        scrolling = true
+        val strokes = scroll.strokes(ViewConfiguration.get(this).scaledMinimumFlingVelocity)
+        val show = {
+            scrolling = false
+            // The closed overlay's, if it hasn't gone all the way yet (an assistant session ends with it)
+            CaptureStore.onClosed?.invoke()
+            CaptureStore.onClosed = null
+            startActivity(LookupActivity.intent(this).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }
+        val settled = {
+            lastChangeAt = SystemClock.uptimeMillis()
+            afterSettled(SystemClock.uptimeMillis()) { captureFresh(show) }
+        }
+        fun dispatch(gesture: GestureDescription, next: () -> Unit) {
+            val sent = dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) = next()
+
+                // Something else touched the screen meanwhile: the app may have moved all the same
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    Log.w(TAG, "Scroll gesture cancelled")
+                    settled()
+                }
+            }, handler)
+            if (!sent) {
+                Log.w(TAG, "Scroll gesture not dispatched")
+                settled()
+            }
+        }
+        afterOverlayGone(SystemClock.uptimeMillis()) {
+            Log.d(TAG, "Scrolling: ${strokes.drag.duration} ms${if (strokes.hold != null) ", then held" else ""}")
+            dispatch(strokes.dragGesture()) {
+                strokes.holdGesture()?.let { dispatch(it, settled) } ?: settled()
+            }
+        }
+    }
+
+    /** Calls [then] once the overlay has closed and its window is off the screen, or after [OVERLAY_GONE_TIMEOUT_MS] */
+    private fun afterOverlayGone(since: Long, then: () -> Unit) {
+        val gone = !LookupActivity.showing && windows.none { it.root?.packageName == packageName }
+        if (gone || SystemClock.uptimeMillis() - since > OVERLAY_GONE_TIMEOUT_MS) {
+            if (!gone) Log.w(TAG, "The overlay is still on screen")
+            then()
+        } else {
+            handler.postDelayed({ afterOverlayGone(since, then) }, POLL_MS)
+        }
+    }
+
+    /**
+     * Calls [then] once the app has gone [SETTLED_MS] without scrolling or changing what it shows
+     * (a fling can take a while), or after [SETTLE_TIMEOUT_MS] for one that never stops (a video),
+     * and no sooner than Android allows another screenshot.
+     */
+    private fun afterSettled(since: Long, then: () -> Unit) {
+        val now = SystemClock.uptimeMillis()
+        val still = now - lastChangeAt >= SETTLED_MS || now - since > SETTLE_TIMEOUT_MS
+        if (still && now - lastScreenshotAt >= SCREENSHOT_INTERVAL_MS) {
+            then()
+        } else {
+            handler.postDelayed({ afterSettled(since, then) }, POLL_MS)
+        }
+    }
+
+    /** [capture] without keeping a frozen screen */
+    private fun captureFresh(then: () -> Unit) {
         if (keyboardShowing() && softKeyboardController.setShowMode(SHOW_MODE_HIDDEN)) {
             keyboardHidden = true
             afterKeyboardGone(SystemClock.uptimeMillis()) { captureNow(then) }
@@ -95,7 +184,7 @@ class HiroiAccessibilityService : AccessibilityService() {
      * for the field that had it, as a tap on that field would, so typing can go on.
      */
     fun restoreKeyboard() {
-        if (!keyboardHidden) return
+        if (!keyboardHidden || scrolling) return
         keyboardHidden = false
         softKeyboardController.setShowMode(SHOW_MODE_AUTO)
         // Once the app has its focus back
@@ -114,6 +203,7 @@ class HiroiAccessibilityService : AccessibilityService() {
         CaptureStore.source = capture.source
         CaptureStore.sourcePackage = rootInActiveWindow?.packageName?.toString()
         CaptureStore.screenshot = null
+        lastScreenshotAt = SystemClock.uptimeMillis()
         takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
                 result.hardwareBuffer.use { buffer ->
@@ -142,6 +232,16 @@ class HiroiAccessibilityService : AccessibilityService() {
 
         /** How long the app below takes to get the focus back once the overlay has closed. */
         private const val REFOCUS_MS = 300L
+
+        /** How long the overlay may take to close before a scroll is handed to the app below anyway */
+        private const val OVERLAY_GONE_TIMEOUT_MS = 1000L
+
+        /** How long an app has to stay still after a scroll before the screen is read again */
+        private const val SETTLED_MS = 200L
+        private const val SETTLE_TIMEOUT_MS = 2000L
+
+        /** Android's limit on screenshots, with some margin */
+        private const val SCREENSHOT_INTERVAL_MS = 1050L
 
         /** Set while the user has the service enabled; the assistant session uses it for a full-screen capture. */
         @Volatile
