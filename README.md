@@ -278,6 +278,7 @@ Hiroi's own markers, which Yomitan doesn't have:
 - `{sentence-translation}`: the card's sentence translated (see [Translation](#translation)).
 - `{kanji-meanings}` and `{kanji-readings}`: a line per kanji of the word, such as *食: eat, food* or *食: On ショク、ジキ · Kun く.う、た.べる*, from the first kanji dictionary that has them.
 - `{kanji-parts}`: what each kanji of the word is built from, such as *働: 亻(人) + 動* (see [Kanji parts](#kanji-parts)); no kanji dictionary needed.
+- `{kanji-glossary}`: the kanji of the word as the results' **Kanji ▸** tag shows them, a box for each: every kanji dictionary's meanings, readings, strokes, grade and so on, then its parts and the kanji built with it. It's styled inline, so it looks the same without changes to the note type's styling.
 - `{conjugation-description}`: the inflections from the dictionary form to the text, each with what it means, as tapping one in the results shows.
 - `{text-block}`: the text the word was looked up in: the box tapped, the region dragged out or all of them; on the search page, what was searched. `{sentence}` is cut out as Yomitan cuts it (at 。！？… and line breaks, and at quotes 「」 it doesn't hold whole), which can split a speech bubble or subtitle.
 - `{text-block-prefix}` and `{text-block-suffix}`: that text before and after the word, as Yomitan's `{cloze-prefix}` and `{cloze-suffix}` are the sentence before and after it (`{cloze-body}` is the word as it's written there), e.g. `{text-block-prefix}<b>{cloze-body}</b>{text-block-suffix}`.

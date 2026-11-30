@@ -18,7 +18,6 @@ import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
-import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.japanese.KanjiParts
 import org.json.JSONArray
 import org.json.JSONObject
@@ -452,16 +451,8 @@ class ResultsHtml(
         if (boxes.isNotEmpty()) append("<div class=\"inflection-infos\">").append(boxes).append("</div>")
     }
 
-    /**
-     * The kanji of [term]'s word that get a card, in its order: those a kanji dictionary has, and
-     * the others whose parts are known ([kanjiParts]), which get a card with just those.
-     */
-    private fun cardKanji(term: TermGroup): List<String> {
-        val inDictionaries = term.kanji.mapTo(HashSet()) { it.character }
-        val parts = kanjiParts()
-        return term.expression.filter(Japanese::isKanji).map { it.toString() }.distinct()
-            .filter { it in inDictionaries || parts?.has(it) == true }
-    }
+    /** The kanji of [term]'s word that get a card ([KanjiCards.characters]) */
+    private fun cardKanji(term: TermGroup): List<String> = KanjiCards.characters(term, kanjiParts())
 
     /** A tag among the frequencies naming the kanji of [term]'s word; tapping it opens or closes them ([kanjiOf]). */
     private fun StringBuilder.kanjiTag(index: Int, term: TermGroup) {
@@ -490,20 +481,13 @@ class ResultsHtml(
                     readings.joinTo(this, " · ") { (label, r) -> "<span class=\"kanji-label\">$label</span> " + Html.escape(r.replace(" ", "、")) }
                     append("</div>")
                 }
-                val numbers = kanjiNumbers(kanji) + kanji.frequencies.map { (dictionary, f) -> "${Html.escape(name(dictionary))} ${Html.escape(f.display)}" }
+                val numbers = KanjiCards.numbers(kanji).map(Html::escape) + kanji.frequencies.map { (dictionary, f) -> "${Html.escape(name(dictionary))} ${Html.escape(f.display)}" }
                 if (numbers.isNotEmpty()) append("<div class=\"kanji-numbers\">").append(numbers.joinToString(" · ")).append("</div>")
             }
             kanjiParts(character)
             append("</div></div>")
         }
         append("</div>")
-    }
-
-    /** What a kanji dictionary's stats say that's worth a glance: strokes, grade, JLPT level, frequency, Kanken level */
-    private fun kanjiNumbers(kanji: KanjiEntry): List<String> {
-        val stats = runCatching { JSONObject(kanji.stats) }.getOrNull() ?: return emptyList()
-        return listOf("strokes" to "%s strokes", "grade" to "grade %s", "jlpt" to "old JLPT %s", "freq" to "frequency %s", "漢字検定" to "Kanken %s")
-            .mapNotNull { (key, format) -> stats.optString(key).takeIf { it.isNotEmpty() }?.let { format.format(Html.escape(it)) } }
     }
 
     /**
@@ -621,10 +605,10 @@ class ResultsHtml(
         }
         if (usedIn.isNotEmpty()) {
             append("<div><span class=\"kanji-label\">Used in</span> ")
-            usedIn.take(USED_IN).joinTo(this, " ") { kanjiLink(it, it) }
-            if (usedIn.size > USED_IN) {
-                append(" <details class=\"used-in-more\"><summary>+").append(usedIn.size - USED_IN).append("</summary>")
-                usedIn.drop(USED_IN).joinTo(this, " ") { kanjiLink(it, it) }
+            usedIn.take(KanjiCards.USED_IN).joinTo(this, " ") { kanjiLink(it, it) }
+            if (usedIn.size > KanjiCards.USED_IN) {
+                append(" <details class=\"used-in-more\"><summary>+").append(usedIn.size - KanjiCards.USED_IN).append("</summary>")
+                usedIn.drop(KanjiCards.USED_IN).joinTo(this, " ") { kanjiLink(it, it) }
                 append("</details>")
             }
             append("</div>")
@@ -799,9 +783,6 @@ class ResultsHtml(
             append(TABS)
         }
 
-
-        /** How many kanji built with a kanji its card shows before the others are folded */
-        const val USED_IN = 24
 
         /** Up to which frequency rank a word's tile is marked as common */
         const val COMMON_RANK = 10_000

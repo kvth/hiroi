@@ -1,9 +1,11 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.KanjiCards
 import io.github.kvth.hiroi.dictionary.FrequencySort
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.TermMeta
+import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.KanjiParts
 import org.json.JSONArray
@@ -235,6 +237,44 @@ class CardCreatorTest {
         assertEquals("12:34", filled["At"])
         assertEquals("0.1.0 (7e3b759)", filled["By"])
         assertEquals("", hiroiMarkers(fields, CardData(term("食べる"), text, start, start + 2)).first["At"])
+    }
+
+    @Test
+    fun fillsTheKanjiGlossaryWithEveryKanjiDictionary() {
+        val parts = KanjiParts("働\t⿰亻動\t1\n動\t⿰重力\t1\n")
+        val frequency = listOf("Freq" to Yomitan.Frequency(500, "500"))
+        val term = TermGroup(
+            "働動", "", "働動", emptyList(), emptyList(), emptyList(),
+            kanji = listOf(
+                KanjiEntry("働", "ドウ", "はたら.く", "", listOf("work"), "KANJIDIC", frequency, """{"strokes": "13", "grade": "4"}"""),
+                KanjiEntry("働", "", "", "", listOf("labour", "{x}"), "Other", frequency),
+            ),
+        )
+        val data = CardData(term, "", 0, 2, kanjiParts = parts, aliases = mapOf("Other" to "Mine"))
+        val glossary = hiroiMarkers(mapOf("Kanji" to "{kanji-glossary}"), data).first["Kanji"]!!
+        // A box for each kanji in the word's order: 動 has no dictionary, only its parts
+        val boxes = glossary.split("<div class=\"kanji-card\"").drop(1)
+        assertEquals(2, boxes.size)
+        assertTrue(boxes[0], ">働</div>" in boxes[0] && ">動</div>" in boxes[1])
+        // Every kanji dictionary's meanings, readings and numbers, in their order, by their names
+        val first = boxes[0]
+        assertTrue(first, first.indexOf(">KANJIDIC</span> work") in 0 until first.indexOf(">Mine</span> labour, &#123;x}"))
+        assertTrue(first, "<b>On</b> ドウ · <b>Kun</b> はたら.く" in first)
+        assertTrue(first, "13 strokes · grade 4 · Freq 500" in first)
+        assertTrue(first, "Parts</b> 亻(人) + 動</div>" in first)
+        assertTrue(boxes[1], "Parts</b> 重 + 力</div>" in boxes[1] && "Used in</b> 働</div>" in boxes[1])
+        assertFalse(glossary, "<details" in glossary)
+        // Without kanji, empty
+        assertEquals("", hiroiMarkers(mapOf("Kanji" to "{kanji-glossary}"), CardData(term("たべる"), "", 0, 3)).first["Kanji"])
+    }
+
+    @Test
+    fun foldsTheKanjiBuiltWithAKanjiAfterTheFirst() {
+        // 木 is part of more kanji than a card shows: the rest are folded
+        val users = (1..KanjiCards.USED_IN + 2).joinToString("") { "${'一' + it}\t⿰木口\t1\n" }
+        val data = CardData(term("木"), "", 0, 1, kanjiParts = KanjiParts(users))
+        val glossary = hiroiMarkers(mapOf("Kanji" to "{kanji-glossary}"), data).first["Kanji"]!!
+        assertTrue(glossary, "<summary style=\"display: inline; cursor: pointer; opacity: 0.7;\">+2</summary>" in glossary)
     }
 
     @Test

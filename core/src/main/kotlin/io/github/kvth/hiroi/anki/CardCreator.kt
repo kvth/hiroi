@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.KanjiCards
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.WordAudio
@@ -38,8 +39,10 @@ class CardData(
     val translate: (String) -> String = { throw IllegalStateException("No translation here") },
     /** The frequency dictionary results are sorted by, for {frequency-sort-rank} */
     val frequencySort: FrequencySort? = null,
-    /** What kanji are built from, for {kanji-parts} */
+    /** What kanji are built from, for {kanji-parts} and {kanji-glossary} */
     val kanjiParts: KanjiParts? = null,
+    /** The names dictionaries were given (Rename…) by title, for {kanji-glossary} */
+    val aliases: Map<String, String> = emptyMap(),
     /** Where a video was, as its player showed it ("12:34"), for {playback-time}; empty without one */
     val playbackTime: String = "",
     /** The version of Hiroi and the commit it was built from ("0.1.0 (7e3b759)"), for {hiroi-version} */
@@ -141,6 +144,7 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
                 data.term.expression.codePoints().toArray().map { String(Character.toChars(it)) }.distinct()
                     .mapNotNull { kanji -> parts.line(kanji)?.let { markerHtml("$kanji: $it") } }.joinToString("<br>")
             }.orEmpty()
+            "kanji-glossary" -> kanjiGlossary(data)
             "conjugation-description" -> data.term.inflections.joinToString("<br>") { name ->
                 markerHtml(Deinflector.description(name)?.let { "$name: " + it.replace("\n", " ") } ?: name)
             }
@@ -210,6 +214,55 @@ private fun kanjiLines(term: TermGroup, line: (KanjiEntry) -> String?): String =
     term.kanji.groupBy { it.character }.mapNotNull { (character, entries) ->
         entries.firstNotNullOfOrNull(line)?.let { markerHtml("$character: $it") }
     }.joinToString("<br>")
+
+/**
+ * {kanji-glossary}: the kanji of the word as the results' Kanji ▸ tag shows them, a box each:
+ * every kanji dictionary's meanings, readings and numbers for it, its parts and the kanji built
+ * with it. Styled inline, so it needs nothing from the note type; the classes are the results'.
+ */
+private fun kanjiGlossary(data: CardData): String = KanjiCards.characters(data.term, data.kanjiParts).joinToString("") { character ->
+    buildString {
+        append("<div class=\"kanji-card\" style=\"display: flex; gap: 10px; margin: 6px 0; padding: 6px 8px; border-radius: 6px; ")
+        append("background: rgba(128, 128, 128, 0.1); text-align: left;\">")
+        append("<div class=\"kanji-character\" lang=\"ja\" style=\"font-size: 2.2em; line-height: 1.1;\">").append(markerHtml(character)).append("</div><div>")
+        for (kanji in data.term.kanji.filter { it.character == character }) {
+            append("<div class=\"kanji-dictionary\" style=\"font-size: 0.9em; margin-top: 2px;\">")
+            append("<span style=\"padding: 0 6px; border-radius: 4px; background: #9057ad; color: white; font-size: 0.85em; font-weight: bold; white-space: nowrap;\">")
+            append(markerHtml(data.aliases[kanji.dictionary] ?: kanji.dictionary)).append("</span>")
+            if (kanji.meanings.isNotEmpty()) append(" ").append(markerHtml(kanji.meanings.joinToString(", ")))
+            append("</div>")
+            val readings = listOf("On" to kanji.onyomi, "Kun" to kanji.kunyomi).filter { it.second.isNotBlank() }
+            if (readings.isNotEmpty()) {
+                append("<div class=\"kanji-readings\" lang=\"ja\" style=\"font-size: 0.8em; opacity: 0.7;\">")
+                readings.joinTo(this, " · ") { (label, r) -> "<b>$label</b> " + markerHtml(r.trim().replace(" ", "、")) }
+                append("</div>")
+            }
+            val numbers = KanjiCards.numbers(kanji) + kanji.frequencies.map { (dictionary, f) -> "${data.aliases[dictionary] ?: dictionary} ${f.display}" }
+            if (numbers.isNotEmpty()) append("<div class=\"kanji-numbers\" style=\"font-size: 0.8em; opacity: 0.7;\">").append(markerHtml(numbers.joinToString(" · "))).append("</div>")
+        }
+        data.kanjiParts?.let { kanjiParts(it, character) }
+        append("</div></div>")
+    }
+}
+
+/** What [character] is built from ("Parts 亻(人) + 動") and the kanji built with it ("Used in", the commonest first, the rest folded) */
+private fun StringBuilder.kanjiParts(data: KanjiParts, character: String) {
+    val parts = data.parts(character)
+    val usedIn = data.usedIn(character)
+    if (parts.isEmpty() && usedIn.isEmpty()) return
+    val label = "style=\"font-size: 0.85em; opacity: 0.7; margin-right: 4px;\""
+    append("<div class=\"kanji-parts\" lang=\"ja\" style=\"margin-top: 4px; font-size: 0.9em; line-height: 1.7;\">")
+    if (parts.isNotEmpty()) append("<div><b $label>Parts</b> ").append(markerHtml(parts.joinToString(" + ") { it.label })).append("</div>")
+    if (usedIn.isNotEmpty()) {
+        append("<div><b $label>Used in</b> ").append(markerHtml(usedIn.take(KanjiCards.USED_IN).joinToString(" ")))
+        if (usedIn.size > KanjiCards.USED_IN) {
+            append(" <details style=\"display: inline;\"><summary style=\"display: inline; cursor: pointer; opacity: 0.7;\">+").append(usedIn.size - KanjiCards.USED_IN)
+            append("</summary>").append(markerHtml(usedIn.drop(KanjiCards.USED_IN).joinToString(" "))).append("</details>")
+        }
+        append("</div>")
+    }
+    append("</div>")
+}
 
 /** The word's rank from the frequency dictionary results are sorted by: its lowest for ranks, its highest for occurrence counts */
 private fun frequencySortRank(data: CardData): Int? {

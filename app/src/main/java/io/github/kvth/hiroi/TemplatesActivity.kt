@@ -176,6 +176,7 @@ class TemplatesActivity : Activity() {
                     },
                     frequencySort = settings.frequencySort(db),
                     kanjiParts = KanjiParts.get(),
+                    aliases = settings.aliases,
                     hiroiVersion = HIROI_VERSION,
                     exampleSources = anki.exampleSources,
                 )

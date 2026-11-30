@@ -605,6 +605,7 @@ class LookupSession(
             translate = host::translate,
             frequencySort = settings.frequencySort(dictionaries),
             kanjiParts = kanjiParts,
+            aliases = settings.aliases,
             playbackTime = host.playbackTime(),
             hiroiVersion = host.hiroiVersion(),
             exampleSources = anki.exampleSources,
