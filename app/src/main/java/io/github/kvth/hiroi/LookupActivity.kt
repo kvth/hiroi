@@ -34,6 +34,7 @@ import android.view.WindowInsets
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -73,7 +74,7 @@ class LookupActivity : Activity() {
     private lateinit var textView: MarkedTextView
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
-    private lateinit var textActions: List<Button>
+    private lateinit var textActions: List<View>
     private lateinit var marksButton: Button
     private lateinit var saveButton: Button
     private lateinit var compareButton: Button
@@ -93,9 +94,14 @@ class LookupActivity : Activity() {
     private var systemBars = Insets.NONE
     private var panelAtTop = false
     private var hasText = false
-    private lateinit var chip: TextView // the hint in short, in a corner, until a box is tapped
-    private var hintExpanded = false // the hint as the full bar (with the Marks button) instead of the chip
-    private var chipGravity = Gravity.TOP or Gravity.RIGHT
+    private lateinit var root: FrameLayout
+    private lateinit var badge: OverlayBadge // the hint in short, until a box is tapped
+    private var hintExpanded = false // the hint as the full bar (with the Marks button) instead of the badge
+    private val places by lazy { OverlayPlaces(this) }
+    private var badgePlace: Pair<Float, Float>? = null // dragged to, for the app; null: where it hides the least
+    private var panelPlace: Float? = null // dragged to, for the app; null: away from the text being read
+    private var panelAvoids: Rect? = null // the box or region the panel shows, which it moves off when its place is over it
+    private var dragging = false // the badge or the panel, which then stays where the finger has it
     private val scanner: ExecutorService = Executors.newSingleThreadExecutor() // OCR, apart from lookups
     private var scanning = false
     private var pendingTap: Pair<Int, Int>? = null // a tap outside the boxes while scanning
@@ -120,6 +126,7 @@ class LookupActivity : Activity() {
         super.onCreate(savedInstanceState)
         profile = ActiveProfile.use(Profiles(this).forApp(CaptureStore.sourcePackage))
         rememberApp()
+        loadPlaces()
         // Edge-to-edge is the default from Android 15 on, but still has to be requested on 14.
         @Suppress("DEPRECATION")
         window.setDecorFitsSystemWindows(false)
@@ -150,6 +157,8 @@ class LookupActivity : Activity() {
         // A screen from an app with another profile: its settings, from the start
         if (Profiles(this).forApp(CaptureStore.sourcePackage) != profile.profile) return recreate()
         rememberApp()
+        loadPlaces()
+        place()
         overlay.blocks = CaptureStore.blocks
         overlay.frozen = frozenScreen()
         startScan()
@@ -176,10 +185,18 @@ class LookupActivity : Activity() {
         super.onStop()
     }
 
-    /** Back from results looked up in a definition to those they're from, else as usual */
+    /**
+     * Back from results looked up in a definition to those they're from, from a box to the
+     * overview, from the full hint to the badge, else as usual
+     */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (!(::lookup.isInitialized && lookup.back())) @Suppress("DEPRECATION") super.onBackPressed()
+        when {
+            ::lookup.isInitialized && lookup.back() -> {}
+            hasText -> showHint()
+            hintExpanded -> shrinkHint()
+            else -> @Suppress("DEPRECATION") super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {
@@ -200,7 +217,7 @@ class LookupActivity : Activity() {
     }
 
     private fun buildContent(): FrameLayout {
-        val root = FrameLayout(this)
+        root = FrameLayout(this)
         overlay = OverlayView(this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::showRegion)
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
@@ -236,24 +253,68 @@ class LookupActivity : Activity() {
         fun action(label: Int, onClick: () -> Unit) =
             Button(this, null, android.R.attr.borderlessButtonStyle).apply {
                 setText(label)
-                // Without the 88dp minimum, Copy, Share, Look up, All and Close fit on a phone
+                // Without the 88dp minimum, the overview, Copy, Share, Look up, All and close fit on a phone
                 minWidth = 0
                 minimumWidth = 0
                 setOnClickListener { onClick() }
                 buttons.addView(this)
             }
+        // An icon instead of a word, to leave the row room
+        fun icon(drawable: Int, label: Int, onClick: () -> Unit) =
+            ImageButton(this).apply {
+                setImageResource(drawable)
+                contentDescription = getString(label)
+                tooltipText = contentDescription
+                background = themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
+                setOnClickListener { onClick() }
+                buttons.addView(this, LinearLayout.LayoutParams((40 * dp).toInt(), MATCH_PARENT))
+            }
         marksButton = action(R.string.marks_button) { showMarksMenu() }
         saveButton = action(R.string.save_screen) { saveScreen() }
         compareButton = action(R.string.compare) { toggleCompare() }
         profileButton = action(R.string.profile_button) { showProfileMenu() }
+        // No box tapped: the badge, as when the overlay opened
+        val overview = icon(R.drawable.ic_overview, R.string.overview) { showHint() }
         // Copies right away what the Share menu would start with
         val copy = action(R.string.copy) { shareScopes().let { (scopes, chosen) -> ShareMenu.copy(this, scopes[chosen].text) } }
         val share = action(R.string.share) { showShareMenu() }
         val lookUp = action(R.string.look_up) { lookUp(selectedOrAllText(), choose = false) }
         lookUp.setOnLongClickListener { lookUp(selectedOrAllText(), choose = true); true }
         action(R.string.all) { showAll() }
-        action(R.string.close) { finish() }
-        textActions = listOf(copy, share, lookUp)
+        val close = icon(R.drawable.ic_close, R.string.close) { finish() }
+        // In the colour of the words beside them
+        listOf(overview, close).forEach { it.imageTintList = copy.textColors }
+        textActions = listOf(overview, copy, share, lookUp)
+
+        // Dragged up or down, the panel stays there for the app; a long press puts it back away from the text
+        val handle = FrameLayout(this).apply {
+            contentDescription = getString(R.string.panel_handle)
+            addView(View(this@LookupActivity).apply {
+                background = GradientDrawable().apply {
+                    setColor(themeColor(android.R.attr.textColorSecondary))
+                    cornerRadius = 2 * dp
+                }
+                alpha = 0.5f
+            }, FrameLayout.LayoutParams((32 * dp).toInt(), (4 * dp).toInt(), Gravity.CENTER))
+            setOnLongClickListener {
+                setPanelPlace(null)
+                Toast.makeText(this@LookupActivity, R.string.panel_place_auto, Toast.LENGTH_SHORT).show()
+                true
+            }
+            var startY = 0f
+            draggable(
+                onStart = {
+                    dragging = true
+                    panel.animate().cancel()
+                    startY = panel.translationY
+                },
+                onDrag = { _, dy -> panel.translationY = (startY + dy).coerceIn(0f, panelRoom()) },
+                onDrop = {
+                    dragging = false
+                    setPanelPlace(OverlayPlaces.snapToTopOrBottom(panel.translationY, panelRoom(), 48 * dp))
+                },
+            )
+        }
 
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -265,7 +326,8 @@ class LookupActivity : Activity() {
                 cornerRadius = 16 * dp
             }
             val pad = (16 * dp).toInt()
-            setPadding(pad, (12 * dp).toInt(), pad, (4 * dp).toInt())
+            setPadding(pad, 0, pad, (4 * dp).toInt())
+            addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, (20 * dp).toInt()))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(scopeRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(translation.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -274,27 +336,56 @@ class LookupActivity : Activity() {
             addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         root.addView(panel)
-        chip = TextView(this).apply {
-            elevation = 8 * dp
-            background = GradientDrawable().apply {
-                setColor(themeColor(android.R.attr.colorBackground))
-                cornerRadius = 20 * dp
-            }
-            setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
-            textSize = 14f
+        // Its height changes with what it shows, and with it the room it has to move in
+        panel.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom -> if (bottom - top != oldBottom - oldTop) positionPanel() }
+        badge = OverlayBadge(
+            this,
+            themeColor(android.R.attr.colorBackground),
+            themeColor(android.R.attr.textColorPrimary),
+            themeColor(android.R.attr.textColorSecondary),
+        ).apply {
             setOnClickListener {
                 hintExpanded = true
                 showHint()
             }
+            // Dragged, it stays against the edge it's let go nearest, for the app; a long press puts it back where it hides the least
+            setOnLongClickListener {
+                setBadgePlace(null)
+                Toast.makeText(this@LookupActivity, R.string.badge_place_auto, Toast.LENGTH_SHORT).show()
+                true
+            }
+            var startX = 0f
+            var startY = 0f
+            draggable(
+                onStart = {
+                    dragging = true
+                    animate().cancel()
+                    startX = x
+                    startY = y
+                },
+                onDrag = { dx, dy ->
+                    val room = room()
+                    x = (startX + dx).coerceIn(room.left.toFloat(), (room.right - width).toFloat())
+                    y = (startY + dy).coerceIn(room.top.toFloat(), (room.bottom - height).toFloat())
+                },
+                onDrop = {
+                    dragging = false
+                    val room = room()
+                    setBadgePlace(OverlayPlaces.snapToEdge(x - room.left, y - room.top, (room.width() - width).toFloat(), (room.height() - height).toFloat()))
+                },
+            )
         }
-        root.addView(chip)
-        placePanel()
+        root.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.LEFT))
+        place()
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             systemBars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             overlay.liveBars = insets.getInsets(WindowInsets.Type.systemBars())
-            placePanel()
+            place()
             insets
+        }
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) place()
         }
         return root
     }
@@ -331,7 +422,7 @@ class LookupActivity : Activity() {
         }
     }
 
-    /** Tapping the hint shrinks it back to the chip, uncovering what's under it. */
+    /** Tapping the hint shrinks it back to the badge, uncovering what's under it. */
     private fun shrinkHint() {
         hintExpanded = false
         showHint()
@@ -468,26 +559,89 @@ class LookupActivity : Activity() {
             .getOrDefault(packageName)
     }
 
-    /** The panel at the top or bottom edge, the chip in its corner, both clear of the system bars. */
-    private fun placePanel() {
-        val margin = (8 * dp).toInt()
-        fun FrameLayout.LayoutParams.clearOfBars() = apply {
-            setMargins(
-                systemBars.left + margin, systemBars.top + margin,
-                systemBars.right + margin, systemBars.bottom + margin,
-            )
-        }
-        panel.layoutParams = FrameLayout.LayoutParams(
-            MATCH_PARENT, WRAP_CONTENT, if (panelAtTop) Gravity.TOP else Gravity.BOTTOM,
-        ).clearOfBars()
-        chip.layoutParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, chipGravity).clearOfBars()
+    /** Where the badge and the panel were dragged to for the app the overlay is over, if anywhere */
+    private fun loadPlaces() {
+        val app = CaptureStore.sourcePackage
+        badgePlace = app?.let(places::badge)
+        panelPlace = app?.let(places::panel)
     }
 
-    /** The panel while a box's text (or the full hint) shows, else the chip. */
-    private fun showPanelOrChip() {
+    /** The room the badge and the panel have: the screen, clear of the system bars */
+    private fun room(): Rect {
+        val margin = (8 * dp).toInt()
+        val screen = windowManager.currentWindowMetrics.bounds
+        val width = root.width.takeIf { it > 0 } ?: screen.width()
+        val height = root.height.takeIf { it > 0 } ?: screen.height()
+        return Rect(systemBars.left + margin, systemBars.top + margin, width - systemBars.right - margin, height - systemBars.bottom - margin)
+    }
+
+    /** The panel across the room, the badge where it goes; not while one is being dragged. */
+    private fun place() {
+        if (dragging) return
+        val margin = (8 * dp).toInt()
+        panel.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP).apply {
+            setMargins(systemBars.left + margin, systemBars.top + margin, systemBars.right + margin, systemBars.bottom + margin)
+        }
+        positionPanel()
+        placeBadge()
+    }
+
+    /** How far down the panel can go: the room's height less its own */
+    private fun panelRoom(): Float = maxOf(0, room().height() - panel.height).toFloat()
+
+    private fun positionPanel() {
+        if (dragging) return
+        panel.translationY = panelY()
+    }
+
+    /**
+     * How far down the panel goes: where it was dragged to for the app, unless it would cover the
+     * box or region it shows; else at the top or bottom, away from the text being read.
+     */
+    private fun panelY(): Float {
+        val auto = (if (panelAtTop) 0f else 1f) * panelRoom()
+        val place = panelPlace ?: return auto
+        val y = place * panelRoom()
+        val avoid = panelAvoids ?: return y
+        val top = room().top + y
+        return if (top < avoid.bottom && top + panel.height > avoid.top) auto else y
+    }
+
+    private fun setPanelPlace(place: Float?) {
+        panelPlace = place
+        // Dropped over the box it shows, it stays there until the next one
+        panelAvoids = null
+        CaptureStore.sourcePackage?.let { places.setPanel(it, place) }
+        panel.animate().translationY(panelY()).setDuration(150).start()
+    }
+
+    /** The badge's place in the room, in pixels: where it was dragged to for the app, else where it hides the least */
+    private fun badgeXY(): Pair<Float, Float> {
+        val room = room()
+        val size = OverlayBadge.SIZE_DP * dp
+        val (fx, fy) = badgePlace ?: autoBadgePlace()
+        return room.left + fx * (room.width() - size) to room.top + fy * (room.height() - size)
+    }
+
+    private fun placeBadge() {
+        if (dragging) return
+        val (x, y) = badgeXY()
+        badge.x = x
+        badge.y = y
+    }
+
+    private fun setBadgePlace(place: Pair<Float, Float>?) {
+        badgePlace = place
+        CaptureStore.sourcePackage?.let { places.setBadge(it, place) }
+        val (x, y) = badgeXY()
+        badge.animate().x(x).y(y).setDuration(150).start()
+    }
+
+    /** The panel while a box's text (or the full hint) shows, else the badge. */
+    private fun showPanelOrBadge() {
         val full = hasText || hintExpanded
         panel.visibility = if (full) View.VISIBLE else View.GONE
-        chip.visibility = if (full) View.GONE else View.VISIBLE
+        badge.visibility = if (full) View.GONE else View.VISIBLE
     }
 
     private fun showHint() {
@@ -515,16 +669,19 @@ class LookupActivity : Activity() {
         val profiles = Profiles(this)
         val profileName = profiles.list().takeIf { it.size > 1 }?.let { getString(R.string.profile_subtitle, profiles.get(profile.profile)?.name) }
         setPanelText(withCoverage(listOfNotNull(hint, replay, profileName, comparisonText()).joinToString("\n")), atTop = hintAtTop(), isText = false)
-        chip.text = chipText(count)
-        val corner = chipCorner()
-        if (corner != chipGravity) {
-            chipGravity = corner
-            placePanel()
-        }
+        val stats = markStats?.takeIf { marksAvailable && it.total > 0 }
+        badge.show(
+            percent = stats?.let { percent(it.rules.sumOf { rule -> rule.chars }, it.total) },
+            boxes = count,
+            segments = stats?.let { s -> s.rules.map { OverlayBadge.Segment(it.color, it.chars.toFloat() / s.total) } }.orEmpty(),
+            scanning = scanning,
+        )
+        badge.contentDescription = badgeText(count)
+        placeBadge()
     }
 
-    /** The hint in short: the boxes found (or that there are none yet) and how much of their text is marked. */
-    private fun chipText(count: Int): String {
+    /** The hint in short, for TalkBack: the boxes found (or that there are none yet) and how much of their text is marked. */
+    private fun badgeText(count: Int): String {
         val parts = mutableListOf(
             when {
                 count > 0 -> resources.getQuantityString(R.plurals.chip_boxes, count, count) + if (scanning) "…" else ""
@@ -539,23 +696,21 @@ class LookupActivity : Activity() {
         return parts.joinToString(" · ")
     }
 
-    /** The corner where the chip hides the least of the boxes (by area); on a tie the first of top right, top left, bottom right, bottom left. */
-    private fun chipCorner(): Int {
-        chip.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val margin = (8 * dp).toInt()
-        val width = chip.measuredWidth + margin
-        val height = chip.measuredHeight + margin
-        val screenWidth = window.decorView.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        val screenHeight = window.decorView.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        fun hidden(gravity: Int): Long {
-            val left = if (gravity and Gravity.RIGHT == Gravity.RIGHT) screenWidth - systemBars.right - width else systemBars.left
-            val top = if (gravity and Gravity.TOP == Gravity.TOP) systemBars.top else screenHeight - systemBars.bottom - height
-            val area = Rect(left, top, left + width, top + height)
+    /**
+     * The corner where the badge hides the least of the boxes (by area), as a place in the room; on
+     * a tie the first of top right, top left, bottom right, bottom left.
+     */
+    private fun autoBadgePlace(): Pair<Float, Float> {
+        val room = room()
+        val size = (OverlayBadge.SIZE_DP * dp).toInt()
+        fun hidden(place: Pair<Float, Float>): Long {
+            val left = room.left + (place.first * (room.width() - size)).toInt()
+            val top = room.top + (place.second * (room.height() - size)).toInt()
+            val area = Rect(left, top, left + size, top + size)
             val overlap = Rect()
             return overlay.blocks.sumOf { if (overlap.setIntersect(it.bounds, area)) overlap.width().toLong() * overlap.height() else 0L }
         }
-        return listOf(Gravity.TOP or Gravity.RIGHT, Gravity.TOP or Gravity.LEFT, Gravity.BOTTOM or Gravity.RIGHT, Gravity.BOTTOM or Gravity.LEFT)
-            .minBy(::hidden)
+        return listOf(1f to 0f, 0f to 0f, 1f to 1f, 0f to 1f).minBy(::hidden)
     }
 
     /**
@@ -799,7 +954,7 @@ class LookupActivity : Activity() {
     private fun showBlock(block: TextBlock, x: Int, y: Int) {
         overlay.selected = block
         // Keep the panel away from the text being read.
-        setPanelText(block.text, atTop = block.bounds.centerY() > resources.displayMetrics.heightPixels / 2, isText = true)
+        setPanelText(block.text, atTop = block.bounds.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = block.bounds)
         shownBlock = block
         // A box without character positions may cover a picture (Instagram describes whole posts):
         // while its text is being read, look up what's under the tap when that's done.
@@ -828,7 +983,7 @@ class LookupActivity : Activity() {
             return
         }
         overlay.selected = null
-        setPanelText(text, atTop = region.centerY() > resources.displayMetrics.heightPixels / 2, isText = true)
+        setPanelText(text, atTop = region.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = region)
         panelSource = R.string.scope_region
         overlay.region = region
         refreshTranslation()
@@ -864,7 +1019,8 @@ class LookupActivity : Activity() {
         ShareMenu.show(this, scopes, chosen)
     }
 
-    private fun setPanelText(text: CharSequence, atTop: Boolean, isText: Boolean) {
+    /** [avoid]: the box or region the text is from, which the panel keeps off even when it was dragged somewhere for the app */
+    private fun setPanelText(text: CharSequence, atTop: Boolean, isText: Boolean, avoid: Rect? = null) {
         hasText = isText
         lookup.cancel()
         shownBlock = null
@@ -887,12 +1043,11 @@ class LookupActivity : Activity() {
         compareButton.setText(if (comparing) R.string.compare_off else R.string.compare)
         markPanel()
         refreshTranslation()
-        showPanelOrChip()
+        showPanelOrBadge()
         scroll.scrollTo(0, 0)
-        if (panelAtTop != atTop) {
-            panelAtTop = atTop
-            placePanel()
-        }
+        panelAtTop = atTop
+        panelAvoids = avoid
+        positionPanel()
     }
 
     /** Outside every box: remembered while images are still being scanned, else go back or close. */
@@ -1136,6 +1291,14 @@ class LookupActivity : Activity() {
                 startActivity(Intent(base).setComponent(component))
             }
             .show()
+    }
+
+    private fun themeDrawable(attr: Int) = obtainStyledAttributes(intArrayOf(attr)).let { attrs ->
+        try {
+            attrs.getDrawable(0)
+        } finally {
+            attrs.recycle()
+        }
     }
 
     private fun themeColor(attr: Int): Int {
