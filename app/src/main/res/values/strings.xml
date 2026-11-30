@@ -381,7 +381,6 @@
     <string name="dedup_updated_toast">Note type %s\'s Styling now has the new dictionary styles</string>
     <string name="dedup_update_failed_toast">Card added, but the note type\'s Styling wasn\'t updated: %s</string>
     <string name="dedup_changed_toast">The dictionary styles for the note type changed: copy them again (Hiroi → Anki → Note type CSS…)</string>
-    <string name="cards_screenshot_crop">{screenshot}: just the box or region, not the whole screen</string>
     <string name="cards_screenshot_format">{screenshot} format: %1$s</string>
     <string name="cards_screenshot_png">PNG (lossless, larger)</string>
     <string name="cards_screenshot_jpeg">JPEG (smaller)</string>

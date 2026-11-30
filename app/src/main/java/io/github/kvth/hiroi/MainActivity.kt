@@ -632,10 +632,6 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.cards_note_type_css).setOnClickListener { exportNoteTypeStyles() }
         findViewById<Button>(R.id.cards_update_note_type_now).setOnClickListener { updateNoteTypeStyles() }
         showNoteTypeStyles()
-        findViewById<CheckBox>(R.id.cards_screenshot_crop).apply {
-            isChecked = anki.screenshotCrop
-            setOnCheckedChangeListener { _, checked -> anki.screenshotCrop = checked }
-        }
         findViewById<Button>(R.id.cards_screenshot_format).setOnClickListener {
             val formats = AnkiSettings.SCREENSHOT_FORMATS
             AlertDialog.Builder(this)

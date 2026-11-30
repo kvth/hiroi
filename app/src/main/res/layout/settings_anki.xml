@@ -182,12 +182,6 @@
             android:layout_height="wrap_content"
             android:text="@string/cards_example_sources_hint" />
 
-        <CheckBox
-            android:id="@+id/cards_screenshot_crop"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/cards_screenshot_crop" />
-
         <Button
             android:id="@+id/cards_screenshot_format"
             android:layout_width="wrap_content"

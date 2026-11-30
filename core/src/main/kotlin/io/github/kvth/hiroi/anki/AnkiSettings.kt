@@ -74,11 +74,6 @@ class AnkiSettings(
         get() = prefs.getInt("screenshot_quality", 92)
         set(value) = prefs.edit().putInt("screenshot_quality", value.coerceIn(0, 100)).apply()
 
-    /** {screenshot} shows just the box or region the panel's text is from, not the whole screen */
-    var screenshotCrop: Boolean
-        get() = prefs.getBoolean("screenshot_crop", false)
-        set(value) = prefs.edit().putBoolean("screenshot_crop", value).apply()
-
     /**
      * Take the dictionaries' stylesheets out of new cards and keep them in Hiroi, to add to the
      * note type's Styling once ([NoteTypeStyles]), as anki-yomitan-css-dedup does for old notes.
