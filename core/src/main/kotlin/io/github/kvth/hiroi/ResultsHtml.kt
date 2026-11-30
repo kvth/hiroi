@@ -901,6 +901,12 @@ class ResultsHtml(
         .gloss-image-description { color: ${colors.secondary}; font-size: 0.85em; }
         details.gloss-image > summary { color: ${colors.accent}; }
         .glossary ul, .glossary ol { margin: 2px 0; padding-left: 1.3em; }
+        /* Yomitan's theme variables and table styles, which dictionaries' styles.css build on: Jitendex's forms table
+           only sets the cells' border widths, and its ◇ and example sentences take the text and background colours */
+        .glossary { --text-color: ${colors.text}; --background-color: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
+        .glossary table { table-layout: auto; border-collapse: collapse; }
+        .glossary th, .glossary td { padding: 0.25em; border: 1px solid ${colors.secondary}; vertical-align: top; }
+        .glossary thead, .glossary tfoot, .glossary th { font-weight: bold; background: ${colors.secondary}14; }
         .kanji .character { font-size: 3em; line-height: 1.1; }
         .back { display: inline-block; margin-bottom: 10px; padding: 3px 12px; border-radius: 14px; background: ${colors.accent}1f; color: ${colors.accent}; font-size: 0.9em; }
         .link { color: ${colors.accent}; text-decoration: underline; text-underline-offset: 2px; }
