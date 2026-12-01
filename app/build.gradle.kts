@@ -19,6 +19,37 @@ val gitCommit = System.getenv("GIT_COMMIT")?.takeIf { it.isNotEmpty() }
     ?: "unknown"
 val gitDate = System.getenv("GIT_DATE")?.takeIf { it.isNotEmpty() } ?: git("log", "-1", "--format=%cs").orEmpty()
 
+/**
+ * Hiroi's version is CHANGELOG.md's newest, its first "## X.Y.Z" heading, so the two can't differ.
+ * Android's version code follows from it (1.2.3 is 1002003), so every new version installs over
+ * the one before. The headings are checked as the app reads them (core's Changelog): versions
+ * only, newest first.
+ */
+val versions = rootProject.file("CHANGELOG.md").readLines().filter { it.startsWith("## ") }.map { heading ->
+    val numbers = Regex("""## (\d+)\.(\d+)\.(\d+)""").matchEntire(heading.trimEnd())?.groupValues?.drop(1)?.map(String::toInt)
+    require(numbers != null && numbers[0] <= 2_000 && numbers[1] < 1_000 && numbers[2] < 1_000) {
+        "CHANGELOG.md: \"$heading\" isn't a version, ## X.Y.Z (minor and patch under 1000)"
+    }
+    numbers[0] * 1_000_000 + numbers[1] * 1_000 + numbers[2] to heading.removePrefix("## ").trim()
+}
+require(versions.isNotEmpty()) { "CHANGELOG.md has no version (## X.Y.Z)" }
+require(versions.zipWithNext().all { (newer, older) -> newer.first > older.first }) { "CHANGELOG.md: versions aren't newest first" }
+val (hiroiVersionCode, hiroiVersionName) = versions.first()
+
+/** Puts CHANGELOG.md in the APK's assets, for What's new */
+abstract class ChangelogAsset : DefaultTask() {
+    @get:InputFile
+    abstract val changelog: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        changelog.get().asFile.copyTo(output.get().file("CHANGELOG.md").asFile, overwrite = true)
+    }
+}
+
 android {
     namespace = "io.github.kvth.hiroi"
     compileSdk = 35
@@ -31,8 +62,8 @@ android {
         applicationId = "io.github.kvth.hiroi"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = hiroiVersionCode
+        versionName = hiroiVersionName
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
         buildConfigField("String", "GIT_DATE", "\"$gitDate\"")
         // Instrumented tests (scripts/emulator.sh ocr-test): OCR on saved screens
@@ -58,6 +89,15 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<ChangelogAsset>("${variant.name}ChangelogAsset") {
+            changelog.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, ChangelogAsset::output)
     }
 }
 

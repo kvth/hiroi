@@ -300,6 +300,7 @@ class MainActivity : Activity() {
         PROFILES(R.id.page_profiles, R.string.profiles_title),
         BACKUP(R.id.page_backup, R.string.settings_backup_title),
         USAGE(R.id.page_usage, R.string.page_usage),
+        CHANGELOG(R.id.page_changelog, R.string.changelog_title),
         ABOUT(R.id.page_about, R.string.about_title),
     }
 
@@ -327,6 +328,7 @@ class MainActivity : Activity() {
                 // A database copied there by hand meanwhile
                 if (shown == Page.AUDIO) showLocalAudio()
                 if (shown == Page.ABOUT) showAbout()
+                if (shown == Page.CHANGELOG) showChangelog()
                 if (shown == Page.DICTIONARIES) checkForUpdatesWeekly()
                 if (shown == Page.PROFILES) showProfiles()
                 findViewById<ScrollView>(shown.view).scrollTo(0, 0)
@@ -387,7 +389,45 @@ class MainActivity : Activity() {
         list.addView(pageRow(getString(R.string.stats_title), historySummary) {
             startActivity(Intent(this, StatsActivity::class.java))
         })
+        val seen = seenVersion()
+        row(
+            Page.CHANGELOG,
+            if (seen < currentVersion) getString(R.string.page_changelog_updated, seen.toString(), currentVersion.toString())
+            else getString(R.string.page_changelog_summary, currentVersion.toString()),
+        )
         row(Page.ABOUT, getString(R.string.page_about_summary, versionName(), BuildConfig.GIT_COMMIT))
+    }
+
+    /** CHANGELOG.md, which the build puts in the assets */
+    private val changelog by lazy { Changelog.parse(assets.open(CHANGELOG_ASSET).bufferedReader().use { it.readText() }) }
+
+    /** This build's version, CHANGELOG.md's newest (app/build.gradle.kts) */
+    private val currentVersion by lazy { checkNotNull(Changelog.Version.parse(BuildConfig.VERSION_NAME)) }
+
+    /**
+     * The version What's new was last opened in. The first time Hiroi starts with a version, that's
+     * the one it has: there's nothing new to point out after installing it.
+     */
+    private fun seenVersion(): Changelog.Version {
+        val prefs = getSharedPreferences(CHANGELOG_PREFS, MODE_PRIVATE)
+        prefs.getString(KEY_SEEN_VERSION, null)?.let(Changelog.Version::parse)?.let { return it }
+        prefs.edit().putString(KEY_SEEN_VERSION, currentVersion.toString()).apply()
+        return currentVersion
+    }
+
+    /** What's new: every version's changes, newest first, and after an update the version used before */
+    private fun showChangelog() {
+        val seen = seenVersion()
+        findViewById<TextView>(R.id.changelog_updated).apply {
+            visibility = if (seen < currentVersion) View.VISIBLE else View.GONE
+            text = getString(R.string.changelog_updated, seen.toString())
+        }
+        findViewById<TextView>(R.id.changelog_text).apply {
+            val versions = changelog.versions.filter { it.version <= currentVersion }
+            text = Html.fromHtml(Changelog.html(versions), Html.FROM_HTML_MODE_LEGACY or Html.FROM_HTML_SEPARATOR_LINE_BREAK_LIST_ITEM)
+            movementMethod = LinkMovementMethod.getInstance()
+        }
+        getSharedPreferences(CHANGELOG_PREFS, MODE_PRIVATE).edit().putString(KEY_SEEN_VERSION, currentVersion.toString()).apply()
     }
 
     private fun versionName() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
@@ -2546,6 +2586,11 @@ class MainActivity : Activity() {
         const val REQUEST_LOCAL_AUDIO = 8
 
         const val EXAMPLE_ASSET = "example-dictionary.zip"
+        const val CHANGELOG_ASSET = "CHANGELOG.md"
+
+        /** The version What's new was last opened in ([seenVersion]), kept apart from the settings and their backup */
+        const val CHANGELOG_PREFS = "changelog"
+        const val KEY_SEEN_VERSION = "seen"
         const val EXAMPLE_DICTIONARY = "Hiroi example dictionary" // title in scripts/make-example-dictionary.py
 
         /** Imports and deletes run one at a time, and outlive the activity if the user leaves. */

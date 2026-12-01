@@ -63,5 +63,6 @@
     <include layout="@layout/settings_profiles" />
     <include layout="@layout/settings_backup" />
     <include layout="@layout/settings_usage" />
+    <include layout="@layout/settings_changelog" />
     <include layout="@layout/settings_about" />
 </FrameLayout>

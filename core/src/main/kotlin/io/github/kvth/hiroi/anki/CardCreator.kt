@@ -45,7 +45,7 @@ class CardData(
     val aliases: Map<String, String> = emptyMap(),
     /** Where a video was, as its player showed it ("12:34"), for {playback-time}; empty without one */
     val playbackTime: String = "",
-    /** The version of Hiroi and the commit it was built from ("0.1.0 (7e3b759)"), for {hiroi-version} */
+    /** The version of Hiroi and the commit it was built from ("1.0.0 (7e3b759)"), for {hiroi-version} */
     val hiroiVersion: String = "",
     /** The time now, for {local-time} */
     private val now: () -> LocalDateTime = LocalDateTime::now,

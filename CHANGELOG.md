@@ -1,0 +1,36 @@
+# Changelog
+
+What changed in each version of Hiroi, newest first. The app shows it under *What's new*, and the build takes Hiroi's version from the newest heading here, so a new version is a new `## X.Y.Z` heading at the top, with what changed under it.
+
+The number says what an update means for you (semantic versioning):
+- **Major** (2.0.0): something from before stops working until you do something about it, such as importing dictionaries, collections, settings or saved screens again, or a feature or card marker that's gone or fills a card differently.
+- **Minor** (1.1.0): something new, or something that works differently, with nothing to redo.
+- **Patch** (1.0.1): only fixes.
+
+A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
+
+## 1.0.0
+
+The first version with a number. It reads the text on the screen and looks it up in Yomitan dictionaries, with:
+
+### Reading the screen
+- A box over each piece of Japanese text on screen, read through the accessibility service, or as the digital assistant (long-press power); tap a word to look it up, drag over a region to take its text, or drag with two fingers to scroll the app below.
+- Taps on words in web pages (Chrome, WebViews), and OCR (ML Kit, on the phone) for text in pictures, games and videos; a speech bubble's lines as one box in mokuro's manga reader.
+- The screen kept still while the overlay is open; an open keyboard hidden while the screen is read and brought back after.
+- Text that's only for screen readers left out, as are the status bar's and the accessibility button's.
+- The round button in a corner with how much of the screen is marked; it and the panel can be dragged out of the way, kept per app.
+- Saved screens, to replay, export and import.
+
+### Dictionaries and lookups
+- Yomitan dictionary zips: terms, frequencies, pitch accents, IPA and kanji, in Hiroi's own compact file format; their order, switches, updates (with a weekly check) and collections.
+- Results as Yomitan shows them: deinflection, grouping, frequencies, pitch accents, tags, images and tables, a tab per language, other spellings of a word as one result, and lookups in definitions; your own text size and CSS.
+- A search page with romaji, wildcards, search by meaning and furigana, also as *Hiroi search* in other apps' text selection menu.
+- Word audio from several sources, including a local audio database, and translation on the phone, by DeepL, LibreTranslate or an app.
+
+### Anki
+- Cards through AnkiDroid or AnkiConnect, filled by Yomitan's note builder and Handlebars templates, with duplicate checks, screenshots, example sentences and where the text is from.
+- Words you have in Anki marked on screen by rules of your own.
+
+### Settings
+- Profiles, each with its own settings and dictionaries, for the apps you pick; settings export and import.
+- Share targets, lookup counts by day, and an About page with the commit the app was built from.
