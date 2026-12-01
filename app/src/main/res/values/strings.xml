@@ -266,6 +266,16 @@
     <string name="grouping_related_hint">The primary dictionary should be one with related term information (e.g. JMdict or Jitendex); the secondary dictionaries add their definitions for the related terms.</string>
     <string name="grouping_main">Primary dictionary: %1$s</string>
     <string name="grouping_secondary">Secondary dictionaries: %1$s</string>
+    <string name="font_size_title">Text size</string>
+    <string name="font_size_value">%1$d px</string>
+    <string name="custom_css_title">Custom CSS</string>
+    <string name="custom_css_hint">Your own CSS for the results, as Yomitan\'s \"Custom popup CSS\". It comes after the dictionaries\' styles, so it can change theirs too. Hiroi\'s results aren\'t laid out like Yomitan\'s popup, so CSS written for Yomitan needs other selectors: .headword (the word), .tag, .inflections, .pronunciation-group-list (pitch accents), ol.definitions, .glossary (a definition), .glossary[data-dictionary^=\"Jitendex\"] (one dictionary\'s, by the start of its title), .tabs, .card (the Anki buttons). For example: .tag.frequency { display: none; }</string>
+    <string name="custom_css_none">Custom CSS: none</string>
+    <plurals name="custom_css_lines">
+        <item quantity="one">Custom CSS: %1$d line</item>
+        <item quantity="other">Custom CSS: %1$d lines</item>
+    </plurals>
+    <string name="custom_css_clear">Clear</string>
     <string name="average_frequencies">Average frequencies</string>
     <string name="average_frequencies_hint">Compress the frequency tags into one \"Average\" tag, the harmonic mean of each list\'s value, as Yomitan\'s option does. Lists of occurrence counts are left out of it.</string>
     <string name="pitch_accent_title">Pitch accents</string>

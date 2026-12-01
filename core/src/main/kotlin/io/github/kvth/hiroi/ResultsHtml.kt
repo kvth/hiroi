@@ -44,6 +44,8 @@ class ResultsHtml(
     private val kanjiParts: () -> KanjiParts? = { null },
     /** What the dictionaries' tags say about them when tapped, by title, read for each page */
     private val summaries: () -> Map<String, DictionarySummary> = { emptyMap() },
+    /** The text size and the user's own CSS, read for each page */
+    private val look: () -> Look = { Look() },
 ) {
     /** The names of the page being made ([Page]) */
     @Volatile
@@ -78,6 +80,25 @@ class ResultsHtml(
         val summary = summaryOf[title] ?: return title
         return "$title\nDictionary size: ${summary.frequencies} ${if (kanji) "kanji" else "terms"}"
     }
+
+    /**
+     * How the results look besides the theme: [fontSize] the text's size in CSS pixels (the
+     * headword and tags in proportion), [css] the user's own CSS, which comes after the
+     * dictionaries' styles, so it can change theirs too (as Yomitan's "Custom popup CSS").
+     */
+    data class Look(val fontSize: Int = DEFAULT_FONT_SIZE, val css: String = "") {
+        /** As a style sheet; a "</" in the CSS can't end the page's style element */
+        fun sheet() = ":root { font-size: ${fontSize}px; }\n" + css.replace("</", "<\\/")
+
+        companion object {
+            /** The results' text size in CSS pixels, unless chosen otherwise */
+            const val DEFAULT_FONT_SIZE = 15
+        }
+    }
+
+    /** The look the page that stays loaded ([shell]) has, or is on its way to it ([Page.show]); null before there's one */
+    @Volatile
+    private var pageLook: Look? = null
 
     /** CSS colours from the app theme, so the results match the panel; [background] behind the tabs, which stay at the top. */
     data class Colors(val text: String, val secondary: String, val accent: String, val background: String = "transparent")
@@ -117,11 +138,15 @@ class ResultsHtml(
      * An empty results page that stays loaded: [Page.show] shows each result in it, so a lookup
      * needn't load a page, and each dictionary's styles are only parsed the first time.
      */
-    fun shell(): String = page("", "")
+    fun shell(): String = look().let { look ->
+        pageLook = look
+        page("", "", look)
+    }
 
-    private fun page(styles: String, body: String) = buildString {
+    private fun page(styles: String, body: String, look: Look = look()) = buildString {
         append("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">")
-        append("<style>").append(css()).append(styles).append("</style><script>").append(SCRIPT)
+        // The dictionaries' styles added later (addStyles) go before the look's, which stays last
+        append("<style>").append(css()).append(styles).append("</style><style id=\"look\">").append(look.sheet()).append("</style><script>").append(SCRIPT)
         append("</script></head><body>").append(body).append("</body></html>")
     }
 
@@ -221,10 +246,16 @@ class ResultsHtml(
             return page(StringBuilder().apply { styles() }.toString(), body)
         }
 
-        /** As [first], a script that shows it in the [shell] page instead, in place of what it showed. */
+        /**
+         * As [first], a script that shows it in the [shell] page instead, in place of what it
+         * showed; with the look first if it changed since the page got it.
+         */
         fun show(budget: Int = Int.MAX_VALUE): String {
             val body = body(budget)
-            return "showResults(" + sheets() + "," + JSONObject.quote(body) + ");"
+            val look = look()
+            val restyle = if ((pageLook ?: look) == look) "" else "setLook(" + JSONObject.quote(look.sheet()) + ");"
+            if (pageLook != null) pageLook = look
+            return restyle + "showResults(" + sheets() + "," + JSONObject.quote(body) + ");"
         }
 
         private fun body(budget: Int): String {
@@ -787,7 +818,8 @@ class ResultsHtml(
             // A result in the page that stays loaded (Page.show), with the dictionaries' styles it doesn't have yet
             append("var styled = {};")
             append("function addStyles(sheets) { for (var name in sheets) { if (styled[name]) continue; styled[name] = true; ")
-            append("var s = document.createElement('style'); s.textContent = sheets[name]; document.head.appendChild(s); } }")
+            append("var s = document.createElement('style'); s.textContent = sheets[name]; document.head.insertBefore(s, document.getElementById('look')); } }")
+            append("function setLook(css) { document.getElementById('look').textContent = css; }")
             append("function showResults(sheets, html) { addStyles(sheets); document.body.innerHTML = html; window.scrollTo(0, 0); }")
             // The rest of a page made in parts (Page.rest): styles, the other definitions of the result it ended in, the other results
             append("function addDefinitions(i, items) { document.getElementById('definitions' + i).insertAdjacentHTML('beforeend', items); }")
@@ -840,7 +872,7 @@ class ResultsHtml(
     private fun cssString(text: String) = text.replace("\\", "\\\\").replace("\"", "\\\"")
 
     private fun css() = """
-        body { margin: 0; color: ${colors.text}; background: transparent; font-family: sans-serif; font-size: 15px; line-height: 1.45; }
+        body { margin: 0; color: ${colors.text}; background: transparent; font-family: sans-serif; font-size: 1rem; line-height: 1.45; }
         /* Chrome trims the blank half of 。」 at a line's end but still counts it as overflow, so the page could scroll sideways a bit */
         body { text-spacing-trim: space-all; }
         .error { color: ${colors.secondary}; font-size: 0.85em; margin-bottom: 8px; }
@@ -891,7 +923,7 @@ class ResultsHtml(
         .tag.only .label { background: none; color: ${colors.text}; border: 1px solid ${colors.secondary}80; border-radius: 4px; font-weight: normal; }
         .entry.unchosen { display: none; }
         .spellings { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
-        .spelling { font-size: 15px; padding: 1px 8px; border: 1px solid ${colors.secondary}80; border-radius: 12px; color: ${colors.text}; cursor: pointer; }
+        .spelling { font-size: 1rem; padding: 1px 8px; border: 1px solid ${colors.secondary}80; border-radius: 12px; color: ${colors.text}; cursor: pointer; }
         .spelling.chosen { border-color: ${colors.accent}; background: ${colors.accent}22; }
         .headword rt, .glossary rt { color: ${colors.secondary}; }
         .card { flex: none; margin: 0 1px 4px 0; padding: 4px 10px; border: 1px solid ${colors.accent}; border-radius: 6px;

@@ -31,6 +31,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.Editable
 import android.text.Html
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextWatcher
@@ -50,6 +51,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -177,6 +179,7 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, checked -> setting.set(checked) }
             }
         }
+        setUpLook()
         findViewById<Button>(R.id.check_updates).setOnClickListener { checkForUpdates() }
         findViewById<Button>(R.id.update_banner_button).setOnClickListener { confirmUpdate(dictionaries.dictionaries()) }
         findViewById<CheckBox>(R.id.weekly_update_check).apply {
@@ -226,6 +229,62 @@ class MainActivity : Activity() {
         setUpAnki()
         showPage(savedInstanceState?.getString(KEY_PAGE)?.let(Page::valueOf) ?: pageFrom(intent))
         if (savedInstanceState == null) importFrom(intent)
+    }
+
+    /** The results' text size and custom CSS ([DictionarySettings.look]), which an open overlay takes with its next lookup */
+    private fun setUpLook() {
+        val settings = DictionarySettings(this)
+        val sizes = DictionarySettings.FONT_SIZES
+        val value = findViewById<TextView>(R.id.font_size_value)
+        value.text = getString(R.string.font_size_value, settings.fontSize)
+        findViewById<SeekBar>(R.id.font_size).apply {
+            max = sizes.last - sizes.first
+            progress = settings.fontSize - sizes.first
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    value.text = getString(R.string.font_size_value, sizes.first + progress)
+                    if (fromUser) settings.fontSize = sizes.first + progress
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        }
+        val css = findViewById<Button>(R.id.custom_css)
+        fun showCss() {
+            val lines = settings.customCss.lines().count { it.isNotBlank() }
+            css.text = if (lines == 0) getString(R.string.custom_css_none) else resources.getQuantityString(R.plurals.custom_css_lines, lines, lines)
+        }
+        showCss()
+        css.setOnClickListener {
+            val editor = EditText(this).apply {
+                setText(settings.customCss)
+                typeface = Typeface.MONOSPACE
+                textSize = 12f
+                gravity = Gravity.TOP or Gravity.START
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                setHorizontallyScrolling(true)
+                minLines = 8
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.custom_css_title)
+                .setView(FrameLayout(this).apply {
+                    val pad = (20 * resources.displayMetrics.density).toInt()
+                    setPadding(pad, 0, pad, 0)
+                    addView(editor)
+                })
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    settings.customCss = editor.text.toString()
+                    showCss()
+                }
+                .setNeutralButton(R.string.custom_css_clear) { _, _ ->
+                    settings.customCss = ""
+                    showCss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
     }
 
     /** The settings' pages, with their titles */

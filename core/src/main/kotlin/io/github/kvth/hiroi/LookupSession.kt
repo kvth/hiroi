@@ -191,7 +191,7 @@ class LookupSession(
     private val stack = ArrayList<Lookup.Found>()
 
     // The HTML itself is made on the lookup thread.
-    val html = ResultsHtml(colors, { settings.aliases }, { kanjiParts }, dictionaries::summaries)
+    val html = ResultsHtml(colors, { settings.aliases }, { kanjiParts }, dictionaries::summaries, settings::look)
 
     /** The dictionaries whose styles the results page has, or are on their way to it */
     private val pageStyles: MutableSet<String> = ConcurrentHashMap.newKeySet()

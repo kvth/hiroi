@@ -382,6 +382,23 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun takesTheTextSizeAndCustomCssChosen() {
+        var look = ResultsHtml.Look(18, ".glossary { color: teal; } /* </style><script> */")
+        val results = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), look = { look })
+        val shell = results.shell()
+        // Last among the styles, so it wins over the dictionaries' (added before it), and it can't end its element
+        assertTrue(shell, "<style id=\"look\">:root { font-size: 18px; }\n.glossary { color: teal; } /* <\\/style><script> */</style><script>" in shell)
+        assertTrue(shell, "document.head.insertBefore(s, document.getElementById('look'))" in shell)
+        fun show() = results.Page(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false).show()
+        assertTrue("the page has it", show().startsWith("showResults("))
+        // Changed while the page stays loaded: the next results bring it, once
+        look = ResultsHtml.Look(20)
+        val changed = show()
+        assertTrue(changed, changed.startsWith("setLook(\":root { font-size: 20px; }\\n\");showResults("))
+        assertTrue(show().startsWith("showResults("))
+    }
+
+    @Test
     fun scopesEachDictionarysStyles() {
         assertTrue(html, ".glossary[data-dictionary=\"Jitendex\"] {\nspan[data-sc-class=\"tag\"] { color: red; }\n}" in html)
     }

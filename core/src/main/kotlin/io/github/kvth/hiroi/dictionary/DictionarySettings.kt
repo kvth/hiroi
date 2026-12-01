@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.dictionary
 
+import io.github.kvth.hiroi.ResultsHtml
 import io.github.kvth.hiroi.anki.Pronunciations
 import io.github.kvth.hiroi.settings.KeyValueStore
 import org.json.JSONObject
@@ -50,6 +51,19 @@ class DictionarySettings(private val prefs: KeyValueStore) {
 
     /** The forms the results show pitch accents in */
     fun pitchAccents() = Pronunciations.PitchForms(pitchAccentText, pitchAccentPosition, pitchAccentGraph)
+
+    /** The results' text size in CSS pixels, as Yomitan's "Font size" ([FONT_SIZES]) */
+    var fontSize: Int
+        get() = prefs.getInt("font_size", ResultsHtml.Look.DEFAULT_FONT_SIZE).coerceIn(FONT_SIZES)
+        set(value) = prefs.edit().putInt("font_size", value.coerceIn(FONT_SIZES)).apply()
+
+    /** The user's own CSS for the results, as Yomitan's "Custom popup CSS"; "" for none */
+    var customCss: String
+        get() = prefs.getString("custom_css", null).orEmpty()
+        set(value) = prefs.edit().putString("custom_css", value.takeIf { it.isNotBlank() }).apply()
+
+    /** How the results look ([ResultsHtml.Look]) */
+    fun look() = ResultsHtml.Look(fontSize, customCss)
 
     /** Yomitan's "Result grouping mode" (see [Grouping]); Yomitan's default groups term-reading pairs. */
     var resultGrouping: String
@@ -160,5 +174,10 @@ class DictionarySettings(private val prefs: KeyValueStore) {
     fun choose(db: DictionaryDb, title: String?) {
         sortDictionary = title.orEmpty()
         if (!title.isNullOrEmpty()) sortAscending = db.frequencyAscending(title) ?: true
+    }
+
+    companion object {
+        /** The text sizes to choose from, in CSS pixels */
+        val FONT_SIZES = 10..30
     }
 }
