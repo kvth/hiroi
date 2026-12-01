@@ -402,4 +402,19 @@ class ResultsHtmlTest {
     fun scopesEachDictionarysStyles() {
         assertTrue(html, ".glossary[data-dictionary=\"Jitendex\"] {\nspan[data-sc-class=\"tag\"] { color: red; }\n}" in html)
     }
+
+    @Test
+    fun definitionsCollapseAsTheirDictionarySays() {
+        fun page(mode: String) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), collapsible = { mapOf("Jitendex" to mode) })
+            .document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false)
+        fun li(page: String) = Regex("<li[^>]*><div class=\"definition-tags\">").findAll(page).map { it.value }.toList()
+        // Only Jitendex's; measured by the page unless forced
+        assertEquals(listOf("<li class=\"collapse-check collapsed\"><div class=\"definition-tags\">", "<li><div class=\"definition-tags\">"), li(page("collapsed")))
+        assertEquals("<li class=\"collapse-check\"><div class=\"definition-tags\">", li(page("expanded")).first())
+        assertEquals("<li class=\"collapsible collapsed\"><div class=\"definition-tags\">", li(page("force-collapsed")).first())
+        assertTrue("<button class=\"expand\" aria-label=\"Show all\" aria-expanded=\"false\" onclick=\"toggleCollapsed(this)\"></button></li>" in page("force-collapsed"))
+        assertTrue("<button class=\"expand\" aria-label=\"Show all\" aria-expanded=\"true\"" in page("force-expanded"))
+        assertEquals(1, Regex("class=\"expand\"").findAll(page("expanded")).count())
+        assertTrue("class=\"expand\"" !in html)
+    }
 }

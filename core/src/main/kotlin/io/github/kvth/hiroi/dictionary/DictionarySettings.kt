@@ -1,15 +1,23 @@
 package io.github.kvth.hiroi.dictionary
 
 import io.github.kvth.hiroi.ResultsHtml
+import io.github.kvth.hiroi.SentenceParsing
 import io.github.kvth.hiroi.anki.Pronunciations
 import io.github.kvth.hiroi.settings.KeyValueStore
 import org.json.JSONObject
 
 /**
- * Lookups' switches per dictionary, as Yomitan's: [partsOfSpeechFilterOff] has "Part of speech
- * filtering" off, [deinflectionsOff] "Use deinflections".
+ * Lookups' options, as Yomitan's: per dictionary, [partsOfSpeechFilterOff] has "Part of speech
+ * filtering" off, [deinflectionsOff] "Use deinflections"; [scanLength] how many characters from
+ * the tapped one are read ("Text scan length"), [maxResults] how many results show at most
+ * ("Maximum number of results").
  */
-data class DictionaryOptions(val partsOfSpeechFilterOff: Set<String> = emptySet(), val deinflectionsOff: Set<String> = emptySet())
+data class DictionaryOptions(
+    val partsOfSpeechFilterOff: Set<String> = emptySet(),
+    val deinflectionsOff: Set<String> = emptySet(),
+    val scanLength: Int = DictionarySettings.DEFAULT_SCAN_LENGTH,
+    val maxResults: Int = DictionarySettings.DEFAULT_MAX_RESULTS,
+)
 
 /** How lookups use the dictionaries: the frequency dictionary results are sorted by, as Yomitan's "Result sorting". */
 class DictionarySettings(private val prefs: KeyValueStore) {
@@ -98,8 +106,38 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         get() = prefs.getStringSet("deinflections_off", null)?.toSet().orEmpty()
         set(value) = prefs.edit().putStringSet("deinflections_off", value).apply()
 
-    /** The switches lookups take per dictionary */
-    fun options() = DictionaryOptions(partsOfSpeechFilterOff, deinflectionsOff)
+    /** How many characters from the tapped one a lookup reads, as Yomitan's "Text scan length" */
+    var scanLength: Int
+        get() = prefs.getInt("scan_length", DEFAULT_SCAN_LENGTH).coerceIn(SCAN_LENGTHS)
+        set(value) = prefs.edit().putInt("scan_length", value.coerceIn(SCAN_LENGTHS)).apply()
+
+    /** How many results a lookup shows at most, as Yomitan's "Maximum number of results" */
+    var maxResults: Int
+        get() = prefs.getInt("max_results", DEFAULT_MAX_RESULTS).coerceIn(MAX_RESULTS)
+        set(value) = prefs.edit().putInt("max_results", value.coerceIn(MAX_RESULTS)).apply()
+
+    /** The options lookups take: the switches per dictionary, the scan length and the number of results */
+    fun options() = DictionaryOptions(partsOfSpeechFilterOff, deinflectionsOff, scanLength, maxResults)
+
+    /**
+     * How each dictionary's definitions can be collapsed to their first lines, by title, as
+     * Yomitan's per dictionary option ([COLLAPSIBLE]); those not in it aren't collapsible.
+     */
+    var definitionsCollapsible: Map<String, String>
+        get() = prefs.getString("definitions_collapsible", null)?.let { json ->
+            runCatching { JSONObject(json).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrNull()
+        }.orEmpty().filterValues { it in COLLAPSIBLE && it != NOT_COLLAPSIBLE }
+        set(value) = prefs.edit().putString("definitions_collapsible", JSONObject(value.filterValues { it != NOT_COLLAPSIBLE }).toString()).apply()
+
+    /** Sets how dictionary [title]'s definitions can be collapsed ([COLLAPSIBLE]) */
+    fun setCollapsible(title: String, mode: String) {
+        definitionsCollapsible = if (mode == NOT_COLLAPSIBLE || mode !in COLLAPSIBLE) definitionsCollapsible - title else definitionsCollapsible + (title to mode)
+    }
+
+    /** How the sentence around a word is cut out, as Yomitan's "Sentence parsing" */
+    var sentenceParsing: SentenceParsing
+        get() = SentenceParsing.fromJson(prefs.getString("sentence_parsing", null))
+        set(value) = prefs.edit().putString("sentence_parsing", value.takeIf { it != SentenceParsing() }?.toJson()?.toString()).apply()
 
     /** The names dictionaries were given (Yomitan's "Rename…", its alias), by title */
     var aliases: Map<String, String>
@@ -173,6 +211,7 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         aliases[old]?.let { aliases = aliases - old + (new to it) }
         tabOverrides[old]?.let { tabOverrides = tabOverrides - old + (new to it) }
         kindOverrides[old]?.let { kindOverrides = kindOverrides - old + (new to it) }
+        definitionsCollapsible[old]?.let { definitionsCollapsible = definitionsCollapsible - old + (new to it) }
     }
 
 
@@ -209,5 +248,21 @@ class DictionarySettings(private val prefs: KeyValueStore) {
     companion object {
         /** The text sizes to choose from, in CSS pixels */
         val FONT_SIZES = 10..30
+
+        /** Yomitan's default "Text scan length", and the lengths to choose from */
+        const val DEFAULT_SCAN_LENGTH = 16
+        val SCAN_LENGTHS = 1..100
+
+        /** Yomitan's default "Maximum number of results", and the numbers to choose from */
+        const val DEFAULT_MAX_RESULTS = 32
+        val MAX_RESULTS = 1..200
+
+        /**
+         * Yomitan's ways a dictionary's definitions can be collapsed: not at all; to their first
+         * lines with a button to show the rest, if they have more, shown "expanded" or "collapsed"
+         * at first; or with the button whether they have more or not ("force-…").
+         */
+        const val NOT_COLLAPSIBLE = "not-collapsible"
+        val COLLAPSIBLE = listOf(NOT_COLLAPSIBLE, "expanded", "collapsed", "force-expanded", "force-collapsed")
     }
 }

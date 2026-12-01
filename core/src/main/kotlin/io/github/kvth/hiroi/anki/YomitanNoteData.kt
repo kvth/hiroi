@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.SentenceParsing
 import io.github.kvth.hiroi.dictionary.DictionaryInfo
 import io.github.kvth.hiroi.dictionary.DictionaryStore
 import io.github.kvth.hiroi.dictionary.Tags
@@ -209,7 +210,7 @@ class YomitanNoteData(
          * was found in; the sentence is the part around the word, as Yomitan cuts it out.
          */
         fun context(data: CardData): JSONObject {
-            val (start, end) = sentence(data.text, data.start, data.end)
+            val (start, end) = sentence(data.text, data.start, data.end, data.sentenceParsing)
             return JSONObject()
                 .put("url", data.url)
                 .put("documentTitle", data.documentTitle)
@@ -218,69 +219,9 @@ class YomitanNoteData(
                 .put("sentence", JSONObject().put("text", data.text.substring(start, end)).put("offset", data.start - start))
         }
 
-        /**
-         * The sentence around [wordStart]..[wordEnd], cut out as Yomitan does with its default
-         * sentence parsing (TextSourceGenerator.extractSentence): it ends at a line break or at
-         * one of 。！？．… .!? ︒︕︖︙, which it takes along with any right after it (！？, ……),
-         * and at a quote mark 「」『』"' it doesn't open and close itself, which it leaves out. A
-         * quote inside it is passed over whole, its 。 and all: in 「行くぞ！」と叫んだ, 叫んだ's
-         * sentence is all of it, 行く's 行くぞ！. It looks at most [SENTENCE_EXTENT] characters
-         * either way, and leaves out spaces at its ends.
-         */
-        fun sentence(text: String, wordStart: Int, wordEnd: Int): Pair<Int, Int> {
-            val from = maxOf(0, wordStart - SENTENCE_EXTENT)
-            val to = minOf(text.length, wordEnd + 2 * SENTENCE_EXTENT - (wordStart - from))
-            // The quotes being passed over, innermost first: the mark each ends at, in the direction of the scan
-            val quotes = ArrayDeque<Char>()
-            var start = wordStart
-            while (start > from) {
-                val c = text[start - 1]
-                if (c == '\n' || quotes.isEmpty() && c in SENTENCE_ENDERS) break
-                if (c in QUOTES) {
-                    if (quotes.isEmpty()) break
-                    if (quotes.first() == c) {
-                        quotes.removeFirst()
-                        start--
-                        continue
-                    }
-                }
-                QUOTE_OPENINGS[c]?.let(quotes::addFirst)
-                start--
-            }
-            quotes.clear()
-            var end = wordEnd
-            while (end < to) {
-                val c = text[end]
-                if (c == '\n') break
-                if (quotes.isEmpty() && c in SENTENCE_ENDERS) {
-                    while (end < to && text[end] in SENTENCE_ENDERS) end++
-                    break
-                }
-                if (c in QUOTE_OPENINGS) {
-                    if (quotes.isEmpty()) break
-                    if (quotes.first() == c) {
-                        quotes.removeFirst()
-                        end++
-                        continue
-                    }
-                }
-                QUOTES[c]?.let(quotes::addFirst)
-                end++
-            }
-            while (start < wordStart && text[start].isWhitespace()) start++
-            while (end > wordEnd && text[end - 1].isWhitespace()) end--
-            return start to end
-        }
-
-        /** Yomitan's default scan extent: how far around the word a sentence is looked for */
-        private const val SENTENCE_EXTENT = 200
-
-        /** Yomitan's default termination characters that end a sentence, and are part of it */
-        private const val SENTENCE_ENDERS = ".!?．。！？…︒︕︖︙"
-
-        /** Yomitan's default quote pairs, which are sentence boundaries left out of it: opening to closing */
-        private val QUOTES = mapOf('「' to '」', '『' to '』', '"' to '"', '\'' to '\'')
-        private val QUOTE_OPENINGS = QUOTES.entries.associate { (open, close) -> close to open }
+        /** The sentence around [wordStart]..[wordEnd], cut out as Yomitan does with [parsing] ([SentenceParsing.sentence]) */
+        fun sentence(text: String, wordStart: Int, wordEnd: Int, parsing: SentenceParsing = SentenceParsing()): Pair<Int, Int> =
+            parsing.sentence(text, wordStart, wordEnd)
 
         /** Yomitan's parsed text (api.parseText's scanning-parser content): terms of {text, reading} segments. */
         fun parsedText(terms: List<List<Furigana.Segment>>): JSONArray = JSONArray(terms.map { segments ->

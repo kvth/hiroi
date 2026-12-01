@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi.anki
 
 import io.github.kvth.hiroi.KanjiCards
+import io.github.kvth.hiroi.SentenceParsing
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.WordAudio
@@ -53,6 +54,8 @@ class CardData(
     val examples: ExampleSentences = ExampleSentences(),
     /** The sources {example-sentence} takes the first example of, in this order */
     val exampleSources: List<String> = ExampleSentences.SOURCES,
+    /** How the sentence is cut out of [text] around the word, for {sentence} and the rest */
+    val sentenceParsing: SentenceParsing = SentenceParsing(),
 ) {
     /** When the card is made, for {local-time}: once, so both passes have the same */
     val time: LocalDateTime by lazy(now)
@@ -85,7 +88,7 @@ class CardData(
 
     /** The sentence's translation, made once for the card (both passes need it) */
     val sentenceTranslation: Result<String> by lazy {
-        val (start, end) = YomitanNoteData.sentence(text, this.start, this.end)
+        val (start, end) = YomitanNoteData.sentence(text, this.start, this.end, sentenceParsing)
         runCatching { translate(text.substring(start, end).trim()) }
     }
 }

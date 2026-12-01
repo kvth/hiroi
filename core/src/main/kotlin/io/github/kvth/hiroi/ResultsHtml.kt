@@ -5,6 +5,7 @@ import io.github.kvth.hiroi.anki.Html
 import io.github.kvth.hiroi.anki.Pronunciations
 import io.github.kvth.hiroi.anki.StructuredHtml
 import io.github.kvth.hiroi.dictionary.DictionaryMedia
+import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.DictionarySummary
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.LookupResult
@@ -46,6 +47,8 @@ class ResultsHtml(
     private val summaries: () -> Map<String, DictionarySummary> = { emptyMap() },
     /** The text size and the user's own CSS, read for each page */
     private val look: () -> Look = { Look() },
+    /** How each dictionary's definitions can be collapsed, by title ([DictionarySettings.COLLAPSIBLE]), read for each page */
+    private val collapsible: () -> Map<String, String> = { emptyMap() },
 ) {
     /** The names of the page being made ([Page]) */
     @Volatile
@@ -54,6 +57,10 @@ class ResultsHtml(
     /** The dictionaries' summaries for the page being made */
     @Volatile
     private var summaryOf: Map<String, DictionarySummary> = emptyMap()
+
+    /** How the definitions of each dictionary of the page being made can be collapsed */
+    @Volatile
+    private var collapsibleOf: Map<String, String> = emptyMap()
 
     /** What dictionary [title] is called on the page */
     private fun name(title: String) = names[title] ?: title
@@ -193,6 +200,7 @@ class ResultsHtml(
         init {
             names = aliases()
             summaryOf = summaries()
+            collapsibleOf = collapsible()
         }
 
         /** The tags of the definitions of the result being made, marked where they repeat the previous definition's */
@@ -611,7 +619,17 @@ class ResultsHtml(
         only: String? = null,
         tab: String? = null,
     ) {
+        // Collapsible as Yomitan's: to its first lines, with a button for the rest; unless forced, only
+        // if it has more (the page's checkCollapsible() measures it), so "collapse-check" until then
+        val collapse = when (collapsibleOf[entry.dictionary]) {
+            "expanded" -> "collapse-check"
+            "collapsed" -> "collapse-check collapsed"
+            "force-expanded" -> "collapsible"
+            "force-collapsed" -> "collapsible collapsed"
+            else -> null
+        }
         append("<li")
+        if (collapse != null) append(" class=\"").append(collapse).append('"')
         if (tab != null) append(" data-tab=\"").append(Html.escape(tab)).append('"')
         append("><div class=\"definition-tags\">")
         if (only != null) tag("only", only)
@@ -621,7 +639,11 @@ class ResultsHtml(
         val items = JSONArray(entry.glossary).let { array -> (0 until array.length()).map { StructuredHtml.item(array.get(it)) { path -> media(entry.dictionary, path) } } }
             .filter { it.isNotEmpty() }
         if (items.size == 1) append(items.single()) else items.joinTo(this, "", "<ul>", "</ul>") { "<li>$it</li>" }
-        append("</div></li>")
+        append("</div>")
+        if (collapse != null) {
+            append("<button class=\"expand\" aria-label=\"Show all\" aria-expanded=\"").append(!collapse.endsWith("collapsed")).append("\" onclick=\"toggleCollapsed(this)\"></button>")
+        }
+        append("</li>")
     }
 
     /**
@@ -785,6 +807,7 @@ class ResultsHtml(
               document.querySelectorAll('ol.definitions > li[data-tab]').forEach(function (li) {
                 li.hidden = tab !== '' && tab !== '${ResultTabs.KANJI}' && li.dataset.tab !== tab;
               });
+              collapsibleSoon();
             }
             function useTab(tab) {
               var bar = document.getElementById('tabs'); if (!bar) return;
@@ -797,6 +820,35 @@ class ResultsHtml(
               document.getElementById('tabs').dataset.selected = b.dataset.tab;
               applyTab(); window.scrollTo(0, 0); hiroi({type: 'selectTab', tab: b.dataset.tab});
             }
+        """.trimIndent().replace("\n", " ")
+
+        /**
+         * Collapsible definitions, as Yomitan's ElementOverflowController: one that may be collapsed
+         * ("collapse-check") gets its button if it's longer than its first lines would show, measured
+         * while it shows (not in another tab, say) and again when the page's width changes. Collapsing
+         * one scrolls back to its top if that's out of sight.
+         */
+        val COLLAPSIBLE = """
+            function checkCollapsible() {
+              var shown = [];
+              document.querySelectorAll('ol.definitions > li.collapse-check').forEach(function (li) {
+                if (li.offsetParent === null) return;
+                li.classList.remove('collapsible'); li.classList.add('collapse-test'); shown.push(li);
+              });
+              var over = shown.map(function (li) { var g = li.querySelector('.glossary'); return g.scrollHeight > g.clientHeight || g.scrollWidth > g.clientWidth; });
+              shown.forEach(function (li, i) { li.classList.remove('collapse-test'); li.classList.toggle('collapsible', over[i]); });
+            }
+            var collapseFrame = 0;
+            function collapsibleSoon() {
+              if (!collapseFrame) collapseFrame = requestAnimationFrame(function () { collapseFrame = 0; checkCollapsible(); });
+            }
+            function toggleCollapsed(b) {
+              var li = b.parentNode, collapsed = li.classList.toggle('collapsed');
+              b.setAttribute('aria-expanded', !collapsed);
+              if (collapsed) { var top = li.getBoundingClientRect().top; if (top < 0) window.scrollBy(0, top); }
+            }
+            window.addEventListener('resize', collapsibleSoon);
+            document.addEventListener('DOMContentLoaded', collapsibleSoon);
         """.trimIndent().replace("\n", " ")
 
         /**
@@ -820,17 +872,17 @@ class ResultsHtml(
             append("function addStyles(sheets) { for (var name in sheets) { if (styled[name]) continue; styled[name] = true; ")
             append("var s = document.createElement('style'); s.textContent = sheets[name]; document.head.insertBefore(s, document.getElementById('look')); } }")
             append("function setLook(css) { document.getElementById('look').textContent = css; }")
-            append("function showResults(sheets, html) { addStyles(sheets); document.body.innerHTML = html; window.scrollTo(0, 0); }")
+            append("function showResults(sheets, html) { addStyles(sheets); document.body.innerHTML = html; window.scrollTo(0, 0); collapsibleSoon(); }")
             // The rest of a page made in parts (Page.rest): styles, the other definitions of the result it ended in, the other results
-            append("function addDefinitions(i, items) { document.getElementById('definitions' + i).insertAdjacentHTML('beforeend', items); }")
+            append("function addDefinitions(i, items) { document.getElementById('definitions' + i).insertAdjacentHTML('beforeend', items); collapsibleSoon(); }")
             // An inflection's description: tapping one shows it in place of another's, tapping it again closes it
             append("function inflection(step, id) { var box = document.getElementById(id); var show = box.hidden; ")
             append("step.parentNode.querySelectorAll('.inflection').forEach(function (s) { s.setAttribute('aria-expanded', 'false'); }); ")
             append("box.parentNode.querySelectorAll('.inflection-info').forEach(function (b) { b.hidden = true; }); ")
             append("box.hidden = !show; step.setAttribute('aria-expanded', show); }")
-            append("function addResults(html) { document.body.insertAdjacentHTML('beforeend', html); }")
+            append("function addResults(html) { document.body.insertAdjacentHTML('beforeend', html); collapsibleSoon(); }")
             // A word's spelling chosen: its result shows instead of the other spellings' (spellingChoices)
-            append("function spell(c) { document.querySelectorAll('.entry[data-spellings=\"' + c.dataset.spellings + '\"]').forEach(function (e) { e.classList.toggle('unchosen', e.dataset.index !== c.dataset.index); }); }")
+            append("function spell(c) { document.querySelectorAll('.entry[data-spellings=\"' + c.dataset.spellings + '\"]').forEach(function (e) { e.classList.toggle('unchosen', e.dataset.index !== c.dataset.index); }); collapsibleSoon(); }")
             // A tag's notes (and the headwords it's for, if only some) at the bottom of the page, as Yomitan's tag notification; another tag's replace them
             append("function showTag(t) { var n = document.getElementById('tag-notification'); ")
             append("if (!n) { n = document.createElement('div'); n.id = 'tag-notification'; n.className = 'footer-notification'; n.setAttribute('role', 'status'); ")
@@ -847,18 +899,19 @@ class ResultsHtml(
             append("document.addEventListener('touchend', function (e) { var b = e.target.closest && e.target.closest('.audio'); if (!b) return; ")
             append("e.preventDefault(); if (b.timer) { clearTimeout(b.timer); b.timer = null; hiroi({type: 'playAudio', index: +b.dataset.index}); } }, {passive: false});")
             // A tile opens into its result (and closes when its headword is tapped)
-            append("function openTile(i) { var t = document.getElementById('tile' + i); t.classList.add('open'); t.scrollIntoView({block: 'nearest'}); }")
+            append("function openTile(i) { var t = document.getElementById('tile' + i); t.classList.add('open'); collapsibleSoon(); t.scrollIntoView({block: 'nearest'}); }")
             append("document.addEventListener('click', function (e) { var h = e.target.closest && e.target.closest('.tile.open .headword'); ")
             append("if (h) h.closest('.tile').classList.remove('open'); });")
             // Results looked up from a definition (Yomitan's nested popups) go in place of these, which wait on a stack to come back
             append("var stack = [];")
             append("function pushResults() { closeTag(); stack.push({html: document.body.innerHTML, y: window.scrollY}); }")
-            append("function popResults() { var s = stack.pop(); if (!s) return; document.body.innerHTML = s.html; window.scrollTo(0, s.y); }")
+            append("function popResults() { var s = stack.pop(); if (!s) return; document.body.innerHTML = s.html; window.scrollTo(0, s.y); collapsibleSoon(); }")
             append("function clearStack() { stack = []; }")
             append("function backBar(label) { var b = document.createElement('div'); b.className = 'back'; b.setAttribute('role', 'button'); ")
             append("b.textContent = '‹ ' + label; b.onclick = function () { hiroi({type: 'back'}); }; document.body.insertBefore(b, document.body.firstChild); }")
             append(NESTED_LOOKUP)
             append(TABS)
+            append(COLLAPSIBLE)
         }
 
 
@@ -980,6 +1033,16 @@ class ResultsHtml(
         ol.definitions > li + li { margin-top: 8px; }
         /* Definitions out of sight aren't laid out or drawn until they come near (the glossary, not the li, so its number isn't clipped) */
         .glossary { margin-top: 3px; content-visibility: auto; contain-intrinsic-size: auto 100px; }
+        /* Collapsible definitions, as Yomitan's: three lines of the glossary, fading out, and a button for the rest */
+        ol.definitions > li > .expand { display: none; }
+        ol.definitions > li.collapsible > .expand { display: block; width: 100%; padding: 0 4px; border: none; background: none; color: ${colors.accent};
+            font: inherit; line-height: 1.2; text-align: right; }
+        li.collapsible > .expand::after { content: "▴"; }
+        li.collapsible.collapsed > .expand::after { content: "▾"; }
+        li.collapse-check > .glossary, li.collapsible > .glossary { content-visibility: visible; }
+        li.collapsible.collapsed > .glossary { max-height: calc(3 * 1.45em); overflow: hidden;
+            -webkit-mask-image: linear-gradient(to bottom, black 50%, transparent); mask-image: linear-gradient(to bottom, black 50%, transparent); }
+        li.collapse-test > .glossary { max-height: calc(3 * 1.45em + 0.2em); overflow: hidden; }
         .gloss-image-description { color: ${colors.secondary}; font-size: 0.85em; }
         details.gloss-image > summary { color: ${colors.accent}; }
         .glossary ul, .glossary ol { margin: 2px 0; padding-left: 1.3em; }

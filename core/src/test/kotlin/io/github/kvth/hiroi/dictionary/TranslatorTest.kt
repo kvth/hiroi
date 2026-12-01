@@ -514,4 +514,23 @@ class TranslatorTest {
         // As words, names are results as any other
         assertEquals(setOf("Test", "Names"), Translator(withNames).lookUp("春が", 0)!!.terms.flatMap { t -> t.entries.map { it.dictionary } }.toSet())
     }
+
+    @Test
+    fun readsAsManyCharactersAsTheScanLengthSays() {
+        fun first(length: Int) = Translator(store, options = { DictionaryOptions(scanLength = length) }).lookUp("食べ物を", 0)?.terms?.first()?.expression
+        assertEquals("食べ物", first(3))
+        // 食べ alone deinflects to 食べる
+        assertEquals("食べる", first(2))
+        assertNull(Translator(store, options = { DictionaryOptions(scanLength = 1) }).lookUp("食べ物", 0)?.terms?.firstOrNull())
+        // A word longer than it isn't found
+        assertEquals("Ｔシャツ", Translator(variants, options = { DictionaryOptions(scanLength = 4) }).lookUp("Tシャツ", 0)?.terms?.first()?.expression)
+        assertNull(Translator(variants, options = { DictionaryOptions(scanLength = 3) }).lookUp("Tシャツ", 0))
+    }
+
+    @Test
+    fun showsAtMostTheMaximumNumberOfResults() {
+        fun count(max: Int) = Translator(store, options = { DictionaryOptions(maxResults = max) }).lookUp("書く", 0)!!.terms.size
+        assertEquals(2, count(32))
+        assertEquals(1, count(1))
+    }
 }

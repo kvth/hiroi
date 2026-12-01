@@ -40,6 +40,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import io.github.kvth.hiroi.anki.YomitanNoteData
+import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.marks.KnownWords
 import io.github.kvth.hiroi.marks.MarkSettings
@@ -467,6 +468,9 @@ class LookupActivity : Activity() {
     private fun translationSource(): String? =
         if (!hasText) null else scopeTexts().getValue(translateScope).takeIf { it.isNotEmpty() }
 
+    /** How the sentence around the looked-up word is cut out, as the profile's sentence parsing says */
+    private fun sentenceParsing() = DictionarySettings(this).sentenceParsing
+
     /**
      * The text of each scope: for a sentence, the text selected in the panel, else the sentence
      * of the looked-up word, else all of the panel's text; the panel's text (a box, a region or
@@ -479,7 +483,7 @@ class LookupActivity : Activity() {
         val word = lookedUp
         val sentence = when {
             start >= 0 && start < end && (start to end) != word -> text.substring(start, end)
-            word != null && word.second <= text.length -> YomitanNoteData.sentence(text, word.first, word.second).let { (s, e) -> text.substring(s, e) }
+            word != null && word.second <= text.length -> YomitanNoteData.sentence(text, word.first, word.second, sentenceParsing()).let { (s, e) -> text.substring(s, e) }
             else -> text
         }
         return mapOf(TranslateScope.SENTENCE to sentence.trim(), TranslateScope.PANEL to text.trim(), TranslateScope.ALL to allBoxesText().trim())
@@ -1003,7 +1007,7 @@ class LookupActivity : Activity() {
         val start = minOf(textView.selectionStart, textView.selectionEnd)
         val end = maxOf(textView.selectionStart, textView.selectionEnd)
         val selection = if (start >= 0 && start < end && (start to end) != word) text.substring(start, end) else ""
-        val sentence = word?.let { (s, e) -> YomitanNoteData.sentence(text, s, e).let { (a, b) -> text.substring(a, b).trim() } }.orEmpty()
+        val sentence = word?.let { (s, e) -> YomitanNoteData.sentence(text, s, e, sentenceParsing()).let { (a, b) -> text.substring(a, b).trim() } }.orEmpty()
         val scopes = listOf(
             ShareMenu.Scope(getString(R.string.scope_word), word?.let { text.substring(it.first, it.second) }.orEmpty()),
             ShareMenu.Scope(getString(R.string.scope_sentence), sentence),

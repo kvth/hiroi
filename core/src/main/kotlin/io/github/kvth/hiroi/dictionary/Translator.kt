@@ -171,7 +171,7 @@ class Translator(
     private val grouping: () -> Grouping = { Grouping() },
     /** Each dictionary's kind, by title ([DictionaryKind]): words if it isn't there */
     private val kinds: () -> Map<String, DictionaryKind> = { emptyMap() },
-    /** The switches per dictionary: "Part of speech filtering" and "Use deinflections" */
+    /** Lookups' options: "Part of speech filtering" and "Use deinflections" per dictionary, the scan length and the number of results */
     private val options: () -> DictionaryOptions = { DictionaryOptions() },
 ) {
 
@@ -197,9 +197,11 @@ class Translator(
         // From a Latin letter or digit (Ｔシャツ, ＣＤ, １日) or a censored character (○ね), as Yomitan's
         // popup: only with Japanese text near, and only a word
         val latin = TextVariants.isLatin(text[start]) || Fuseji.isFuseji(text[start])
-        if (latin && text.substring(start, minOf(text.length, start + MAX_LENGTH)).none(Japanese::isJapanese)) return null
+        // As many characters as Yomitan's "Text scan length" says
+        val length = options().scanLength
+        if (latin && text.substring(start, minOf(text.length, start + length)).none(Japanese::isJapanese)) return null
         var end = start
-        while (end < text.length && end - start < MAX_LENGTH && (TextVariants.scans(text[end]) || Fuseji.isFuseji(text[end]))) end++
+        while (end < text.length && end - start < length && (TextVariants.scans(text[end]) || Fuseji.isFuseji(text[end]))) end++
 
         // Longest source first; within one, as written before its variants, deinflected after both.
         val candidates = mutableListOf<Candidate>()
@@ -216,8 +218,8 @@ class Translator(
         if (latin && terms.isEmpty()) return null
 
         val kanji = if (!Japanese.isKanji(text[start])) emptyList() else kanjiEntries(text[start].toString())
-        val length = terms.firstOrNull()?.source?.length ?: 1
-        return LookupResult(start, start + length, terms, kanji)
+        val matched = terms.firstOrNull()?.source?.length ?: 1
+        return LookupResult(start, start + matched, terms, kanji)
     }
 
     /** [character] in the kanji dictionaries, with its frequencies */
@@ -525,7 +527,7 @@ class Translator(
             val exact = candidate.fit > 0 || candidate.form == first.expression
             Sortable(term, candidate.steps, exact, frequencyOrder(term, sort), agreed(entries, matched, candidate.fit))
         }.sortedWith(ORDER)
-        val shown = spellingsAfterWords(sorted.map { it.term }).take(MAX_RESULTS)
+        val shown = spellingsAfterWords(sorted.map { it.term }).take(options().maxResults)
         if (!definitions) return shown
         val entries = shown.flatMapTo(LinkedHashSet()) { it.entries }.toList()
         // Related entries (grouped by sequence) can be forms of other words too: only their other definitions show.
@@ -669,9 +671,6 @@ class Translator(
     }
 
     private companion object {
-        const val MAX_LENGTH = 20
-        const val MAX_RESULTS = 20
-
         /** The entries a wildcard search sorts its results from, the shortest that match */
         const val MAX_WILDCARD_ENTRIES = 500
 

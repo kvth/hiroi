@@ -36,6 +36,7 @@ object FieldPreview {
             aliases = settings.aliases,
             hiroiVersion = HIROI_VERSION,
             exampleSources = anki.exampleSources,
+            sentenceParsing = settings.sentenceParsing,
         )
         val format = CardFormat(deck = "Test", model = "Test", fields = fields)
         val note = YomitanRenderer(context, anki, format, templates).render(data, null, null)

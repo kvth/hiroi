@@ -181,6 +181,8 @@ class MainActivity : Activity() {
             }
         }
         setUpLook()
+        showLookupOptions()
+        showSentenceParsing()
         findViewById<Button>(R.id.check_updates).setOnClickListener { checkForUpdates() }
         findViewById<Button>(R.id.update_banner_button).setOnClickListener { confirmUpdate(dictionaries.dictionaries()) }
         findViewById<CheckBox>(R.id.weekly_update_check).apply {
@@ -230,6 +232,190 @@ class MainActivity : Activity() {
         setUpAnki()
         showPage(savedInstanceState?.getString(KEY_PAGE)?.let(Page::valueOf) ?: pageFrom(intent))
         if (savedInstanceState == null) importFrom(intent)
+    }
+
+    /** Yomitan's "Maximum number of results" and "Text scan length" */
+    private fun showLookupOptions() {
+        val settings = DictionarySettings(this)
+        findViewById<Button>(R.id.max_results).apply {
+            text = getString(R.string.max_results, settings.maxResults)
+            setOnClickListener {
+                val range = DictionarySettings.MAX_RESULTS
+                askNumber(R.string.max_results_title, getString(R.string.max_results_message, range.first, range.last, DictionarySettings.DEFAULT_MAX_RESULTS),
+                    settings.maxResults, DictionarySettings.DEFAULT_MAX_RESULTS, range) { settings.maxResults = it; showLookupOptions() }
+            }
+        }
+        findViewById<Button>(R.id.scan_length).apply {
+            text = getString(R.string.scan_length, settings.scanLength)
+            setOnClickListener {
+                val range = DictionarySettings.SCAN_LENGTHS
+                askNumber(R.string.scan_length_title, getString(R.string.scan_length_message, range.first, range.last, DictionarySettings.DEFAULT_SCAN_LENGTH),
+                    settings.scanLength, DictionarySettings.DEFAULT_SCAN_LENGTH, range) { settings.scanLength = it; showLookupOptions() }
+            }
+        }
+    }
+
+    /** Asks for a number in [range], [value] to start with; [default] for the neutral button. */
+    private fun askNumber(title: Int, message: String, value: Int, default: Int, range: IntRange, set: (Int) -> Unit) {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(value.toString())
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setView(LinearLayout(this).apply {
+                setPadding(pad, 0, pad, 0)
+                addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, WRAP_CONTENT))
+            })
+            .setPositiveButton(R.string.done) { _, _ -> input.text.toString().toIntOrNull()?.let { set(it.coerceIn(range)) } }
+            .setNeutralButton(R.string.number_default) { _, _ -> set(default) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private val sentenceModeLabels = mapOf(
+        "custom" to R.string.sentence_mode_custom, "custom-no-newlines" to R.string.sentence_mode_custom_no_newlines,
+        "newlines" to R.string.sentence_mode_newlines, "none" to R.string.sentence_mode_none,
+    )
+
+    /** Yomitan's "Sentence parsing": how far around a word its sentence is looked for, and what ends it */
+    private fun showSentenceParsing() {
+        val settings = DictionarySettings(this)
+        val parsing = settings.sentenceParsing
+        findViewById<Button>(R.id.sentence_extent).apply {
+            text = getString(R.string.sentence_extent, parsing.scanExtent)
+            setOnClickListener {
+                val range = SENTENCE_EXTENTS
+                askNumber(R.string.sentence_extent_title, getString(R.string.sentence_extent_message, range.first, range.last, SentenceParsing.DEFAULT_EXTENT),
+                    parsing.scanExtent, SentenceParsing.DEFAULT_EXTENT, range) { settings.sentenceParsing = settings.sentenceParsing.copy(scanExtent = it); showSentenceParsing() }
+            }
+        }
+        findViewById<Button>(R.id.sentence_mode).apply {
+            text = getString(R.string.sentence_mode, getString(sentenceModeLabels.getValue(parsing.mode)))
+            setOnClickListener {
+                val modes = SentenceParsing.MODES
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.sentence_title)
+                    .setSingleChoiceItems(modes.map { getString(sentenceModeLabels.getValue(it)) }.toTypedArray(), modes.indexOf(parsing.mode)) { dialog, which ->
+                        settings.sentenceParsing = settings.sentenceParsing.copy(mode = modes[which])
+                        showSentenceParsing()
+                        dialog.dismiss()
+                    }
+                    .show()
+            }
+        }
+        findViewById<Button>(R.id.sentence_characters).apply {
+            val on = parsing.characters.filter { it.enabled }
+            text = getString(R.string.sentence_characters, on.joinToString(" ") { c -> c.character1 + (c.character2?.toString() ?: "") }.ifEmpty { getString(R.string.sort_none) })
+            // Only the modes with termination characters use them
+            isEnabled = parsing.mode.startsWith("custom")
+            setOnClickListener { editTerminationCharacters() }
+        }
+    }
+
+    /**
+     * Yomitan's "Sentence termination characters": a row per character or pair of quote marks,
+     * with whether it's on and part of the sentence after or before it; saved with Done.
+     */
+    private fun editTerminationCharacters(characters: List<SentenceParsing.Terminator> = DictionarySettings(this).sentenceParsing.characters) {
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val cell = (44 * density).toInt()
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        /** Each row's terminator as it's edited now; null where it's not one (a character missing) */
+        val readers = ArrayList<() -> SentenceParsing.Terminator?>()
+        fun header() = LinearLayout(this).apply {
+            for (label in listOf(R.string.sentence_characters_on, R.string.sentence_characters_opening, R.string.sentence_characters_closing,
+                R.string.sentence_characters_start, R.string.sentence_characters_end)) {
+                addView(TextView(this@MainActivity).apply {
+                    setText(label)
+                    textSize = 12f
+                    alpha = 0.7f
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(cell, WRAP_CONTENT))
+            }
+        }
+        /** A row for [terminator]; a new, empty one ([quote]: for quote marks) if null */
+        fun addRow(terminator: SentenceParsing.Terminator?, quote: Boolean = terminator?.isQuote == true) {
+            fun box(checked: Boolean) = CheckBox(this).apply { isChecked = checked }
+            fun char(c: Char?, enabled: Boolean) = EditText(this).apply {
+                filters = arrayOf(android.text.InputFilter.LengthFilter(1))
+                setSingleLine()
+                gravity = Gravity.CENTER
+                setText(c?.toString().orEmpty())
+                isEnabled = enabled
+            }
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            val on = box(terminator?.enabled ?: true)
+            val first = char(terminator?.character1, true)
+            val second = char(terminator?.character2, quote)
+            val start = box(terminator?.includeAtStart ?: false)
+            // As Yomitan's: a character is part of the sentence before it, quote marks aren't
+            val end = box(terminator?.includeAtEnd ?: !quote)
+            for (view in listOf(on, first, second, start, end)) row.addView(view, LinearLayout.LayoutParams(cell, WRAP_CONTENT))
+            val reader = {
+                first.text.singleOrNull()?.let { c1 ->
+                    val c2 = if (quote) second.text.singleOrNull() ?: return@let null else null
+                    SentenceParsing.Terminator(c1, c2, start.isChecked, end.isChecked, on.isChecked)
+                }
+            }
+            readers += reader
+            row.addView(TextView(this).apply {
+                text = "✕"
+                contentDescription = getString(R.string.sentence_characters_remove)
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    rows.removeView(row)
+                    readers.remove(reader)
+                }
+            }, LinearLayout.LayoutParams(cell, cell))
+            rows.addView(row)
+        }
+        characters.forEach { addRow(it) }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(TextView(this@MainActivity).apply {
+                setText(R.string.sentence_characters_hint)
+                setPadding(0, 0, 0, pad / 2)
+            })
+            addView(header())
+            addView(rows)
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(Button(this@MainActivity).apply {
+                    setText(R.string.sentence_characters_add)
+                    setOnClickListener { addRow(null, quote = false) }
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(Button(this@MainActivity).apply {
+                    setText(R.string.sentence_characters_add_quote)
+                    setOnClickListener { addRow(null, quote = true) }
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            })
+        }
+        lateinit var dialog: AlertDialog
+        dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.sentence_characters_title)
+            .setView(ScrollView(this).apply { addView(form) })
+            .setPositiveButton(R.string.done) { _, _ ->
+                val settings = DictionarySettings(this)
+                settings.sentenceParsing = settings.sentenceParsing.copy(characters = readers.mapNotNull { it() })
+                showSentenceParsing()
+            }
+            .setNeutralButton(R.string.sentence_characters_reset, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            // Starting again from Yomitan's, still to be saved with Done
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                rows.removeAllViews()
+                readers.clear()
+                SentenceParsing.DEFAULT_CHARACTERS.forEach { addRow(it) }
+            }
+        }
+        dialog.show()
     }
 
     /** The results' text size and custom CSS ([DictionarySettings.look]), which an open overlay takes with its next lookup */
@@ -2240,6 +2426,13 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Yomitan's ways a dictionary's definitions can be collapsed ([DictionarySettings.COLLAPSIBLE]) */
+    private val collapsibleLabels = mapOf(
+        DictionarySettings.NOT_COLLAPSIBLE to R.string.collapsible_not, "expanded" to R.string.collapsible_expanded,
+        "collapsed" to R.string.collapsible_collapsed, "force-expanded" to R.string.collapsible_force_expanded,
+        "force-collapsed" to R.string.collapsible_force_collapsed,
+    )
+
     private val groupingLabels = mapOf(
         "split" to R.string.grouping_split, "group" to R.string.grouping_group,
         "term" to R.string.grouping_term, "merge" to R.string.grouping_merge,
@@ -2543,6 +2736,26 @@ class MainActivity : Activity() {
                     else -> getString(R.string.dictionary_deinflections_count, n)
                 }
                 addView(hint(getString(R.string.dictionary_deinflections_hint) + " " + forms))
+                addView(Button(this@MainActivity).apply {
+                    fun show() {
+                        val mode = settings.definitionsCollapsible[info.title] ?: DictionarySettings.NOT_COLLAPSIBLE
+                        text = getString(R.string.dictionary_collapsible, getString(collapsibleLabels.getValue(mode)))
+                    }
+                    show()
+                    setOnClickListener {
+                        val modes = DictionarySettings.COLLAPSIBLE
+                        val mode = settings.definitionsCollapsible[info.title] ?: DictionarySettings.NOT_COLLAPSIBLE
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle(R.string.dictionary_collapsible_title)
+                            .setSingleChoiceItems(modes.map { getString(collapsibleLabels.getValue(it)) }.toTypedArray(), modes.indexOf(mode)) { dialog, which ->
+                                settings.setCollapsible(info.title, modes[which])
+                                show()
+                                dialog.dismiss()
+                            }
+                            .show()
+                    }
+                })
+                addView(hint(getString(R.string.dictionary_collapsible_hint)))
             }
             addView(View(this@MainActivity).apply { setBackgroundColor(0x33888888) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { setMargins(0, pad / 4, 0, pad / 2) })
             addView(TextView(this@MainActivity).apply {
@@ -2617,6 +2830,9 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        /** The sentence scan extents to choose from */
+        val SENTENCE_EXTENTS = 0..1000
+
         const val TAG = "HiroiImport"
         const val EXTRA_PAGE = "page"
 

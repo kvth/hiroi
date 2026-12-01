@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.2.0
+
+- **Results → Lookups** has Yomitan's text scan length, how many characters from the tapped one a lookup reads, and its maximum number of results. They're now Yomitan's defaults, 16 characters and 32 results, instead of 20 and 20: raise the scan length to find words longer than 16 characters.
+- **Results → Sentence parsing** has Yomitan's options for cutting out a word's sentence: how far around it to look, whether sentences end at the termination characters and line breaks, one of them or neither, and the termination characters themselves, each on or off and part of the sentence before or after it, with quote pairs. They apply to Anki's `{sentence}`, Share's *Sentence* and its translation.
+- **Collapse definitions** in a dictionary's settings, as Yomitan's collapsible definitions: its definitions longer than three lines show those, with a button for the rest.
+
 ## 1.1.0
 
 - Dictionaries have a kind: words, names, grammar or encyclopedia, read from the title, the description or name tags like JMnedict's; **⋮ → Kind…** on a dictionary sets it by hand.

@@ -191,7 +191,7 @@ class LookupSession(
     private val stack = ArrayList<Lookup.Found>()
 
     // The HTML itself is made on the lookup thread.
-    val html = ResultsHtml(colors, { settings.aliases }, { kanjiParts }, dictionaries::summaries, settings::look)
+    val html = ResultsHtml(colors, { settings.aliases }, { kanjiParts }, dictionaries::summaries, settings::look) { settings.definitionsCollapsible }
 
     /** The dictionaries whose styles the results page has, or are on their way to it */
     private val pageStyles: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -609,6 +609,7 @@ class LookupSession(
             playbackTime = host.playbackTime(),
             hiroiVersion = host.hiroiVersion(),
             exampleSources = anki.exampleSources,
+            sentenceParsing = settings.sentenceParsing,
         )
     }
 
