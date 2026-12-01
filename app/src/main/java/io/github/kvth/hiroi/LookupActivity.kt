@@ -1004,9 +1004,7 @@ class LookupActivity : Activity() {
     private fun shareScopes(): Pair<List<ShareMenu.Scope>, Int> {
         val text = textView.text.toString()
         val word = lookedUp?.takeIf { it.second <= text.length }
-        val start = minOf(textView.selectionStart, textView.selectionEnd)
-        val end = maxOf(textView.selectionStart, textView.selectionEnd)
-        val selection = if (start >= 0 && start < end && (start to end) != word) text.substring(start, end) else ""
+        val selection = selectedText()
         val sentence = word?.let { (s, e) -> YomitanNoteData.sentence(text, s, e, sentenceParsing()).let { (a, b) -> text.substring(a, b).trim() } }.orEmpty()
         val scopes = listOf(
             ShareMenu.Scope(getString(R.string.scope_word), word?.let { text.substring(it.first, it.second) }.orEmpty()),
@@ -1263,11 +1261,17 @@ class LookupActivity : Activity() {
         return (listOf(getString(R.string.compare_legend)) + describe(R.string.compare_app, app) + ocrLines).joinToString("\n")
     }
 
-    /** The panel's selection: the looked-up word, or what the user selected. */
+    /**
+     * What the user selected in the panel, for {popup-selection-text} and Share: empty while the
+     * selection is the looked-up word, which a lookup selects itself (as in Yomitan, where it's
+     * only what the user selected in the popup).
+     */
     private fun selectedText(): String {
+        val text = textView.text
         val start = minOf(textView.selectionStart, textView.selectionEnd)
         val end = maxOf(textView.selectionStart, textView.selectionEnd)
-        return if (start >= 0 && start < end) textView.text.subSequence(start, end).toString() else ""
+        val word = lookedUp?.takeIf { it.second <= text.length }
+        return if (start >= 0 && start < end && (start to end) != word) text.subSequence(start, end).toString() else ""
     }
 
     private fun selectedOrAllText(): String {

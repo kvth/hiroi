@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.2.2
+
+- `{popup-selection-text}` is empty unless you selected text in the panel yourself. It was the looked-up word, which the panel selects after a lookup, so note types that show the selection in place of the definitions, like Lapis, showed only the word on the card. To see the glossary on cards made before, clear their selection field (SelectionText in Lapis).
+
 ## 1.2.1
 
 - Opening a card in AnkiDroid makes the card's deck AnkiDroid's current deck first, so the card browser shows the card instead of an empty deck. AnkiDroid's browser keeps the deck it showed last until AnkiDroid restarts or a deck is chosen in its deck list; until then, choose the deck or *All decks* in the browser.

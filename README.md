@@ -347,7 +347,7 @@ Hiroi gives the templates what Yomitan's translator would: the dictionary entry 
 - `{audio}`: word audio from JapanesePod101, Yomitan's default source;
 - `{screenshot}`: the screen when the overlay opened, without the overlay. *Cards* has Yomitan's screenshot options, PNG or JPEG with its quality, and Hiroi's own: WebP, lossy with the same quality (the default) or lossless, which AnkiDroid, Anki on the desktop, AnkiMobile and AnkiWeb all show and which is smaller than JPEG or PNG. Importing from Yomitan takes its JPEG and quality, but keeps WebP for its PNG, Yomitan's default. For just the box or region, use `{screenshot-region}`. Cards from the search page have none;
 - `{clipboard-text}`: the clipboard;
-- `{popup-selection-text}`: the panel's selection;
+- `{popup-selection-text}`: the text you selected in the panel, empty if you didn't select any (the looked-up word, which a lookup selects, doesn't count);
 - `{sentence-furigana}`: the sentence parsed into words as on the search page, as Yomitan's scanning parser does it, so it's only as good as your dictionaries.
 
 `{clipboard-image}` isn't in the field menu: Hiroi doesn't read images from the clipboard, so in card formats from Yomitan it stays empty. Images in a glossary are stored in Anki, as Yomitan stores them, so `{glossary}` shows them on the card.
