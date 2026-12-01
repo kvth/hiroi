@@ -181,6 +181,38 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun combinesTheKanjiDictionariesInAKanjisCard() {
+        val withKanji = term.copy(
+            expression = "損なう",
+            kanji = listOf(
+                KanjiEntry("損", "ソン", "そこ.なう -そこ.なう そこ.ねる", "", listOf("damage", "loss"), "KANJIDIC", stats = """{"strokes": "13"}"""),
+                KanjiEntry("損", "", "そん(68%) そこ(29%) ぞん(1%) ぞこ", "", listOf("損ねる", "損傷", "", "漢字分解:", "扌 員"), "JPDB Kanji", stats = """{"漢字検定": "6", "strokes": "13"}"""),
+            ),
+        )
+        val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 3, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
+        val card = page.substringAfter("<div class=\"kanji-character\" lang=\"ja\">損</div>").substringBefore("</div></div></div>")
+        // The meanings of the dictionary that has some, by its name; the readings once, with their share of words
+        assertTrue(card, "<span class=\"label\">KANJIDIC</span></span> damage, loss</div>" in card)
+        assertFalse(card, ">JPDB Kanji<" in card)
+        assertTrue(card, "<span class=\"kanji-label\">On</span> ソン <span class=\"kanji-share\">68%</span> · " +
+            "<span class=\"kanji-label\">Kun</span> そこ.なう・そこ.ねる <span class=\"kanji-share\">29%</span></div>" in card)
+        assertTrue(card, "<span class=\"kanji-label\">Also in words</span> ぞん <span class=\"kanji-share\">1%</span></div>" in card)
+        // The numbers once, the words, and the parts as a note, Hiroi knowing none
+        assertTrue(card, "<div class=\"kanji-numbers\">13 strokes · Kanken 6</div>" in card)
+        assertTrue(card, "<span class=\"kanji-label\">Words</span> 損ねる、損傷</div>" in card)
+        assertTrue(card, "<span class=\"kanji-label\">漢字分解</span> 扌 員" in card)
+
+        // With each kanji dictionary on its own: both by name, JPDB's readings as readings in words, not kun
+        val each = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), kanjiByDictionary = { true })
+            .document(LookupResult(0, 3, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
+        val cards = each.substringAfter("<div class=\"kanji-character\" lang=\"ja\">損</div>").substringBefore("</div></div></div></div>")
+        assertTrue(cards, cards.indexOf(">KANJIDIC</span></span> damage, loss</div>") in 0 until cards.indexOf(">JPDB Kanji</span></span></div>"))
+        assertTrue(cards, "<span class=\"kanji-label\">On</span> ソン · <span class=\"kanji-label\">Kun</span> そこ.なう、-そこ.なう、そこ.ねる</div>" in cards)
+        assertTrue(cards, "<span class=\"kanji-label\">Readings</span> そん <span class=\"kanji-share\">68%</span>、そこ <span class=\"kanji-share\">29%</span>、" in cards)
+        assertFalse(cards, "Also in words" in cards)
+    }
+
+    @Test
     fun showsTabsOfDictionariesAndKanji() {
         val other = TermGroup(
             expression = "届け", reading = "とどけ", source = "届け", inflections = emptyList(),

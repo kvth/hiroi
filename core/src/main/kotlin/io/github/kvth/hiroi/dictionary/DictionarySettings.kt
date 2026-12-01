@@ -70,6 +70,15 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         get() = prefs.getString("custom_css", null).orEmpty()
         set(value) = prefs.edit().putString("custom_css", value.takeIf { it.isNotBlank() }).apply()
 
+    /**
+     * Whether a word's kanji (its Kanji ▸ tag) show each kanji dictionary on its own, as Yomitan
+     * does, instead of what they say combined ([KanjiCards.combine]). Anki's {kanji-glossary}
+     * always has each on its own.
+     */
+    var kanjiByDictionary: Boolean
+        get() = prefs.getBoolean("kanji_by_dictionary", false)
+        set(value) = prefs.edit().putBoolean("kanji_by_dictionary", value).apply()
+
     /** How the results look ([ResultsHtml.Look]) */
     fun look() = ResultsHtml.Look(fontSize, customCss)
 

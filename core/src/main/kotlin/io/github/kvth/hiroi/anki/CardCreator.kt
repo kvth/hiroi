@@ -141,12 +141,11 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
                 translation.getOrNull()?.let(::markerHtml).orEmpty()
             }
             "kanji-meanings" -> kanjiLines(data.term) { kanji ->
-                kanji.meanings.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                KanjiCards.info(kanji).meanings.takeIf { it.isNotEmpty() }?.joinToString(", ")
             }
-            "kanji-readings" -> kanjiLines(data.term) { kanji ->
-                listOf("On" to kanji.onyomi, "Kun" to kanji.kunyomi).filter { it.second.isNotBlank() }
-                    .takeIf { it.isNotEmpty() }?.joinToString(" · ") { (label, readings) -> "$label " + readings.trim().replace(" ", "、") }
-            }
+            // On and kun readings, else the readings in words of a dictionary that has only those (JPDB's)
+            "kanji-readings" -> kanjiLines(data.term) { kanji -> readingsLine(kanji, usage = false) }
+                .ifEmpty { kanjiLines(data.term) { kanji -> readingsLine(kanji, usage = true) } }
             "kanji-parts" -> data.kanjiParts?.let { parts ->
                 // Every kanji of the word, whether a kanji dictionary has it or not
                 data.term.expression.codePoints().toArray().map { String(Character.toChars(it)) }.distinct()
@@ -214,6 +213,16 @@ private val LOCAL_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 /** [text] as HTML, and with no { left that Yomitan would take for a marker */
 private fun markerHtml(text: String) = Html.escape(text).replace("\n", "<br>").replace("{", "&#123;")
 
+/** [kanji]'s on and kun readings ("On ショク、ジキ · Kun く.う"), or with [usage] its readings in words ("Readings そん(68%)、そこ(29%)") */
+private fun readingsLine(kanji: KanjiEntry, usage: Boolean): String? {
+    val readings = KanjiCards.info(kanji).readings
+    val groups = if (usage) listOf("Readings" to KanjiCards.USAGE) else listOf("On" to KanjiCards.ON, "Kun" to KanjiCards.KUN)
+    return groups.mapNotNull { (label, kind) ->
+        readings.filter { it.kind == kind }.takeIf { it.isNotEmpty() }
+            ?.joinToString("、", "$label ") { reading -> reading.text + (reading.shareText?.let { "($it)" } ?: "") }
+    }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
 /**
  * A line per kanji of [term]'s word ("食: eat, food"), from the first kanji dictionary (in their
  * order) that [line] has something for; kanji none has anything for are left out.
@@ -224,34 +233,76 @@ private fun kanjiLines(term: TermGroup, line: (KanjiEntry) -> String?): String =
     }.joinToString("<br>")
 
 /**
- * {kanji-glossary}: the kanji of the word as the results' Kanji ▸ tag shows them, a box each:
- * every kanji dictionary's meanings, readings and numbers for it, its parts and the kanji built
- * with it. Styled inline, so it needs nothing from the note type; the classes are the results'.
+ * {kanji-glossary}: the kanji of the word, a box each: every kanji dictionary's part on its own
+ * (its meanings, readings, numbers, the words written with the kanji and its notes), then the
+ * frequency dictionaries' ranks, its parts and the kanji built with it. Each item says what it is,
+ * so that a note type's script can combine the dictionaries as the results' Kanji ▸ tag does: its
+ * class, and a reading its data-kind (on, kun, usage: a reading in words), data-key (the same
+ * reading's in any dictionary, [KanjiCards.Reading.key]) and data-share (its share of words in
+ * percent), a number its data-stat. Styled inline, so it needs nothing from the note type.
  */
 private fun kanjiGlossary(data: CardData): String = KanjiCards.characters(data.term, data.kanjiParts).joinToString("") { character ->
     buildString {
-        append("<div class=\"kanji-card\" style=\"display: flex; gap: 10px; margin: 6px 0; padding: 6px 8px; border-radius: 6px; ")
+        append("<div class=\"kanji-card\" data-character=\"").append(attribute(character)).append("\" style=\"display: flex; gap: 10px; margin: 6px 0; padding: 6px 8px; border-radius: 6px; ")
         append("background: rgba(128, 128, 128, 0.1); text-align: left;\">")
-        append("<div class=\"kanji-character\" lang=\"ja\" style=\"font-size: 2.2em; line-height: 1.1;\">").append(markerHtml(character)).append("</div><div>")
-        for (kanji in data.term.kanji.filter { it.character == character }) {
-            append("<div class=\"kanji-dictionary\" style=\"font-size: 0.9em; margin-top: 2px;\">")
-            append("<span style=\"padding: 0 6px; border-radius: 4px; background: #9057ad; color: white; font-size: 0.85em; font-weight: bold; white-space: nowrap;\">")
-            append(markerHtml(data.aliases[kanji.dictionary] ?: kanji.dictionary)).append("</span>")
-            if (kanji.meanings.isNotEmpty()) append(" ").append(markerHtml(kanji.meanings.joinToString(", ")))
-            append("</div>")
-            val readings = listOf("On" to kanji.onyomi, "Kun" to kanji.kunyomi).filter { it.second.isNotBlank() }
-            if (readings.isNotEmpty()) {
-                append("<div class=\"kanji-readings\" lang=\"ja\" style=\"font-size: 0.8em; opacity: 0.7;\">")
-                readings.joinTo(this, " · ") { (label, r) -> "<b>$label</b> " + markerHtml(r.trim().replace(" ", "、")) }
-                append("</div>")
+        append("<div class=\"kanji-character\" lang=\"ja\" style=\"font-size: 2.2em; line-height: 1.1;\">").append(markerHtml(character)).append("</div><div class=\"kanji-info\">")
+        val entries = data.term.kanji.filter { it.character == character }
+        for (kanji in entries) kanjiDictionary(KanjiCards.info(kanji), data.aliases)
+        // Each kanji dictionary's entry has the frequency dictionaries' ranks: once
+        val ranks = entries.flatMap { it.frequencies }.distinctBy { it.first }
+        if (ranks.isNotEmpty()) {
+            append("<div class=\"kanji-frequencies\" style=\"font-size: 0.8em; opacity: 0.7;\">")
+            ranks.joinTo(this, " · ") { (dictionary, f) ->
+                "<span class=\"kanji-frequency\" data-dictionary=\"${attribute(dictionary)}\">${markerHtml("${data.aliases[dictionary] ?: dictionary} ${f.display}")}</span>"
             }
-            val numbers = KanjiCards.numbers(kanji) + kanji.frequencies.map { (dictionary, f) -> "${data.aliases[dictionary] ?: dictionary} ${f.display}" }
-            if (numbers.isNotEmpty()) append("<div class=\"kanji-numbers\" style=\"font-size: 0.8em; opacity: 0.7;\">").append(markerHtml(numbers.joinToString(" · "))).append("</div>")
+            append("</div>")
         }
         data.kanjiParts?.let { kanjiParts(it, character) }
         append("</div></div>")
     }
 }
+
+/** What one kanji dictionary ([info]) says of a kanji, in {kanji-glossary}: its name, meanings, readings, numbers, words and notes */
+private fun StringBuilder.kanjiDictionary(info: KanjiCards.Info, aliases: Map<String, String>) {
+    val small = "font-size: 0.8em; opacity: 0.7;"
+    append("<div class=\"kanji-dictionary\" data-dictionary=\"").append(attribute(info.dictionary)).append("\" style=\"margin-top: 2px;\">")
+    append("<div class=\"kanji-meanings\" style=\"font-size: 0.9em;\">")
+    append("<span class=\"kanji-source\" style=\"padding: 0 6px; border-radius: 4px; background: #9057ad; color: white; font-size: 0.85em; font-weight: bold; white-space: nowrap;\">")
+    append(markerHtml(aliases[info.dictionary] ?: info.dictionary)).append("</span>")
+    if (info.meanings.isNotEmpty()) append(" ").append(info.meanings.joinToString(", ") { "<span class=\"kanji-meaning\">${markerHtml(it)}</span>" })
+    append("</div>")
+    val readings = listOf("On" to KanjiCards.ON, "Kun" to KanjiCards.KUN, "Readings" to KanjiCards.USAGE)
+        .map { (label, kind) -> label to info.readings.filter { it.kind == kind } }.filter { it.second.isNotEmpty() }
+    if (readings.isNotEmpty()) {
+        append("<div class=\"kanji-readings\" lang=\"ja\" style=\"$small\">")
+        readings.joinTo(this, " · ") { (label, list) ->
+            "<b>$label</b> " + list.joinToString("、") { reading ->
+                "<span class=\"kanji-reading\" data-kind=\"${reading.kind}\" data-key=\"${attribute(reading.key)}\"" +
+                    (reading.shareText?.let { " data-share=\"${attribute(it.removeSuffix("%"))}\"" } ?: "") + ">${markerHtml(reading.text)}</span>" +
+                    (reading.shareText?.let { " <span class=\"kanji-share\">${markerHtml(it)}</span>" } ?: "")
+            }
+        }
+        append("</div>")
+    }
+    if (info.stats.isNotEmpty()) {
+        append("<div class=\"kanji-numbers\" style=\"$small\">")
+        info.stats.joinTo(this, " · ") { (stat, text) -> "<span class=\"kanji-number\" data-stat=\"${attribute(stat)}\">${markerHtml(text)}</span>" }
+        append("</div>")
+    }
+    if (info.words.isNotEmpty()) {
+        append("<div class=\"kanji-words\" lang=\"ja\" style=\"$small\"><b>Words</b> ")
+        info.words.joinTo(this, "、") { "<span class=\"kanji-word\">${markerHtml(it)}</span>" }
+        append("</div>")
+    }
+    for ((label, text) in info.notes) {
+        append("<div class=\"kanji-note\" data-label=\"").append(attribute(label)).append("\" lang=\"ja\" style=\"$small\"><b>").append(markerHtml(label)).append("</b> ")
+        append(markerHtml(text)).append("</div>")
+    }
+    append("</div>")
+}
+
+/** [text] in an attribute, with no { left that Yomitan would take for a marker */
+private fun attribute(text: String) = Html.escape(text).replace("{", "&#123;")
 
 /** What [character] is built from ("Parts 亻(人) + 動") and the kanji built with it ("Used in", the commonest first, the rest folded) */
 private fun StringBuilder.kanjiParts(data: KanjiParts, character: String) {

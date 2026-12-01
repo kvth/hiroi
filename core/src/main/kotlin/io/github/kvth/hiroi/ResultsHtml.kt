@@ -49,6 +49,8 @@ class ResultsHtml(
     private val look: () -> Look = { Look() },
     /** How each dictionary's definitions can be collapsed, by title ([DictionarySettings.COLLAPSIBLE]), read for each page */
     private val collapsible: () -> Map<String, String> = { emptyMap() },
+    /** Whether a word's kanji show each kanji dictionary on its own ([DictionarySettings.kanjiByDictionary]), read for each page */
+    private val kanjiByDictionary: () -> Boolean = { false },
 ) {
     /** The names of the page being made ([Page]) */
     @Volatile
@@ -61,6 +63,10 @@ class ResultsHtml(
     /** How the definitions of each dictionary of the page being made can be collapsed */
     @Volatile
     private var collapsibleOf: Map<String, String> = emptyMap()
+
+    /** Whether the page being made shows each kanji dictionary on its own */
+    @Volatile
+    private var kanjiEach: Boolean = false
 
     /** What dictionary [title] is called on the page */
     private fun name(title: String) = names[title] ?: title
@@ -201,6 +207,7 @@ class ResultsHtml(
             names = aliases()
             summaryOf = summaries()
             collapsibleOf = collapsible()
+            kanjiEach = kanjiByDictionary()
         }
 
         /** The tags of the definitions of the result being made, marked where they repeat the previous definition's */
@@ -546,31 +553,92 @@ class ResultsHtml(
         append("<span class=\"label\">Kanji</span><span class=\"value\" lang=\"ja\">").append(Html.escape(characters.joinToString(" "))).append("</span></span>")
     }
 
-    /** The kanji of [term]'s word ([cardKanji]), under its tags until its [kanjiTag] opens them: each kanji dictionary's meanings, readings and numbers for it, and its parts */
+    /**
+     * The kanji of [term]'s word ([cardKanji]), under its tags until its [kanjiTag] opens them:
+     * what its kanji dictionaries say of each, as one ([kanjiCombined]) or each on its own
+     * ([kanjiDictionary]), the frequency dictionaries' ranks, and its parts
+     */
     private fun StringBuilder.kanjiOf(index: Int, term: TermGroup) {
         val characters = cardKanji(term)
         if (characters.isEmpty()) return
         append("<div class=\"kanji-breakdown\" id=\"kanji$index\" hidden>")
         for (character in characters) {
             append("<div class=\"kanji-card\"><div class=\"kanji-character\" lang=\"ja\">").append(Html.escape(character)).append("</div><div>")
-            for (kanji in term.kanji.filter { it.character == character }) {
-                append("<div class=\"kanji-dictionary\">")
-                tag("dictionary", name(kanji.dictionary), details = dictionaryDetails(kanji.dictionary, kanji = true), title = true)
-                if (kanji.meanings.isNotEmpty()) append(" ").append(Html.escape(kanji.meanings.joinToString(", ")))
-                append("</div>")
-                val readings = listOf("On" to kanji.onyomi, "Kun" to kanji.kunyomi).filter { it.second.isNotBlank() }
-                if (readings.isNotEmpty()) {
-                    append("<div class=\"kanji-readings\" lang=\"ja\">")
-                    readings.joinTo(this, " · ") { (label, r) -> "<span class=\"kanji-label\">$label</span> " + Html.escape(r.replace(" ", "、")) }
-                    append("</div>")
-                }
-                val numbers = KanjiCards.numbers(kanji).map(Html::escape) + kanji.frequencies.map { (dictionary, f) -> "${Html.escape(name(dictionary))} ${Html.escape(f.display)}" }
-                if (numbers.isNotEmpty()) append("<div class=\"kanji-numbers\">").append(numbers.joinToString(" · ")).append("</div>")
+            val entries = term.kanji.filter { it.character == character }
+            if (entries.isNotEmpty()) {
+                if (kanjiEach) for (kanji in entries) kanjiDictionary(KanjiCards.info(kanji))
+                else kanjiCombined(character, entries)
+                kanjiRanks(entries)
             }
             kanjiParts(character)
             append("</div></div>")
         }
         append("</div>")
+    }
+
+    /**
+     * What the kanji dictionaries' [entries] say of [character], as one ([KanjiCards.combine]):
+     * each one's meanings, the readings once with their share of words, the numbers, the words
+     * written with it and the notes
+     */
+    private fun StringBuilder.kanjiCombined(character: String, entries: List<KanjiEntry>) {
+        val combined = KanjiCards.combine(entries.map(KanjiCards::info), character, kanjiParts()?.parts(character)?.isNotEmpty() == true)
+        for ((dictionary, meanings) in combined.meanings) {
+            append("<div class=\"kanji-dictionary\">")
+            tag("dictionary", name(dictionary), details = dictionaryDetails(dictionary, kanji = true), title = true)
+            append(" ").append(Html.escape(meanings.joinToString(", "))).append("</div>")
+        }
+        val readings = listOf("On" to combined.on, "Kun" to combined.kun).filter { it.second.isNotEmpty() }
+        if (readings.isNotEmpty()) {
+            append("<div class=\"kanji-readings\" lang=\"ja\">")
+            readings.joinTo(this, " · ") { (label, list) -> "<span class=\"kanji-label\">$label</span> " + kanjiReadings(list) }
+            append("</div>")
+        }
+        if (combined.inWords.isNotEmpty()) {
+            append("<div class=\"kanji-readings\" lang=\"ja\"><span class=\"kanji-label\">").append(if (readings.isEmpty()) "Readings" else "Also in words")
+            append("</span> ").append(kanjiReadings(combined.inWords)).append("</div>")
+        }
+        if (combined.numbers.isNotEmpty()) append("<div class=\"kanji-numbers\">").append(combined.numbers.joinToString(" · ") { Html.escape(it) }).append("</div>")
+        kanjiWordsAndNotes(combined.words, combined.notes)
+    }
+
+    /** What one kanji dictionary ([info]) says of a kanji, as Yomitan shows each: its meanings by its name, readings, numbers, words and notes */
+    private fun StringBuilder.kanjiDictionary(info: KanjiCards.Info) {
+        append("<div class=\"kanji-dictionary\">")
+        tag("dictionary", name(info.dictionary), details = dictionaryDetails(info.dictionary, kanji = true), title = true)
+        if (info.meanings.isNotEmpty()) append(" ").append(Html.escape(info.meanings.joinToString(", ")))
+        append("</div>")
+        // JPDB's readings in words are none of on and kun
+        val readings = listOf("On" to KanjiCards.ON, "Kun" to KanjiCards.KUN, "Readings" to KanjiCards.USAGE)
+            .map { (label, kind) -> label to info.readings.filter { it.kind == kind } }.filter { it.second.isNotEmpty() }
+        if (readings.isNotEmpty()) {
+            append("<div class=\"kanji-readings\" lang=\"ja\">")
+            readings.joinTo(this, " · ") { (label, list) -> "<span class=\"kanji-label\">$label</span> " + kanjiReadings(list.map { KanjiCards.Readings(listOf(it.text), it.shareText) }) }
+            append("</div>")
+        }
+        if (info.stats.isNotEmpty()) append("<div class=\"kanji-numbers\">").append(info.stats.joinToString(" · ") { Html.escape(it.second) }).append("</div>")
+        kanjiWordsAndNotes(info.words, info.notes)
+    }
+
+    /** The words written with a kanji, and labelled notes ("漢字分解 扌 員") */
+    private fun StringBuilder.kanjiWordsAndNotes(words: List<String>, notes: List<Pair<String, String>>) {
+        if (words.isNotEmpty()) {
+            append("<div class=\"kanji-words\" lang=\"ja\"><span class=\"kanji-label\">Words</span> ").append(Html.escape(words.joinToString("、"))).append("</div>")
+        }
+        for ((label, text) in notes) {
+            append("<div class=\"kanji-numbers\" lang=\"ja\"><span class=\"kanji-label\">").append(Html.escape(label)).append("</span> ").append(Html.escape(text)).append("</div>")
+        }
+    }
+
+    /** The frequency dictionaries' ranks of a kanji, once: every kanji dictionary's entry ([entries]) has them all */
+    private fun StringBuilder.kanjiRanks(entries: List<KanjiEntry>) {
+        val ranks = entries.flatMap { it.frequencies }.distinctBy { it.first }
+        if (ranks.isNotEmpty()) append("<div class=\"kanji-numbers\">").append(ranks.joinToString(" · ") { (dictionary, f) -> Html.escape("${name(dictionary)} ${f.display}") }).append("</div>")
+    }
+
+    /** Readings as a list: one reading's ways of writing it together (そこ.なう・そこ.ねる), then its share of words */
+    private fun kanjiReadings(list: List<KanjiCards.Readings>): String = list.joinToString("、") { reading ->
+        Html.escape(reading.texts.joinToString("・")) + (reading.share?.let { " <span class=\"kanji-share\">${Html.escape(it)}</span>" } ?: "")
     }
 
     /**
@@ -959,7 +1027,8 @@ class ResultsHtml(
         .kanji-character { font-size: 2.2em; line-height: 1.1; }
         .kanji-dictionary { font-size: 0.9em; }
         .kanji-dictionary + .kanji-readings, .kanji-numbers + .kanji-dictionary { margin-top: 2px; }
-        .kanji-readings, .kanji-numbers { color: ${colors.secondary}; font-size: 0.8em; }
+        .kanji-readings, .kanji-numbers, .kanji-words { color: ${colors.secondary}; font-size: 0.8em; }
+        .kanji-share { font-size: 0.9em; opacity: 0.8; }
         .kanji-label { font-weight: bold; }
         .kanji-parts { margin-top: 4px; font-size: 0.9em; line-height: 1.7; }
         .kanji-parts .kanji-label { color: ${colors.secondary}; font-size: 0.85em; margin-right: 4px; }

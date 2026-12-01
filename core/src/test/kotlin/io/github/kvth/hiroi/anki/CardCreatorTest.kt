@@ -278,16 +278,42 @@ class CardCreatorTest {
         val boxes = glossary.split("<div class=\"kanji-card\"").drop(1)
         assertEquals(2, boxes.size)
         assertTrue(boxes[0], ">働</div>" in boxes[0] && ">動</div>" in boxes[1])
-        // Every kanji dictionary's meanings, readings and numbers, in their order, by their names
+        // Every kanji dictionary's meanings, readings and numbers on their own, in their order, by their names
         val first = boxes[0]
-        assertTrue(first, first.indexOf(">KANJIDIC</span> work") in 0 until first.indexOf(">Mine</span> labour, &#123;x}"))
-        assertTrue(first, "<b>On</b> ドウ · <b>Kun</b> はたら.く" in first)
-        assertTrue(first, "13 strokes · grade 4 · Freq 500" in first)
+        val kanjidic = first.indexOf("<div class=\"kanji-dictionary\" data-dictionary=\"KANJIDIC\"")
+        assertTrue(first, kanjidic in 0 until first.indexOf("<div class=\"kanji-dictionary\" data-dictionary=\"Other\""))
+        assertTrue(first, ">KANJIDIC</span> <span class=\"kanji-meaning\">work</span></div>" in first)
+        assertTrue(first, ">Mine</span> <span class=\"kanji-meaning\">labour</span>, <span class=\"kanji-meaning\">&#123;x}</span></div>" in first)
+        // Each item says what it is, a reading also which one it is in any dictionary
+        assertTrue(first, "<b>On</b> <span class=\"kanji-reading\" data-kind=\"on\" data-key=\"どう\">ドウ</span> · " +
+            "<b>Kun</b> <span class=\"kanji-reading\" data-kind=\"kun\" data-key=\"はたら\">はたら.く</span>" in first)
+        assertTrue(first, "<span class=\"kanji-number\" data-stat=\"strokes\">13 strokes</span> · <span class=\"kanji-number\" data-stat=\"grade\">grade 4</span>" in first)
+        // The frequency dictionaries' ranks once, not with each kanji dictionary
+        assertEquals(first, 1, Regex(">Freq 500</span>").findAll(first).count())
+        assertTrue(first, "<div class=\"kanji-frequencies\"" in first)
         assertTrue(first, "Parts</b> 亻(人) + 動</div>" in first)
         assertTrue(boxes[1], "Parts</b> 重 + 力</div>" in boxes[1] && "Used in</b> 働</div>" in boxes[1])
         assertFalse(glossary, "<details" in glossary)
         // Without kanji, empty
         assertEquals("", hiroiMarkers(mapOf("Kanji" to "{kanji-glossary}"), CardData(term("たべる"), "", 0, 3)).first["Kanji"])
+    }
+
+    @Test
+    fun marksJpdbsReadingsWordsAndPartsInTheKanjiGlossary() {
+        // JPDB Kanji: all readings in the kun field with their share of words, words in place of meanings, then its parts
+        val jpdb = KanjiEntry("損", "", "そん(68%) そこ(29%) ぞん(1%) ぞこ", "", listOf("損", "損ねる", "", "漢字分解:", "扌 員"), "JPDB Kanji", stats = """{"漢字検定": "6"}""")
+        val term = TermGroup("損", "そん", "損", emptyList(), emptyList(), emptyList(), kanji = listOf(jpdb))
+        val glossary = hiroiMarkers(mapOf("Kanji" to "{kanji-glossary}"), CardData(term, "", 0, 1)).first["Kanji"]!!
+        assertTrue(glossary, "<b>Readings</b> <span class=\"kanji-reading\" data-kind=\"usage\" data-key=\"そん\" data-share=\"68\">そん</span> <span class=\"kanji-share\">68%</span>、" in glossary)
+        assertTrue(glossary, "<span class=\"kanji-reading\" data-kind=\"usage\" data-key=\"ぞこ\">ぞこ</span></div>" in glossary)
+        assertTrue(glossary, "<b>Words</b> <span class=\"kanji-word\">損</span>、<span class=\"kanji-word\">損ねる</span></div>" in glossary)
+        assertTrue(glossary, "<div class=\"kanji-note\" data-label=\"漢字分解\" lang=\"ja\"" in glossary && "<b>漢字分解</b> 扌 員</div>" in glossary)
+        assertTrue(glossary, "data-stat=\"漢字検定\">Kanken 6</span>" in glossary)
+        assertFalse(glossary, "kanji-meaning\"" in glossary)
+        // {kanji-meanings} has no meanings from it, {kanji-readings} its readings in words, there being no on or kun
+        val lines = hiroiMarkers(mapOf("Meanings" to "{kanji-meanings}", "Readings" to "{kanji-readings}"), CardData(term, "", 0, 1)).first
+        assertEquals("", lines["Meanings"])
+        assertEquals("損: Readings そん(68%)、そこ(29%)、ぞん(1%)、ぞこ", lines["Readings"])
     }
 
     @Test

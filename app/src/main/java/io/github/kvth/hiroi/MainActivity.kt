@@ -169,11 +169,13 @@ class MainActivity : Activity() {
             isChecked = DictionarySettings(this@MainActivity).averageFrequencies
             setOnCheckedChangeListener { _, checked -> DictionarySettings(this@MainActivity).averageFrequencies = checked }
         }
-        val pitchAccents = DictionarySettings(this)
+        // The results' switches: pitch accent forms, kanji by dictionary
+        val results = DictionarySettings(this)
         for ((id, setting) in listOf(
-            R.id.pitch_accent_text to pitchAccents::pitchAccentText,
-            R.id.pitch_accent_position to pitchAccents::pitchAccentPosition,
-            R.id.pitch_accent_graph to pitchAccents::pitchAccentGraph,
+            R.id.pitch_accent_text to results::pitchAccentText,
+            R.id.pitch_accent_position to results::pitchAccentPosition,
+            R.id.pitch_accent_graph to results::pitchAccentGraph,
+            R.id.kanji_by_dictionary to results::kanjiByDictionary,
         )) {
             findViewById<CheckBox>(id).apply {
                 isChecked = setting.get()

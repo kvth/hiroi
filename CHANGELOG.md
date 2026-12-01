@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.3.0
+
+- A word's **Kanji** tag shows what the kanji dictionaries say of each kanji as one: the on and kun readings once, with how often each is read so in words where a dictionary says (JPDB Kanji: *On ソン 68%*), the readings only words have (*Also in words ぞん 1%*), the numbers once, and the words written with the kanji. JPDB Kanji's readings were shown as kun readings and its words as meanings. **Results → Kanji** shows each kanji dictionary on its own instead, as before.
+- `{kanji-glossary}` marks what each item is (a meaning, a reading with its kind and share of words, a number, a word, a note), for a note type's script to combine the kanji dictionaries or lay them out its own way. It still has each dictionary on its own and looks as before, with the frequency lists' ranks once instead of with each dictionary. `{kanji-meanings}` leaves out JPDB Kanji's words.
+
 ## 1.2.3
 
 - Adding a card is faster: the word audio and the screenshot are made at the same time, while the fields are filled, and audio you already played or put on a card isn't downloaded again. In a test, a card whose audio was played took about 0.85 seconds and now takes about 0.4; with audio that still has to be downloaded, making the screenshot no longer adds 0.2–0.3 seconds.
