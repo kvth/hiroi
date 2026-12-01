@@ -53,7 +53,7 @@ class LookupSessionTest {
         /** Makes the cards, if the test has Anki */
         var creator: (() -> CardCreator)? = null
         override fun cardCreator(): CardCreator = creator?.invoke() ?: throw UnsupportedOperationException()
-        override fun browseInLocalAnki(query: String) = false
+        override fun browseInLocalAnki(query: String, note: Long) = false
         override fun play(audio: ByteArray, volume: Int) {}
         override fun speak(text: String, volume: Int, onFailure: () -> Unit) {}
         override fun playFallback(sound: String, volume: Int) {}

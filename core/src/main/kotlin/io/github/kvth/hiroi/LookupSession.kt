@@ -146,8 +146,11 @@ interface LookupHost {
     /** Makes cards with the user's card format and Anki */
     fun cardCreator(): CardCreator
 
-    /** Opens Anki's card browser with [query] if Anki is on this device; false if it isn't */
-    fun browseInLocalAnki(query: String): Boolean
+    /**
+     * Opens Anki's card browser with [query], on the deck of [note] (one of the notes it finds),
+     * if Anki is on this device; false if it isn't. Called off the main thread.
+     */
+    fun browseInLocalAnki(query: String, note: Long): Boolean
 
     fun play(audio: ByteArray, volume: Int)
 
@@ -691,8 +694,8 @@ class LookupSession(
         if (ids.isEmpty()) return
         val query = "nid:" + ids.joinToString(",")
         val local = anki.ankiDroid || runCatching { URI(anki.url).host }.getOrNull() in setOf("127.0.0.1", "localhost")
-        if (local && host.browseInLocalAnki(query)) return
         worker.execute {
+            if (local && host.browseInLocalAnki(query, ids.first())) return@execute
             val result = runCatching { anki.client().guiBrowse(query) }
             result.exceptionOrNull()?.let { error ->
                 host.onMain { host.toast(host.text(LookupText.ANKI_UNREACHABLE, error.message ?: error.javaClass.simpleName)) }

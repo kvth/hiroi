@@ -145,6 +145,17 @@ class AnkiDroidApi(context: Context) : AnkiBackend {
         context.startActivity(browseIntent(query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /**
+     * Makes the deck of note [id]'s first card AnkiDroid's current deck. Its card browser shows
+     * only one deck's cards: the deck it showed last, or the current deck when it hasn't one (when
+     * AnkiDroid has just started, or a deck was chosen in its deck list).
+     */
+    fun selectDeckOfNote(id: Long) {
+        val cards = Uri.withAppendedPath(NOTES, "$id/cards")
+        val deckId = query(cards, arrayOf(CARD_DECK_ID)) { it.getLong(0) }.firstOrNull() ?: return
+        call { resolver.update(SELECTED_DECK, ContentValues().apply { put(DECK_ID, deckId) }, null, null) }
+    }
+
     override fun modelStyling(model: String): String =
         query(Uri.withAppendedPath(MODELS, model(model).id.toString()), arrayOf(MODEL_CSS)) { it.getString(0).orEmpty() }.firstOrNull()
             ?: throw AnkiException("model was not found: $model")
@@ -186,6 +197,7 @@ class AnkiDroidApi(context: Context) : AnkiBackend {
         private val NOTES: Uri by lazy { Uri.parse("content://$AUTHORITY/notes") }
         private val MODELS: Uri by lazy { Uri.parse("content://$AUTHORITY/models") }
         private val DECKS: Uri by lazy { Uri.parse("content://$AUTHORITY/decks") }
+        private val SELECTED_DECK: Uri by lazy { Uri.parse("content://$AUTHORITY/selected_deck") }
         private val MEDIA: Uri by lazy { Uri.parse("content://$AUTHORITY/media") }
 
         // FlashCardsContract's columns

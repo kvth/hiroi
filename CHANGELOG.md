@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.2.1
+
+- Opening a card in AnkiDroid makes the card's deck AnkiDroid's current deck first, so the card browser shows the card instead of an empty deck. AnkiDroid's browser keeps the deck it showed last until AnkiDroid restarts or a deck is chosen in its deck list; until then, choose the deck or *All decks* in the browser.
+
 ## 1.2.0
 
 - **Results → Lookups** has Yomitan's text scan length, how many characters from the tapped one a lookup reads, and its maximum number of results. They're now Yomitan's defaults, 16 characters and 32 results, instead of 20 and 20: raise the scan length to find words longer than 16 characters.
