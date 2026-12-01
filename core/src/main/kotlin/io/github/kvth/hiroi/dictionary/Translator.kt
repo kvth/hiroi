@@ -129,6 +129,8 @@ data class TermGroup(
     val headwords: List<Headword> = listOf(Headword(expression, reading)),
     /** The kanji of [expression], each as the kanji dictionaries have it, in their order */
     val kanji: List<KanjiEntry> = emptyList(),
+    /** The headword of the result before this one that this is another spelling of (いつ for 何時), if it is */
+    val spellingOf: Headword? = null,
 ) {
     /** The headword of [entry] in [headwords] */
     fun headwordIndex(entry: TermEntry): Int =
@@ -521,7 +523,7 @@ class Translator(
             val exact = candidate.fit > 0 || candidate.form == first.expression
             Sortable(term, candidate.steps, exact, frequencyOrder(term, sort), agreed(entries, matched, candidate.fit))
         }.sortedWith(ORDER)
-        val shown = sorted.map { it.term }.take(MAX_RESULTS)
+        val shown = spellingsAfterWords(sorted.map { it.term }).take(MAX_RESULTS)
         if (!definitions) return shown
         val entries = shown.flatMapTo(LinkedHashSet()) { it.entries }.toList()
         // Related entries (grouped by sequence) can be forms of other words too: only their other definitions show.
@@ -540,6 +542,29 @@ class Translator(
             val read = term.entries.mapNotNull { full[it] }
             if (read.isEmpty()) null else term.copy(entries = read, kanji = kanjiOf(term.expression))
         }
+    }
+
+    /**
+     * [terms] with each one that's another spelling of an earlier one (an entry of the same
+     * dictionary and sequence, read the same: 何時 of いつ, 鮨 of 寿司) moved to follow it, marked
+     * as such ([TermGroup.spellingOf]), in their order. Among homophones they'd be hard to find.
+     */
+    private fun spellingsAfterWords(terms: List<TermGroup>): List<TermGroup> {
+        fun keys(term: TermGroup) = term.entries.filter { it.sequence >= 0 }.mapTo(HashSet()) { Triple(it.dictionary, it.sequence, Japanese.toHiragana(it.reading)) }
+        val words = ArrayList<Pair<TermGroup, MutableList<TermGroup>>>()
+        val wordOf = HashMap<Triple<String, Long, String>, Int>()
+        for (term in terms) {
+            val keys = keys(term)
+            val word = keys.firstNotNullOfOrNull { wordOf[it] }
+            if (word != null) {
+                val (main, spellings) = words[word]
+                spellings += term.copy(spellingOf = Headword(main.expression, main.reading))
+                continue
+            }
+            for (key in keys) wordOf.putIfAbsent(key, words.size)
+            words += term to mutableListOf()
+        }
+        return words.flatMap { (word, spellings) -> listOf(word) + spellings }
     }
 
     /**

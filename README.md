@@ -151,6 +151,8 @@ Choosing a list picks the way from its `index.json` (`frequencyMode`: `rank-base
 
 A result can then have several headwords. Definitions for only some of them are marked "… only", and a definition repeated for several headwords is shown once. Anki cards get the result as Yomitan would make it in that mode (`{expression}`, `{reading}`, `{furigana}` and the glossary's "(… only)"). As in Yomitan, the primary dictionary needs to be turned on; Hiroi doesn't use a turned-off dictionary only for grouping.
 
+Without *Group related terms*, a word's other spellings that the text matches are one result with it, a row of buttons above the headword to choose between them: いつ・何時, 寿司・鮨・鮓. They're the entries of the same dictionary with the same sequence number and reading, which would otherwise be results of their own among the word's homophones (何時 after 五 and 凍つ). Choosing one shows its headword, tags (rarely used, ateji) and definitions, and ＋ Anki then makes the card with that spelling.
+
 Tags (the headword's, the definitions', the pronunciations' and the kanji's) show as in Yomitan, with what the dictionary's tag bank says about them. Each has its category's colour (part of speech, popular, archaism, …). Tapping one shows its notes at the bottom of the results, as Yomitan's tag notification does (★: *high priority entry*); a tag without notes shows its name. A headword tag that's only for some of a result's headwords also names those. Dictionaries imported before tag banks were supported need importing again to get their tags' categories and notes.
 
 The tags naming a dictionary can be tapped too, and say what Yomitan's say, from the dictionary's `index.json`:

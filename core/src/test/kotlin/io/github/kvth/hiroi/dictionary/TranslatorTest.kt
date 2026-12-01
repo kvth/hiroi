@@ -388,6 +388,21 @@ class TranslatorTest {
     }
 
     @Test
+    fun otherSpellingsFollowTheirWord() {
+        // いつ finds 五 (another word) and 何時 (いつ's rare spelling, same sequence): 何時 moves up after いつ
+        val store = object : DictionaryStore {
+            fun entry(expression: String, gloss: String, score: Int, sequence: Long) =
+                TermEntry(expression, "いつ", "", "", score, """["$gloss"]""", sequence, "", "JM", 1)
+            val terms = listOf(entry("いつ", "when", 2, 300), entry("五", "five", 1, 301), entry("何時", "when", 0, 300))
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
+            override fun findKanji(character: String) = emptyList<KanjiEntry>()
+        }
+        val terms = Translator(store).lookUp("いつ", 0)!!.terms
+        assertEquals(listOf("いつ" to null, "何時" to "いつ", "五" to null), terms.map { it.expression to it.spellingOf?.expression })
+    }
+
+    @Test
     fun partOfSpeechFilteringCanBeTurnedOffPerDictionary() {
         // A dictionary without parts of speech: 食べた deinflects to 食べる, which it doesn't say is a verb
         val store = object : DictionaryStore {

@@ -46,6 +46,26 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun aWordsSpellingsAreOneResultToChooseFrom() {
+        fun entry(expression: String, tags: String) = TermEntry(expression, "いつ", tags, "", 0, "[\"when\"]", 300, "", "Jitendex", 1)
+        val word = TermGroup("いつ", "いつ", "いつ", emptyList(), listOf(entry("いつ", "★")), emptyList())
+        val spelling = TermGroup("何時", "いつ", "いつ", emptyList(), listOf(entry("何時", "rare")), emptyList(), spellingOf = Headword("いつ", "いつ"))
+        val other = TermGroup("五", "いつ", "いつ", emptyList(), listOf(entry("五", "")), emptyList())
+        val html = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
+            LookupResult(0, 2, listOf(word, spelling, other), emptyList()), null, emptyMap(), cards = true,
+        )
+        // Both results are on the page, 何時's hidden until it's chosen; each has its own card button
+        assertTrue(html, "<div class=\"entry\" data-spellings=\"0\" data-index=\"0\">" in html)
+        assertTrue(html, "<div class=\"entry unchosen\" data-spellings=\"0\" data-index=\"1\">" in html)
+        assertTrue(html, "<span class=\"spelling chosen\" role=\"radio\" aria-checked=\"true\" tabindex=\"0\" lang=\"ja\" data-spellings=\"0\" data-index=\"0\" onclick=\"spell(this)\">いつ</span>" in html)
+        assertTrue(html, "data-index=\"1\" onclick=\"spell(this)\">何時</span>" in html)
+        assertTrue(html, "hiroi({type: 'addCard', index: 1})" in html)
+        // 五 is another word: no choices
+        assertTrue(html, "<div class=\"entry\"><div class=\"header\">" in html)
+        assertEquals(2, Regex("class=\"spellings\"").findAll(html).count())
+    }
+
+    @Test
     fun saysHowOftenAWordWasLookedUpFromTheSecondTime() {
         fun page(lookups: Int) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
             LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false,

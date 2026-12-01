@@ -177,6 +177,27 @@ class ResultsHtml(
             ?: Tags.flagRedundant(term.definitions.map { (entry, _) -> entry.dictionary to Tags.expand(findTags, entry.dictionary, entry.definitionTags.split(' ')) })
                 .also { definitionTags = term to it }
 
+        /**
+         * The results that are one word's spellings, by the index of each: the word's, then those
+         * of its other spellings after it ([TermGroup.spellingOf]). One of them shows at a time.
+         */
+        private val spellings: Map<Int, List<Int>> = buildMap {
+            var word = -1
+            val group = ArrayList<Int>()
+            fun close() { if (group.size > 1) group.toList().let { g -> g.forEach { put(it, g) } }; group.clear() }
+            result.terms.forEachIndexed { i, term ->
+                val of = term.spellingOf
+                if (of != null && word >= 0 && result.terms[word].let { it.expression == of.expression && it.reading == of.reading }) {
+                    group += i
+                } else {
+                    close()
+                    word = i
+                    group += i
+                }
+            }
+            close()
+        }
+
         /** The result made next, and its next definition (0: the result isn't begun) */
         private var term = 0
         private var definition = 0
@@ -238,10 +259,12 @@ class ResultsHtml(
         private fun StringBuilder.tabBar() {
             val tabs = tabs ?: return
             val counts = LinkedHashMap<String, Int>()
-            for (tab in tabs.order) counts[tab] = result.terms.count { term -> term.definitions.any { tabOf(it.entry.dictionary) == tab } }
+            // A word's other spellings ([spellings]) aren't results of their own
+            val words = result.terms.filterIndexed { i, _ -> spellings[i]?.first().let { it == null || it == i } }
+            for (tab in tabs.order) counts[tab] = words.count { term -> term.definitions.any { tabOf(it.entry.dictionary) == tab } }
             if (tabs.kanji) counts[ResultTabs.KANJI] = (wordKanji + result.kanji.map { it.character }).size
             append("<div class=\"tabs\" id=\"tabs\" data-selected=\"\" role=\"tablist\">")
-            tab("", "All", result.terms.size + result.kanji.count { it.character !in wordKanji })
+            tab("", "All", words.size + result.kanji.count { it.character !in wordKanji })
             for ((tab, count) in counts) tab(tab, tab, count)
             append("</div>")
         }
@@ -312,9 +335,15 @@ class ResultsHtml(
         }
 
         private fun StringBuilder.header(index: Int, term: TermGroup) {
-            append("<div class=\"entry\"")
+            val group = spellings[index]
+            append("<div class=\"entry")
+            if (group != null && group.first() != index) append(" unchosen")
+            append('"')
+            if (group != null) append(" data-spellings=\"").append(group.first()).append("\" data-index=\"").append(index).append('"')
             if (tabs != null) append(" data-tabs=\"").append(Html.escape(tabsOf(term).joinToString(" "))).append('"')
-            append("><div class=\"header\"><span class=\"headword\" lang=\"ja\">")
+            append('>')
+            if (group != null) spellingChoices(index, group)
+            append("<div class=\"header\"><span class=\"headword\" lang=\"ja\">")
             // Grouped by term or related terms, a result can have several headwords, as in Yomitan.
             // Each one breaks inside only if it doesn't fit a line of its own, so a narrow panel moves the buttons instead.
             term.headwords.joinTo(this, "<span class=\"separator\">・</span>") {
@@ -352,6 +381,21 @@ class ResultsHtml(
             kanjiOf(index, term)
             pronunciations(term)
             append("<ol class=\"definitions\" id=\"definitions$index\">")
+        }
+
+        /**
+         * The word's spellings in the results [group] (one word, written differently: いつ, 何時), the
+         * one at [index] chosen; choosing another (spell()) shows its result instead, so its card,
+         * audio and Anki note are that spelling's.
+         */
+        private fun StringBuilder.spellingChoices(index: Int, group: List<Int>) {
+            append("<div class=\"spellings\" role=\"radiogroup\">")
+            for (i in group) {
+                append("<span class=\"spelling").append(if (i == index) " chosen" else "").append("\" role=\"radio\" aria-checked=\"").append(i == index)
+                append("\" tabindex=\"0\" lang=\"ja\" data-spellings=\"").append(group.first()).append("\" data-index=\"").append(i).append("\" onclick=\"spell(this)\">")
+                append(Html.escape(result.terms[i].expression)).append("</span>")
+            }
+            append("</div>")
         }
 
         /**
@@ -753,6 +797,8 @@ class ResultsHtml(
             append("box.parentNode.querySelectorAll('.inflection-info').forEach(function (b) { b.hidden = true; }); ")
             append("box.hidden = !show; step.setAttribute('aria-expanded', show); }")
             append("function addResults(html) { document.body.insertAdjacentHTML('beforeend', html); }")
+            // A word's spelling chosen: its result shows instead of the other spellings' (spellingChoices)
+            append("function spell(c) { document.querySelectorAll('.entry[data-spellings=\"' + c.dataset.spellings + '\"]').forEach(function (e) { e.classList.toggle('unchosen', e.dataset.index !== c.dataset.index); }); }")
             // A tag's notes (and the headwords it's for, if only some) at the bottom of the page, as Yomitan's tag notification; another tag's replace them
             append("function showTag(t) { var n = document.getElementById('tag-notification'); ")
             append("if (!n) { n = document.createElement('div'); n.id = 'tag-notification'; n.className = 'footer-notification'; n.setAttribute('role', 'status'); ")
@@ -799,7 +845,7 @@ class ResultsHtml(
         body { text-spacing-trim: space-all; }
         .error { color: ${colors.secondary}; font-size: 0.85em; margin-bottom: 8px; }
         /* Between the results a tab shows: hidden ones in between don't count */
-        .entry:not([hidden]) ~ .entry:not([hidden]) { margin-top: 14px; padding-top: 12px; border-top: 1px solid ${colors.secondary}40; }
+        .entry:not([hidden]):not(.unchosen) ~ .entry:not([hidden]):not(.unchosen) { margin-top: 14px; padding-top: 12px; border-top: 1px solid ${colors.secondary}40; }
         .tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; overflow-x: auto; margin: 0 0 8px; padding: 4px 0; background: ${colors.background}; }
         .tab { flex: none; padding: 3px 10px; border: none; border-radius: 14px; background: none; color: ${colors.secondary}; font: inherit; font-size: 0.9em; }
         .tab[aria-selected="true"] { background: ${colors.accent}1f; color: ${colors.accent}; font-weight: bold; }
@@ -843,6 +889,10 @@ class ResultsHtml(
         .actions { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; }
         .headword .separator { color: ${colors.secondary}; }
         .tag.only .label { background: none; color: ${colors.text}; border: 1px solid ${colors.secondary}80; border-radius: 4px; font-weight: normal; }
+        .entry.unchosen { display: none; }
+        .spellings { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+        .spelling { font-size: 15px; padding: 1px 8px; border: 1px solid ${colors.secondary}80; border-radius: 12px; color: ${colors.text}; cursor: pointer; }
+        .spelling.chosen { border-color: ${colors.accent}; background: ${colors.accent}22; }
         .headword rt, .glossary rt { color: ${colors.secondary}; }
         .card { flex: none; margin: 0 1px 4px 0; padding: 4px 10px; border: 1px solid ${colors.accent}; border-radius: 6px;
             background: none; color: ${colors.accent}; font: inherit; font-size: 0.9em; }
