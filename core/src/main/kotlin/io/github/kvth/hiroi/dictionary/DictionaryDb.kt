@@ -360,6 +360,17 @@ class DictionaryDb(
             }
         }
 
+    /** Each dictionary's kind as detected ([DictionaryKind.detect]), by file: it doesn't change */
+    private val kindCache = ConcurrentHashMap<String, DictionaryKind>()
+
+    /** Each term dictionary's kind as detected ([DictionaryKind.detect]), by title: those turned on, or all */
+    fun detectedKinds(enabledOnly: Boolean = true): Map<String, DictionaryKind> =
+        (if (enabledOnly) searchable() else entries()).filter { it.info.terms > 0 }.associate { e ->
+            e.info.title to kindCache.getOrPut(e.file) {
+                runCatching { file(e).let { DictionaryKind.detect(e.info.title, it.description(), it.nameShare()) } }.getOrDefault(DictionaryKind.WORDS)
+            }
+        }
+
     /** Whether dictionary [id] can be searched by meaning */
     fun meaningSearchAvailableFor(id: Long): Boolean = entries().firstOrNull { it.info.id == id }?.let { it.info.terms > 0 && file(it).hasMeanings() } ?: false
 

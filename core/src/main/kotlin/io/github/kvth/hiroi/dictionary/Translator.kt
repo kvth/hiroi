@@ -169,6 +169,8 @@ class Translator(
     private val store: DictionaryStore,
     private val frequencySort: () -> FrequencySort? = { null },
     private val grouping: () -> Grouping = { Grouping() },
+    /** Each dictionary's kind, by title ([DictionaryKind]): words if it isn't there */
+    private val kinds: () -> Map<String, DictionaryKind> = { emptyMap() },
     /** The switches per dictionary: "Part of speech filtering" and "Use deinflections" */
     private val options: () -> DictionaryOptions = { DictionaryOptions() },
 ) {
@@ -494,7 +496,7 @@ class Translator(
      * candidates' order, best first. [definitions]: with their glossaries.
      */
     private fun results(found: Map<TermEntry, Candidate>, rank: Map<Candidate, Int>, definitions: Boolean = true): List<TermGroup> {
-        val matched = withoutForms(found)
+        val matched = withoutNames(withoutForms(found))
         val groups = group(matched.keys, grouping())
         val expressions = groups.flatMapTo(HashSet()) { entries -> entries.map { it.expression } }
         val meta = if (expressions.isEmpty()) emptyList() else store.findTermMeta(expressions)
@@ -542,6 +544,19 @@ class Translator(
             val read = term.entries.mapNotNull { full[it] }
             if (read.isEmpty()) null else term.copy(entries = read, kanji = kanjiOf(term.expression))
         }
+    }
+
+    /**
+     * [matched] without the entries of names and encyclopedias ([DictionaryKind.onlyWithoutWords])
+     * for text a word of another dictionary matches as much of: 春 is a word, not the name Haru,
+     * but 田中 is a name if no word is 田中.
+     */
+    private fun withoutNames(matched: Map<TermEntry, Candidate>): Map<TermEntry, Candidate> {
+        val kinds = kinds()
+        fun named(entry: TermEntry) = kinds[entry.dictionary]?.onlyWithoutWords == true
+        if (matched.keys.none(::named)) return matched
+        val longestWord = matched.filterKeys { !named(it) }.values.maxOfOrNull { it.source.length } ?: return matched
+        return matched.filter { (entry, candidate) -> !named(entry) || candidate.source.length > longestWord }
     }
 
     /**

@@ -103,10 +103,8 @@ class DictionarySettings(private val prefs: KeyValueStore) {
 
     /** The names dictionaries were given (Yomitan's "Rename…", its alias), by title */
     var aliases: Map<String, String>
-        get() = prefs.getString("aliases", null)?.let { json ->
-            runCatching { JSONObject(json).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrNull()
-        }.orEmpty()
-        set(value) = prefs.edit().putString("aliases", JSONObject(value).toString()).apply()
+        get() = stringMap("aliases")
+        set(value) = putStringMap("aliases", value)
 
     /** What dictionary [title] is called where it's shown: the name it was given, or its title */
     fun name(title: String): String = aliases[title] ?: title
@@ -117,23 +115,46 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         aliases = if (name.isEmpty() || name == title) aliases - title else aliases + (title to name)
     }
 
-    /** The tabs dictionaries were put in instead of their language's ([ResultTabs]), by title */
+    /** The tabs dictionaries were put in instead of their kind's or language's ([ResultTabs]), by title */
     var tabOverrides: Map<String, String>
-        get() = prefs.getString("tabs", null)?.let { json ->
-            runCatching { JSONObject(json).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrNull()
-        }.orEmpty()
-        set(value) = prefs.edit().putString("tabs", JSONObject(value).toString()).apply()
+        get() = stringMap("tabs")
+        set(value) = putStringMap("tabs", value)
 
-    /** Puts dictionary [title] in tab [tab]; its language's tab ([default]), blank or null puts it back there. */
+    /** Puts dictionary [title] in tab [tab]; its kind's or language's tab ([default]), blank or null puts it back there. */
     fun setTab(title: String, tab: String?, default: String) {
         val name = ResultTabs.clean(tab)
         tabOverrides = if (name == null || name == default) tabOverrides - title else tabOverrides + (title to name)
     }
 
-    /** Each term dictionary's tab, by title: the one it was put in, or its language's ([DictionaryDb.languageTabs]) */
+    /**
+     * Each term dictionary's tab before any was chosen for it, by title: its kind's ([DictionaryKind.tab]),
+     * or its language's ([DictionaryDb.languageTabs]); those turned on, or all.
+     */
+    fun defaultTabs(db: DictionaryDb, enabledOnly: Boolean = true): Map<String, String> {
+        val kinds = kinds(db, enabledOnly)
+        return db.languageTabs(enabledOnly).mapValues { (title, language) -> kinds[title]?.tab ?: language }
+    }
+
+    /** Each term dictionary's tab, by title: the one it was put in, or its kind's or language's ([defaultTabs]) */
     fun tabs(db: DictionaryDb): Map<String, String> {
-        val languages = db.languageTabs()
-        return languages + tabOverrides.filterKeys { it in languages }
+        val defaults = defaultTabs(db)
+        return defaults + tabOverrides.filterKeys { it in defaults }
+    }
+
+    /** The kinds dictionaries were set to instead of the detected ones ([DictionaryKind.id]), by title */
+    var kindOverrides: Map<String, String>
+        get() = stringMap("kinds")
+        set(value) = putStringMap("kinds", value)
+
+    /** Sets dictionary [title]'s kind to [kind]; the one [detected] for it, or null, goes back to detecting it. */
+    fun setKind(title: String, kind: DictionaryKind?, detected: DictionaryKind) {
+        kindOverrides = if (kind == null || kind == detected) kindOverrides - title else kindOverrides + (title to kind.id)
+    }
+
+    /** Each term dictionary's kind, by title: the one it was set to, or the detected one ([DictionaryDb.detectedKinds]); those turned on, or all */
+    fun kinds(db: DictionaryDb, enabledOnly: Boolean = true): Map<String, DictionaryKind> {
+        val overrides = kindOverrides
+        return db.detectedKinds(enabledOnly).mapValues { (title, detected) -> DictionaryKind.of(overrides[title]) ?: detected }
     }
 
     /** The tab results were shown in last ("" for all of them), for the next results that have it */
@@ -151,7 +172,9 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         if (old in deinflectionsOff) deinflectionsOff = deinflectionsOff - old + new
         aliases[old]?.let { aliases = aliases - old + (new to it) }
         tabOverrides[old]?.let { tabOverrides = tabOverrides - old + (new to it) }
+        kindOverrides[old]?.let { kindOverrides = kindOverrides - old + (new to it) }
     }
+
 
     /**
      * The sorting to use. Until one is chosen, it's the first imported dictionary with
@@ -175,6 +198,13 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         sortDictionary = title.orEmpty()
         if (!title.isNullOrEmpty()) sortAscending = db.frequencyAscending(title) ?: true
     }
+
+    /** The map of strings stored as JSON under [key]; empty if there's none */
+    private fun stringMap(key: String): Map<String, String> = prefs.getString(key, null)?.let { json ->
+        runCatching { JSONObject(json).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrNull()
+    }.orEmpty()
+
+    private fun putStringMap(key: String, value: Map<String, String>) = prefs.edit().putString(key, JSONObject(value).toString()).apply()
 
     companion object {
         /** The text sizes to choose from, in CSS pixels */

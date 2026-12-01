@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.1.0
+
+- Dictionaries have a kind: words, names, grammar or encyclopedia, read from the title, the description or name tags like JMnedict's; **⋮ → Kind…** on a dictionary sets it by hand.
+- Names go in a tab of their own, 名前, grammar in 文法 and encyclopedias in 百科.
+- Names and encyclopedias show only for text no word matches as much of: 春 shows the word, not the name Haru, but 田中 is a name if no dictionary has a word 田中. Set such a dictionary to *Words* to have all its entries again.
+
 ## 1.0.0
 
 The first version with a number. It reads the text on the screen and looks it up in Yomitan dictionaries, with:

@@ -182,7 +182,7 @@ class LookupSession(
     private val history: LookupHistory? = null,
 ) {
     private val worker = Executors.newSingleThreadExecutor()
-    val translator = Translator(dictionaries, { settings.frequencySort(dictionaries) }, { settings.grouping() }) { settings.options() }
+    val translator = Translator(dictionaries, { settings.frequencySort(dictionaries) }, { settings.grouping() }, { settings.kinds(dictionaries) }) { settings.options() }
     private val styles by lazy { dictionaries.styles() } // read on the lookup thread
     private var generation = 0
     private var shown: Lookup.Found? = null

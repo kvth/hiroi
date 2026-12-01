@@ -23,7 +23,7 @@ object FieldPreview {
     fun fill(context: Context, anki: AnkiSettings, text: String, fields: Map<String, String>, templates: String?): Result? {
         val db = DictionaryDb.get(context)
         val settings = DictionarySettings(context)
-        val translator = Translator(db, { settings.frequencySort(db) }, { settings.grouping() }) { settings.options() }
+        val translator = Translator(db, { settings.frequencySort(db) }, { settings.grouping() }, { settings.kinds(db) }) { settings.options() }
         val start = text.indexOfFirst(Japanese::isJapanese)
         val term = (if (start < 0) null else translator.lookUp(text, start))?.terms?.firstOrNull() ?: return null
         val data = CardData(

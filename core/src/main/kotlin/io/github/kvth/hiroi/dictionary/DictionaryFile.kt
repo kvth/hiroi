@@ -399,6 +399,22 @@ class DictionaryFile private constructor(private val file: File) : Closeable {
     fun findTags(names: Collection<String>, dictionary: String): List<TagInfo> =
         names.distinct().flatMap { tags[it].orEmpty() }.map { it.copy(dictionary = dictionary) }
 
+    /**
+     * How many of its terms have a name's tag (category "name", as JMnedict's fem, surname,
+     * place), as a share of [sample] terms spread over it ([DictionaryKind.detect]).
+     */
+    fun nameShare(sample: Int = 200): Double {
+        val names = tags.values.flatten().filter { it.category == "name" }.mapTo(HashSet()) { it.name }
+        if (names.isEmpty() || termCount == 0) return 0.0
+        val n = minOf(sample, termCount)
+        val named = (0 until n).count { i -> term((i.toLong() * termCount / n).toInt(), "", 0).definitionTags.split(' ').any { it in names } }
+        return named.toDouble() / n
+    }
+
+    /** Its index.json's description, if it has one */
+    fun description(): String =
+        facts(info).index?.let { runCatching { JSONObject(it).optString("description") }.getOrNull() }.orEmpty()
+
     fun findMedia(path: String): DictionaryMedia? {
         val cursor = media?.cursor() ?: return null
         if (!cursor.find(path.toByteArray(Charsets.UTF_8))) return null

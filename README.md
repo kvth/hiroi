@@ -89,7 +89,9 @@ The data is [cjkvi-ids](https://github.com/cjkvi/cjkvi-ids)' `ids.txt`, based on
 - A tab shows the same results in the same order, with only its dictionaries' definitions. Results without any are left out. Each tab says how many results it has; an empty one is greyed.
 - **漢字** shows each word with its kanji (meanings, readings, strokes) instead of its definitions, if a kanji dictionary is on.
 - The tab you choose stays for the next lookups, and for words looked up in definitions. If a word has nothing in it, its results show in All, and the next word with something in it shows in your tab again.
-- **⋮ → Tab…** on a dictionary puts it in another tab, with any short name (e.g. 大辞林 and 明鏡 in 国語, a name dictionary in 名前).
+- Dictionaries that aren't of words have a tab of their own: **名前** for names (JMnedict), **文法** for grammar (Bunpro, DOJG, 日本語文型辞典), **百科** for encyclopedias (Wikipedia, Pixiv). Their kind is read from the title, the description, or name tags like JMnedict's (fem, surname, place); **⋮ → Kind…** on a dictionary sets it by hand, the detected one marked.
+- Names and encyclopedias show only for text no word matches as much of: 春 shows the word, not the name Haru, but 田中 is a name if no dictionary has a word 田中, and 東京大学 a Wikipedia article if no word is that long. Set such a dictionary to *Words* for all its entries.
+- **⋮ → Tab…** on a dictionary puts it in another tab, with any short name (e.g. 大辞林 and 明鏡 in 国語).
 - ＋ Anki works the same in every tab: cards get the definitions of all dictionaries, as in Yomitan.
 
 **Words in definitions** can be looked up too, as Yomitan's nested popups do, which helps most with Japanese–Japanese dictionaries:

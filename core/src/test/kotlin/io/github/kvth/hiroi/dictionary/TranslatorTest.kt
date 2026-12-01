@@ -491,4 +491,27 @@ class TranslatorTest {
         val translator = Translator(withForms, options = { DictionaryOptions(deinflectionsOff = setOf("Wty")) })
         assertEquals(listOf("國"), translator.lookUp("國", 0)!!.terms.map { it.expression })
     }
+
+    /** A store with a word dictionary and a name dictionary (JMnedict) */
+    private val withNames = object : DictionaryStore by store {
+        val terms = listOf(
+            term("春", "はる", ""),
+            term("田", "た", ""),
+            TermEntry("春", "はる", "fem", "", 0, """["Haru"]""", 0, "", "Names", 2),
+            TermEntry("田中", "たなか", "surname", "", 0, """["Tanaka"]""", 0, "", "Names", 2),
+        )
+
+        override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+    }
+
+    @Test
+    fun namesShowOnlyWhereNoWordMatchesAsMuch() {
+        val translator = Translator(withNames, kinds = { mapOf("Names" to DictionaryKind.NAMES) })
+        // 春 is a word, not the name Haru
+        assertEquals(listOf("Test"), translator.lookUp("春が", 0)!!.terms.flatMap { t -> t.entries.map { it.dictionary } })
+        // No word is 田中: the name comes first, the word 田 after it
+        assertEquals(listOf("田中", "田"), translator.lookUp("田中さん", 0)!!.terms.map { it.expression })
+        // As words, names are results as any other
+        assertEquals(setOf("Test", "Names"), Translator(withNames).lookUp("春が", 0)!!.terms.flatMap { t -> t.entries.map { it.dictionary } }.toSet())
+    }
 }

@@ -85,6 +85,7 @@ import io.github.kvth.hiroi.audio.LocalRecording
 import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionaryFacts
 import io.github.kvth.hiroi.dictionary.DictionaryInfo
+import io.github.kvth.hiroi.dictionary.DictionaryKind
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.ResultTabs
 import io.github.kvth.hiroi.dictionary.DictionaryUpdates
@@ -1691,6 +1692,7 @@ class MainActivity : Activity() {
         val pending = foundUpdates.pending(installed)
         showUpdateBanner(installed.filter { it.id in pending })
         val density = resources.displayMetrics.density
+        val kinds = DictionarySettings(this).kinds(dictionaries, enabledOnly = false)
         for ((index, info) in installed.withIndex()) {
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -1716,7 +1718,7 @@ class MainActivity : Activity() {
             )
             row.addView(
                 TextView(this).apply {
-                    text = SpannableStringBuilder(describe(info)).apply {
+                    text = SpannableStringBuilder(describe(info, kinds[info.title])).apply {
                         pending[info.id]?.let { append('\n').append(getString(R.string.update_available_line, it.revision)) }
                     }
                     alpha = if (info.enabled) 1f else 0.5f
@@ -1773,6 +1775,7 @@ class MainActivity : Activity() {
             menu.add(0, 2, 1, R.string.dictionary_rename)
             // Only dictionaries with definitions have a tab to show them in
             if (info.terms > 0) menu.add(0, 5, 2, R.string.dictionary_tab)
+            if (info.terms > 0) menu.add(0, 6, 2, R.string.dictionary_kind)
             menu.add(0, 3, 3, R.string.dictionary_move_to).isEnabled = count > 1
             menu.add(0, 4, 4, R.string.dictionary_delete)
             setOnMenuItemClickListener { item ->
@@ -1780,6 +1783,7 @@ class MainActivity : Activity() {
                     1 -> showDictionaryDetails(info)
                     2 -> renameDictionaryAlias(info)
                     5 -> askTab(info)
+                    6 -> askKind(info)
                     3 -> askMoveTo(info, count)
                     4 -> confirmDelete(info)
                 }
@@ -1817,13 +1821,13 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Asks for the tab to show [info]'s definitions in ([ResultTabs]): Reset puts it in its language's again. */
+    /** Asks for the tab to show [info]'s definitions in ([ResultTabs]): Reset puts it in its kind's or language's again. */
     private fun askTab(info: DictionaryInfo) {
         background.execute {
-            val language = dictionaries.languageTabs(enabledOnly = false)[info.title] ?: ResultTabs.JAPANESE
+            val settings = DictionarySettings(this)
+            val language = settings.defaultTabs(dictionaries, enabledOnly = false)[info.title] ?: ResultTabs.JAPANESE
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                val settings = DictionarySettings(this)
                 val pad = (20 * resources.displayMetrics.density).toInt()
                 val input = EditText(this).apply {
                     setSingleLine()
@@ -1843,6 +1847,43 @@ class MainActivity : Activity() {
                     .show()
             }
         }
+    }
+
+    /**
+     * Asks for [info]'s kind ([DictionaryKind]): words, names, grammar or an encyclopedia, the
+     * detected one marked. Choosing that one goes back to detecting it.
+     */
+    private fun askKind(info: DictionaryInfo) {
+        background.execute {
+            val settings = DictionarySettings(this)
+            val detected = dictionaries.detectedKinds(enabledOnly = false)[info.title] ?: DictionaryKind.WORDS
+            val current = settings.kinds(dictionaries, enabledOnly = false)[info.title] ?: detected
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val kinds = DictionaryKind.entries
+                val labels = kinds.map { kind ->
+                    val about = getString(kindAbout(kind))
+                    if (kind == detected) getString(R.string.dictionary_kind_detected, about) else about
+                }
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.dictionary_kind_title, settings.name(info.title)))
+                    .setSingleChoiceItems(labels.toTypedArray(), kinds.indexOf(current)) { dialog, which ->
+                        settings.setKind(info.title, kinds[which], detected)
+                        dialog.dismiss()
+                        showDictionaries()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+    }
+
+    /** What a dictionary of [kind] has, and where its results show */
+    private fun kindAbout(kind: DictionaryKind): Int = when (kind) {
+        DictionaryKind.WORDS -> R.string.dictionary_kind_words_about
+        DictionaryKind.NAMES -> R.string.dictionary_kind_names_about
+        DictionaryKind.GRAMMAR -> R.string.dictionary_kind_grammar_about
+        DictionaryKind.ENCYCLOPEDIA -> R.string.dictionary_kind_encyclopedia_about
     }
 
     /** Asks for the place (1 to [count]) to move [info] to, as Yomitan's "Move to…". */
@@ -1874,9 +1915,9 @@ class MainActivity : Activity() {
 
     /**
      * A dictionary in the list: its name (with its title below, if it was renamed), what kinds of
-     * dictionary it is, then its revision and what it has.
+     * dictionary it is (its definitions by [kind]), then its revision and what it has.
      */
-    private fun describe(info: DictionaryInfo): CharSequence {
+    private fun describe(info: DictionaryInfo, kind: DictionaryKind?): CharSequence {
         val name = DictionarySettings(this).name(info.title)
         val secondary = themeColor(android.R.attr.textColorSecondary)
         val text = SpannableStringBuilder()
@@ -1890,7 +1931,7 @@ class MainActivity : Activity() {
             text.append('\n')
             styled(getString(R.string.dictionary_title_line, info.title), ForegroundColorSpan(secondary))
         }
-        val kinds = dictionaryKinds(info)
+        val kinds = dictionaryKinds(info, kind)
         if (kinds.isNotEmpty()) {
             text.append('\n')
             styled(kinds.joinToString(" · "), StyleSpan(Typeface.BOLD), ForegroundColorSpan(themeColor(android.R.attr.colorAccent)))
@@ -1911,12 +1952,21 @@ class MainActivity : Activity() {
     }
 
     /**
-     * What kinds of dictionary [info] is, by what it has: definitions, frequencies (ranks or
-     * occurrence counts, as its index.json says), pitch accents or IPA (its other values per
-     * word), kanji.
+     * What kinds of dictionary [info] is, by what it has: definitions (names, grammar or an
+     * encyclopedia's by its [kind]), frequencies (ranks or occurrence counts, as its index.json
+     * says), pitch accents or IPA (its other values per word), kanji.
      */
-    private fun dictionaryKinds(info: DictionaryInfo): List<String> = listOfNotNull(
-        getString(R.string.dictionary_kind_terms).takeIf { info.terms > 0 },
+    private fun dictionaryKinds(info: DictionaryInfo, kind: DictionaryKind?): List<String> = listOfNotNull(
+        info.takeIf { it.terms > 0 }?.let {
+            getString(
+                when (kind) {
+                    DictionaryKind.NAMES -> R.string.dictionary_kind_names
+                    DictionaryKind.GRAMMAR -> R.string.dictionary_kind_grammar
+                    DictionaryKind.ENCYCLOPEDIA -> R.string.dictionary_kind_encyclopedia
+                    DictionaryKind.WORDS, null -> R.string.dictionary_kind_terms
+                },
+            )
+        },
         info.takeIf { it.frequencies > 0 }?.let {
             when (it.frequencyMode) {
                 "rank-based" -> getString(R.string.dictionary_kind_frequency_mode, getString(R.string.frequency_rank))

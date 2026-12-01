@@ -42,6 +42,50 @@ class DictionaryDbTest {
 
     private fun DictionaryDb.titles() = dictionaries().map { it.title }
 
+    /** A name dictionary zip, as JMnedict: its terms have tags of category "name" */
+    private fun namesZip(title: String): File {
+        val file = temp.newFile("$title.zip")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            fun put(name: String, text: String) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray())
+                zip.closeEntry()
+            }
+            put("index.json", """{"title":"$title","revision":"1","format":3}""")
+            put("tag_bank_1.json", """[["fem","name",4,"female given name",0],["surname","name",4,"family or surname",0]]""")
+            put("term_bank_1.json", """[["春","はる","fem","",0,["Haru"],0,""],["田中","たなか","surname","",0,["Tanaka"],0,""]]""")
+        }
+        return file
+    }
+
+    @Test
+    fun kindsAreDetectedAndCanBeSet() {
+        val db = db()
+        db.import(zip("Words", "犬" to "dog")) {}
+        db.import(namesZip("Personal")) {}
+        db.import(zip("日本語文型辞典", "ばかりに" to "just because")) {}
+        assertEquals(
+            mapOf("Words" to DictionaryKind.WORDS, "Personal" to DictionaryKind.NAMES, "日本語文型辞典" to DictionaryKind.GRAMMAR),
+            db.detectedKinds(),
+        )
+
+        val settings = DictionarySettings(io.github.kvth.hiroi.settings.MemoryStore())
+        // A kind has its own tab, before the language's
+        assertEquals(mapOf("Words" to "EN", "Personal" to "名前", "日本語文型辞典" to "文法"), settings.tabs(db))
+        settings.setKind("Personal", DictionaryKind.WORDS, DictionaryKind.NAMES)
+        assertEquals(DictionaryKind.WORDS, settings.kinds(db)["Personal"])
+        assertEquals("EN", settings.tabs(db)["Personal"])
+        // A tab chosen for it wins over its kind's
+        settings.setTab("日本語文型辞典", "JJ", "文法")
+        assertEquals("JJ", settings.tabs(db)["日本語文型辞典"])
+        // Setting the detected kind goes back to detecting it, and a new title keeps what was set
+        settings.setKind("Personal", DictionaryKind.NAMES, DictionaryKind.NAMES)
+        assertEquals(emptyMap<String, String>(), settings.kindOverrides)
+        settings.setKind("Words", DictionaryKind.ENCYCLOPEDIA, DictionaryKind.WORDS)
+        settings.rename("Words", "Words 2")
+        assertEquals(mapOf("Words 2" to "encyclopedia"), settings.kindOverrides)
+    }
+
     @Test
     fun keepsTheListInItsFile() {
         val db = db()
