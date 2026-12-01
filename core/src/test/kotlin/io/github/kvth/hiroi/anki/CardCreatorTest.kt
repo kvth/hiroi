@@ -1,6 +1,8 @@
 package io.github.kvth.hiroi.anki
 
 import io.github.kvth.hiroi.KanjiCards
+import io.github.kvth.hiroi.audio.AudioInfo
+import io.github.kvth.hiroi.audio.WordAudio
 import io.github.kvth.hiroi.dictionary.FrequencySort
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
@@ -46,6 +48,7 @@ class CardCreatorTest {
             )
             "updateNoteFields" -> JSONObject.NULL
             "addNote" -> 42
+            "storeMediaFile" -> params.getString("filename")
             "modelStyling" -> stylingError?.let { return@AnkiConnect JSONObject().put("result", JSONObject.NULL).put("error", it).toString() }
                 ?: JSONObject().put("css", styling)
             "updateModelStyling" -> JSONObject.NULL.also { styling = params.getJSONObject("model").getString("css") }
@@ -115,6 +118,25 @@ class CardCreatorTest {
     fun checksNothingWhenTurnedOff() {
         assertEquals(listOf(emptyList<Long>()), creator(format.copy(checkForDuplicates = false)).duplicates(listOf(term("食べる"))))
         assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun takesTheWordAudioFromThePanelsDownloads() {
+        val format = format.copy(fields = linkedMapOf("Word" to "{expression}", "Audio" to "{audio}"))
+        val fetched = mutableListOf<String>()
+        val audio = WordAudio({ url -> fetched += url; byteArrayOf(1) }, noAudio = "")
+        val renderer = NoteRenderer { data, _, media ->
+            val needs = JSONArray().put(JSONObject().put("type", "audio"))
+            RenderedNote(mapOf("Word" to data.term.expression, "Audio" to media?.optString("audio").orEmpty()), emptyList(), needs)
+        }
+        val panel = mutableListOf<AudioInfo>()
+        val data = CardData(TermGroup("届く", "とどく", "届く", emptyList(), emptyList(), emptyList()), "届く", 0, 2, downloadAudio = { panel += it; byteArrayOf(2) })
+        CardCreator(format, anki, renderer, audio = audio).add(data, null)
+        // The panel's download (what it played, if it did), not one of the card's own
+        assertEquals(listOf(WordAudio.jpod101Url("届く", "とどく")), panel.map { it.url })
+        assertTrue(fetched.isEmpty())
+        val stored = requests.single { it.getString("action") == "storeMediaFile" }.getJSONObject("params")
+        assertEquals("hiroi_audio_届く_とどく.mp3", stored.getString("filename"))
     }
 
     @Test

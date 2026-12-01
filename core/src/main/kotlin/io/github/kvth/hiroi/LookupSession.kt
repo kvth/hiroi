@@ -605,6 +605,8 @@ class LookupSession(
             parse = ::words,
             selection = host.selection(),
             audio = found.audio[index],
+            // The recordings played are kept, so the card needn't download them again
+            downloadAudio = ::download,
             translate = host::translate,
             frequencySort = settings.frequencySort(dictionaries),
             kanjiParts = kanjiParts,

@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.2.3
+
+- Adding a card is faster: the word audio and the screenshot are made at the same time, while the fields are filled, and audio you already played or put on a card isn't downloaded again. In a test, a card whose audio was played took about 0.85 seconds and now takes about 0.4; with audio that still has to be downloaded, making the screenshot no longer adds 0.2–0.3 seconds.
+
 ## 1.2.2
 
 - `{popup-selection-text}` is empty unless you selected text in the panel yourself. It was the looked-up word, which the panel selects after a lookup, so note types that show the selection in place of the definitions, like Lapis, showed only the word on the card. To see the glossary on cards made before, clear their selection field (SelectionText in Lapis).

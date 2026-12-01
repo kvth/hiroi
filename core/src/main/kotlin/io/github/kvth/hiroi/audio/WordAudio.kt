@@ -76,9 +76,16 @@ class WordAudio(
 
     /**
      * The first recording the [sources] have, in their order, as Yomitan's audio button plays it;
-     * text-to-speech counts only if [speech] is allowed. Null if none has one.
+     * text-to-speech counts only if [speech] is allowed. Null if none has one. [download] gets a
+     * recording's bytes, by default with [download].
      */
-    fun first(sources: List<AudioSource>, term: String, reading: String, speech: Boolean = true): Found? {
+    fun first(
+        sources: List<AudioSource>,
+        term: String,
+        reading: String,
+        speech: Boolean = true,
+        download: (AudioInfo) -> ByteArray? = ::download,
+    ): Found? {
         for (source in sources) {
             for (info in infos(source, term, reading)) {
                 if (info.speak != null) {

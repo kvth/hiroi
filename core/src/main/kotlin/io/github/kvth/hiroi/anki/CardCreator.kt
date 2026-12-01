@@ -14,6 +14,9 @@ import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.KanjiParts
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -36,6 +39,8 @@ class CardData(
     val selection: String = "",
     /** The recording picked in the result's audio menu, for {audio}; else the sources' first */
     val audio: AudioInfo? = null,
+    /** Downloads a recording for {audio}: the panel's, which keeps those it played; null for [WordAudio.download] */
+    val downloadAudio: ((AudioInfo) -> ByteArray?)? = null,
     /** Translates a text, for {sentence-translation}; throws with the reason when it can't */
     val translate: (String) -> String = { throw IllegalStateException("No translation here") },
     /** The frequency dictionary results are sorted by, for {frequency-sort-rank} */
@@ -389,14 +394,18 @@ class CardCreator(
     /**
      * Both passes: the fields, and, if they need media, the fields again with the media stored.
      * {screenshot-region} and {screenshot-picture}, Hiroi's own, are stored first, if a field has them.
+     * The word audio and the screenshot, the slow media, are made meanwhile if a field has their marker.
      */
     private fun render(data: CardData, screenshot: Screenshot?, region: Screenshot?, picture: Screenshot?): RenderedNote {
+        val fields = format.fields.values
+        val recording = if (wordAudio && fields.any { "{audio}" in it }) background { recording(data) } else null
+        val encoded = if (screenshot != null && fields.any { "{screenshot}" in it }) background { image(screenshot) } else null
         if (data.screenshotRegion == null) data.screenshotRegion = stored(region, AnkiMarkers.SCREENSHOT_REGION, "hiroi_screenshot_region")
         if (data.screenshotPicture == null) data.screenshotPicture = stored(picture, AnkiMarkers.SCREENSHOT_PICTURE, "hiroi_screenshot_picture")
         storeExampleMedia(data)
         val first = renderer.render(data, null, null)
         if (first.requirements.length() == 0) return first
-        return renderer.render(data, first.requirements, media(first.requirements, data, screenshot))
+        return renderer.render(data, first.requirements, media(first.requirements, data, screenshot, recording, encoded))
     }
 
     /**
@@ -435,25 +444,28 @@ class CardCreator(
      * What Yomitan's background page would inject for [requirements]: file names of media stored
      * in Anki, texts, and parsed text for sentence furigana. Dictionary images aren't kept by Hiroi.
      */
-    private fun media(requirements: JSONArray, data: CardData, screenshot: Screenshot?): JSONObject {
+    private fun media(
+        requirements: JSONArray,
+        data: CardData,
+        screenshot: Screenshot?,
+        recording: Future<WordAudio.Found?>?,
+        encoded: Future<Pair<ByteArray, String>>?,
+    ): JSONObject {
         val media = JSONObject()
         val parsed = JSONObject()
         val images = JSONArray()
         for (i in 0 until requirements.length()) {
             val requirement = requirements.getJSONObject(i)
             when (requirement.optString("type")) {
-                // The recording picked in the audio menu, else the first the sources have, as
-                // Yomitan's {audio} does; text-to-speech can't go on a card.
                 "audio" -> if (wordAudio) {
-                    val picked = data.audio?.takeIf { it.speak == null }?.let { info -> audio.download(info)?.let { WordAudio.Found(info, it) } }
-                    val found = picked ?: audio.first(audioSources, data.term.expression, data.term.reading, speech = false)
+                    val found = recording?.let(::result) ?: recording(data)
                     found?.bytes?.let { bytes ->
                         val extension = found.info.url?.substringBefore('?')?.substringAfterLast('.', "")?.lowercase()?.takeIf { it in AUDIO_EXTENSIONS } ?: "mp3"
                         media.put("audio", anki.storeMediaFile("hiroi_audio_${data.term.expression}_${data.term.reading}.$extension", bytes))
                     }
                 }
                 "screenshot" -> if (screenshot != null) {
-                    val (bytes, extension) = image(screenshot)
+                    val (bytes, extension) = encoded?.let(::result) ?: image(screenshot)
                     media.put("screenshot", anki.storeMediaFile("hiroi_screenshot_${System.currentTimeMillis()}.$extension", bytes))
                 }
                 "clipboardText" -> clipboard()?.let { media.put("clipboardText", it) }
@@ -471,6 +483,26 @@ class CardCreator(
             }
         }
         return media.put("parsedText", parsed).put("dictionaryMedia", images)
+    }
+
+    /**
+     * {audio}: the recording picked in the audio menu, else the first the sources have, as
+     * Yomitan's {audio} does; text-to-speech can't go on a card.
+     */
+    private fun recording(data: CardData): WordAudio.Found? {
+        val download = data.downloadAudio ?: audio::download
+        val picked = data.audio?.takeIf { it.speak == null }?.let { info -> download(info)?.let { WordAudio.Found(info, it) } }
+        return picked ?: audio.first(audioSources, data.term.expression, data.term.reading, speech = false, download = download)
+    }
+
+    /** [block], run on a thread of its own */
+    private fun <T> background(block: () -> T): Future<T> = FutureTask(block).also { Thread(it, "hiroi-card-media").start() }
+
+    /** What [future] made, or what it threw */
+    private fun <T> result(future: Future<T>): T = try {
+        future.get()
+    } catch (e: ExecutionException) {
+        throw e.cause ?: e
     }
 
     /** The note to add; its options give the duplicate scope as Yomitan does (deck-root: the top deck with its subdecks). */
