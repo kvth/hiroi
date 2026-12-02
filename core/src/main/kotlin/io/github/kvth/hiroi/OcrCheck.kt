@@ -28,8 +28,13 @@ object OcrCheck {
             if (2 * commonLength(text, read) < SAME * (text.length + read.length)) return@map null
             used += inside
             val line = inside.singleOrNull()?.let(lines::get)
-            if (line != null && line.text == box.text.trim()) ScreenBlock(line.text, line.bounds, line.characters)
-            else ScreenBlock(box.text, inside.map { lines[it].bounds }.reduce(Box::union), textOffset = box.textOffset)
+            if (line != null && line.text == box.text.trim()) {
+                // OCR's text is the box's from its first character on
+                val selection = box.selection?.let { (it.first - box.textOffset)..(it.last - box.textOffset) }?.takeIf { it.first >= 0 && it.last < line.text.length }
+                ScreenBlock(line.text, line.bounds, line.characters, selection = selection)
+            } else {
+                ScreenBlock(box.text, inside.map { lines[it].bounds }.reduce(Box::union), textOffset = box.textOffset, selection = box.selection)
+            }
         }
         return Result(boxes, used)
     }

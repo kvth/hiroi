@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.4.0
+
+- Text selected in the app opens the overlay on its box, with the word the selection starts with looked up, as a tap on it would. Android reports selections in text fields and in apps' own selectable text; Chrome and WebViews don't report one in a page's text, only in its fields.
+
 ## 1.3.1
 
 - Text a window covers is left out: under a popup or a floating window (a selection toolbar, another app's bubble, Android's accessibility button) or the status bar, the app's text has no box, or a smaller one for the part still showing, so a tap there no longer finds the text hidden under it. Characters whose middle is covered can't be tapped.

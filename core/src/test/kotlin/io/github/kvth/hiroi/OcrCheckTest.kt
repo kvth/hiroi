@@ -24,6 +24,15 @@ class OcrCheckTest {
     }
 
     @Test
+    fun keepsWhatWasSelectedInTheBoxOcrPlaced() {
+        // OCR's text starts where the trimmed box's does: two characters into its source text
+        val more = ScreenBlock("表示を増やす", Box(48, 2071, 924, 2142), textOffset = 2, selection = 5..6)
+        assertEquals(3..4, OcrCheck.check(listOf(more), listOf(line("表示を増やす", 48, 2085))).boxes.single()!!.selection)
+        val song = ScreenBlock("義理に絡めた恤兵真綿", Box(500, 900, 900, 1000), selection = 0..1)
+        assertEquals(0..1, OcrCheck.check(listOf(song), listOf(line("義理に紹めた血兵員係", 520, 950, 20))).boxes.single()!!.selection)
+    }
+
+    @Test
     fun keepsWhatOcrMostlyReadButWithoutItsCharacters() {
         val song = ScreenBlock("義理に絡めた恤兵真綿", Box(500, 900, 900, 1000))
         val result = OcrCheck.check(listOf(song), listOf(line("義理に紹めた血兵員係", 520, 950, 20)))

@@ -60,6 +60,7 @@ object ScreenJson {
         .put("characters", block.characters?.let(::characters) ?: JSONObject.NULL)
         .put("textOffset", block.textOffset)
         .put("ocr", block.ocr)
+        .apply { block.selection?.let { put("selection", range(it)) } }
 
     private fun block(o: JSONObject) = ScreenBlock(
         text = o.getString("text"),
@@ -67,6 +68,7 @@ object ScreenJson {
         characters = o.optJSONArray("characters")?.let(::characters),
         textOffset = o.optInt("textOffset"),
         ocr = o.optBoolean("ocr"),
+        selection = o.optJSONArray("selection")?.let(::range),
     )
 
     /** A view, leaving out what's as usual (visible, not editable…) and what it hasn't (no text, no children) */
@@ -83,6 +85,7 @@ object ScreenJson {
             if (node.clickable) put("clickable", true)
             if (node.hint) put("hint", true)
             node.characters?.let { put("characters", characters(it)) }
+            node.selection?.let { put("selection", range(it)) }
             if (node.children.isNotEmpty()) put("children", JSONArray(node.children.map(::node)))
         }
 
@@ -98,6 +101,7 @@ object ScreenJson {
         clickable = o.optBoolean("clickable"),
         hint = o.optBoolean("hint"),
         characters = o.optJSONArray("characters")?.let(::characters),
+        selection = o.optJSONArray("selection")?.let(::range),
         children = o.optJSONArray("children")?.let { a -> List(a.length()) { node(a.getJSONObject(it)) } }.orEmpty(),
     )
 
@@ -107,6 +111,11 @@ object ScreenJson {
     private fun characters(a: JSONArray): List<BoxF?> = List(a.length()) { i ->
         a.optJSONArray(i)?.let { BoxF(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat(), it.getDouble(3).toFloat()) }
     }
+
+    /** A range of characters as [start, end), as Android's selections */
+    private fun range(range: IntRange) = JSONArray(listOf(range.first, range.last + 1))
+
+    private fun range(a: JSONArray) = a.getInt(0) until a.getInt(1)
 
     private fun box(box: Box) = JSONArray(listOf(box.left, box.top, box.right, box.bottom))
 

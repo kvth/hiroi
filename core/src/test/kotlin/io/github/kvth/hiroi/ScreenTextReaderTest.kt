@@ -67,6 +67,29 @@ class ScreenTextReaderTest {
     }
 
     @Test
+    fun keepsWhatsSelectedInTheApp() {
+        val selected = text("吾輩は猫である", Box(0, 100, 700, 170)).copy(selection = 3..3)
+        val blocks = read(app(selected, text("名前はまだ無い", Box(0, 200, 700, 270)))).blocks
+        assertEquals(listOf(3..3, null), blocks.map { it.selection })
+        // Not past its text, nor in a description
+        assertNull(read(app(text("猫", Box(0, 100, 70, 170)).copy(selection = 0..4))).blocks.single().selection)
+        assertNull(read(app(RawNode("android.widget.Button", description = "検索", box = Box(0, 0, 100, 50), selection = 0..1))).blocks.single().selection)
+        // In a line of a speech bubble, where it is in the bubble's text
+        val bubble = RawNode("android.view.View", box = Box(150, 100, 240, 260), children = listOf(column("無防備に", 200, 100), column("近づいて", 150, 100).copy(selection = 0..1)))
+        assertEquals(4..5, read(app(page(bubble))).blocks.single().selection)
+        // Trimmed, a box's text starts later in its source text; the selection stays where it was in that
+        val box = ScreenTextReader.boxes(listOf(ScreenBlock("  猫が  ", Box(0, 0, 100, 50), selection = 2..2))).single()
+        assertEquals(2..2, box.selection)
+        // A link's description and the text in it: the one with the characters, and the selection either had
+        val characters = listOf(BoxF(0f, 200f, 10f, 210f), BoxF(10f, 200f, 20f, 210f), BoxF(20f, 200f, 30f, 210f))
+        val links = ScreenTextReader.boxes(
+            listOf(ScreenBlock("リンク", Box(0, 200, 100, 250), selection = 1..2), ScreenBlock("リンク", Box(0, 200, 100, 250), characters)),
+        )
+        assertEquals(listOf(1..2), links.map { it.selection })
+        assertEquals(characters, links.single().characters)
+    }
+
+    @Test
     fun keepsLinesApartThatDontReadOn() {
         // A paragraph further away than three quarters of a character
         val apart = RawNode("android.view.View", box = Box(0, 100, 240, 260), children = listOf(column("無防備に", 200, 100), column("近づいて", 0, 100)))

@@ -6,7 +6,8 @@ import kotlin.math.ceil
 /**
  * A piece of text on screen and where it is: core's side of the app's TextBlock. [characters] are
  * where its source text's characters are, if known; [textOffset] is where [text] starts in that
- * source text. [ocr]: read from the screenshot rather than from the app.
+ * source text. [ocr]: read from the screenshot rather than from the app. [selection]: the
+ * characters of its source text selected in the app, if any.
  */
 data class ScreenBlock(
     val text: String,
@@ -14,6 +15,7 @@ data class ScreenBlock(
     val characters: List<BoxF?>? = null,
     val textOffset: Int = 0,
     val ocr: Boolean = false,
+    val selection: IntRange? = null,
 ) {
     fun hasJapanese() = text.any(Japanese::isJapanese)
 }
@@ -23,7 +25,8 @@ data class ScreenBlock(
  * it: [viewId] is the whole resource name ("com.android.chrome:id/url_bar"); [state] what a
  * control says about its state; [hint]: its text is only the hint of an empty field;
  * [characters] where its text's characters are, as the app reported them (asked for visible
- * views with Japanese text). An invisible view's children aren't captured.
+ * views with Japanese text); [selection] the characters of its text selected (not a cursor). An
+ * invisible view's children aren't captured.
  */
 data class RawNode(
     val className: String? = null,
@@ -37,6 +40,7 @@ data class RawNode(
     val clickable: Boolean = false,
     val hint: Boolean = false,
     val characters: List<BoxF?>? = null,
+    val selection: IntRange? = null,
     val children: List<RawNode> = emptyList(),
 ) {
     /** Whether this view or one in it is [predicate]'s */
@@ -112,7 +116,10 @@ object ScreenTextReader {
         // A dialog's or a floating button's window hides the text under it, which a tap there
         // would otherwise find (the smallest box under it); the status bar, a list scrolled under it.
         val shown = found.indices.mapNotNull { i -> found[i].uncovered(coveredBy[i]) }
-        val blocks = shown.map { f -> if (f.text != null) ScreenBlock(f.text, f.box, f.characters) else ScreenBlock(f.description!!, f.box) }
+        val blocks = shown.map { f ->
+            if (f.text != null) ScreenBlock(f.text, f.box, f.characters, selection = f.node.selection?.takeIf { it.last < f.text.length })
+            else ScreenBlock(f.description!!, f.box)
+        }
         val joined = blocks.indices.groupBy { shown[it].lines ?: -1 - it }.values.flatMap { group -> joinLines(group.map(blocks::get)) }
         return ScreenText(joined, source.result(windowTitle), ignored)
     }
@@ -265,6 +272,7 @@ object ScreenTextReader {
         if (!readsOn) return lines
         val text = StringBuilder()
         val joined = mutableListOf<BoxF?>()
+        var selection: IntRange? = null
         var bounds = lines[0].bounds
         for (line in lines) {
             val first = line.text.first()
@@ -275,23 +283,28 @@ object ScreenTextReader {
                 text.append(' ')
                 joined += null
             }
+            // The first selected: a selection is in one view
+            if (selection == null) selection = line.selection?.let { (it.first + text.length)..(it.last + text.length) }
             text.append(line.text)
             joined += line.text.indices.map { line.characters?.getOrNull(it) }
             bounds = bounds.union(line.bounds)
         }
-        return listOf(ScreenBlock(text.toString(), bounds, joined))
+        return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection))
     }
 
     /**
      * One box per text and place: the first, or the first that knows where its characters are
-     * (a web page's link has its text as a description, the text node inside it the positions).
+     * (a web page's link has its text as a description, the text node inside it the positions),
+     * with the selection of either.
      */
     private fun withoutDuplicates(blocks: List<ScreenBlock>): List<ScreenBlock> {
         val kept = LinkedHashMap<Pair<String, Box>, ScreenBlock>()
         for (block in blocks) {
             val key = block.text to block.bounds
             val other = kept[key]
-            if (other == null || (other.characters == null && block.characters != null)) kept[key] = block
+            if (other == null) kept[key] = block
+            else if (other.characters == null && block.characters != null) kept[key] = block.copy(selection = block.selection ?: other.selection)
+            else if (other.selection == null && block.selection != null) kept[key] = other.copy(selection = block.selection)
         }
         return kept.values.toList()
     }

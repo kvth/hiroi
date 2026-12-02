@@ -93,9 +93,17 @@ object AccessibilityCapture {
             editable = info.isEditable,
             clickable = info.isClickable,
             hint = info.isShowingHintText,
+            selection = selection(info),
         )
         val children = if (!node.visible) emptyList() else (0 until info.childCount).mapNotNull { i -> info.getChild(i)?.let(::walk) }
         return Walked(info, node, children)
+    }
+
+    /** The characters of [info]'s text selected, whichever way they were (not a cursor's place, nor none's -1) */
+    private fun selection(info: AccessibilityNodeInfo): IntRange? {
+        val start = minOf(info.textSelectionStart, info.textSelectionEnd)
+        val end = maxOf(info.textSelectionStart, info.textSelectionEnd)
+        return (start until end).takeIf { start >= 0 && end > start && end <= (info.text?.length ?: 0) }
     }
 
     /**
@@ -192,6 +200,6 @@ fun RectF.boxF() = BoxF(left, top, right, bottom)
 
 fun BoxF.rectF() = RectF(left, top, right, bottom)
 
-fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr)
+fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection)
 
-fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr)
+fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection)

@@ -147,7 +147,7 @@ class LookupActivity : Activity() {
         shownScreenshot = CaptureStore.screenshot
         overlay.frozen = frozenScreen()
         startScan()
-        showHint()
+        if (!showSelection()) showHint()
         KnownWords.listeners += onKnownWordsChanged
         history.listeners += onHistoryChanged
         refreshMarks()
@@ -166,7 +166,7 @@ class LookupActivity : Activity() {
         shownScreenshot = CaptureStore.screenshot
         overlay.frozen = frozenScreen()
         startScan()
-        showHint()
+        if (!showSelection()) showHint()
         refreshMarks()
         KnownWords.syncIfDue(this)
     }
@@ -960,18 +960,35 @@ class LookupActivity : Activity() {
     }
 
     private fun showBlock(block: TextBlock, x: Int, y: Int) {
-        overlay.selected = block
-        // Keep the panel away from the text being read.
-        setPanelText(block.text, atTop = block.bounds.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = block.bounds)
-        shownBlock = block
         // A box without character positions may cover a picture (Instagram describes whole posts):
         // while its text is being read, look up what's under the tap when that's done.
         if (scanning && block.characters == null) pendingTap = x to y
         // Look the tapped word up right away when the app reported where its characters are.
         val offset = CharacterLocator.characterAt(block, x, y)
         Log.d(TAG, "Tapped character $offset in a box")
+        showBlock(block, offset)
+    }
+
+    /** [block] in the panel, and the word at [offset] in its text looked up */
+    private fun showBlock(block: TextBlock, offset: Int?) {
+        overlay.selected = block
+        // Keep the panel away from the text being read.
+        setPanelText(block.text, atTop = block.bounds.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = block.bounds)
+        shownBlock = block
         // After the TextView has its text, which the selection needs.
         if (offset != null) textView.post { lookUpAt(offset) }
+    }
+
+    /**
+     * The text selected in the app, if there's any in a box: that box, and the word the selection
+     * starts with looked up, as a tap on it would. Whether there was.
+     */
+    private fun showSelection(): Boolean {
+        val block = overlay.blocks.firstOrNull { !it.ocr && it.selection != null } ?: return false
+        val offset = block.selection!!.first - block.textOffset
+        if (offset !in block.text.indices) return false
+        showBlock(block, offset)
+        return true
     }
 
     private fun showAll() {

@@ -11,6 +11,7 @@ import io.github.kvth.hiroi.saved.Snapshot
  * A piece of on-screen text and where it is, in screen coordinates. [characters] are the screen
  * positions of its source text's characters, if known; [textOffset] is where [text] starts within
  * that source text. [ocr] marks text read from the screenshot rather than from the app.
+ * [selection]: the characters of the source text selected in the app, if any.
  */
 data class TextBlock(
     val text: String,
@@ -18,6 +19,7 @@ data class TextBlock(
     val characters: List<RectF?>? = null,
     val textOffset: Int = 0,
     val ocr: Boolean = false,
+    val selection: IntRange? = null,
 )
 
 /** Screen rectangles of [text]'s characters [start] to [end], one per line; empty without character positions. */
