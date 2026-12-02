@@ -6,6 +6,7 @@ import io.github.kvth.hiroi.anki.CardData
 import io.github.kvth.hiroi.anki.DuplicateNoteException
 import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.Furigana
+import io.github.kvth.hiroi.anki.MarkedGlossary
 import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.AudioSettings
@@ -465,7 +466,7 @@ class LookupSession(
     fun handle(message: String) {
         val m = runCatching { JSONObject(message) }.getOrNull() ?: return
         when (m.optString("type")) {
-            "addCard" -> addCard(m.optInt("index", -1))
+            "addCard" -> addCard(m.optInt("index", -1), MarkedGlossary.Mark.list(m.optJSONArray("marks")))
             "openNote" -> openNote(m.optInt("index", -1))
             "playAudio" -> playAudio(m.optInt("index", -1))
             "audioMenu" -> audioMenu(m.optInt("index", -1))
@@ -619,8 +620,8 @@ class LookupSession(
         }
     }
 
-    /** What a card from result [index] is made of. */
-    private fun cardData(found: Lookup.Found, index: Int): CardData {
+    /** What a card from result [index] is made of; [marks]: what's marked of its definitions, for {marked-glossary} */
+    private fun cardData(found: Lookup.Found, index: Int, marks: List<MarkedGlossary.Mark>): CardData {
         // Found by meaning, the card has the whole entry, as for the word looked up
         val term = found.result.terms[index].full()
         val start = found.result.start
@@ -630,6 +631,7 @@ class LookupSession(
             url = host.pageUrl(),
             parse = ::words,
             selection = host.selection(),
+            marked = MarkedGlossary.term(found.result.terms[index], marks),
             audio = found.audio[index],
             // The recordings played are kept, so the card needn't download them again
             downloadAudio = ::download,
@@ -659,9 +661,10 @@ class LookupSession(
 
     /**
      * Makes a note from result [index] with the card format, or overwrites the note it duplicates
-     * if the format says so; its button then shows how it went.
+     * if the format says so; its button then shows how it went. [marks]: what's marked of its
+     * definitions, for {marked-glossary}.
      */
-    private fun addCard(index: Int) {
+    private fun addCard(index: Int, marks: List<MarkedGlossary.Mark>) {
         val found = shown ?: return
         if (index !in found.result.terms.indices) return
         fun button(label: LookupText, enabled: Boolean) =
@@ -669,7 +672,7 @@ class LookupSession(
         val format = anki.cardFormat
         val overwrite = found.duplicates[index]?.firstOrNull()?.takeIf { format.checkForDuplicates && format.duplicateBehavior == "overwrite" }
         button(if (overwrite != null) LookupText.ANKI_OVERWRITING else LookupText.ANKI_ADDING, false)
-        val data = cardData(found, index)
+        val data = cardData(found, index, marks)
         // {screenshot} is the whole screen, {screenshot-region} just the box or region, {screenshot-box} where that is
         val screenshots = host.screenshots()
         data.screenshotBox = screenshots.box

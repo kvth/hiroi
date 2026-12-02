@@ -68,6 +68,7 @@ import io.github.kvth.hiroi.anki.AnkiBackend
 import io.github.kvth.hiroi.anki.AnkiDroidApi
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.FieldPreview
+import io.github.kvth.hiroi.anki.MarkedGlossary
 import io.github.kvth.hiroi.anki.MarkerCatalog
 import io.github.kvth.hiroi.anki.MarkerPicker
 import io.github.kvth.hiroi.anki.MarkerSamples
@@ -1166,7 +1167,7 @@ class MainActivity : Activity() {
     private fun markerChoices(): List<String> {
         val default = AnkiTemplates.defaultTemplates(this)
         val custom = anki.fieldTemplates?.let { AnkiMarkers.inlineMarkers(it) - AnkiMarkers.inlineMarkers(default).toSet() }.orEmpty()
-        return (AnkiTemplates.standardMarkers(this) + AnkiMarkers.HIROI_MARKERS + AnkiMarkers.dynamicMarkers(dictionaries.enabledDictionaries()) + custom).distinct()
+        return (AnkiTemplates.standardMarkers(this) + AnkiMarkers.HIROI_MARKERS + MarkedGlossary.MARKERS + AnkiMarkers.dynamicMarkers(dictionaries.enabledDictionaries()) + custom).distinct()
     }
 
     /**

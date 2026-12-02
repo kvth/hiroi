@@ -43,7 +43,8 @@ class ResultsHtmlTest {
         assertTrue(html, "<span class=\"tag anki\" id=\"anki0\"><span class=\"label\">✓ in Anki</span></span>" in html)
         assertTrue(html, "<span class=\"tag frequency\" data-details=\"JPDB\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">JPDB</span><span class=\"value\">2412</span></span>" in html)
         assertTrue(html, "class=\"tag pitch\" data-details=\"NHK\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">NHK</span>" in html)
-        assertTrue(html, "onclick=\"hiroi({type: 'addCard', index: 0})\"" in html)
+        // With what's marked of its definitions (MARKS)
+        assertTrue(html, "onclick=\"hiroi({type: 'addCard', index: 0, marks: marks(0)})\"" in html)
         assertTrue("an existing note can be opened", "<button class=\"card\" id=\"open0\" onclick=\"hiroi({type: 'openNote', index: 0})\">Open in Anki</button>" in html)
     }
 
@@ -61,7 +62,7 @@ class ResultsHtmlTest {
         assertTrue(html, "<div class=\"entry unchosen\" data-spellings=\"0\" data-index=\"1\">" in html)
         assertTrue(html, "<span class=\"spelling chosen\" role=\"radio\" aria-checked=\"true\" tabindex=\"0\" lang=\"ja\" data-spellings=\"0\" data-index=\"0\" onclick=\"spell(this)\">いつ</span>" in html)
         assertTrue(html, "data-index=\"1\" onclick=\"spell(this)\">何時</span>" in html)
-        assertTrue(html, "hiroi({type: 'addCard', index: 1})" in html)
+        assertTrue(html, "hiroi({type: 'addCard', index: 1, marks: marks(1)})" in html)
         // 五 is another word: no choices
         assertTrue(html, "<div class=\"entry\"><div class=\"header\">" in html)
         assertEquals(2, Regex("class=\"spellings\"").findAll(html).count())
@@ -367,7 +368,8 @@ class ResultsHtmlTest {
     @Test
     fun numbersDefinitionsWithTheirDictionary() {
         assertTrue(html, ">★</span></span><span class=\"tag dictionary\" title=\"Jitendex\" data-details=\"Jitendex\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">Jitendex</span></span>" in html)
-        assertTrue(html, "<ul><li>to reach</li><li>to arrive</li></ul>" in html)
+        // Each item with its place, for marking it (MARKS)
+        assertTrue(html, "<ul class=\"glossary-items\"><li class=\"glossary-item\" data-item=\"0\">to reach</li><li class=\"glossary-item\" data-item=\"1\">to arrive</li></ul>" in html)
         assertTrue("dictionary names are escaped", "JMdict &lt;b&gt;" in html)
         assertFalse(html, "JMdict <b>" in html)
     }

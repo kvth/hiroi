@@ -101,6 +101,8 @@ data class CardFormat(
                 "screenshot" in n && "box" in n -> "{screenshot-box}"
                 "picture" in n || "image" in n || "screenshot" in n -> "{screenshot}"
                 n in setOf("expression", "word", "vocab", "vocabulary", "term", "front", "key") -> "{expression}"
+                // Hiroi's: the definitions marked in the results (Lapis's SelectionText shows it in place of the main one)
+                "marked" in n || "selection" in n || "selected" in n -> "{marked-glossary}"
                 "glossary" in n || "meaning" in n || "definition" in n || n == "back" -> "{glossary}"
                 else -> ""
             }

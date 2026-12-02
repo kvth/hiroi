@@ -51,6 +51,7 @@ object MarkerCatalog {
             has("stroke") -> listOf("kanji-strokes")
             has("decompos", "tree", "component") -> listOf("kanji-tree", "kanji-parts")
             has("kanji") -> listOf("kanji-glossary", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-strokes", "kanji-tree")
+            has("marked", "selection", "selected", "chosen", "picked") -> listOf("marked-glossary", "marked-glossary-brief", "marked-glossary-no-dictionary", "popup-selection-text")
             has("glossary", "meaning", "definition") || n == "back" ->
                 listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary") + dictionaryGlossaries
             has("misc", "info", "source", "document", "title") -> listOf("document-title", "url", "playback-time")
@@ -102,6 +103,11 @@ object MarkerCatalog {
         "glossary-first" to (Group.MEANING to "The first dictionary's meanings"),
         "glossary-first-brief" to (Group.MEANING to "The first dictionary's meanings, without the tags"),
         "glossary-first-no-dictionary" to (Group.MEANING to "The first dictionary's meanings, without its name"),
+        "marked-glossary" to (Group.MEANING to "The meanings you marked in the results (tap beside a definition's number or a sense's ①), else empty"),
+        "marked-glossary-brief" to (Group.MEANING to "The meanings you marked, without the tags"),
+        "marked-glossary-no-dictionary" to (Group.MEANING to "The meanings you marked, without the dictionaries' names"),
+        "marked-glossary-plain" to (Group.MEANING to "The meanings you marked, as plain text"),
+        "marked-glossary-plain-no-dictionary" to (Group.MEANING to "The meanings you marked, as plain text without the dictionaries' names"),
         "kanji-meanings" to (Group.KANJI to "Each kanji of the word with its meanings"),
         "kanji-readings" to (Group.KANJI to "Each kanji of the word with its readings"),
         "kanji-parts" to (Group.KANJI to "Each kanji of the word with its parts"),

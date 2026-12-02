@@ -10,7 +10,7 @@ import java.io.File
 class MarkerCatalogTest {
     /** Yomitan's markers, as the app has them (app/src/main/assets/yomitan/markers.json) */
     private val standard = File("../app/src/main/assets/yomitan/markers.json").readText().let { JSONArray(it) }.let { a -> List(a.length()) { a.getString(it) } }
-    private val available = standard + AnkiMarkers.HIROI_MARKERS + listOf("single-glossary-jitendex", "single-frequency-number-jpdb")
+    private val available = standard + AnkiMarkers.HIROI_MARKERS + MarkedGlossary.MARKERS + listOf("single-glossary-jitendex", "single-frequency-number-jpdb")
 
     @Test
     fun everyMarkerHasAGroupAndADescription() {
@@ -38,6 +38,8 @@ class MarkerCatalogTest {
         assertEquals("kanji-tree", MarkerCatalog.suggestions("Decomposition", available).first())
         assertEquals(listOf("screenshot-box", "screenshot-picture-box"), MarkerCatalog.suggestions("ScreenshotBox", available))
         assertEquals(listOf("example-sentences", "tatoeba-sentences", "immersion-kit-sentences"), MarkerCatalog.suggestions("ExampleSentences", available))
+        assertEquals("marked-glossary", MarkerCatalog.suggestions("SelectionText", available).first())
+        assertEquals("marked-glossary", MarkerCatalog.suggestions("MarkedDefinition", available).first())
         assertEquals(emptyList<String>(), MarkerCatalog.suggestions("Hint", available))
         // Only markers that can be used
         assertEquals(listOf("glossary"), MarkerCatalog.suggestions("Meaning", listOf("glossary", "expression")))

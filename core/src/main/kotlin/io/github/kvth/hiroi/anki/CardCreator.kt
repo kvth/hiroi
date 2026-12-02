@@ -40,6 +40,8 @@ class CardData(
     val url: String = "",
     val parse: (String) -> List<List<Furigana.Segment>> = { listOf(listOf(Furigana.Segment(it, null))) },
     val selection: String = "",
+    /** The result with only the definitions marked in it, and only what's marked of them, for {marked-glossary}; null if none is ([MarkedGlossary]) */
+    val marked: TermGroup? = null,
     /** The recording picked in the result's audio menu, for {audio}; else the sources' first */
     val audio: AudioInfo? = null,
     /** Downloads a recording for {audio}: the panel's, which keeps those it played; null for [WordAudio.download] */

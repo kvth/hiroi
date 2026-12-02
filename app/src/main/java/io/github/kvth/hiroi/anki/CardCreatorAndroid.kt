@@ -6,6 +6,7 @@ import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.wordAudio
 import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionarySettings
+import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.get
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,11 +56,49 @@ class YomitanRenderer(
 
     override fun render(data: CardData, requirements: JSONArray?, media: JSONObject?): RenderedNote {
         val (filled, translationError) = hiroiMarkers(format.fields, data)
-        val fields = JSONObject()
-        for ((name, value) in filled) fields.put(name, JSONObject().put("value", value).put("overwriteMode", format.overwriteMode(name)))
+        val marked = markedGlossaries(filled, data, requirements, media)
+        // {marked-glossary} goes in after Yomitan's markers are filled, so that its HTML (its styles' {) isn't read for markers
+        val placeholders = marked.values.keys.associateWith { "\uE000${it.trim('{', '}')}\uE000" }
+        val result = createNote(data.term, filled.mapValues { (_, value) -> replace(value, placeholders) }, data, requirements, media)
+        val out = result.getJSONObject("fields")
+        val errors = result.getJSONArray("errors")
+        val needed = result.getJSONArray("requirements")
+        // Those of {marked-glossary} too (its images), once
+        val known = List(needed.length()) { needed.get(it).toString() }.toMutableSet()
+        for (i in 0 until marked.requirements.length()) if (known.add(marked.requirements.get(i).toString())) needed.put(marked.requirements.get(i))
+        val values = marked.values.mapKeys { (marker, _) -> placeholders.getValue(marker) }
+        return RenderedNote(
+            format.fields.keys.associateWith { replace(out.optString(it), values) },
+            List(errors.length()) { errors.getString(it) } + listOfNotNull(translationError),
+            needed,
+        )
+    }
+
+    /** {marked-glossary} and its kinds that [fields] have, filled ([values], by "{marker}"), and the media they need */
+    private class Marked(val values: Map<String, String>, val requirements: JSONArray)
+
+    /**
+     * {marked-glossary} and its kinds: Yomitan's {glossary}… of the result with only what's
+     * marked ([CardData.marked]), empty if nothing is.
+     */
+    private fun markedGlossaries(fields: Map<String, String>, data: CardData, requirements: JSONArray?, media: JSONObject?): Marked {
+        val used = MarkedGlossary.MARKERS.filter { marker -> fields.values.any { "{$marker}" in it } }
+        val marked = data.marked
+        if (used.isEmpty() || marked == null) return Marked(used.associate { "{$it}" to "" }, JSONArray())
+        val result = createNote(marked, used.associateWith(MarkedGlossary::glossaryMarker), data, requirements, media)
+        val out = result.getJSONObject("fields")
+        return Marked(used.associate { "{$it}" to out.optString(it) }, result.getJSONArray("requirements"))
+    }
+
+    private fun replace(text: String, values: Map<String, String>) = values.entries.fold(text) { t, (from, to) -> t.replace(from, to) }
+
+    /** Yomitan's note builder's note for [term] with [fields] (names to values with markers) */
+    private fun createNote(term: TermGroup, fields: Map<String, String>, data: CardData, requirements: JSONArray?, media: JSONObject?): JSONObject {
+        val json = JSONObject()
+        for ((name, value) in fields) json.put(name, JSONObject().put("value", value).put("overwriteMode", format.overwriteMode(name)))
         val request = JSONObject()
-            .put("dictionaryEntry", noteData.dictionaryEntry(data.term))
-            .put("cardFormat", JSONObject().put("type", "term").put("name", "Hiroi").put("deck", format.deck).put("model", format.model).put("fields", fields).put("icon", "big-circle"))
+            .put("dictionaryEntry", noteData.dictionaryEntry(term))
+            .put("cardFormat", JSONObject().put("type", "term").put("name", "Hiroi").put("deck", format.deck).put("model", format.model).put("fields", json).put("icon", "big-circle"))
             .put("context", YomitanNoteData.context(data))
             .put("templates", templates ?: JSONObject.NULL)
             .put("tags", JSONArray(format.tags))
@@ -71,13 +110,6 @@ class YomitanRenderer(
             .put("requirements", requirements ?: JSONArray())
             .put("media", media ?: JSONObject.NULL)
             .put("dictionaries", dictionaries)
-        val result = AnkiTemplates.call(context, "createNote", request) as JSONObject
-        val out = result.getJSONObject("fields")
-        val errors = result.getJSONArray("errors")
-        return RenderedNote(
-            format.fields.keys.associateWith { out.optString(it) },
-            List(errors.length()) { errors.getString(it) } + listOfNotNull(translationError),
-            result.getJSONArray("requirements"),
-        )
+        return AnkiTemplates.call(context, "createNote", request) as JSONObject
     }
 }

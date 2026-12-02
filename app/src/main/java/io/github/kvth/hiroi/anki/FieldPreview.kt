@@ -40,6 +40,8 @@ object FieldPreview {
             exampleSources = anki.exampleSources,
             examplesPerSource = anki.examplesPerSource,
             sentenceParsing = settings.sentenceParsing,
+            // As if its first definition were marked, so {marked-glossary} shows something
+            marked = MarkedGlossary.term(term, listOf(MarkedGlossary.Mark(0))),
         )
         val format = CardFormat(deck = "Test", model = "Test", fields = fields)
         val note = YomitanRenderer(context, anki, format, templates).render(data, null, null)

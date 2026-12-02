@@ -368,7 +368,7 @@
     <string name="anki_choose_field">Field holding the word</string>
     <string name="anki_choose_model">Note type</string>
     <string name="cards_title">Cards</string>
-    <string name="cards_hint">Add notes from the overlay with \"＋ Anki\". Fields are filled by Yomitan\'s own Anki card templates, with its markers ({expression}, {glossary}, {sentence}, …) and your own, so you can take your card format and templates from Yomitan.</string>
+    <string name="cards_hint">Add notes from the overlay with \"＋ Anki\". Fields are filled by Yomitan\'s own Anki card templates, with its markers ({expression}, {glossary}, {sentence}, …) and your own, so you can take your card format and templates from Yomitan. In the results, a tap on a definition\'s number, or beside a sense in one (Jitendex\'s ①, ②…), marks it for {marked-glossary}.</string>
     <string name="cards_import">Import from Yomitan settings…</string>
     <string name="cards_import_choose">Card format to use</string>
     <string name="cards_import_none">No Anki card formats with a note type in that file.</string>

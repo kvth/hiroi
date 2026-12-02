@@ -454,7 +454,7 @@ class ResultsHtml(
             append("<button class=\"card\" id=\"open$index\" onclick=\"hiroi({type: 'openNote', index: $index})\"")
             if (!hasNote) append(" style=\"display:none\"")
             append(">Open in Anki</button>")
-            if (cards) append("<button class=\"card\" id=\"card$index\" onclick=\"hiroi({type: 'addCard', index: $index})\">＋ Anki</button>")
+            if (cards) append("<button class=\"card\" id=\"card$index\" onclick=\"hiroi({type: 'addCard', index: $index, marks: marks($index)})\">＋ Anki</button>")
             append("</div></div>")
             headwordTags(term)
             if (term.inflections.isNotEmpty()) inflections(index, term.inflections)
@@ -767,9 +767,14 @@ class ResultsHtml(
         for (tag in tags) tag(tag)
         if (dictionaryTag) tag("dictionary", name(entry.dictionary), details = dictionaryDetails(entry.dictionary), title = true)
         append("</div><div class=\"glossary\" lang=\"en\" data-dictionary=\"").append(Html.escape(entry.dictionary)).append("\">")
-        val items = JSONArray(entry.glossary).let { array -> (0 until array.length()).map { StructuredHtml.item(array.get(it)) { path -> media(entry.dictionary, path) } } }
-            .filter { it.isNotEmpty() }
-        if (items.size == 1) append(items.single()) else items.joinTo(this, "", "<ul>", "</ul>") { "<li>$it</li>" }
+        // Each item with its place in the glossary, for marking part of it (MARKS)
+        val items = JSONArray(entry.glossary).let { array -> (0 until array.length()).map { it to StructuredHtml.item(array.get(it)) { path -> media(entry.dictionary, path) } } }
+            .filter { it.second.isNotEmpty() }
+        if (items.size == 1) {
+            append("<div class=\"glossary-item\" data-item=\"").append(items.single().first).append("\">").append(items.single().second).append("</div>")
+        } else {
+            items.joinTo(this, "", "<ul class=\"glossary-items\">", "</ul>") { (i, html) -> "<li class=\"glossary-item\" data-item=\"$i\">$html</li>" }
+        }
         append("</div>")
         if (collapse != null) {
             append("<button class=\"expand\" aria-label=\"Show all\" aria-expanded=\"").append(!collapse.endsWith("collapsed")).append("\" onclick=\"toggleCollapsed(this)\"></button>")
@@ -951,6 +956,7 @@ class ResultsHtml(
             document.addEventListener('click', function (e) {
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
+              if (toggleMark(e)) return;
               var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .example-sentence');
               if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes')) return;
               var kanji = t.closest('[data-kanji]');
@@ -981,6 +987,41 @@ class ResultsHtml(
               })(g);
               if (offset >= 0) hiroi({type: 'lookUpIn', text: text, offset: offset});
             });
+        """.trimIndent().replace("\n", " ")
+
+        /**
+         * Marking definitions for a card's {marked-glossary} ([io.github.kvth.hiroi.anki.MarkedGlossary]):
+         * a tap beside a definition, on its number, marks it, and a tap beside a list item in one
+         * (a sense, as Jitendex's ① and ②, whose definition is the whole entry) marks that item;
+         * a tap again unmarks it. marks() says what's marked of result i, for its card: each
+         * definition by its place in the result (the Full entry's after the result's own), its
+         * glossary item, and the list item by its place among the item's list items.
+         */
+        val MARKS = """
+            function toggleMark(e) {
+              var t = e.target, list = t.tagName === 'LI' ? [t] : (t.tagName === 'OL' || t.tagName === 'UL') ? t.children : [];
+              if (!t.closest('ol.definitions')) return false;
+              for (var i = 0; i < list.length; i++) {
+                var li = list[i];
+                if (li.tagName !== 'LI' || getComputedStyle(li).display !== 'list-item') continue;
+                var r = li.getBoundingClientRect();
+                if (e.clientX < r.left && e.clientY >= r.top && e.clientY < r.bottom) { li.classList.toggle('marked'); return true; }
+              }
+              return false;
+            }
+            function marks(i) {
+              var list = document.getElementById('definitions' + i), out = [];
+              if (!list) return out;
+              list.parentNode.querySelectorAll('ol.definitions > li').forEach(function (d, n) {
+                if (d.classList.contains('marked')) { out.push({definition: n}); return; }
+                d.querySelectorAll('.glossary-item').forEach(function (item) {
+                  var all = item.querySelectorAll('li');
+                  if (item.classList.contains('marked')) { out.push({definition: n, item: +item.dataset.item}); return; }
+                  all.forEach(function (li, k) { if (li.classList.contains('marked')) out.push({definition: n, item: +item.dataset.item, li: k}); });
+                });
+              });
+              return out;
+            }
         """.trimIndent().replace("\n", " ")
 
         /**
@@ -1199,6 +1240,7 @@ class ResultsHtml(
             append("function clearStack() { stack = []; }")
             append("function backBar(label) { var b = document.createElement('div'); b.className = 'back'; b.setAttribute('role', 'button'); ")
             append("b.textContent = '‹ ' + label; b.onclick = function () { hiroi({type: 'back'}); }; document.body.insertBefore(b, document.body.firstChild); }")
+            append(MARKS)
             append(NESTED_LOOKUP)
             append(TABS)
             append(COLLAPSIBLE)
@@ -1374,6 +1416,9 @@ class ResultsHtml(
         .tag.asking { display: none; }
         ol.definitions { margin: 6px 0 0; padding-left: 1.5em; }
         ol.definitions > li + li { margin-top: 8px; }
+        /* Marked for the card's {marked-glossary} (MARKS): a definition, or a sense in one */
+        ol.definitions li.marked { border-radius: 4px; background: ${colors.accent}1f; box-shadow: 0 0 0 2px ${colors.accent}1f; }
+        ol.definitions li.marked::marker { color: ${colors.accent}; font-weight: bold; }
         /* Definitions out of sight aren't laid out or drawn until they come near (the glossary, not the li, so its number isn't clipped) */
         .glossary { margin-top: 3px; content-visibility: auto; contain-intrinsic-size: auto 100px; }
         /* Collapsible definitions, as Yomitan's: three lines of the glossary, fading out, and a button for the rest */

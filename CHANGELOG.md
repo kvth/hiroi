@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.9.0
+
+- A definition can be marked for the card: tap its number in the results, or the number of one sense in it (Jitendex's ①, ②…, which are all one definition), and new card markers `{marked-glossary}` (and `-brief`, `-no-dictionary`, `-plain`, `-plain-no-dictionary`) put only what's marked in a field, as `{glossary}` would show it, so a note type can show it first. Tap again to unmark. A field named like Lapis's *SelectionText* gets it suggested.
+
 ## 1.8.1
 
 - Immersion Kit's example sentences put just the word in bold: 仕留め損なった》 had 損なった》 in bold, with the closing bracket.
