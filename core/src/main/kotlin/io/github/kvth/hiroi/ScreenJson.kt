@@ -61,6 +61,7 @@ object ScreenJson {
         .put("textOffset", block.textOffset)
         .put("ocr", block.ocr)
         .apply { block.selection?.let { put("selection", range(it)) } }
+        .apply { if (block.rubies.isNotEmpty()) put("rubies", JSONArray(block.rubies.map { JSONArray(listOf(it.start, it.end, it.reading)) })) }
 
     private fun block(o: JSONObject) = ScreenBlock(
         text = o.getString("text"),
@@ -69,6 +70,7 @@ object ScreenJson {
         textOffset = o.optInt("textOffset"),
         ocr = o.optBoolean("ocr"),
         selection = o.optJSONArray("selection")?.let(::range),
+        rubies = o.optJSONArray("rubies")?.let { a -> List(a.length()) { i -> a.getJSONArray(i).let { Ruby(it.getInt(0), it.getInt(1), it.getString(2)) } } }.orEmpty(),
     )
 
     /** A view, leaving out what's as usual (visible, not editable…) and what it hasn't (no text, no children) */
@@ -86,6 +88,7 @@ object ScreenJson {
             if (node.hint) put("hint", true)
             node.characters?.let { put("characters", characters(it)) }
             node.selection?.let { put("selection", range(it)) }
+            if (node.extras.isNotEmpty()) put("extras", JSONObject(node.extras))
             if (node.children.isNotEmpty()) put("children", JSONArray(node.children.map(::node)))
         }
 
@@ -102,6 +105,7 @@ object ScreenJson {
         hint = o.optBoolean("hint"),
         characters = o.optJSONArray("characters")?.let(::characters),
         selection = o.optJSONArray("selection")?.let(::range),
+        extras = o.optJSONObject("extras")?.let { e -> e.keys().asSequence().associateWith { e.getString(it) } }.orEmpty(),
         children = o.optJSONArray("children")?.let { a -> List(a.length()) { node(a.getJSONObject(it)) } }.orEmpty(),
     )
 

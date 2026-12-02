@@ -19,7 +19,10 @@ class ScreenJsonTest {
                         "android.widget.FrameLayout", box = Box(0, 0, 1080, 2400),
                         children = listOf(
                             RawNode("android.widget.EditText", "com.android.chrome:id/url_bar", "", null, null, Box(0, 80, 1080, 200), editable = true, hint = true),
-                            RawNode("android.view.View", text = "無防備に", description = "説明", state = "12:34", box = Box(1, 2, 3, 4), clickable = true, characters = characters, selection = 1..2),
+                            RawNode(
+                                "android.view.View", text = "無防備に", description = "説明", state = "12:34", box = Box(1, 2, 3, 4), clickable = true, characters = characters,
+                                selection = 1..2, extras = mapOf(RawNode.CHROME_ROLE to "ruby", RawNode.CHROME_HINT to "むぼうび"),
+                            ),
                             RawNode("android.widget.FrameLayout", visible = false),
                         ),
                     ),
@@ -41,6 +44,7 @@ class ScreenJsonTest {
             ScreenBlock("猫が", Box(0, 0, 100, 50), characters, textOffset = 2),
             ScreenBlock("写真の字", Box(0, 50, 100, 100), ocr = true),
             ScreenBlock("吾輩は猫である", Box(0, 100, 100, 150), selection = 3..3),
+            ScreenBlock("今日は漢字", Box(0, 100, 100, 150), rubies = listOf(Ruby(3, 5, "かんじ"))),
         )
         assertEquals(blocks, ScreenJson.blocks(JSONArray(ScreenJson.blocks(blocks).toString())))
         val source = ScreenSource("吾輩は猫である", "https://example.com", listOf(Box(0, 0, 10, 10)), "1:02:03")

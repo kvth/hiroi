@@ -94,6 +94,7 @@ object AccessibilityCapture {
             clickable = info.isClickable,
             hint = info.isShowingHintText,
             selection = selection(info),
+            extras = extras(info.extras),
         )
         val children = if (!node.visible) emptyList() else (0 until info.childCount).mapNotNull { i -> info.getChild(i)?.let(::walk) }
         return Walked(info, node, children)
@@ -105,6 +106,21 @@ object AccessibilityCapture {
         val end = maxOf(info.textSelectionStart, info.textSelectionEnd)
         return (start until end).takeIf { start >= 0 && end > start && end <= (info.text?.length ?: 0) }
     }
+
+    /**
+     * What else the app put in [extras] that can be told as text (Chrome: each element's role, a
+     * <ruby>'s reading), not what's asked for later (where the characters are), nor what's empty
+     * or the same for every page (the HTML elements Chrome can move between).
+     */
+    private fun extras(extras: Bundle): Map<String, String> = extras.keySet().mapNotNull { key ->
+        @Suppress("DEPRECATION")
+        when (val value = extras.get(key)) {
+            is CharSequence, is Boolean, is Number -> value.toString().takeIf { it.isNotEmpty() && key != CHROME_ELEMENTS }?.let { key to it }
+            else -> null
+        }
+    }.toMap()
+
+    private const val CHROME_ELEMENTS = "ACTION_ARGUMENT_HTML_ELEMENT_STRING_VALUES"
 
     /**
      * Where each character of [text] is on screen, so a tap on a box can look up the word under it
@@ -200,6 +216,6 @@ fun RectF.boxF() = BoxF(left, top, right, bottom)
 
 fun BoxF.rectF() = RectF(left, top, right, bottom)
 
-fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection)
+fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection, rubies)
 
-fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection)
+fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection, rubies)

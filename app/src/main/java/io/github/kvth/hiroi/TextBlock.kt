@@ -11,7 +11,8 @@ import io.github.kvth.hiroi.saved.Snapshot
  * A piece of on-screen text and where it is, in screen coordinates. [characters] are the screen
  * positions of its source text's characters, if known; [textOffset] is where [text] starts within
  * that source text. [ocr] marks text read from the screenshot rather than from the app.
- * [selection]: the characters of the source text selected in the app, if any.
+ * [selection]: the characters of the source text selected in the app, if any. [rubies]: the
+ * furigana a web page wrote over the source text.
  */
 data class TextBlock(
     val text: String,
@@ -20,7 +21,12 @@ data class TextBlock(
     val textOffset: Int = 0,
     val ocr: Boolean = false,
     val selection: IntRange? = null,
+    val rubies: List<Ruby> = emptyList(),
 )
+
+/** [rubies] over [text] itself */
+fun TextBlock.textRubies(): List<Ruby> =
+    rubies.map { it.copy(start = it.start - textOffset, end = it.end - textOffset) }.filter { it.start >= 0 && it.end <= text.length }
 
 /** Screen rectangles of [text]'s characters [start] to [end], one per line; empty without character positions. */
 fun TextBlock.lineRects(start: Int, end: Int): List<RectF> {

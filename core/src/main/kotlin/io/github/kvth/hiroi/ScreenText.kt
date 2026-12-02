@@ -7,7 +7,8 @@ import kotlin.math.ceil
  * A piece of text on screen and where it is: core's side of the app's TextBlock. [characters] are
  * where its source text's characters are, if known; [textOffset] is where [text] starts in that
  * source text. [ocr]: read from the screenshot rather than from the app. [selection]: the
- * characters of its source text selected in the app, if any.
+ * characters of its source text selected in the app, if any. [rubies]: the furigana a web page
+ * wrote over its source text.
  */
 data class ScreenBlock(
     val text: String,
@@ -16,6 +17,7 @@ data class ScreenBlock(
     val textOffset: Int = 0,
     val ocr: Boolean = false,
     val selection: IntRange? = null,
+    val rubies: List<Ruby> = emptyList(),
 ) {
     fun hasJapanese() = text.any(Japanese::isJapanese)
 }
@@ -25,7 +27,9 @@ data class ScreenBlock(
  * it: [viewId] is the whole resource name ("com.android.chrome:id/url_bar"); [state] what a
  * control says about its state; [hint]: its text is only the hint of an empty field;
  * [characters] where its text's characters are, as the app reported them (asked for visible
- * views with Japanese text); [selection] the characters of its text selected (not a cursor). An
+ * views with Japanese text); [selection] the characters of its text selected (not a cursor);
+ * [extras] what else the app said about it, as text: Chrome (and its WebView) says what each
+ * element is ([CHROME_ROLE]) and a <ruby>'s reading ([CHROME_HINT]). An
  * invisible view's children aren't captured.
  */
 data class RawNode(
@@ -41,10 +45,19 @@ data class RawNode(
     val hint: Boolean = false,
     val characters: List<BoxF?>? = null,
     val selection: IntRange? = null,
+    val extras: Map<String, String> = emptyMap(),
     val children: List<RawNode> = emptyList(),
 ) {
     /** Whether this view or one in it is [predicate]'s */
     fun any(predicate: (RawNode) -> Boolean): Boolean = predicate(this) || children.any { it.any(predicate) }
+
+    /** The reading a web page wrote over its text, if it's a <ruby>'s base */
+    val rubyReading get() = extras[CHROME_HINT]?.takeIf { extras[CHROME_ROLE] == "ruby" && it.isNotBlank() }
+
+    companion object {
+        const val CHROME_ROLE = "AccessibilityNodeInfo.chromeRole"
+        const val CHROME_HINT = "AccessibilityNodeInfo.hint"
+    }
 }
 
 /** A window on screen, as Android's AccessibilityWindowInfo has it: its [type] is one of its TYPE_ constants */
@@ -117,8 +130,14 @@ object ScreenTextReader {
         // would otherwise find (the smallest box under it); the status bar, a list scrolled under it.
         val shown = found.indices.mapNotNull { i -> found[i].uncovered(coveredBy[i]) }
         val blocks = shown.map { f ->
-            if (f.text != null) ScreenBlock(f.text, f.box, f.characters, selection = f.node.selection?.takeIf { it.last < f.text.length })
-            else ScreenBlock(f.description!!, f.box)
+            if (f.text != null) {
+                ScreenBlock(
+                    f.text, f.box, f.characters, selection = f.node.selection?.takeIf { it.last < f.text.length },
+                    rubies = listOfNotNull(f.node.rubyReading?.let { Ruby(0, f.text.length, it) }),
+                )
+            } else {
+                ScreenBlock(f.description!!, f.box)
+            }
         }
         val joined = blocks.indices.groupBy { shown[it].lines ?: -1 - it }.values.flatMap { group -> joinLines(group.map(blocks::get)) }
         return ScreenText(joined, source.result(windowTitle), ignored)
@@ -273,6 +292,7 @@ object ScreenTextReader {
         val text = StringBuilder()
         val joined = mutableListOf<BoxF?>()
         var selection: IntRange? = null
+        val rubies = mutableListOf<Ruby>()
         var bounds = lines[0].bounds
         for (line in lines) {
             val first = line.text.first()
@@ -285,11 +305,12 @@ object ScreenTextReader {
             }
             // The first selected: a selection is in one view
             if (selection == null) selection = line.selection?.let { (it.first + text.length)..(it.last + text.length) }
+            line.rubies.mapTo(rubies) { it.copy(start = it.start + text.length, end = it.end + text.length) }
             text.append(line.text)
             joined += line.text.indices.map { line.characters?.getOrNull(it) }
             bounds = bounds.union(line.bounds)
         }
-        return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection))
+        return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection, rubies = rubies))
     }
 
     /**

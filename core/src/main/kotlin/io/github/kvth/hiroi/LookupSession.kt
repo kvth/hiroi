@@ -210,9 +210,10 @@ class LookupSession(
      * Looks up the word at [offset] in [text] and calls [onResult] on the main thread, unless
      * another lookup or [cancel] came in between. With a [screen] (anything that tells one
      * screen from another), the word found counts as looked up in the [history], once per screen.
+     * The words read as the furigana in [rubies] says come first.
      */
-    fun lookUp(text: String, offset: Int, screen: Any? = null, onResult: (Lookup) -> Unit) =
-        find("at $offset", text, onResult) { translator.lookUp(text, offset)?.also { count(screen, it) } }
+    fun lookUp(text: String, offset: Int, screen: Any? = null, rubies: List<Ruby> = emptyList(), onResult: (Lookup) -> Unit) =
+        find("at $offset", text, onResult) { translator.lookUp(text, offset)?.byFurigana(text, rubies)?.also { count(screen, it) } }
 
     /** [result]'s first word into the history, if it has a [screen] and the word wasn't counted on it yet; on the lookup thread */
     private fun count(screen: Any?, result: LookupResult) {

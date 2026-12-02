@@ -12,6 +12,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 ## 1.4.0
 
 - Text selected in the app opens the overlay on its box, with the word the selection starts with looked up, as a tap on it would. Android reports selections in text fields and in apps' own selectable text; Chrome and WebViews don't report one in a page's text, only in its fields.
+- A word a web page wrote furigana over is read as the page says: tapping 昨日 under さくじつ shows さくじつ first, before きのう. Chrome and WebViews say what each furigana reads.
 
 ## 1.3.1
 

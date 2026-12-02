@@ -90,6 +90,24 @@ class ScreenTextReaderTest {
     }
 
     @Test
+    fun keepsTheFuriganaAWebPageWroteOverItsText() {
+        // Chrome's <p>: the <ruby>'s base text, its reading as its hint
+        fun ruby(text: String, reading: String, top: Int) = column(text, 200, top).copy(
+            extras = mapOf(RawNode.CHROME_ROLE to "ruby", RawNode.CHROME_HINT to reading),
+        )
+        val paragraph = RawNode(
+            "android.view.View", box = Box(200, 100, 240, 300),
+            children = listOf(ruby("縦書", "たてが", 100), column("きの", 200, 180), ruby("文", "ぶん", 260)),
+        )
+        val block = read(app(page(paragraph))).blocks.single()
+        assertEquals("縦書きの文", block.text)
+        assertEquals(listOf(Ruby(0, 2, "たてが"), Ruby(4, 5, "ぶん")), block.rubies)
+        // Not a ruby's: a field's hint
+        val field = text("入力", Box(0, 0, 100, 50)).copy(extras = mapOf(RawNode.CHROME_ROLE to "textField", RawNode.CHROME_HINT to "名前"))
+        assertEquals(emptyList<Ruby>(), read(app(page(field))).blocks.single().rubies)
+    }
+
+    @Test
     fun keepsLinesApartThatDontReadOn() {
         // A paragraph further away than three quarters of a character
         val apart = RawNode("android.view.View", box = Box(0, 100, 240, 260), children = listOf(column("無防備に", 200, 100), column("近づいて", 0, 100)))
