@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.3.1
+
+- Text a window covers is left out: under a popup or a floating window (a selection toolbar, another app's bubble, Android's accessibility button) or the status bar, the app's text has no box, or a smaller one for the part still showing, so a tap there no longer finds the text hidden under it. Characters whose middle is covered can't be tapped.
+
 ## 1.3.0
 
 - A word's **Kanji** tag shows what the kanji dictionaries say of each kanji as one: the on and kun readings once, with how often each is read so in words where a dictionary says (JPDB Kanji: *On ソン 68%*), the readings only words have (*Also in words ぞん 1%*), the numbers once, and the words written with the kanji. JPDB Kanji's readings were shown as kun readings and its words as meanings. **Results → Kanji** shows each kanji dictionary on its own instead, as before.

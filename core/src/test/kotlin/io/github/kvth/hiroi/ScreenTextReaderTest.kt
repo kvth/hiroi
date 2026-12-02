@@ -58,14 +58,52 @@ class ScreenTextReaderTest {
             RawNode(box = Box(980, 1200, 1080, 1300), children = listOf(RawNode("android.widget.Button", description = "Hiroi 拾い"), RawNode(description = "拡大"))),
         )
         val statusBar = RawWindow(RawWindow.TYPE_SYSTEM, false, null, "com.android.systemui", Box(0, 0, 1080, 80), text("通知", Box(0, 0, 100, 80)))
-        val text = read(app(text("日本語", Box(0, 100, 300, 160))), button, statusBar, label = "Hiroi 拾い")
-        assertEquals(listOf("日本語", "通知"), text.blocks.map { it.text })
+        val text = read(button, statusBar, app(text("日本語", Box(0, 100, 300, 160))), label = "Hiroi 拾い")
+        assertEquals(listOf("通知", "日本語"), text.blocks.map { it.text })
         // The status bar is left out of OCR, its text is still read
         assertEquals(listOf(Box(980, 1200, 1080, 1300), Box(0, 0, 1080, 80)), text.ignored)
         // Without Hiroi's label to go by, it's a window of the system's, whose descriptions don't count
-        val unlabelled = read(app(text("日本語", Box(0, 100, 300, 160))), button, statusBar)
-        assertEquals(listOf("日本語", "通知"), unlabelled.blocks.map { it.text })
+        val unlabelled = read(button, statusBar, app(text("日本語", Box(0, 100, 300, 160))))
+        assertEquals(listOf("通知", "日本語"), unlabelled.blocks.map { it.text })
         assertEquals(listOf(Box(0, 0, 1080, 80)), unlabelled.ignored)
+    }
+
+    @Test
+    fun leavesOutTextThatAWindowAboveCovers() {
+        val dialog = RawWindow(RawWindow.TYPE_APPLICATION, true, null, "com.example", Box(100, 800, 980, 1400), text("保存しますか", Box(150, 850, 900, 950)))
+        val statusBar = RawWindow(RawWindow.TYPE_SYSTEM, false, null, "com.android.systemui", Box(0, 0, 1080, 80), text("通知", Box(0, 0, 100, 80)))
+        val magnifier = RawWindow(RawWindow.TYPE_MAGNIFICATION_OVERLAY, false, null, "com.android.systemui", screen, RawNode(box = screen))
+        val behind = app(
+            text("下の本文", Box(150, 900, 900, 1000)),
+            // Scrolled under the status bar: only its lower part shows
+            text("見出し", Box(0, 40, 600, 140)),
+            // Its lower half under the dialog: its characters there can't be tapped
+            text("横の本文", Box(100, 700, 260, 860), listOf(BoxF(100f, 700f, 180f, 780f), BoxF(180f, 700f, 260f, 780f), BoxF(100f, 780f, 180f, 860f), BoxF(180f, 780f, 260f, 860f))),
+            text("外の本文", Box(0, 1500, 600, 1600)),
+            active = false,
+        )
+        val blocks = read(magnifier, statusBar, dialog, behind).blocks
+        assertEquals(listOf("通知", "保存しますか", "見出し", "横の本文", "外の本文"), blocks.map { it.text })
+        assertEquals(Box(0, 80, 600, 140), blocks[2].bounds)
+        assertEquals(listOf(true, true, false, false), blocks[3].characters!!.map { it != null })
+        // A window below covers nothing
+        assertEquals(Box(0, 40, 600, 140), read(behind, statusBar).blocks.first { it.text == "見出し" }.bounds)
+    }
+
+    @Test
+    fun aBoxIsCutDownWhereItsCoveredFromSideToSide() {
+        val box = Box(100, 100, 300, 300)
+        assertNull(ScreenTextReader.uncovered(box, listOf(Box(0, 0, 400, 400))))
+        assertEquals(Box(100, 150, 300, 300), ScreenTextReader.uncovered(box, listOf(Box(0, 0, 400, 150))))
+        assertEquals(Box(100, 100, 300, 250), ScreenTextReader.uncovered(box, listOf(Box(0, 250, 400, 400))))
+        assertEquals(Box(150, 100, 300, 300), ScreenTextReader.uncovered(box, listOf(Box(0, 0, 150, 400))))
+        assertEquals(Box(100, 100, 250, 300), ScreenTextReader.uncovered(box, listOf(Box(250, 0, 400, 400))))
+        // A corner, or a band over the middle: what's left isn't a box
+        assertEquals(box, ScreenTextReader.uncovered(box, listOf(Box(250, 250, 400, 400))))
+        assertEquals(box, ScreenTextReader.uncovered(box, listOf(Box(0, 180, 400, 220))))
+        // Two that cover it between them
+        assertNull(ScreenTextReader.uncovered(box, listOf(Box(0, 0, 400, 200), Box(0, 200, 400, 400))))
+        assertEquals(box, ScreenTextReader.uncovered(box, listOf(Box(300, 0, 400, 400))))
     }
 
     @Test

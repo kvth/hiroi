@@ -10,8 +10,13 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 
     fun contains(x: Int, y: Int) = x in left until right && y in top until bottom
 
+    fun contains(x: Float, y: Float) = x >= left && x < right && y >= top && y < bottom
+
     /** Whether [other] is inside this box; an empty box has nothing inside */
     fun contains(other: Box) = !isEmpty && left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
+
+    /** Whether the two overlap; touching edges don't */
+    fun intersects(other: Box) = left < other.right && other.left < right && top < other.bottom && other.top < bottom
 
     /** The box around both; an empty one adds nothing */
     fun union(other: Box): Box = when {
@@ -27,6 +32,8 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 data class BoxF(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width get() = right - left
     val height get() = bottom - top
+    val centerX get() = (left + right) / 2
+    val centerY get() = (top + bottom) / 2
 
     /** Whether the two overlap; touching edges don't */
     fun intersects(other: BoxF) = left < other.right && other.left < right && top < other.bottom && other.top < bottom

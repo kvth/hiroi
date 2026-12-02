@@ -56,6 +56,7 @@ data class RawWindow(
         const val TYPE_APPLICATION = 1
         const val TYPE_INPUT_METHOD = 2
         const val TYPE_SYSTEM = 3
+        const val TYPE_MAGNIFICATION_OVERLAY = 6
     }
 }
 
@@ -82,6 +83,10 @@ object ScreenTextReader {
         val label = screen.accessibilityButtonLabel
         val whole = screen.windows.map { it.box }.fold(Box(0, 0, 0, 0), Box::union)
         val shortSide = minOf(whole.width, whole.height)
+        // The windows above the one read now, which cover what's under them
+        val above = mutableListOf<Box>()
+        // For each view found, the windows above its own
+        val coveredBy = mutableListOf<List<Box>>()
         for (window in screen.windows) {
             val system = window.type == RawWindow.TYPE_SYSTEM
             // Android's accessibility button (floating, with Hiroi's icon) lists its features by
@@ -89,6 +94,7 @@ object ScreenTextReader {
             // on screen. It's the system's window that has Hiroi's label.
             if (system && label != null && window.root.any { it.description == label }) {
                 ignored += window.box
+                above += window.box
                 continue
             }
             // The status and navigation bars, thin and across the screen: OCR reads their icons
@@ -97,10 +103,17 @@ object ScreenTextReader {
             if (system && window.packageName == SYSTEM_UI && bar) ignored += window.box
             val app = window.active && window.type == RawWindow.TYPE_APPLICATION
             if (app) windowTitle = window.title
+            val first = found.size
             collect(window.root, found, source.takeIf { app }, false, Labels(!system, shortSide))
+            repeat(found.size - first) { coveredBy += above.toList() }
+            // The magnifier's frame is drawn around the screen, over nothing
+            if (window.type != RawWindow.TYPE_MAGNIFICATION_OVERLAY) above += window.box
         }
-        val blocks = found.map { f -> if (f.text != null) ScreenBlock(f.text, f.node.box, f.node.characters) else ScreenBlock(f.description!!, f.node.box) }
-        val joined = blocks.indices.groupBy { found[it].lines ?: -1 - it }.values.flatMap { group -> joinLines(group.map(blocks::get)) }
+        // A dialog's or a floating button's window hides the text under it, which a tap there
+        // would otherwise find (the smallest box under it); the status bar, a list scrolled under it.
+        val shown = found.indices.mapNotNull { i -> found[i].uncovered(coveredBy[i]) }
+        val blocks = shown.map { f -> if (f.text != null) ScreenBlock(f.text, f.box, f.characters) else ScreenBlock(f.description!!, f.box) }
+        val joined = blocks.indices.groupBy { shown[it].lines ?: -1 - it }.values.flatMap { group -> joinLines(group.map(blocks::get)) }
         return ScreenText(joined, source.result(windowTitle), ignored)
     }
 
@@ -120,9 +133,46 @@ object ScreenTextReader {
 
     /**
      * A view with text (or, for want of it, a description). Views that are the [lines] of one web
-     * page element share its number.
+     * page element share its number. [box] and [characters] are the view's, less what's covered.
      */
-    private class Found(val node: RawNode, val text: String?, val description: String?, val lines: Int?)
+    private class Found(
+        val node: RawNode, val text: String?, val description: String?, val lines: Int?, val box: Box = node.box, val characters: List<BoxF?>? = node.characters,
+    ) {
+        /**
+         * What of it [covers] leave to be seen: its box cut down ([uncovered]), and no position
+         * for a character whose middle is covered, which a tap there can't mean. Null if
+         * nothing's left: the box, or every character it knew the position of.
+         */
+        fun uncovered(covers: List<Box>): Found? {
+            val box = uncovered(box, covers) ?: return null
+            val characters = characters?.map { c -> c?.takeUnless { covers.any { it.contains(c.centerX, c.centerY) } } }
+            if (characters != null && this.characters!!.any { it != null } && characters.all { it == null }) return null
+            return Found(node, text, description, lines, box, characters)
+        }
+    }
+
+    /**
+     * What's left to see of [box] under [covers]: null if one hides all of it; cut down to the
+     * rest where one covers it from side to side up to an edge (the status bar over the top of a
+     * paragraph), else as it is (a floating button over its corner, a band over its middle).
+     */
+    internal fun uncovered(box: Box, covers: List<Box>): Box? {
+        var rest = box
+        for (cover in covers) {
+            if (!cover.intersects(rest)) continue
+            if (cover.contains(rest)) return null
+            val across = cover.left <= rest.left && cover.right >= rest.right
+            val down = cover.top <= rest.top && cover.bottom >= rest.bottom
+            rest = when {
+                across && cover.top <= rest.top -> rest.copy(top = cover.bottom)
+                across && cover.bottom >= rest.bottom -> rest.copy(bottom = cover.top)
+                down && cover.left <= rest.left -> rest.copy(left = cover.right)
+                down && cover.right >= rest.right -> rest.copy(right = cover.left)
+                else -> rest
+            }
+        }
+        return rest
+    }
 
     /**
      * Which descriptions to take, for want of text: none in the system's windows (the status
