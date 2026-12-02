@@ -333,7 +333,7 @@
     <string name="pitch_accent_position">Position notation: where the pitch drops, as [2]</string>
     <string name="pitch_accent_graph">Graph: a dot per mora, high or low</string>
     <string name="kanji_cards_title">Kanji</string>
-    <string name="kanji_cards_hint">A word\'s kanji (its Kanji tag) show what the kanji dictionaries say as one: the readings once, with how often each is read so in words, the numbers once, the words written with the kanji. Anki\'s {kanji-glossary} always has each dictionary on its own, for the note type to show as it likes.</string>
+    <string name="kanji_cards_hint">A word\'s kanji (tap one in its headword) show what the kanji dictionaries say as one: the readings once, with how often each is read so in words, the numbers once, the words written with the kanji. Anki\'s {kanji-glossary} always has each dictionary on its own, for the note type to show as it likes.</string>
     <string name="kanji_by_dictionary">Each kanji dictionary on its own, as in Yomitan</string>
     <string name="count_kanji">%,d\u00A0kanji</string>
     <string name="count_images">%,d\u00A0images</string>

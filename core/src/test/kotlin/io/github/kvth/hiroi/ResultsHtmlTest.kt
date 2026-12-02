@@ -188,16 +188,18 @@ class ResultsHtmlTest {
     fun foldsTheKanjiOfTheWord() {
         val withKanji = term.copy(kanji = listOf(KanjiEntry("届", "カイ", "とど.く", "", listOf("deliver", "reach"), "KANJIDIC", stats = """{"strokes":"8","grade":"6","skip":"3-3-5"}""")))
         val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 6, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
-        // A tag after the frequencies (before the pitch accent) opens them, right under the tags
-        val tag = page.indexOf("<span class=\"label\">Kanji</span><span class=\"value\" lang=\"ja\">届</span>")
-        assertTrue(page, page.indexOf(">JPDB<") in 0 until tag && tag < page.indexOf(">NHK<"))
-        assertTrue(page, "aria-controls=\"kanji0\"" in page)
-        val cards = page.indexOf("<div class=\"kanji-breakdown\" id=\"kanji0\" hidden>")
-        assertTrue(page, cards > tag && cards < page.indexOf("<ol class=\"definitions\""))
+        // The kanji in the headword opens its card, right under the tags, and closes it again
+        val link = page.indexOf("<ruby><span class=\"kanji-link\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" aria-controls=\"kanji0-0\" " +
+            "onclick=\"toggleKanji(this, event)\">届</span><rt>とど</rt></ruby>く")
+        assertTrue(page, link in 0 until page.indexOf("<div class=\"actions\">"))
+        assertFalse("no tag for it", "kanji-toggle" in page)
+        val cards = page.indexOf("<div class=\"kanji-breakdown\" id=\"kanji0\"><div class=\"kanji-card\" id=\"kanji0-0\" hidden>")
+        assertTrue(page, cards in page.indexOf(">JPDB<") until page.indexOf(">NHK<"))
         assertTrue(page, "<span class=\"label\">KANJIDIC</span></span> deliver, reach" in page)
         assertTrue(page, "<span class=\"kanji-label\">On</span> カイ · <span class=\"kanji-label\">Kun</span> とど.く" in page)
         assertTrue(page, "<div class=\"kanji-numbers\">8 strokes · grade 6</div>" in page)
-        assertFalse("a word without kanji data has no kanji row", "kanji-breakdown\">" in html)
+        assertFalse("a word without kanji data has no kanji row", "kanji-breakdown\"" in html)
+        assertFalse("nor kanji to tap", "class=\"kanji-link\"" in html)
     }
 
     @Test
@@ -293,7 +295,9 @@ class ResultsHtmlTest {
         )
         val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), kanjiParts = { parts })
             .document(LookupResult(0, 3, listOf(word), emptyList()), null, emptyMap(), cards = false)
-        assertTrue(page, "<span class=\"label\">Kanji</span><span class=\"value\" lang=\"ja\">勉 強</span>" in page)
+        // 勉 and 強 can be tapped for their cards, 学 can't
+        assertTrue(page, "aria-controls=\"kanji0-0\" onclick=\"toggleKanji(this, event)\">勉</span>" in page)
+        assertTrue(page, "aria-controls=\"kanji0-1\" onclick=\"toggleKanji(this, event)\">強</span>学" in page)
         val card = page.substringAfter("<div class=\"kanji-character\" lang=\"ja\">強</div>").substringBefore("</div></div></div>")
         assertTrue(card, card.startsWith("<div><div class=\"kanji-parts\" lang=\"ja\"><div><span class=\"kanji-label\">Parts</span> "))
         assertFalse(card, "kanji-dictionary" in card)

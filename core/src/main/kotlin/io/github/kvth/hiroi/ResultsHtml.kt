@@ -7,6 +7,7 @@ import io.github.kvth.hiroi.anki.StructuredHtml
 import io.github.kvth.hiroi.dictionary.DictionaryMedia
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.DictionarySummary
+import io.github.kvth.hiroi.dictionary.Headword
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.LookupResult
 import io.github.kvth.hiroi.dictionary.Meanings
@@ -416,8 +417,9 @@ class ResultsHtml(
             append("<div class=\"header\"><span class=\"headword\" lang=\"ja\">")
             // Grouped by term or related terms, a result can have several headwords, as in Yomitan.
             // Each one breaks inside only if it doesn't fit a line of its own, so a narrow panel moves the buttons instead.
+            val kanji = cardKanji(term)
             term.headwords.joinTo(this, "<span class=\"separator\">・</span>") {
-                "<span class=\"word\">" + Furigana.html(Furigana.distribute(it.expression, it.reading)) + "</span>"
+                "<span class=\"word\">" + headwordHtml(index, it, kanji) + "</span>"
             }
             append("</span><div class=\"actions\">")
             if (audio) {
@@ -446,7 +448,6 @@ class ResultsHtml(
                 tags.tag("lookups", "looked up ${stats.lookups}×", details = "Looked up ${stats.lookups} times, the first on ${LookupHistory.date(stats.first)}")
             }
             tags.frequencyTags(termFrequencies(term), frequencies)
-            tags.kanjiTag(index, term)
             if (tags.isNotEmpty()) append("<div class=\"tags\">").append(tags).append("</div>")
             kanjiOf(index, term)
             pronunciations(term)
@@ -568,26 +569,40 @@ class ResultsHtml(
     /** The kanji of [term]'s word that get a card ([KanjiCards.characters]) */
     private fun cardKanji(term: TermGroup): List<String> = KanjiCards.characters(term, kanjiParts())
 
-    /** A tag among the frequencies naming the kanji of [term]'s word; tapping it opens or closes them ([kanjiOf]). */
-    private fun StringBuilder.kanjiTag(index: Int, term: TermGroup) {
-        val characters = cardKanji(term)
-        if (characters.isEmpty()) return
-        append("<span class=\"tag kanji-toggle\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" aria-controls=\"kanji$index\" ")
-        append("onclick=\"var k = document.getElementById('kanji$index'); k.hidden = !k.hidden; this.setAttribute('aria-expanded', !k.hidden)\">")
-        append("<span class=\"label\">Kanji</span><span class=\"value\" lang=\"ja\">").append(Html.escape(characters.joinToString(" "))).append("</span></span>")
-    }
+    /**
+     * [headword] of result [index] with furigana, each of its kanji that has a card ([kanji], as
+     * [cardKanji] has them) a button that opens or closes that card under the tags ([kanjiOf]).
+     */
+    private fun headwordHtml(index: Int, headword: Headword, kanji: List<String>): String =
+        Furigana.distribute(headword.expression, headword.reading).joinToString("") { segment ->
+            val text = buildString {
+                var i = 0
+                while (i < segment.text.length) {
+                    val character = String(Character.toChars(segment.text.codePointAt(i)))
+                    i += character.length
+                    val card = kanji.indexOf(character)
+                    if (card < 0) {
+                        append(Html.escape(character))
+                    } else {
+                        append("<span class=\"kanji-link\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" aria-controls=\"kanji$index-$card\" ")
+                        append("onclick=\"toggleKanji(this, event)\">").append(Html.escape(character)).append("</span>")
+                    }
+                }
+            }
+            if (segment.reading == null) text else "<ruby>$text<rt>${Html.escape(segment.reading)}</rt></ruby>"
+        }
 
     /**
-     * The kanji of [term]'s word ([cardKanji]), under its tags until its [kanjiTag] opens them:
+     * The kanji of [term]'s word ([cardKanji]), each under its tags once it's tapped in the headword ([headwordHtml]):
      * what its kanji dictionaries say of each, as one ([kanjiCombined]) or each on its own
      * ([kanjiDictionary]), the frequency dictionaries' ranks, and its parts
      */
     private fun StringBuilder.kanjiOf(index: Int, term: TermGroup) {
         val characters = cardKanji(term)
         if (characters.isEmpty()) return
-        append("<div class=\"kanji-breakdown\" id=\"kanji$index\" hidden>")
-        for (character in characters) {
-            append("<div class=\"kanji-card\"><div class=\"kanji-character\" lang=\"ja\">").append(Html.escape(character)).append("</div><div>")
+        append("<div class=\"kanji-breakdown\" id=\"kanji$index\">")
+        for ((k, character) in characters.withIndex()) {
+            append("<div class=\"kanji-card\" id=\"kanji$index-$k\" hidden><div class=\"kanji-character\" lang=\"ja\">").append(Html.escape(character)).append("</div><div>")
             val entries = term.kanji.filter { it.character == character }
             if (entries.isNotEmpty()) {
                 if (kanjiEach) for (kanji in entries) kanjiDictionary(KanjiCards.info(kanji))
@@ -990,6 +1005,9 @@ class ResultsHtml(
             append("e.preventDefault(); b.timer = setTimeout(function () { b.timer = null; hiroi({type: 'audioMenu', index: +b.dataset.index}); }, 500); }, {passive: false});")
             append("document.addEventListener('touchend', function (e) { var b = e.target.closest && e.target.closest('.audio'); if (!b) return; ")
             append("e.preventDefault(); if (b.timer) { clearTimeout(b.timer); b.timer = null; hiroi({type: 'playAudio', index: +b.dataset.index}); } }, {passive: false});")
+            // A kanji of a headword opens its card, or closes it (every place the word has it says so); not the tile it's in
+            append("function toggleKanji(b, e) { e.stopPropagation(); var id = b.getAttribute('aria-controls'), k = document.getElementById(id); k.hidden = !k.hidden; ")
+            append("document.querySelectorAll('[aria-controls=\"' + id + '\"]').forEach(function (l) { l.setAttribute('aria-expanded', !k.hidden); }); }")
             // A tile opens into its result (and closes when its headword is tapped)
             append("function openTile(i) { var t = document.getElementById('tile' + i); t.classList.add('open'); collapsibleSoon(); t.scrollIntoView({block: 'nearest'}); }")
             append("document.addEventListener('click', function (e) { var h = e.target.closest && e.target.closest('.tile.open .headword'); ")
@@ -1032,8 +1050,8 @@ class ResultsHtml(
         .tab:disabled { opacity: 0.4; }
         .tab .count { font-size: 0.8em; font-weight: normal; opacity: 0.75; }
         /* 漢字: each word with its kanji, open, instead of its definitions */
-        .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos, .kanji-tab .tag.kanji-toggle { display: none; }
-        .kanji-tab .kanji-breakdown { display: block; }
+        .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos { display: none; }
+        .kanji-tab .kanji-card[hidden] { display: flex; }
         .section { margin: 18px 0 8px; padding-bottom: 3px; border-bottom: 2px solid ${colors.accent}80; color: ${colors.accent}; font-size: 0.85em; font-weight: bold; }
         .section:first-child { margin-top: 0; }
         .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr)); gap: 4px; }
@@ -1050,10 +1068,9 @@ class ResultsHtml(
         .more-toggle::after { content: " ▾"; }
         .more-toggle[aria-expanded="true"]::after { content: " ▴"; }
         ol.definitions.more { padding-top: 8px; border-top: 1px dashed ${colors.secondary}60; }
-        .kanji-breakdown { margin-top: 4px; }
-        .tag.kanji-toggle .label { background: #2a7f8a; }
-        .tag.kanji-toggle .value::after { content: " ▸"; }
-        .tag.kanji-toggle[aria-expanded="true"] .value::after { content: " ▾"; }
+        .kanji-card[hidden] { display: none; }
+        .kanji-link { cursor: pointer; text-decoration: underline dotted ${colors.accent}80; text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
+        .kanji-link[aria-expanded="true"] { color: ${colors.accent}; text-decoration-style: solid; }
         .kanji-card { display: flex; gap: 10px; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: ${colors.secondary}14; }
         .kanji-character { font-size: 2.2em; line-height: 1.1; }
         .kanji-dictionary { font-size: 0.9em; }
