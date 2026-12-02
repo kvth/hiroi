@@ -9,6 +9,7 @@ import io.github.kvth.hiroi.dictionary.Translator
 import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.japanese.KanjiStrokes
 
 /** Fields filled for a test word, as a card would get them but without media, to try out markers and templates. */
 object FieldPreview {
@@ -33,6 +34,7 @@ object FieldPreview {
             },
             frequencySort = settings.frequencySort(db),
             kanjiParts = KanjiParts.get(),
+            kanjiStrokes = KanjiStrokes.get(),
             aliases = settings.aliases,
             hiroiVersion = HIROI_VERSION,
             exampleSources = anki.exampleSources,

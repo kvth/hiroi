@@ -11,6 +11,7 @@ import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.TermMeta
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.japanese.KanjiStrokes
 import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.WordStats
 import org.junit.Assert.assertEquals
@@ -290,6 +291,27 @@ class ResultsHtmlTest {
         val usedIn = page.substringAfter("<span class=\"kanji-label\">Used in</span> ")
         assertTrue(usedIn, usedIn.startsWith("<span class=\"link\" data-kanji=\"働\">働</span> "))
         assertTrue(usedIn, "<details class=\"used-in-more\"><summary>+7</summary>" in usedIn)
+    }
+
+    @Test
+    fun showsAKanjisStrokesAndTreeWhenAsked() {
+        val strokes = KanjiStrokes("働\t働:1-3(亻=人:1-2,力:3)\tM1,1|M2,2|M3,3\t5,5 6,6 7,7\n人\t人:1-2\tM1,1|M2,2\t \n".toByteArray())
+        val html = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), kanjiStrokes = { strokes })
+        val withKanji = term.copy(expression = "働く", kanji = listOf(KanjiEntry("働", "ドウ", "はたら.く", "", listOf("work"), "KANJIDIC")))
+        val page = html.document(LookupResult(0, 6, listOf(withKanji), listOf(KanjiEntry("届", "カイ", "とど.く", "", listOf("deliver"), "KANJIDIC"))), null, emptyMap(), cards = false)
+        // A closed row, the word's kanji's; none for a kanji whose strokes aren't known
+        assertTrue(page, "<details class=\"kanji-strokes\" data-character=\"働\" ontoggle=\"strokesOpened(this)\"><summary><span class=\"kanji-label\">Strokes</span> 3</summary><div class=\"strokes-body\"></div></details>" in page)
+        assertFalse(page, "data-character=\"届\"" in page)
+
+        // Opened: the strokes drawn one after another, the tree with parts to tap, and what tapping does
+        val opened = html.kanjiStrokes("働")!!
+        assertTrue(opened, opened.startsWith("<svg class=\"stroke-order play\" data-character=\"働\" viewBox=\"0 0 109 109\" role=\"img\" aria-label=\"働, 3 strokes\">"))
+        assertTrue(opened, "<path class=\"stroke\" pathLength=\"1\" style=\"animation-delay: 1.00s\" d=\"M3,3\"/>" in opened)
+        assertTrue(opened, "<g class=\"tree-node\" role=\"button\" data-strokes=\"1 2\" data-kanji=\"人\">" in opened)
+        assertTrue(opened, opened.endsWith("<div class=\"strokes-hint\">Tap a part to see its strokes, again to look it up; tap the strokes to draw them again.</div>"))
+        // A kanji without parts has no tree; one without strokes, nothing
+        assertFalse(html.kanjiStrokes("人")!!.contains("kanji-tree"))
+        assertEquals(null, html.kanjiStrokes("届"))
     }
 
     @Test

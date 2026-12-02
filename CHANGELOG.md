@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.7.0
+
+- Kanji cards have a **Strokes ▸** row under their parts: it draws the kanji's strokes one after another, with their numbers, and shows the tree of what it's built from, as Akebi does (働: 亻 and 動, 動: 重 and 力…). Tap a part in the tree to see its strokes, again for its own card. The strokes come from KanjiVG.
+- New card markers: `{kanji-strokes}` draws each kanji of the word stroke by stroke, numbered, and `{kanji-tree}` its tree of parts. Both are in the card's text colour, so they suit dark themes too.
+
 ## 1.6.0
 
 - A long result shows the first 70 lines of its definitions, then *Show more* for the rest, so the next result is a short scroll away. *Results → Long results* sets how many lines (10 to 200) or turns it off.

@@ -21,6 +21,7 @@ import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.japanese.KanjiStrokes
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,6 +45,8 @@ class ResultsHtml(
     private val aliases: () -> Map<String, String> = { emptyMap() },
     /** What kanji are built from, for their cards' "Parts" and "Used in"; null without */
     private val kanjiParts: () -> KanjiParts? = { null },
+    /** Kanji's strokes and trees of parts, for their cards' "Strokes" ([kanjiStrokes]); null without */
+    private val kanjiStrokes: () -> KanjiStrokes? = { null },
     /** What the dictionaries' tags say about them when tapped, by title, read for each page */
     private val summaries: () -> Map<String, DictionarySummary> = { emptyMap() },
     /** The text size and the user's own CSS, read for each page */
@@ -613,6 +616,7 @@ class ResultsHtml(
                 kanjiRanks(entries)
             }
             kanjiParts(character)
+            strokesRow(character)
             append("</div></div>")
         }
         append("</div>")
@@ -791,6 +795,7 @@ class ResultsHtml(
         }
         append("</table>")
         kanjiParts(kanji.character)
+        strokesRow(kanji.character)
         kanji.meanings.joinTo(this, "", "<ol class=\"definitions\">", "</ol>") { "<li>${Html.escape(it)}</li>" }
         append("</div>")
     }
@@ -821,6 +826,32 @@ class ResultsHtml(
             append("</div>")
         }
         append("</div>")
+    }
+
+    /**
+     * A closed "Strokes 13" row: opening it asks Hiroi for [character]'s stroke order and tree
+     * (strokesOpened), which come as [kanjiStrokes] (setStrokes); none if they aren't known.
+     */
+    private fun StringBuilder.strokesRow(character: String) {
+        val kanji = kanjiStrokes()?.get(character) ?: return
+        append("<details class=\"kanji-strokes\" data-character=\"").append(Html.escape(character)).append("\" ontoggle=\"strokesOpened(this)\">")
+        append("<summary><span class=\"kanji-label\">Strokes</span> ").append(kanji.strokes.size).append("</summary><div class=\"strokes-body\"></div></details>")
+    }
+
+    /**
+     * What opening [character]'s "Strokes" shows ([strokesRow]), as HTML: its strokes drawn one
+     * after another, with their numbers (tapping them draws them again), and the tree of its
+     * parts, as Akebi's: the parts without parts of their own in a row at the bottom, each one
+     * above the parts it's made of. Tapping a part shows its strokes; tapping it again looks it
+     * up. Null if its strokes aren't known.
+     */
+    fun kanjiStrokes(character: String): String? {
+        val kanji = kanjiStrokes()?.get(character) ?: return null
+        val tree = kanji.tree.parts.isNotEmpty()
+        return KanjiDrawings.strokeOrder(kanji, animated = true) + (if (tree) KanjiDrawings.tree(kanji, interactive = true) else "") +
+            "<div class=\"strokes-hint\">" +
+            (if (tree) "Tap a part to see its strokes, again to look it up; tap the strokes to draw them again." else "Tap the strokes to draw them again.") +
+            "</div>"
     }
 
     /** [label], a link to [kanji]'s card (a part without a character has none) */
@@ -869,7 +900,7 @@ class ResultsHtml(
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
               var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts');
-              if (!g || t.closest('button, summary, img, .inflection, .tag')) return;
+              if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes')) return;
               var kanji = t.closest('[data-kanji]');
               if (kanji) { hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
               var link = t.closest('[data-query]');
@@ -995,6 +1026,41 @@ class ResultsHtml(
         private const val LONG_SLACK = 10
 
         /**
+         * A kanji's "Strokes" ([strokesRow]): opened the first time, it asks Hiroi for them, and
+         * setStrokes() puts them in each of that kanji's rows. Tapping a part of the tree shows its
+         * strokes in the drawing (the root: all, drawn again), tapping it again looks it up;
+         * tapping the drawing draws the strokes again.
+         */
+        val STROKES = """
+            function strokesOpened(d) {
+              if (d.open && !d.dataset.asked) { d.dataset.asked = '1'; hiroi({type: 'kanjiStrokes', character: d.dataset.character}); }
+            }
+            function setStrokes(character, html) {
+              document.querySelectorAll('.kanji-strokes').forEach(function (d) {
+                if (d.dataset.character !== character) return;
+                d.dataset.asked = '1'; d.querySelector('.strokes-body').innerHTML = html;
+              });
+            }
+            function drawStrokes(body) {
+              var svg = body.querySelector('.stroke-order');
+              body.querySelectorAll('.tree-node.chosen').forEach(function (n) { n.classList.remove('chosen'); });
+              svg.classList.remove('chosen', 'play'); svg.getBoundingClientRect(); svg.classList.add('play');
+            }
+            document.addEventListener('click', function (e) {
+              var body = e.target.closest && e.target.closest('.strokes-body'); if (!body) return;
+              var node = e.target.closest('.tree-node');
+              if (!node) { if (e.target.closest('.stroke-order')) drawStrokes(body); return; }
+              if (node.dataset.root !== undefined) { drawStrokes(body); return; }
+              if (node.classList.contains('chosen')) { if (node.dataset.kanji) hiroi({type: 'lookUpKanji', character: node.dataset.kanji}); return; }
+              body.querySelectorAll('.tree-node.chosen').forEach(function (n) { n.classList.remove('chosen'); });
+              node.classList.add('chosen');
+              var on = node.dataset.strokes.split(' '), svg = body.querySelector('.stroke-order');
+              svg.classList.add('chosen');
+              svg.querySelectorAll('.stroke').forEach(function (p, i) { p.classList.toggle('on', on.indexOf(String(i + 1)) >= 0); });
+            });
+        """.trimIndent().replace("\n", " ")
+
+        /**
          * The page's functions, for Hiroi to change it once it shows. What's tapped goes to Hiroi
          * with hiroi(): a message, as JSON, to the Hiroi object the platform gives the page.
          */
@@ -1062,6 +1128,7 @@ class ResultsHtml(
             append(TABS)
             append(COLLAPSIBLE)
             append(LONG_RESULTS)
+            append(STROKES)
         }
 
 
@@ -1129,6 +1196,29 @@ class ResultsHtml(
         .used-in-more { display: inline; }
         .used-in-more > summary { display: inline; color: ${colors.accent}; cursor: pointer; }
         .used-in-more[open] > summary { display: none; }
+        .kanji-strokes { margin-top: 2px; font-size: 0.9em; }
+        .kanji-strokes > summary { display: inline; cursor: pointer; list-style: none; }
+        .kanji-strokes > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; margin-right: 4px; }
+        .kanji-strokes > summary::after { content: " ▸"; color: ${colors.accent}; }
+        .kanji-strokes[open] > summary::after { content: " ▾"; }
+        .strokes-body { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin-top: 4px; }
+        .strokes-body:empty::before { content: "…"; color: ${colors.secondary}; }
+        .stroke-order { flex: none; width: 8em; height: 8em; border-radius: 6px; background: ${colors.secondary}14; cursor: pointer; }
+        .stroke-order .stroke { stroke-dasharray: 1 1; }
+        .stroke-order.play .stroke { animation: stroke-draw ${KanjiDrawings.STROKE_SECONDS * 0.9}s linear both; }
+        /* The numbers fade in rather than showing at once: WebView left some of them hidden after a step-start animation */
+        .stroke-order.play text { animation: stroke-number ${KanjiDrawings.STROKE_SECONDS * 0.4}s linear both; }
+        .stroke-order.chosen .stroke, .stroke-order.chosen text { animation: none; }
+        .stroke-order.chosen .stroke { stroke-opacity: 0.3; }
+        .stroke-order.chosen .stroke.on { stroke: ${colors.accent}; stroke-opacity: 1; }
+        @keyframes stroke-draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; opacity: 1; } }
+        @keyframes stroke-number { from { opacity: 0; } to { opacity: 1; } }
+        .kanji-tree .tree-node { cursor: pointer; }
+        .kanji-tree circle { fill: ${colors.accent}; fill-opacity: 0.12; stroke: ${colors.accent}; stroke-opacity: 0.5; }
+        .kanji-tree .tree-node.chosen circle { fill-opacity: 1; stroke-opacity: 1; }
+        .kanji-tree .tree-node.chosen text { fill: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
+        .kanji-tree .tree-node.chosen .tree-strokes { stroke: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
+        .strokes-hint { flex-basis: 100%; color: ${colors.secondary}; font-size: 0.8em; }
         /* The buttons go under the word, kept together on the right, when they don't fit beside it */
         .header { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 8px; }
         .headword { flex: 1 1 auto; font-size: 2em; line-height: 1.25; }

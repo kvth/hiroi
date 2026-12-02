@@ -34,6 +34,8 @@ class MarkerCatalogTest {
         assertEquals(listOf("example-sentence-audio"), MarkerCatalog.suggestions("SentenceAudio", available))
         assertEquals("document-title", MarkerCatalog.suggestions("MiscInfo", available).first())
         assertTrue("single-frequency-number-jpdb" in MarkerCatalog.suggestions("FreqSort", available))
+        assertEquals(listOf("kanji-strokes"), MarkerCatalog.suggestions("KanjiStrokes", available))
+        assertEquals("kanji-tree", MarkerCatalog.suggestions("Decomposition", available).first())
         assertEquals(emptyList<String>(), MarkerCatalog.suggestions("Hint", available))
         // Only markers that can be used
         assertEquals(listOf("glossary"), MarkerCatalog.suggestions("Meaning", listOf("glossary", "expression")))

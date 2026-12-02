@@ -46,7 +46,9 @@ object MarkerCatalog {
             has("pitch") -> listOf("pitch-accent-positions", "pitch-accent-graphs", "pitch-accent-categories", "pitch-accent-graphs-jj")
             has("freq") -> listOf("frequency-harmonic-rank", "frequency-sort-rank", "frequencies", "frequency-average-rank") + dictionaryFrequencies
             has("picture", "image", "screenshot", "photo") -> listOf("screenshot", "screenshot-region", "screenshot-picture")
-            has("kanji") -> listOf("kanji-glossary", "kanji-meanings", "kanji-readings", "kanji-parts")
+            has("stroke") -> listOf("kanji-strokes")
+            has("decompos", "tree", "component") -> listOf("kanji-tree", "kanji-parts")
+            has("kanji") -> listOf("kanji-glossary", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-strokes", "kanji-tree")
             has("glossary", "meaning", "definition") || n == "back" ->
                 listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary") + dictionaryGlossaries
             has("misc", "info", "source", "document", "title") -> listOf("document-title", "url", "playback-time")
@@ -102,6 +104,8 @@ object MarkerCatalog {
         "kanji-readings" to (Group.KANJI to "Each kanji of the word with its readings"),
         "kanji-parts" to (Group.KANJI to "Each kanji of the word with its parts"),
         "kanji-glossary" to (Group.KANJI to "Each kanji as the results show it: meanings, readings, parts"),
+        "kanji-strokes" to (Group.KANJI to "Each kanji of the word drawn stroke by stroke, numbered"),
+        "kanji-tree" to (Group.KANJI to "Each kanji of the word as a tree of its parts"),
         "audio" to (Group.PRONUNCIATION to "The word's audio, from the audio sources"),
         "pitch-accents" to (Group.PRONUNCIATION to "The pitch accents, drawn over the reading"),
         "pitch-accent-graphs" to (Group.PRONUNCIATION to "The pitch accents as graphs"),

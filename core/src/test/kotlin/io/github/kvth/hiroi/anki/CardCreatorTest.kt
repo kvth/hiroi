@@ -10,6 +10,7 @@ import io.github.kvth.hiroi.dictionary.TermMeta
 import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.japanese.KanjiStrokes
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -333,6 +334,29 @@ class CardCreatorTest {
         // Kanji without parts are left out; without the data, empty
         assertEquals("", hiroiMarkers(mapOf("Parts" to "{kanji-parts}"), CardData(term("木"), "", 0, 1, kanjiParts = parts)).first["Parts"])
         assertEquals("", hiroiMarkers(mapOf("Parts" to "{kanji-parts}"), CardData(term("働"), "", 0, 1)).first["Parts"])
+    }
+
+    @Test
+    fun drawsTheKanjisStrokesAndTrees() {
+        val strokes = KanjiStrokes("働\t働:1-3(亻=人:1-2,力:3)\tM1,1|M2,2|M3,3\t\n人\t人:1-2\tM1,1|M2,2\t\n".toByteArray())
+        val data = CardData(term("働人く"), "", 0, 3, kanjiStrokes = strokes)
+        val fields = hiroiMarkers(mapOf("Strokes" to "{kanji-strokes}", "Tree" to "{kanji-tree}"), data).first
+        // Each kanji's strokes, side by side, still and in the text's colour
+        val drawn = fields["Strokes"]!!
+        assertEquals(drawn, 2, Regex("<svg class=\"stroke-order\"").findAll(drawn).count())
+        assertTrue(drawn, "aria-label=\"働, 3 strokes\"" in drawn && "aria-label=\"人, 2 strokes\"" in drawn)
+        assertTrue(drawn, "</svg> <svg" in drawn)
+        // Each says which kanji it is, for a note type's script
+        assertTrue(drawn, "<svg class=\"stroke-order\" data-character=\"人\"" in drawn)
+        assertFalse(drawn, "animation" in drawn)
+        // The trees of those that have parts, without buttons
+        val tree = fields["Tree"]!!
+        assertTrue(tree, tree.startsWith("<svg class=\"kanji-tree\"") && tree.endsWith("</svg>"))
+        assertTrue(tree, "data-kanji=\"人\"" in tree)
+        assertEquals(tree, 1, Regex("<svg class=\"kanji-tree\"").findAll(tree).count())
+        assertFalse(tree, "role=\"button\"" in tree)
+        // Without the data, empty
+        assertEquals("", hiroiMarkers(mapOf("Tree" to "{kanji-tree}"), CardData(term("働"), "", 0, 1)).first["Tree"])
     }
 
     @Test

@@ -18,6 +18,7 @@ import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.Translator
 import io.github.kvth.hiroi.dictionary.Wildcard
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.japanese.KanjiStrokes
 import io.github.kvth.hiroi.stats.LookupHistory
 import org.json.JSONObject
 import java.net.URI
@@ -195,7 +196,7 @@ class LookupSession(
 
     // The HTML itself is made on the lookup thread.
     val html = ResultsHtml(
-        colors, { settings.aliases }, { kanjiParts }, dictionaries::summaries, settings::look,
+        colors, { settings.aliases }, { kanjiParts }, { kanjiStrokes }, dictionaries::summaries, settings::look,
         collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary },
     )
 
@@ -411,6 +412,20 @@ class LookupSession(
         runCatching { KanjiParts.get() }.onFailure { host.log("Reading the kanji parts failed", it) }.getOrNull()
     }
 
+    /** Kanji's strokes and trees of parts ([KanjiStrokes]), read on the lookup thread the first time a card needs them */
+    private val kanjiStrokes: KanjiStrokes? by lazy {
+        runCatching { KanjiStrokes.get() }.onFailure { host.log("Reading the kanji strokes failed", it) }.getOrNull()
+    }
+
+    /** Puts kanji [character]'s stroke order and tree in its "Strokes" rows, which the page asked for as one was opened */
+    private fun showStrokes(character: String) {
+        worker.execute {
+            val strokes = runCatching { html.kanjiStrokes(character) }.onFailure { host.log("Drawing the strokes of $character failed", it) }.getOrNull()
+                ?: return@execute
+            host.onMain { host.runScript("setStrokes(${JSONObject.quote(character)}, ${JSONObject.quote(strokes)})") }
+        }
+    }
+
     /** Back to the results a lookup from their definitions showed in place of ([lookUpIn]); false if there are none. */
     fun back(): Boolean {
         val parent = stack.removeLastOrNull() ?: return false
@@ -453,6 +468,7 @@ class LookupSession(
             "audioMenu" -> audioMenu(m.optInt("index", -1))
             "lookUpIn" -> lookUpIn(m.optString("text"), m.optInt("offset"))
             "lookUpKanji" -> lookUpKanji(m.optString("character"))
+            "kanjiStrokes" -> showStrokes(m.optString("character"))
             // A tab was chosen: the next results show in it too
             "selectTab" -> settings.lastTab = m.optString("tab")
             "back" -> back()
@@ -615,6 +631,7 @@ class LookupSession(
             translate = host::translate,
             frequencySort = settings.frequencySort(dictionaries),
             kanjiParts = kanjiParts,
+            kanjiStrokes = kanjiStrokes,
             aliases = settings.aliases,
             playbackTime = host.playbackTime(),
             hiroiVersion = host.hiroiVersion(),

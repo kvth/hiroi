@@ -31,7 +31,8 @@ object AnkiMarkers {
     /**
      * Hiroi's own markers, besides Yomitan's ([hiroiMarkers] fills them): the sentence translated;
      * each kanji of the word with its meanings, with its readings, with its parts, and with all
-     * of these as the results show them (every kanji dictionary's, and the kanji built with it); the
+     * of these as the results show them (every kanji dictionary's, and the kanji built with it),
+     * and drawn: its strokes in order, and its tree of parts; the
      * inflections with what each means; the text the word was looked up in (the box, the region,
      * all of them, or what was searched), and that text before and after the word; the rank from
      * the frequency dictionary results are sorted by; the screenshot of just the box or region,
@@ -40,7 +41,7 @@ object AnkiMarkers {
      */
     val HIROI_MARKERS by lazy {
         listOf(
-            "sentence-translation", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-glossary", "conjugation-description", "text-block",
+            "sentence-translation", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-glossary", "kanji-strokes", "kanji-tree", "conjugation-description", "text-block",
             "text-block-prefix", "text-block-suffix", "frequency-sort-rank", "screenshot-region", "screenshot-picture", "playback-time", "local-time",
             "hiroi-version",
         ) + EXAMPLE_MARKERS

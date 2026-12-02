@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi.anki
 
 import io.github.kvth.hiroi.KanjiCards
+import io.github.kvth.hiroi.KanjiDrawings
 import io.github.kvth.hiroi.SentenceParsing
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.AudioSource
@@ -12,6 +13,7 @@ import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.KanjiParts
+import io.github.kvth.hiroi.japanese.KanjiStrokes
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ExecutionException
@@ -47,6 +49,8 @@ class CardData(
     val frequencySort: FrequencySort? = null,
     /** What kanji are built from, for {kanji-parts} and {kanji-glossary} */
     val kanjiParts: KanjiParts? = null,
+    /** Kanji's strokes and trees of parts, for {kanji-strokes} and {kanji-tree} */
+    val kanjiStrokes: KanjiStrokes? = null,
     /** The names dictionaries were given (Rename…) by title, for {kanji-glossary} */
     val aliases: Map<String, String> = emptyMap(),
     /** Where a video was, as its player showed it ("12:34"), for {playback-time}; empty without one */
@@ -152,6 +156,9 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
                     .mapNotNull { kanji -> parts.line(kanji)?.let { markerHtml("$kanji: $it") } }.joinToString("<br>")
             }.orEmpty()
             "kanji-glossary" -> kanjiGlossary(data)
+            // Each kanji of the word drawn: its strokes in order, numbered; its tree of parts (none for one without parts)
+            "kanji-strokes" -> kanjiDrawings(data) { KanjiDrawings.strokeOrder(it, animated = false) }
+            "kanji-tree" -> kanjiDrawings(data) { kanji -> KanjiDrawings.tree(kanji, interactive = false).takeIf { kanji.tree.parts.isNotEmpty() } }
             "conjugation-description" -> data.term.inflections.joinToString("<br>") { name ->
                 markerHtml(Deinflector.description(name)?.let { "$name: " + it.replace("\n", " ") } ?: name)
             }
@@ -303,6 +310,16 @@ private fun StringBuilder.kanjiDictionary(info: KanjiCards.Info, aliases: Map<St
 
 /** [text] in an attribute, with no { left that Yomitan would take for a marker */
 private fun attribute(text: String) = Html.escape(text).replace("{", "&#123;")
+
+/**
+ * What [draw] makes of each kanji of [data]'s word whose strokes are known, whether a kanji
+ * dictionary has it or not, side by side; empty without them.
+ */
+private fun kanjiDrawings(data: CardData, draw: (KanjiStrokes.Kanji) -> String?): String {
+    val strokes = data.kanjiStrokes ?: return ""
+    return data.term.expression.codePoints().toArray().map { String(Character.toChars(it)) }.distinct()
+        .mapNotNull { strokes.get(it)?.let(draw) }.joinToString(" ")
+}
 
 /** What [character] is built from ("Parts 亻(人) + 動") and the kanji built with it ("Used in", the commonest first, the rest folded) */
 private fun StringBuilder.kanjiParts(data: KanjiParts, character: String) {
