@@ -12,6 +12,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 ## 1.5.0
 
 - The search page can take kanji written by hand: **✎** next to the search box opens a box to write in with a finger, in place of the keyboard. The characters it may be show above it after each stroke, in any stroke order, and tapping one adds it to the search. Its model is downloaded from Google the first time (ML Kit, on the phone).
+- The home screen puts what you use Hiroi for first: **Search dictionaries**, **Lookups** and **Saved screens**, as large cards. Everything else (setup, dictionaries, profiles, results, audio, translation, Anki, marks, sharing, backup, *How to use*, *What's new*, *About*) is under **Settings**, whose line says when dictionaries have updates. After an update, *What's new* is on the home screen until it's opened, and while the accessibility service is off, so are the setup steps.
 
 ## 1.4.0
 

@@ -633,6 +633,13 @@
     <string name="open_assistant">Digital assistant settings</string>
     <string name="status_on">✓ enabled</string>
     <string name="status_off">✗ not enabled</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_summary">Dictionaries, Anki, results, audio, translation, profiles…</string>
+    <plurals name="settings_summary_updates">
+        <item quantity="one">%1$s · %2$d dictionary update</item>
+        <item quantity="other">%1$s · %2$d dictionary updates</item>
+    </plurals>
+    <string name="home_search_summary">Type or paste Japanese, romaji or English</string>
     <string name="page_setup">Setup</string>
     <string name="page_setup_summary">Accessibility service %1$s, assistant app %2$s</string>
     <string name="page_dictionaries">Dictionaries</string>

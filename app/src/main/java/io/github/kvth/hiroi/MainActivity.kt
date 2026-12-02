@@ -11,6 +11,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -23,6 +24,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -118,7 +120,8 @@ import java.util.concurrent.Executors
 
 /**
  * Setup screen: shows what is enabled, links to the system settings pages and manages dictionaries.
- * A home screen lists the settings' pages ([Page]); one shows at a time, back returns to the list.
+ * A home screen leads to what Hiroi is used for (search, the lookups, the saved screens) and to
+ * Settings, which lists the settings' pages ([Page]); one shows at a time, back returns to the list.
  */
 class MainActivity : Activity() {
 
@@ -142,7 +145,6 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.open_assistant).setOnClickListener {
             open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
         }
-        findViewById<Button>(R.id.open_search).setOnClickListener { startActivity(SearchActivity.intent(this)) }
         findViewById<Button>(R.id.import_dictionary).setOnClickListener {
             // Files apps disagree on the zip MIME type, so accept anything and let the import check it.
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
@@ -232,7 +234,8 @@ class MainActivity : Activity() {
         }
         findViewById<ImageView>(R.id.example_image).setImageBitmap(exampleImage())
         setUpAnki()
-        showPage(savedInstanceState?.getString(KEY_PAGE)?.let(Page::valueOf) ?: pageFrom(intent))
+        val restored = savedInstanceState?.getString(KEY_PAGE)?.let(Page::valueOf)
+        if (restored != null) showPage(restored, back = savedInstanceState.getString(KEY_BACK)?.let(Page::valueOf)) else showPage(pageFrom(intent))
         if (savedInstanceState == null) importFrom(intent)
     }
 
@@ -478,6 +481,7 @@ class MainActivity : Activity() {
 
     /** The settings' pages, with their titles */
     private enum class Page(val view: Int, val title: Int) {
+        SETTINGS(R.id.page_settings, R.string.settings_title),
         SETUP(R.id.page_setup, R.string.page_setup),
         DICTIONARIES(R.id.page_dictionaries, R.string.page_dictionaries),
         RESULTS(R.id.page_results, R.string.page_results),
@@ -496,12 +500,19 @@ class MainActivity : Activity() {
     /** The page showing; null while the home screen is */
     private var page: Page? = null
 
+    /** Where back goes from [page]: Settings, or the home screen for a page opened there */
+    private var back: Page? = null
+
     /** The page an intent's [EXTRA_PAGE] names, e.g. `usage` (scripts/emulator.sh app) */
     private fun pageFrom(intent: Intent): Page? =
         intent.getStringExtra(EXTRA_PAGE)?.let { name -> Page.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
 
-    /** Shows [shown], from its top, or the home screen if null. */
-    private fun showPage(shown: Page?) {
+    /**
+     * Shows [shown], from its top, or the home screen if null. Back goes to [back]: from a
+     * settings page to Settings, unless it was opened on the home screen.
+     */
+    private fun showPage(shown: Page?, back: Page? = Page.SETTINGS.takeIf { shown != null && shown != Page.SETTINGS }) {
+        if (shown != page) this.back = back
         page = shown
         findViewById<View>(R.id.home).visibility = if (shown == null) View.VISIBLE else View.GONE
         for (p in Page.entries) findViewById<View>(p.view).visibility = if (p == shown) View.VISIBLE else View.GONE
@@ -513,6 +524,7 @@ class MainActivity : Activity() {
         when (shown) {
             null -> showHome()
             else -> {
+                if (shown == Page.SETTINGS) showSettings()
                 if (shown == Page.SETUP) placeSetupSteps(onHome = false)
                 // A database copied there by hand meanwhile
                 if (shown == Page.AUDIO) showLocalAudio()
@@ -526,32 +538,67 @@ class MainActivity : Activity() {
     }
 
     /**
-     * The home screen. Until the accessibility service is on, it has the setup steps, then the
-     * pages that are steps too (dictionaries, Anki, trying it) with their numbers, then the rest;
-     * after that a list of all pages, each with a line on what's in it.
+     * The home screen: what Hiroi is used for, in cards (search, the lookups, the saved screens),
+     * What's new after an update, and Settings. Until the accessibility service is on, the setup
+     * steps come before Settings, with the pages that are steps too (dictionaries, Anki, trying
+     * it) and their numbers.
      */
     private fun showHome() {
         val ready = accessibilityServiceEnabled()
         placeSetupSteps(onHome = !ready)
+        val main = findViewById<LinearLayout>(R.id.home_main)
+        main.removeAllViews()
+        main.addView(homeCard(R.drawable.ic_search, getString(R.string.search_title), getString(R.string.home_search_summary)) {
+            startActivity(SearchActivity.intent(this))
+        })
+        val history = LookupHistory.get(this).period(null)
+        val historySummary = if (history.words == 0 && history.cards == 0) getString(R.string.page_stats_none)
+        else resources.getQuantityString(R.plurals.page_stats_words, history.words, history.words) + " · " +
+            resources.getQuantityString(R.plurals.page_stats_cards, history.cards, history.cards)
+        main.addView(homeCard(R.drawable.ic_lookups, getString(R.string.stats_title), historySummary) {
+            startActivity(Intent(this, StatsActivity::class.java))
+        })
+        val saved = SavedScreens(this).count()
+        main.addView(homeCard(R.drawable.ic_saved_screens, getString(R.string.saved_screens_title), resources.getQuantityString(R.plurals.page_saved_screens_summary, saved, saved)) {
+            startActivity(Intent(this, SavedScreensActivity::class.java))
+        })
+
         val list = findViewById<LinearLayout>(R.id.home_pages)
         list.removeAllViews()
-        fun row(page: Page, summary: String, title: String = getString(page.title)) = list.addView(pageRow(title, summary) { showPage(page) })
-        val all = dictionaries.dictionaries()
-        val installed = all.size
-        val updateCount = foundUpdates.pending(all).size
-        val dictionariesSummary = if (installed == 0) getString(R.string.page_dictionaries_none)
-        else resources.getQuantityString(R.plurals.page_dictionaries_summary, installed, installed).let { count ->
-            if (updateCount == 0) count else getString(R.string.page_dictionaries_updates, count, updateCount)
-        }
-        if (ready) {
-            val assistant = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)
-            row(Page.SETUP, getString(R.string.page_setup_summary, getString(R.string.status_on), getString(if (assistant) R.string.status_on else R.string.status_off)))
-            row(Page.DICTIONARIES, dictionariesSummary)
-        } else {
-            row(Page.DICTIONARIES, dictionariesSummary, getString(R.string.step_dictionaries))
+        fun row(page: Page, summary: String, title: String = getString(page.title)) = list.addView(pageRow(title, summary) { showPage(page, back = null) })
+        val seen = seenVersion()
+        if (seen < currentVersion) row(Page.CHANGELOG, getString(R.string.page_changelog_updated, seen.toString(), currentVersion.toString()))
+        if (!ready) {
+            row(Page.DICTIONARIES, dictionariesSummary(), getString(R.string.step_dictionaries))
             row(Page.ANKI, getString(R.string.page_anki_summary), getString(R.string.step_anki))
             row(Page.USAGE, getString(R.string.page_usage_summary), getString(R.string.step_example))
         }
+        val updateCount = foundUpdates.pending(dictionaries.dictionaries()).size
+        val settingsSummary = if (updateCount == 0) getString(R.string.settings_summary)
+        else resources.getQuantityString(R.plurals.settings_summary_updates, updateCount, getString(R.string.settings_summary), updateCount)
+        list.addView(pageRow(getString(R.string.settings_title), settingsSummary, R.drawable.ic_settings) { showPage(Page.SETTINGS) })
+    }
+
+    /** The installed dictionaries and how many have updates, for their page's row */
+    private fun dictionariesSummary(): String {
+        val all = dictionaries.dictionaries()
+        val installed = all.size
+        val updateCount = foundUpdates.pending(all).size
+        return if (installed == 0) getString(R.string.page_dictionaries_none)
+        else resources.getQuantityString(R.plurals.page_dictionaries_summary, installed, installed).let { count ->
+            if (updateCount == 0) count else getString(R.string.page_dictionaries_updates, count, updateCount)
+        }
+    }
+
+    /** Settings: all the settings' pages, each with a line on what's in it */
+    private fun showSettings() {
+        val ready = accessibilityServiceEnabled()
+        val list = findViewById<LinearLayout>(R.id.settings_pages)
+        list.removeAllViews()
+        fun row(page: Page, summary: String) = list.addView(pageRow(getString(page.title), summary) { showPage(page) })
+        val assistant = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)
+        row(Page.SETUP, getString(R.string.page_setup_summary, getString(if (ready) R.string.status_on else R.string.status_off), getString(if (assistant) R.string.status_on else R.string.status_off)))
+        row(Page.DICTIONARIES, dictionariesSummary())
         val profiles = Profiles(this)
         val profileCount = profiles.list().size
         row(
@@ -562,22 +609,11 @@ class MainActivity : Activity() {
         row(Page.RESULTS, getString(R.string.page_results_summary))
         row(Page.AUDIO, getString(R.string.page_audio_summary))
         row(Page.TRANSLATION, getString(R.string.page_translation_summary))
-        if (ready) row(Page.ANKI, getString(R.string.page_anki_summary))
+        row(Page.ANKI, getString(R.string.page_anki_summary))
         row(Page.MARKS, getString(R.string.page_marks_summary))
         row(Page.SHARING, getString(R.string.page_sharing_summary))
         row(Page.BACKUP, getString(R.string.page_backup_summary))
-        if (ready) row(Page.USAGE, getString(R.string.page_usage_summary))
-        val saved = SavedScreens(this).count()
-        list.addView(pageRow(getString(R.string.saved_screens_title), resources.getQuantityString(R.plurals.page_saved_screens_summary, saved, saved)) {
-            startActivity(Intent(this, SavedScreensActivity::class.java))
-        })
-        val history = LookupHistory.get(this).period(null)
-        val historySummary = if (history.words == 0 && history.cards == 0) getString(R.string.page_stats_none)
-        else resources.getQuantityString(R.plurals.page_stats_words, history.words, history.words) + " · " +
-            resources.getQuantityString(R.plurals.page_stats_cards, history.cards, history.cards)
-        list.addView(pageRow(getString(R.string.stats_title), historySummary) {
-            startActivity(Intent(this, StatsActivity::class.java))
-        })
+        row(Page.USAGE, getString(R.string.page_usage_summary))
         val seen = seenVersion()
         row(
             Page.CHANGELOG,
@@ -655,8 +691,8 @@ class MainActivity : Activity() {
         home.visibility = if (onHome) View.VISIBLE else View.GONE
     }
 
-    /** A home screen row: a page's [title] and [summary], opening it on a tap. */
-    private fun pageRow(title: String, summary: String, open: () -> Unit): View {
+    /** A row in a list of pages: a page's [title] and [summary] (after its [icon], if any), opening it on a tap. */
+    private fun pageRow(title: String, summary: String, icon: Int? = null, open: () -> Unit): View {
         val density = resources.displayMetrics.density
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -665,6 +701,10 @@ class MainActivity : Activity() {
                 getDrawable(0).also { recycle() }
             }
             setOnClickListener { open() }
+            if (icon != null) addView(ImageView(this@MainActivity).apply {
+                setImageResource(icon)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = (16 * density).toInt() })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@MainActivity).apply {
@@ -681,14 +721,49 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * A card on the home screen, for what Hiroi is used for: its [icon], [title] in large type and
+     * [summary], on a tinted background with rounded corners, opening it on a tap.
+     */
+    private fun homeCard(icon: Int, title: String, summary: String, open: () -> Unit): View {
+        val density = resources.displayMetrics.density
+        val (tint, ripple) = obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary, android.R.attr.colorControlHighlight)).run {
+            (getColor(0, Color.GRAY) to getColorStateList(1)).also { recycle() }
+        }
+        val shape = GradientDrawable().apply {
+            cornerRadius = 16 * density
+            setColor(tint and 0xFFFFFF or (CARD_ALPHA shl 24))
+        }
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            val pad = (16 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = RippleDrawable(ripple ?: ColorStateList.valueOf(Color.GRAY), shape, shape)
+            setOnClickListener { open() }
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(icon)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply { marginEnd = pad })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@MainActivity).apply {
+                    text = title
+                    setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Large)
+                })
+                addView(TextView(this@MainActivity).apply { text = summary })
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = (12 * density).toInt() }
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (page != null) showPage(null) else @Suppress("DEPRECATION") super.onBackPressed()
+        if (page != null) showPage(back) else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId != android.R.id.home) return super.onOptionsItemSelected(item)
-        showPage(null)
+        showPage(back)
         return true
     }
 
@@ -706,6 +781,7 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_PAGE, page?.name)
+        outState.putString(KEY_BACK, back?.name)
     }
 
     /** A sentence drawn into a bitmap: an image to try OCR on, since apps don't expose that as text. */
@@ -2843,7 +2919,11 @@ class MainActivity : Activity() {
 
         /** How long after a field's last change its preview is filled in again */
         private const val PREVIEW_DELAY_MS = 600L
+
+        /** The opacity of the home screen's cards: the text colour, faint */
+        const val CARD_ALPHA = 0x14
         const val KEY_PAGE = "page"
+        const val KEY_BACK = "back"
         const val REQUEST_IMPORT = 1
         const val REQUEST_YOMITAN_SETTINGS = 2
         const val REQUEST_EXPORT_COLLECTION = 3
