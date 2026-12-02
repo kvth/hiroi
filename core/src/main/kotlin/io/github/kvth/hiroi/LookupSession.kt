@@ -664,8 +664,9 @@ class LookupSession(
         val overwrite = found.duplicates[index]?.firstOrNull()?.takeIf { format.checkForDuplicates && format.duplicateBehavior == "overwrite" }
         button(if (overwrite != null) LookupText.ANKI_OVERWRITING else LookupText.ANKI_ADDING, false)
         val data = cardData(found, index)
-        // {screenshot} is the whole screen, {screenshot-region} just the box or region
+        // {screenshot} is the whole screen, {screenshot-region} just the box or region, {screenshot-box} where that is
         val screenshots = host.screenshots()
+        data.screenshotBox = screenshots.box
         // On no picture (text that isn't on one), the whole screen
         val picture = screenshots.picture ?: screenshots.full
         worker.execute {

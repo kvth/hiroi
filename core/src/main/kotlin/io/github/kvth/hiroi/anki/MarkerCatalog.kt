@@ -45,7 +45,8 @@ object MarkerCatalog {
             has("reading", "kana") -> listOf("reading", "furigana-plain")
             has("pitch") -> listOf("pitch-accent-positions", "pitch-accent-graphs", "pitch-accent-categories", "pitch-accent-graphs-jj")
             has("freq") -> listOf("frequency-harmonic-rank", "frequency-sort-rank", "frequencies", "frequency-average-rank") + dictionaryFrequencies
-            has("picture", "image", "screenshot", "photo") -> listOf("screenshot", "screenshot-region", "screenshot-picture")
+            has("box", "coord") -> listOf("screenshot-box")
+            has("picture", "image", "screenshot", "photo") -> listOf("screenshot", "screenshot-region", "screenshot-picture", "screenshot-box")
             has("stroke") -> listOf("kanji-strokes")
             has("decompos", "tree", "component") -> listOf("kanji-tree", "kanji-parts")
             has("kanji") -> listOf("kanji-glossary", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-strokes", "kanji-tree")
@@ -132,6 +133,7 @@ object MarkerCatalog {
         "screenshot" to (Group.PICTURES to "A screenshot of the whole screen"),
         "screenshot-region" to (Group.PICTURES to "The screenshot of just the box or region"),
         "screenshot-picture" to (Group.PICTURES to "The picture the text is on (a manga page, a panel)"),
+        "screenshot-box" to (Group.PICTURES to "Where the box or region is in the screenshot, as CSS in percent"),
         "document-title" to (Group.OTHER to "The page's or book's title, else the app's name"),
         "url" to (Group.OTHER to "A link to the page the word was on"),
         "url-plain" to (Group.OTHER to "The address of the page the word was on"),

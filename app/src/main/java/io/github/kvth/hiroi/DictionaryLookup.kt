@@ -18,6 +18,7 @@ import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.Screenshots
+import io.github.kvth.hiroi.anki.ScreenshotBox
 import io.github.kvth.hiroi.anki.asScreenshot
 import io.github.kvth.hiroi.audio.AudioPlayer
 import io.github.kvth.hiroi.audio.AudioSettings
@@ -156,7 +157,10 @@ class DictionaryLookup(
             val full = screenshot() ?: return Screenshots()
             val area = screenshotArea()
             val picture = source().pictureAround(area?.box())?.let { crop(full, it.rect(), margin = false).asScreenshot() }
-            return Screenshots(full.asScreenshot(), crop(full, area).asScreenshot(), picture)
+            // The box or region in the screenshot's pixels, the part on it
+            val box = area?.let { Rect(it) }?.takeIf { it.intersect(0, 0, full.width, full.height) && !it.isEmpty }
+                ?.let { ScreenshotBox(it.left, it.top, it.right, it.bottom, full.width, full.height) }
+            return Screenshots(full.asScreenshot(), crop(full, area).asScreenshot(), picture, box)
         }
 
         override fun translate(sentence: String) = Translations(activity).translate(sentence).text

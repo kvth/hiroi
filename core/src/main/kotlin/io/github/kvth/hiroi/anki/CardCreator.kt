@@ -16,6 +16,7 @@ import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
@@ -75,6 +76,9 @@ class CardData(
     /** The picture the text is on, cut out of the screenshot, as stored in Anki, for {screenshot-picture}; set by [CardCreator] */
     var screenshotPicture: String? = null
 
+    /** Where the box or region is in the whole screenshot, for {screenshot-box}; null without one */
+    var screenshotBox: ScreenshotBox? = null
+
     /** Each source's example of the word, asked for once for the card (both passes need it) */
     private val exampleCache = HashMap<String, Result<Example?>>()
 
@@ -109,9 +113,27 @@ fun interface Screenshot {
 
 /**
  * The screenshots a card can have: the [full] screen, its [region] with the text (the box or
- * region) for {screenshot-region}, and the [picture] the text is on for {screenshot-picture}.
+ * region) for {screenshot-region}, and the [picture] the text is on for {screenshot-picture};
+ * and where the [box] or region is in the full one, for {screenshot-box}.
  */
-class Screenshots(val full: Screenshot? = null, val region: Screenshot? = null, val picture: Screenshot? = null)
+class Screenshots(val full: Screenshot? = null, val region: Screenshot? = null, val picture: Screenshot? = null, val box: ScreenshotBox? = null)
+
+/**
+ * Where the box tapped or the region dragged out is in the whole screenshot ({screenshot}), in
+ * its pixels: from [left], [top] to [right], [bottom] of a screenshot [width] × [height] (the
+ * part on it, if it reaches beyond).
+ */
+data class ScreenshotBox(val left: Int, val top: Int, val right: Int, val bottom: Int, val width: Int, val height: Int) {
+    /**
+     * As CSS that puts an absolutely positioned element over the screenshot on it, in percent
+     * of the screenshot, so whatever size the card shows it at: "left: 4.17%; top: 61.5%;
+     * width: 91.67%; height: 6.25%;" (more CSS can follow it)
+     */
+    fun css(): String {
+        fun percent(part: Int, whole: Int) = "%.2f".format(Locale.ROOT, 100.0 * part / whole).trimEnd('0').trimEnd('.') + "%"
+        return "left: ${percent(left, width)}; top: ${percent(top, height)}; width: ${percent(right - left, width)}; height: ${percent(bottom - top, height)};"
+    }
+}
 
 /**
  * A card format's fields filled for a card: [errors] are templates that failed (their field
@@ -170,6 +192,7 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "frequency-sort-rank" -> frequencySortRank(data)?.toString().orEmpty()
             "screenshot-region" -> data.screenshotRegion?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
             "screenshot-picture" -> data.screenshotPicture?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
+            "screenshot-box" -> data.screenshotBox?.css().orEmpty()
             "playback-time" -> markerHtml(data.playbackTime)
             "hiroi-version" -> markerHtml(data.hiroiVersion)
             else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()

@@ -218,6 +218,7 @@ class CardCreatorTest {
         val data = CardData(term, "昨日、{ラーメン}を\n食べた。", 5, 8, frequencySort = FrequencySort("JPDB", ascending = true))
         data.screenshotRegion = "hiroi_screenshot_region_1.png"
         data.screenshotPicture = "hiroi_screenshot_picture_1.png"
+        data.screenshotBox = ScreenshotBox(45, 1476, 1035, 1626, 1080, 2400)
         val fields = mapOf(
             "Kanji" to "{kanji-meanings}|{kanji-readings}",
             "Conjugation" to "{conjugation-description}",
@@ -225,6 +226,7 @@ class CardCreatorTest {
             "Rank" to "{frequency-sort-rank}",
             "Picture" to "{screenshot-region}",
             "Page" to "{screenshot-picture}",
+            "Box" to "{screenshot-box}",
             "Word" to "{expression}",
         )
         val (filled, error) = hiroiMarkers(fields, data)
@@ -238,6 +240,10 @@ class CardCreatorTest {
         assertEquals("900", hiroiMarkers(fields, CardData(term, "", 0, 0, frequencySort = FrequencySort("JPDB", ascending = false))).first["Rank"])
         assertEquals("""<img src="hiroi_screenshot_region_1.png">""", filled["Picture"])
         assertEquals("""<img src="hiroi_screenshot_picture_1.png">""", filled["Page"])
+        // Where the box is in the screenshot, in percent of it; nothing without a box
+        assertEquals("left: 4.17%; top: 61.5%; width: 91.67%; height: 6.25%;", filled["Box"])
+        assertEquals("left: 0%; top: 0%; width: 100%; height: 10%;", ScreenshotBox(0, 0, 1080, 240, 1080, 2400).css())
+        assertEquals("", hiroiMarkers(fields, CardData(term, "", 0, 0)).first["Box"])
         assertEquals("{expression}", filled["Word"])
         // Without a sorting dictionary or a region: empty
         val bare = hiroiMarkers(fields, CardData(term, "", 0, 0)).first

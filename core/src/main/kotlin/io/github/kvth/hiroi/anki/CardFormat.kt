@@ -95,6 +95,8 @@ data class CardFormat(
                 "pitch" in n && "categor" in n -> "{pitch-accent-categories}"
                 "pitch" in n -> "{pitch-accent-positions}"
                 "freq" in n -> "{frequency-harmonic-rank}"
+                // Hiroi's: where the box is in the screenshot
+                "screenshot" in n && "box" in n -> "{screenshot-box}"
                 "picture" in n || "image" in n || "screenshot" in n -> "{screenshot}"
                 n in setOf("expression", "word", "vocab", "vocabulary", "term", "front", "key") -> "{expression}"
                 "glossary" in n || "meaning" in n || "definition" in n || n == "back" -> "{glossary}"

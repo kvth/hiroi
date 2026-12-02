@@ -5,6 +5,7 @@ import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
 import io.github.kvth.hiroi.anki.CardFormat
 import io.github.kvth.hiroi.anki.RenderedNote
+import io.github.kvth.hiroi.anki.ScreenshotBox
 import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
@@ -48,7 +49,9 @@ class LookupSessionTest {
         override fun pageUrl() = ""
         override fun playbackTime() = ""
         override fun hiroiVersion() = ""
-        override fun screenshots() = Screenshots()
+        /** The screenshots a card gets */
+        var screenshots = Screenshots()
+        override fun screenshots() = screenshots
         override fun translate(sentence: String) = throw UnsupportedOperationException()
         /** Makes the cards, if the test has Anki */
         var creator: (() -> CardCreator)? = null
@@ -143,10 +146,16 @@ class LookupSessionTest {
             val result: Any = if (JSONObject(body).getString("action") == "addNote") 42 else JSONObject.NULL
             JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
         }
-        host.creator = { CardCreator(format, ankiConnect, { data, _, _ -> RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray()) }, wordAudio = false) }
+        // Where the box is in the screenshot, as the card is made with it
+        var box: ScreenshotBox? = null
+        host.screenshots = Screenshots(box = ScreenshotBox(10, 20, 110, 70, 1080, 2400))
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ -> box = data.screenshotBox; RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray()) }, wordAudio = false)
+        }
         session.show(lookUp("食べた") as Lookup.Found)
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals(ScreenshotBox(10, 20, 110, 70, 1080, 2400), box)
         assertEquals(1, history.stats("食べる")?.cards)
         assertEquals(0, history.stats("食べる")?.lookups)
     }

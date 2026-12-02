@@ -13,6 +13,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 
 - Kanji cards have a **Strokes ▸** row under their parts: it draws the kanji's strokes one after another, with their numbers, and shows the tree of what it's built from, as Akebi does (働: 亻 and 動, 動: 重 and 力…). Tap a part in the tree to see its strokes, again for its own card. The strokes come from KanjiVG.
 - New card markers: `{kanji-strokes}` draws each kanji of the word stroke by stroke, numbered, and `{kanji-tree}` its tree of parts. Both are in the card's text colour, so they suit dark themes too.
+- New card marker `{screenshot-box}`: where the box or region the text is from is in the screenshot, as CSS in percent, for a note type to outline it on `{screenshot}`.
 
 ## 1.6.0
 
