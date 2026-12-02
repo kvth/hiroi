@@ -492,7 +492,7 @@
     <string name="search_label">Hiroi search</string>
     <string name="search_hint">Search dictionaries</string>
     <string name="search_clear">Clear</string>
-    <string name="search_intro">Type or paste Japanese: a word, as written or conjugated (食べさせられた), or a whole sentence. Romaji works too (taberu, TEREBI for katakana) while a→あ is on. Results are for the text from its first character; tap another character in the text above to look up the word starting there.\n\nEnglish or German finds the words whose definitions have it (eat, essen), in the dictionaries with definitions in it; with a→あ on, what reads as romaji in full shows its Japanese words first. If nothing is found, what\'s one letter away is: wter finds water, tbaeru 食べる.\n\nAn asterisk searches for words starting or ending with the text, as written: 食べ* finds 食べる, 食べ物, …, and *べる finds 食べる, 調べる, …\n\nYou can also select text in any app and choose \"Hiroi search\" in the selection menu.</string>
+    <string name="search_intro">Type or paste Japanese: a word, as written or conjugated (食べさせられた), or a whole sentence. Romaji works too (taberu, TEREBI for katakana) while a→あ is on. Results are for the text from its first character; tap another character in the text above to look up the word starting there.\n\nEnglish or German finds the words whose definitions have it (eat, essen), in the dictionaries with definitions in it; with a→あ on, what reads as romaji in full shows its Japanese words first. If nothing is found, what\'s one letter away is: wter finds water, tbaeru 食べる.\n\nAn asterisk searches for words starting or ending with the text, as written: 食べ* finds 食べる, 食べ物, …, and *べる finds 食べる, 調べる, …\n\n✎ opens a box to write a kanji in by hand, when you don\'t know its reading: the characters it may be show above it as you write, in any stroke order; tap one to add it to the search.\n\nYou can also select text in any app and choose \"Hiroi search\" in the selection menu.</string>
     <string name="search_not_japanese">Type Japanese text to search for.</string>
     <string name="section_japanese">Japanese: %1$s</string>
     <string name="section_meaning">Meaning</string>
@@ -502,6 +502,14 @@
     <string name="search_preparing_suffix">Preparing suffix search, once: this takes a while with big dictionaries…</string>
     <string name="search_romaji_on">Romaji is searched as kana</string>
     <string name="search_romaji_off">Romaji stays as typed</string>
+    <string name="handwriting_open">Write by hand</string>
+    <string name="handwriting_close">Type with the keyboard</string>
+    <string name="handwriting_hint">Write a kanji or kana here</string>
+    <string name="handwriting_downloading">Downloading the handwriting model from Google, once…</string>
+    <string name="handwriting_failed">Couldn\'t recognize the handwriting. Write a stroke to try again.\n%1$s</string>
+    <string name="handwriting_undo">Undo the last stroke</string>
+    <string name="handwriting_clear">Clear</string>
+    <string name="handwriting_backspace">Delete a character</string>
 
     <string name="marks_section">Mark words you have</string>
     <string name="marks_section_hint">Like AnkiMark: words with a note in Anki get a colour in the overlay, by rule (new, learning, mature, …), and the bar shows how much of the screen\'s text you know.</string>

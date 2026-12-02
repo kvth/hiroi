@@ -28,6 +28,7 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.kvth.hiroi.dictionary.Meanings
 import io.github.kvth.hiroi.dictionary.Wildcard
+import io.github.kvth.hiroi.handwriting.HandwritingPad
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.japanese.Romaji
 import io.github.kvth.hiroi.japanese.TextVariants
@@ -45,8 +46,8 @@ import java.util.concurrent.Executors
  * Searches the dictionaries, like Yomitan's search page: results for the text typed, from its
  * first Japanese character, as it is typed. The text is shown below the search box too, with
  * furigana over its words as Yomitan's scanning parser finds them, where tapping a character
- * looks up the word starting there. Selected text from other apps can be sent here ("Hiroi
- * search" in the selection menu).
+ * looks up the word starting there. Kanji can be written by hand in a pad instead of typed (✎).
+ * Selected text from other apps can be sent here ("Hiroi search" in the selection menu).
  */
 class SearchActivity : Activity() {
 
@@ -56,6 +57,7 @@ class SearchActivity : Activity() {
     private lateinit var queryScroll: ScrollView
     private lateinit var message: TextView
     private lateinit var translation: TranslationStrip
+    private lateinit var handwriting: HandwritingPad
 
     private val main = Handler(Looper.getMainLooper())
     private val marker = Executors.newSingleThreadExecutor()
@@ -68,6 +70,11 @@ class SearchActivity : Activity() {
     private var romaji: Boolean
         get() = prefs.getBoolean("search_romaji", true)
         set(value) = prefs.edit().putBoolean("search_romaji", value).apply()
+
+    /** The handwriting pad is open, in place of the keyboard; kept for the next search */
+    private var handwritingOpen: Boolean
+        get() = prefs.getBoolean("search_handwriting", false)
+        set(value) = prefs.edit().putBoolean("search_handwriting", value).apply()
 
     /** The app the text came from, for a card's {document-title}; empty when typed here. */
     private var source = ""
@@ -117,7 +124,7 @@ class SearchActivity : Activity() {
             setOnClickListener {
                 input.setText("")
                 input.requestFocus()
-                getSystemService(InputMethodManager::class.java).showSoftInput(input, 0)
+                if (!handwriting.isShown) getSystemService(InputMethodManager::class.java).showSoftInput(input, 0)
             }
         }
         val romajiToggle = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
@@ -138,9 +145,32 @@ class SearchActivity : Activity() {
                 search()
             }
         }
+        handwriting = HandwritingPad(
+            this,
+            preContext = { input.text.substring(0, input.selectionStart.coerceAtLeast(0)) },
+            onCandidate = ::insert,
+            onBackspace = ::deleteBack,
+        )
+        val handwritingToggle = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "✎"
+            minWidth = 0
+            minimumWidth = 0
+            fun showState() {
+                alpha = if (handwriting.isShown) 1f else 0.4f
+                contentDescription = getString(if (handwriting.isShown) R.string.handwriting_close else R.string.handwriting_open)
+                tooltipText = contentDescription
+            }
+            setOnClickListener {
+                showHandwriting(!handwriting.isShown)
+                showState()
+            }
+            if (handwritingOpen) showHandwriting(true)
+            showState()
+        }
         val searchRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(handwritingToggle)
             addView(romajiToggle)
             addView(clear)
         }
@@ -181,6 +211,7 @@ class SearchActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
             addView(searchRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(handwriting.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(queryScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(translation.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(message, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -224,6 +255,7 @@ class SearchActivity : Activity() {
         lookup.close()
         profile.release()
         translation.close()
+        handwriting.close()
         super.onDestroy()
     }
 
@@ -233,7 +265,7 @@ class SearchActivity : Activity() {
         source = referrer?.host?.takeIf { it != packageName }?.let(::appLabel).orEmpty()
         if (text.isNullOrBlank()) {
             input.requestFocus()
-            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+            if (!handwriting.isShown) window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
             return
         }
         input.setText(text.toString().trim())
@@ -361,6 +393,47 @@ class SearchActivity : Activity() {
         message.text = if (what == Shown.Hint) getString(R.string.search_intro) else text
         message.visibility = if (what == Shown.Results) View.GONE else View.VISIBLE
         lookup.web.visibility = if (what == Shown.Results) View.VISIBLE else View.INVISIBLE
+    }
+
+    /**
+     * Opens the handwriting pad in place of the keyboard, or closes it for the keyboard. While
+     * it's open, tapping the search box places the cursor without opening the keyboard.
+     */
+    private fun showHandwriting(show: Boolean) {
+        handwritingOpen = show
+        input.showSoftInputOnFocus = !show
+        if (show) {
+            hideKeyboard()
+            input.requestFocus()
+            handwriting.show()
+        } else {
+            handwriting.hide()
+            input.requestFocus()
+            getSystemService(InputMethodManager::class.java).showSoftInput(input, 0)
+        }
+    }
+
+    /** [text] (written in the handwriting pad) in place of the search box's selection, searched right away */
+    private fun insert(text: String) {
+        val start = input.selectionStart.coerceAtLeast(0)
+        val end = input.selectionEnd.coerceAtLeast(0)
+        input.text.replace(minOf(start, end), maxOf(start, end), text)
+        input.setSelection(minOf(start, end) + text.length)
+        main.removeCallbacks(searchSoon)
+        search()
+    }
+
+    /** Deletes the search box's selection, or the character before the cursor */
+    private fun deleteBack() {
+        val start = minOf(input.selectionStart, input.selectionEnd).coerceAtLeast(0)
+        val end = maxOf(input.selectionStart, input.selectionEnd).coerceAtLeast(0)
+        when {
+            start != end -> input.text.delete(start, end)
+            start > 0 -> input.text.delete(start - Character.charCount(Character.codePointBefore(input.text, start)), start)
+            else -> return
+        }
+        main.removeCallbacks(searchSoon)
+        search()
     }
 
     private fun hideKeyboard() {

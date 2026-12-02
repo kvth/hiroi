@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.5.0
+
+- The search page can take kanji written by hand: **✎** next to the search box opens a box to write in with a finger, in place of the keyboard. The characters it may be show above it after each stroke, in any stroke order, and tapping one adds it to the search. Its model is downloaded from Google the first time (ML Kit, on the phone).
+
 ## 1.4.0
 
 - Text selected in the app opens the overlay on its box, with the word the selection starts with looked up, as a tap on it would. Android reports selections in text fields and in apps' own selectable text; Chrome and WebViews don't report one in a page's text, only in its fields.
