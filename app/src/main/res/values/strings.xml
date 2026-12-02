@@ -443,7 +443,9 @@
     <string name="cards_word_audio">Word audio for {audio}, from the audio sources</string>
     <string name="cards_example_sources">Example sentences: %1$s</string>
     <string name="cards_example_sources_none">none</string>
-    <string name="cards_example_sources_hint">Fields can have an example sentence with the word, with its furigana, translation, audio and where it\'s from: {tatoeba-sentence}… from Tatoeba, {immersion-kit-sentence}… from Immersion Kit (with a screenshot), and {example-sentence}… from the first of these sources that has one. They\'re only asked for when a field has them.</string>
+    <string name="cards_examples_per_source">Examples per source in a list: %1$d</string>
+    <string name="cards_examples_per_source_title">Examples per source</string>
+    <string name="cards_example_sources_hint">Fields can have an example sentence with the word, with its furigana, translation, audio and where it\'s from: {tatoeba-sentence}… from Tatoeba, {immersion-kit-sentence}… from Immersion Kit (with a screenshot), and {example-sentence}… from the first of these sources that has one. {tatoeba-sentences}, {immersion-kit-sentences} and {example-sentences} (each source in this order) put several in one field, each with all it has, as many of each source as set above. They\'re only asked for when a field has them. In the results, a word\'s Examples shows these sources\' examples one by one.</string>
     <string name="example_sources_title">Example sentences for {example-sentence}</string>
     <string name="example_sources_add">Add %1$s</string>
     <string name="dedup_option">Dictionary styles once in the note type, not in every card</string>

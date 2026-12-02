@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.8.0
+
+- Each result has an **Examples ▸** row: opening it shows an example sentence from each example source (Tatoeba, Immersion Kit) with its furigana, translation and 🔊 for its recording, and **More** shows the next one. Words in them can be tapped to look them up.
+- New card markers `{tatoeba-sentences}`, `{immersion-kit-sentences}` and `{example-sentences}` put several example sentences in one field, each with its picture, furigana, audio, translation and source: 2 of each source by default, 1 to 5 under *Anki → Cards*. The one-sentence markers are as before.
+
 ## 1.7.0
 
 - Kanji cards have a **Strokes ▸** row under their parts: it draws the kanji's strokes one after another, with their numbers, and shows the tree of what it's built from, as Akebi does (働: 亻 and 動, 動: 重 and 力…). Tap a part in the tree to see its strokes, again for its own card. The strokes come from KanjiVG.

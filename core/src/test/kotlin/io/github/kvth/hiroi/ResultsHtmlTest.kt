@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.anki.Example
 import io.github.kvth.hiroi.anki.Pronunciations
 import io.github.kvth.hiroi.dictionary.DictionarySummary
 import io.github.kvth.hiroi.dictionary.Headword
@@ -312,6 +313,35 @@ class ResultsHtmlTest {
         // A kanji without parts has no tree; one without strokes, nothing
         assertFalse(html.kanjiStrokes("人")!!.contains("kanji-tree"))
         assertEquals(null, html.kanjiStrokes("届"))
+    }
+
+    @Test
+    fun showsExampleSentencesOneByOneWhenAsked() {
+        // A closed row under each result, if there are example sources
+        val html = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), exampleSources = { listOf("tatoeba", "immersion-kit") })
+        val page = html.document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false)
+        assertTrue(page, "<details class=\"examples\" data-word=\"届く\" ontoggle=\"examplesOpened(this)\"><summary><span class=\"kanji-label\">Examples</span></summary><div class=\"examples-body\"></div></details></div>" in page)
+        val none = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false)
+        assertFalse("class=\"examples\"" in none)
+
+        fun example(n: Int, furigana: String = "", audio: String? = null) = Example(
+            "tatoeba", "手紙が届く。", 3..4, furigana, "The letter arrives.", audio, null, "<a href=\"https://tatoeba.org/sentences/show/$n\">Tatoeba #$n</a> (CC BY 2.0 FR)", "hiroi_tatoeba_$n",
+        )
+        val opened = html.examples(listOf(
+            "tatoeba" to Result.success(listOf(example(1, furigana = " 手紙[てがみ]が 届[とど]く。", audio = "https://api.tatoeba.org/v1/audios/7/file"), example(2), example(3))),
+            "immersion-kit" to Result.failure(IllegalStateException("Immersion Kit didn't answer")),
+        ))
+        // The first with its furigana, translation, recording and credit (without its link)
+        assertTrue(opened, opened.startsWith(
+            "<div class=\"example-group\"><div class=\"example\"><div class=\"example-sentence\" lang=\"ja\"><ruby><rb>手紙</rb><rt>てがみ</rt></ruby>が<ruby><rb>届</rb><rt>とど</rt></ruby>く。" +
+                " <button class=\"example-audio\" data-url=\"https://api.tatoeba.org/v1/audios/7/file\" onclick=\"hiroi({type: 'playExample', url: this.dataset.url})\">🔊</button></div>" +
+                "<div class=\"example-translation\">The letter arrives.</div><div class=\"example-credit\">Tatoeba #1 (CC BY 2.0 FR)</div></div>",
+        ))
+        // The others hidden, the word in bold where there's no furigana, and how many more there are
+        assertTrue(opened, "<div class=\"example\" hidden><div class=\"example-sentence\" lang=\"ja\">手紙が<b>届く</b>。</div>" in opened)
+        assertTrue(opened, "<button class=\"example-more\" onclick=\"moreExamples(this)\">More (2)</button></div>" in opened)
+        assertTrue(opened, opened.endsWith("<div class=\"example-group\"><div class=\"example-none\">Immersion Kit couldn't be reached</div></div>"))
+        assertTrue(html.examples(listOf("tatoeba" to Result.success(emptyList()))).contains("No example from Tatoeba"))
     }
 
     @Test

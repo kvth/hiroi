@@ -167,4 +167,98 @@ class ExampleSentencesTest {
         assertEquals("[sound:hiroi_tatoeba_3699447.mp3]", fields["Audio"])
         assertEquals("<img src=\"hiroi_immersionkit_anime_my_neighbor_totoro_000000172.jpg\">", fields["Image"])
     }
+
+    @Test
+    fun listsEachSourcesExamplesTheBestFirst() {
+        // Those with a reusable recording first, and of each, those with the word as it's written
+        val json = tatoeba(
+            tatoebaSentence(1, "食べる？", "", audioLicense = null),
+            tatoebaSentence(2, "何食べてるの？", "", audioLicense = "CC BY 2.0 FR"),
+            tatoebaSentence(3, "アイス食べる？", "", audioLicense = "CC BY 2.0 FR"),
+        )
+        assertEquals(listOf("hiroi_tatoeba_3", "hiroi_tatoeba_2", "hiroi_tatoeba_1"), ExampleSentences.tatoebaExamples(json, "食べる").map { it.media })
+        assertEquals(1, ExampleSentences.immersionKitExamples(immersionKit, "食べる").size)
+        // Sentences without a recording are only asked for if there are fewer with one than wanted
+        val recorded = tatoeba(tatoebaSentence(3, "アイス食べる？", "", "CC BY 2.0 FR"))
+        val unrecorded = tatoeba(tatoebaSentence(1, "食べる？", "", null), tatoebaSentence(3, "アイス食べる？", "", null))
+        val asked = mutableListOf<String>()
+        val sources = ExampleSentences { url -> asked += url; (if ("has_audio" in url) recorded else unrecorded).toByteArray() }
+        assertEquals(listOf("hiroi_tatoeba_3"), sources.findAll(ExampleSentences.TATOEBA, "食べる", 1).map { it.media })
+        assertEquals(1, asked.size)
+        // The same sentence once
+        assertEquals(listOf("hiroi_tatoeba_3", "hiroi_tatoeba_1"), sources.findAll(ExampleSentences.TATOEBA, "食べる", 2).map { it.media })
+        assertEquals(3, asked.size)
+    }
+
+    @Test
+    fun turnsAnkisFuriganaIntoRubyAsAnkiDoes() {
+        assertEquals("アイス<ruby><rb>食</rb><rt>た</rt></ruby>べる？", ExampleSentences.rubyHtml("アイス 食[た]べる？"))
+        assertEquals("<ruby><rb>日本</rb><rt>にほん</rt></ruby>", ExampleSentences.rubyHtml("日本[にほん]"))
+    }
+
+    @Test
+    fun putsSeveralExamplesOfEachSourceInOneField() {
+        val tatoebaAnswer = tatoeba(
+            tatoebaSentence(3, "アイス食べる？", "アイス[食|た]べる？", "CC BY 2.0 FR"),
+            tatoebaSentence(4, "もう食べた？", "", "CC BY 2.0 FR"),
+            tatoebaSentence(5, "食べよう。", "", "CC BY 2.0 FR"),
+        )
+        val data = CardData(term, "", 0, 0, examples = examples(tatoebaAnswer, immersionKit))
+        val (filled, error) = hiroiMarkers(mapOf("T" to "{tatoeba-sentences}", "All" to "{example-sentences}"), data)
+        assertNull(error)
+        // Two of Tatoeba's, as the settings say by default, each in its box
+        val tatoebaBoxes = filled["T"]!!
+        assertEquals(2, Regex("<div class=\"hiroi-example\" data-source=\"tatoeba\">").findAll(tatoebaBoxes).count())
+        assertTrue(tatoebaBoxes, tatoebaBoxes.startsWith(
+            "<div class=\"hiroi-example\" data-source=\"tatoeba\"><div class=\"hiroi-example-sentence\" lang=\"ja\">" +
+                "アイス<ruby><rb>食</rb><rt>た</rt></ruby>べる？<template class=\"hiroi-example-plain\">アイス<b>食べる</b>？</template></div>" +
+                "<div class=\"hiroi-example-translation\">Do you want some ice cream?</div><div class=\"hiroi-example-source\"><a href=\"https://tatoeba.org/sentences/show/3\">",
+        ))
+        // Without furigana, the sentence as it is (食べる isn't in it as written, so nothing's in bold)
+        assertTrue(tatoebaBoxes, "<div class=\"hiroi-example-sentence\" lang=\"ja\">もう食べた？<template" in tatoebaBoxes)
+        assertTrue("hiroi_tatoeba_5" !in tatoebaBoxes)
+        // Each source's, in their order
+        val all = filled["All"]!!
+        assertEquals(listOf("tatoeba", "tatoeba", "immersion-kit"), Regex("data-source=\"([a-z-]+)\"").findAll(all).map { it.groupValues[1] }.toList())
+        // One of each, if the settings say so
+        val one = CardData(term, "", 0, 0, examples = examples(tatoebaAnswer, immersionKit), examplesPerSource = 1)
+        assertEquals(1, Regex("hiroi-example\" ").findAll(hiroiMarkers(mapOf("T" to "{tatoeba-sentences}"), one).first["T"]!!).count())
+        // None: empty, and why
+        val none = hiroiMarkers(mapOf("T" to "{tatoeba-sentences}"), CardData(term, "", 0, 0, examples = examples(tatoeba(), null)))
+        assertEquals("", none.first["T"])
+        assertEquals("tatoeba-sentences: no example of 食べる in Tatoeba", none.second)
+    }
+
+    @Test
+    fun storesEachListedExamplesAudioOnce() {
+        val stored = mutableListOf<String>()
+        val anki = AnkiConnect(null) { body ->
+            val request = org.json.JSONObject(body)
+            val result: Any = when (request.getString("action")) {
+                "storeMediaFile" -> request.getJSONObject("params").getString("filename").also { stored += it }
+                "canAddNotes" -> org.json.JSONArray().put(true)
+                "addNote" -> 42
+                else -> error("unexpected ${request.getString("action")}")
+            }
+            org.json.JSONObject().put("result", result).put("error", org.json.JSONObject.NULL).toString()
+        }
+        val format = CardFormat(
+            deck = "Mining", model = "Vocab",
+            fields = linkedMapOf("Word" to "{expression}", "Audio" to "{tatoeba-sentence-audio}", "Examples" to "{example-sentences}"),
+        )
+        val tatoebaAnswer = tatoeba(tatoebaSentence(3, "アイス食べる？", "", "CC BY 2.0 FR"), tatoebaSentence(4, "もう食べた？", "", "CC BY 2.0 FR"))
+        val data = CardData(term, "", 0, 0, examples = examples(tatoebaAnswer, immersionKit))
+        var fields: Map<String, String> = emptyMap()
+        val renderer = NoteRenderer { d, _, _ -> RenderedNote(hiroiMarkers(format.fields, d).first, emptyList(), org.json.JSONArray()).also { fields = it.fields } }
+        CardCreator(format, anki, renderer).add(data, null)
+        // The first Tatoeba recording once, though two fields have it; then the second one's, Immersion Kit's recording and screenshot
+        assertEquals(
+            listOf("hiroi_tatoeba_3.mp3", "hiroi_tatoeba_4.mp3", "hiroi_immersionkit_anime_my_neighbor_totoro_000000172.mp3", "hiroi_immersionkit_anime_my_neighbor_totoro_000000172.jpg"),
+            stored.map { it.substringBefore('?') },
+        )
+        assertEquals("[sound:hiroi_tatoeba_3.mp3]", fields["Audio"])
+        val examples = fields["Examples"]!!
+        assertTrue(examples, "[sound:hiroi_tatoeba_3.mp3]</div>" in examples && "[sound:hiroi_tatoeba_4.mp3]</div>" in examples)
+        assertTrue(examples, "<div class=\"hiroi-example-image image tappable\"><img src=\"hiroi_immersionkit_anime_my_neighbor_totoro_000000172.jpg\"></div>" in examples)
+    }
 }

@@ -4,6 +4,7 @@ import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
 import io.github.kvth.hiroi.anki.CardData
 import io.github.kvth.hiroi.anki.DuplicateNoteException
+import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.audio.AudioInfo
@@ -184,6 +185,8 @@ class LookupSession(
     private val wordAudio: WordAudio,
     colors: ResultsHtml.Colors,
     private val history: LookupHistory? = null,
+    /** Finds the example sentences a result's "Examples" shows */
+    private val exampleSentences: ExampleSentences = ExampleSentences(),
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     val translator = Translator(dictionaries, { settings.frequencySort(dictionaries) }, { settings.grouping() }, { settings.kinds(dictionaries) }) { settings.options() }
@@ -196,7 +199,7 @@ class LookupSession(
 
     // The HTML itself is made on the lookup thread.
     val html = ResultsHtml(
-        colors, { settings.aliases }, { kanjiParts }, { kanjiStrokes }, dictionaries::summaries, settings::look,
+        colors, { settings.aliases }, { kanjiParts }, { kanjiStrokes }, dictionaries::summaries, settings::look, exampleSources = { anki.exampleSources },
         collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary },
     )
 
@@ -469,6 +472,8 @@ class LookupSession(
             "lookUpIn" -> lookUpIn(m.optString("text"), m.optInt("offset"))
             "lookUpKanji" -> lookUpKanji(m.optString("character"))
             "kanjiStrokes" -> showStrokes(m.optString("character"))
+            "examples" -> showExamples(m.optString("word"))
+            "playExample" -> playExample(m.optString("url"))
             // A tab was chosen: the next results show in it too
             "selectTab" -> settings.lastTab = m.optString("tab")
             "back" -> back()
@@ -636,6 +641,7 @@ class LookupSession(
             playbackTime = host.playbackTime(),
             hiroiVersion = host.hiroiVersion(),
             exampleSources = anki.exampleSources,
+            examplesPerSource = anki.examplesPerSource,
             sentenceParsing = settings.sentenceParsing,
         )
     }
@@ -729,10 +735,49 @@ class LookupSession(
         }
     }
 
+    // ---- Example sentences -------------------------------------------------------------------
+
+    /** Asks the example sources, which can take a while, without holding up lookups */
+    private val exampleWorker = Executors.newSingleThreadExecutor()
+
+    /** The recordings of the examples shown, the only ones the page may have played */
+    private val exampleAudio: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Puts [word]'s example sentences in its results' "Examples" rows, which the page asked for as
+     * one was opened: each example source's, in the order the cards take them, up to
+     * [OVERLAY_EXAMPLES] of each, the first shown and the rest one by one with "More".
+     */
+    private fun showExamples(word: String) {
+        val sources = anki.exampleSources
+        exampleWorker.execute {
+            val results = sources.map { source ->
+                source to runCatching { exampleSentences.findAll(source, word, OVERLAY_EXAMPLES).take(OVERLAY_EXAMPLES) }
+                    .onFailure { host.log("Example sentences of $word from $source failed", it) }
+            }
+            results.forEach { (_, result) -> result.getOrNull()?.forEach { example -> example.audio?.let(exampleAudio::add) } }
+            val examples = html.examples(results)
+            host.onMain { host.runScript("setExamples(${JSONObject.quote(word)}, ${JSONObject.quote(examples)})") }
+        }
+    }
+
+    /** Plays an example's recording, one of those shown ([exampleAudio]) */
+    private fun playExample(url: String) {
+        if (url !in exampleAudio) return
+        audioWorker.execute {
+            val bytes = synchronized(downloaded) { downloaded[url] } ?: exampleSentences.download(url)?.also { synchronized(downloaded) { downloaded[url] = it } }
+            host.onMain {
+                val volume = audioSettings.volume
+                if (bytes != null) host.play(bytes, volume) else host.playFallback(audioSettings.fallbackSound, volume)
+            }
+        }
+    }
+
     /** Stops the lookups and audio in progress; the session can't be used after. */
     fun close() {
         worker.shutdownNow()
         audioWorker.shutdownNow()
+        exampleWorker.shutdownNow()
     }
 
     private fun now() = System.nanoTime() / 1_000_000
@@ -740,5 +785,8 @@ class LookupSession(
     private companion object {
         /** About how many characters of definitions a results page has at first, about what the panel shows; the rest follow */
         const val FIRST_PART = 10_000
+
+        /** How many examples of each source a result's "Examples" has to show, one by one */
+        const val OVERLAY_EXAMPLES = 10
     }
 }

@@ -13,7 +13,7 @@ object MarkerCatalog {
     fun group(marker: String): Group = when {
         marker.startsWith("single-glossary-") -> Group.MEANING
         marker.startsWith("single-frequency-number-") -> Group.FREQUENCY
-        AnkiMarkers.exampleMarker(marker) != null -> Group.EXAMPLES
+        AnkiMarkers.exampleMarker(marker) != null || marker in AnkiMarkers.EXAMPLE_LIST_MARKERS -> Group.EXAMPLES
         else -> KNOWN[marker]?.first ?: Group.OWN
     }
 
@@ -36,6 +36,7 @@ object MarkerCatalog {
         val dictionaryFrequencies = available.filter { it.startsWith("single-frequency-number-") }
         val guessed = CardFormat.guessTemplates(listOf(fieldName)).values.first().removeSurrounding("{", "}").takeIf { it.isNotEmpty() }
         val more = when {
+            has("example") && has("sentences") -> listOf("example-sentences", "tatoeba-sentences", "immersion-kit-sentences")
             has("sentence") && has("audio") -> listOf("example-sentence-audio")
             has("sentence") && has("furigana") -> listOf("sentence-furigana", "sentence-furigana-plain")
             has("sentence") && has("translation", "english", "meaning") -> listOf("sentence-translation", "example-sentence-translation")
@@ -105,6 +106,9 @@ object MarkerCatalog {
         "kanji-readings" to (Group.KANJI to "Each kanji of the word with its readings"),
         "kanji-parts" to (Group.KANJI to "Each kanji of the word with its parts"),
         "kanji-glossary" to (Group.KANJI to "Each kanji as the results show it: meanings, readings, parts"),
+        "tatoeba-sentences" to (Group.EXAMPLES to "Several example sentences from Tatoeba, each with its furigana, audio, translation and source"),
+        "immersion-kit-sentences" to (Group.EXAMPLES to "Several example sentences from Immersion Kit, each with its screenshot, furigana, audio, translation and source"),
+        "example-sentences" to (Group.EXAMPLES to "Several example sentences from each example source, in their order, each with all it has"),
         "kanji-strokes" to (Group.KANJI to "Each kanji of the word drawn stroke by stroke, numbered"),
         "kanji-tree" to (Group.KANJI to "Each kanji of the word as a tree of its parts"),
         "audio" to (Group.PRONUNCIATION to "The word's audio, from the audio sources"),

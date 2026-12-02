@@ -96,11 +96,20 @@ class AnkiSettings(
             ?: ExampleSentences.SOURCES
         set(value) = prefs.edit().putString("example_sources", value.joinToString(",")).apply()
 
+    /** How many examples of each source a list of them has ({tatoeba-sentences}, {example-sentences}), [EXAMPLES_PER_SOURCES] */
+    var examplesPerSource: Int
+        get() = prefs.getInt("examples_per_source", EXAMPLES_PER_SOURCE).coerceIn(EXAMPLES_PER_SOURCES)
+        set(value) = prefs.edit().putInt("examples_per_source", value.coerceIn(EXAMPLES_PER_SOURCES)).apply()
+
     /** [timeoutMs]: for AnkiConnect; AnkiDroid's own API has none. */
     fun client(timeoutMs: Int = 3000): AnkiBackend =
         if (ankiDroid) openAnkiDroid() else AnkiConnect(url, apiKey.ifEmpty { null }, timeoutMs)
 
     companion object {
+        /** How many examples of each source a list of them has, unless chosen otherwise, and how many it can have */
+        const val EXAMPLES_PER_SOURCE = 2
+        val EXAMPLES_PER_SOURCES = 1..5
+
         /** AnkiConnect Android on the same phone; desktop Anki's AnkiConnect uses the same port */
         const val DEFAULT_URL = "http://127.0.0.1:8765"
 

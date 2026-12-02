@@ -33,14 +33,22 @@ data class Example(
 class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::httpFetch) {
 
     /** [source]'s example of [word] (its dictionary form); null if it has none. Throws if [source] can't be asked. */
-    fun find(source: String, word: String): Example? = when (source) {
+    fun find(source: String, word: String): Example? = findAll(source, word, 1).firstOrNull()
+
+    /**
+     * [source]'s examples of [word] (its dictionary form), the best first, as many as it gives
+     * (Tatoeba: up to 20 of each kind); empty if it has none. Tatoeba's sentences with a recording
+     * come first, those without it only if there are fewer than [count]. Throws if [source] can't
+     * be asked.
+     */
+    fun findAll(source: String, word: String, count: Int): List<Example> = when (source) {
         TATOEBA -> {
-            // A sentence with a recording, else one without
-            tatoebaExample(ask(TATOEBA, tatoebaUrl(word, withAudio = true)), word)
-                ?: tatoebaExample(ask(TATOEBA, tatoebaUrl(word, withAudio = false)), word)
+            val recorded = tatoebaExamples(ask(TATOEBA, tatoebaUrl(word, withAudio = true)), word)
+            if (recorded.size >= count) recorded
+            else recorded + tatoebaExamples(ask(TATOEBA, tatoebaUrl(word, withAudio = false)), word).filter { e -> recorded.none { it.media == e.media } }
         }
-        IMMERSION_KIT -> immersionKitExample(ask(IMMERSION_KIT, immersionKitUrl(word)), word)
-        else -> null
+        IMMERSION_KIT -> immersionKitExamples(ask(IMMERSION_KIT, immersionKitUrl(word)), word)
+        else -> emptyList()
     }
 
     /** An example's audio or image; null if it can't be had */
@@ -84,11 +92,22 @@ class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::ht
          * written, else the shortest; with a recording whose license allows using it outside
          * Tatoeba (others aren't downloadable), if the answer has such sentences at all.
          */
-        fun tatoebaExample(json: String, word: String): Example? {
+        fun tatoebaExample(json: String, word: String): Example? = tatoebaExamples(json, word).firstOrNull()
+
+        /**
+         * The examples in Tatoeba's answer, the best first, as [tatoebaExample] picks one: those
+         * with a recording that may be used outside Tatoeba first, and of each, those that have
+         * [word] as it's written before the others, shortest first.
+         */
+        fun tatoebaExamples(json: String, word: String): List<Example> {
             val sentences = JSONObject(json).optJSONArray("data").objects()
-            val withAudio = sentences.filter { reusableAudio(it) != null }
-            val candidates = withAudio.ifEmpty { sentences }
-            val sentence = candidates.firstOrNull { word in it.optString("text") } ?: candidates.firstOrNull() ?: return null
+            val (withAudio, without) = sentences.partition { reusableAudio(it) != null }
+            fun best(list: List<JSONObject>) = list.partition { word in it.optString("text") }.let { (has, rest) -> has + rest }
+            return (best(withAudio) + best(without)).map { tatoebaExample(it, word) }
+        }
+
+        /** [sentence], one of Tatoeba's, as an example of [word] */
+        private fun tatoebaExample(sentence: JSONObject, word: String): Example {
             val text = sentence.getString("text")
             val id = sentence.getLong("id")
             val translations = sentence.optJSONArray("translations").objects().filter { it.optString("lang") == "eng" }
@@ -119,6 +138,13 @@ class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::ht
         /** A JSON string that's there: not missing, empty or null */
         private fun JSONObject.value(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 
+        /**
+         * Furigana in Anki's format ( 食[た]べる), already HTML, as ruby, as Anki's {{furigana:}}
+         * filter makes it: each run of characters before a space or tag with its reading
+         */
+        fun rubyHtml(anki: String): String =
+            Regex(""" ?([^ >]+?)\[(.+?)]""").replace(anki) { m -> "<ruby><rb>${m.groupValues[1]}</rb><rt>${m.groupValues[2]}</rt></ruby>" }
+
         /** Tatoeba's furigana ([食|た]べる, [日本|に|ほん]) in Anki's format ( 食[た]べる,  日本[にほん]) */
         fun ankiFurigana(tatoeba: String): String =
             Regex("""\[([^|\]]+)((?:\|[^|\]]*)+)]""").replace(tatoeba) { m -> " ${m.groupValues[1]}[${m.groupValues[2].replace("|", "")}]" }.trimStart()
@@ -128,13 +154,18 @@ class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::ht
 
         /**
          * The example in Immersion Kit's answer: the shortest with a recording and the word found
-         * in it (as Immersion Kit finds it, inflected forms too). The show's name comes from where
-         * its files are (…/media/anime/My%20Neighbor%20Totoro/media/…).
+         * in it (as Immersion Kit finds it, inflected forms too).
          */
-        fun immersionKitExample(json: String, word: String): Example? {
-            val example = JSONObject(json).optJSONArray("examples").objects().firstOrNull {
-                it.value("sound") != null && (it.optJSONArray("matched_indexes")?.length() ?: 0) > 0
-            } ?: return null
+        fun immersionKitExample(json: String, word: String): Example? = immersionKitExamples(json, word).firstOrNull()
+
+        /** The examples in Immersion Kit's answer with a recording and the word found in them, shortest first */
+        fun immersionKitExamples(json: String, word: String): List<Example> =
+            JSONObject(json).optJSONArray("examples").objects()
+                .filter { it.value("sound") != null && (it.optJSONArray("matched_indexes")?.length() ?: 0) > 0 }
+                .map { immersionKitExample(it, word) }
+
+        /** [example], one of Immersion Kit's, as an example of [word]. The show's name comes from where its files are (…/media/anime/My%20Neighbor%20Totoro/media/…). */
+        private fun immersionKitExample(example: JSONObject, word: String): Example {
             val text = example.getString("sentence")
             val sound = example.getString("sound")
             val path = runCatching { URI(sound).rawPath.split('/') }.getOrDefault(emptyList())

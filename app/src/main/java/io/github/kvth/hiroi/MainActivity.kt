@@ -1048,6 +1048,21 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.cards_example_sources).setOnClickListener { editExampleSources() }
         showExampleSources()
+        findViewById<Button>(R.id.cards_examples_per_source).apply {
+            fun show() { text = getString(R.string.cards_examples_per_source, anki.examplesPerSource) }
+            show()
+            setOnClickListener {
+                val counts = AnkiSettings.EXAMPLES_PER_SOURCES.toList()
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.cards_examples_per_source_title)
+                    .setSingleChoiceItems(counts.map { it.toString() }.toTypedArray(), counts.indexOf(anki.examplesPerSource)) { dialog, which ->
+                        anki.examplesPerSource = counts[which]
+                        show()
+                        dialog.dismiss()
+                    }
+                    .show()
+            }
+        }
     }
 
     private fun showExampleSources() {

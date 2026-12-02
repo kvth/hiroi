@@ -62,8 +62,10 @@ class CardData(
     private val now: () -> LocalDateTime = LocalDateTime::now,
     /** Finds example sentences, for {tatoeba-sentence}, {immersion-kit-sentence} and {example-sentence} */
     val examples: ExampleSentences = ExampleSentences(),
-    /** The sources {example-sentence} takes the first example of, in this order */
+    /** The sources {example-sentence} takes the first example of, in this order; {example-sentences} theirs, in this order */
     val exampleSources: List<String> = ExampleSentences.SOURCES,
+    /** How many examples of each source {tatoeba-sentences}, {immersion-kit-sentences} and {example-sentences} have, at most */
+    val examplesPerSource: Int = AnkiSettings.EXAMPLES_PER_SOURCE,
     /** How the sentence is cut out of [text] around the word, for {sentence} and the rest */
     val sentenceParsing: SentenceParsing = SentenceParsing(),
 ) {
@@ -82,13 +84,16 @@ class CardData(
     /** Where the box or region is in the picture the text is on, for {screenshot-picture-box}; null without one */
     var screenshotPictureBox: ScreenshotBox? = null
 
-    /** Each source's example of the word, asked for once for the card (both passes need it) */
-    private val exampleCache = HashMap<String, Result<Example?>>()
+    /** Each source's examples of the word, asked for once for the card (both passes need them) */
+    private val exampleCache = HashMap<String, Result<List<Example>>>()
+
+    /** [source]'s examples of the word (its dictionary form), [examplesPerSource] at most: none if it has none, a failure if it couldn't be asked */
+    fun examplesOf(source: String): Result<List<Example>> = synchronized(exampleCache) {
+        exampleCache.getOrPut(source) { runCatching { examples.findAll(source, term.expression, examplesPerSource).take(examplesPerSource) } }
+    }
 
     /** [source]'s example of the word (its dictionary form): null if it has none, a failure if it couldn't be asked */
-    fun example(source: String): Result<Example?> = synchronized(exampleCache) {
-        exampleCache.getOrPut(source) { runCatching { examples.find(source, term.expression) } }
-    }
+    fun example(source: String): Result<Example?> = examplesOf(source).map { it.firstOrNull() }
 
     /** The first example [exampleSources] have, for {example-sentence}; a failure if none has one and one couldn't be asked */
     fun firstExample(): Result<Example?> {
@@ -96,10 +101,10 @@ class CardData(
         return results.firstOrNull { it.isFailure } ?: Result.success(null)
     }
 
-    /** The examples' files as stored in Anki, by source and kind ("tatoeba-audio"); set by [CardCreator] */
+    /** The examples' files as stored in Anki, by example and kind ("hiroi_tatoeba_3699447-audio"); set by [CardCreator] */
     val exampleMedia = HashMap<String, String>()
 
-    /** Why an example's file isn't on the card, by source and kind; set by [CardCreator] */
+    /** Why an example's file isn't on the card, by example and kind; set by [CardCreator] */
     val exampleMediaErrors = LinkedHashMap<String, String>()
 
     /** The sentence's translation, made once for the card (both passes need it) */
@@ -206,6 +211,7 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "screenshot-picture-box" -> data.screenshotPictureBox?.css().orEmpty()
             "playback-time" -> markerHtml(data.playbackTime)
             "hiroi-version" -> markerHtml(data.hiroiVersion)
+            in AnkiMarkers.EXAMPLE_LIST_MARKERS -> exampleList(data, marker.removeSuffix("-sentences"), errors)
             else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()
         }
     }
@@ -229,16 +235,10 @@ private fun exampleField(data: CardData, source: String, part: String, errors: M
         errors += "$name: no example of ${data.term.expression}" + if (where.isEmpty()) " (no example sources)" else " in $where"
         return ""
     }
-    val media = { kind: String ->
-        data.exampleMediaErrors["${example.source}-$kind"]?.let { errors += "$name-$kind: $it" }
-        data.exampleMedia["${example.source}-$kind"]
-    }
+    val media = { kind: String -> exampleMedia(data, example, kind, "$name-$kind", errors) }
     return when (part) {
         // The word in bold, as {cloze-body} would be
-        "sentence" -> example.word?.let { word ->
-            markerHtml(example.sentence.substring(0, word.first)) + "<b>" + markerHtml(example.sentence.substring(word)) + "</b>" +
-                markerHtml(example.sentence.substring(word.last + 1))
-        } ?: markerHtml(example.sentence)
+        "sentence" -> boldSentence(example)
         "furigana" -> markerHtml(example.furigana)
         "translation" -> markerHtml(example.translation)
         "audio" -> media("audio")?.let { "[sound:$it]" }.orEmpty()
@@ -253,6 +253,56 @@ private val LOCAL_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
 /** [text] as HTML, and with no { left that Yomitan would take for a marker */
 private fun markerHtml(text: String) = Html.escape(text).replace("\n", "<br>").replace("{", "&#123;")
+
+/** [example]'s sentence with the word in bold, as {cloze-body} would be */
+private fun boldSentence(example: Example): String = example.word?.let { word ->
+    markerHtml(example.sentence.substring(0, word.first)) + "<b>" + markerHtml(example.sentence.substring(word)) + "</b>" +
+        markerHtml(example.sentence.substring(word.last + 1))
+} ?: markerHtml(example.sentence)
+
+/** [example]'s [kind] of file ("audio", "image") as stored in Anki; why it isn't goes to [errors] as [name]'s */
+private fun exampleMedia(data: CardData, example: Example, kind: String, name: String, errors: MutableSet<String>): String? {
+    data.exampleMediaErrors["${example.media}-$kind"]?.let { errors += "$name: $it" }
+    return data.exampleMedia["${example.media}-$kind"]
+}
+
+/**
+ * The examples of [source] ("tatoeba", "immersion-kit"; "example": each of the sources in their
+ * order), [CardData.examplesPerSource] of each at most, as boxes laid out as Hiroi's note types
+ * lay out one example: its picture, the sentence (with furigana where there's some, the word in
+ * bold in a template for a script to mark it, and its audio), the translation and where it's
+ * from. Why there are none goes to [errors].
+ */
+private fun exampleList(data: CardData, source: String, errors: MutableSet<String>): String {
+    val name = "$source-sentences"
+    val sources = if (source == "example") data.exampleSources else listOf(source)
+    val examples = sources.flatMap { s ->
+        data.examplesOf(s).getOrElse {
+            errors += "$name: ${ExampleSentences.label(s)}: ${it.message ?: it.javaClass.simpleName}"
+            emptyList()
+        }
+    }
+    if (examples.isEmpty()) {
+        val where = sources.joinToString(", ") { ExampleSentences.label(it) }
+        errors += "$name: no example of ${data.term.expression}" + if (where.isEmpty()) " (no example sources)" else " in $where"
+        return ""
+    }
+    return examples.joinToString("") { example ->
+        buildString {
+            append("<div class=\"hiroi-example\" data-source=\"").append(example.source).append("\">")
+            exampleMedia(data, example, "image", "$name-image", errors)?.let {
+                append("<div class=\"hiroi-example-image image tappable\"><img src=\"").append(Html.escape(it)).append("\"></div>")
+            }
+            append("<div class=\"hiroi-example-sentence\" lang=\"ja\">")
+            append(if (example.furigana.isNotEmpty()) ExampleSentences.rubyHtml(markerHtml(example.furigana)) else boldSentence(example))
+            append("<template class=\"hiroi-example-plain\">").append(boldSentence(example)).append("</template>")
+            exampleMedia(data, example, "audio", "$name-audio", errors)?.let { append("[sound:").append(it).append("]") }
+            append("</div>")
+            if (example.translation.isNotEmpty()) append("<div class=\"hiroi-example-translation\">").append(markerHtml(example.translation)).append("</div>")
+            append("<div class=\"hiroi-example-source\">").append(example.credit.replace("{", "&#123;")).append("</div></div>")
+        }
+    }
+}
 
 /** [kanji]'s on and kun readings ("On ショク、ジキ · Kun く.う"), or with [usage] its readings in words ("Readings そん(68%)、そこ(29%)") */
 private fun readingsLine(kanji: KanjiEntry, usage: Boolean): String? {
@@ -512,17 +562,27 @@ class CardCreator(
 
     /**
      * The examples' audio and images the fields have, stored in Anki before the fields are filled:
-     * a source's own ({tatoeba-sentence-audio}), and the first example's ({example-sentence-audio}).
+     * a source's own ({tatoeba-sentence-audio}), the first example's ({example-sentence-audio}),
+     * and each of the examples a list has ({tatoeba-sentences}, {example-sentences}). Each file
+     * is stored once, under the example's name.
      */
     private fun storeExampleMedia(data: CardData) {
         val fields = format.fields.values
+        fun has(marker: String) = fields.any { "{$marker}" in it }
         for (kind in listOf("audio", "image")) {
-            val first = if (fields.any { "{example-sentence-$kind}" in it }) data.firstExample().getOrNull() else null
+            val needed = LinkedHashMap<String, Example>()
+            fun need(example: Example?) { if (example != null) needed[example.media] = example }
+            if (has("example-sentence-$kind")) need(data.firstExample().getOrNull())
             for (source in ExampleSentences.SOURCES) {
-                val key = "$source-$kind"
+                if (has("$source-sentence-$kind")) need(data.example(source).getOrNull())
+                if (has("$source-sentences") || has("example-sentences") && source in data.exampleSources) {
+                    data.examplesOf(source).getOrNull()?.forEach(::need)
+                }
+            }
+            for (example in needed.values) {
+                val key = "${example.media}-$kind"
                 if (key in data.exampleMedia || key in data.exampleMediaErrors) continue
-                val example = if (fields.any { "{$source-sentence-$kind}" in it }) data.example(source).getOrNull() else first?.takeIf { it.source == source }
-                val url = (if (kind == "audio") example?.audio else example?.image) ?: continue
+                val url = (if (kind == "audio") example.audio else example.image) ?: continue
                 val bytes = data.examples.download(url)
                 if (bytes == null) {
                     data.exampleMediaErrors[key] = "couldn't download $url"
@@ -530,7 +590,7 @@ class CardCreator(
                 }
                 val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
                     .takeIf { it.length in 2..4 } ?: if (kind == "audio") "mp3" else "jpg"
-                data.exampleMedia[key] = anki.storeMediaFile("${example!!.media}.$extension", bytes)
+                data.exampleMedia[key] = anki.storeMediaFile("${example.media}.$extension", bytes)
             }
         }
     }

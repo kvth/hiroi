@@ -38,6 +38,7 @@ object FieldPreview {
             aliases = settings.aliases,
             hiroiVersion = HIROI_VERSION,
             exampleSources = anki.exampleSources,
+            examplesPerSource = anki.examplesPerSource,
             sentenceParsing = settings.sentenceParsing,
         )
         val format = CardFormat(deck = "Test", model = "Test", fields = fields)

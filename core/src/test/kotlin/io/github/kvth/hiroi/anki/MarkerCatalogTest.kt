@@ -37,6 +37,7 @@ class MarkerCatalogTest {
         assertEquals(listOf("kanji-strokes"), MarkerCatalog.suggestions("KanjiStrokes", available))
         assertEquals("kanji-tree", MarkerCatalog.suggestions("Decomposition", available).first())
         assertEquals(listOf("screenshot-box", "screenshot-picture-box"), MarkerCatalog.suggestions("ScreenshotBox", available))
+        assertEquals(listOf("example-sentences", "tatoeba-sentences", "immersion-kit-sentences"), MarkerCatalog.suggestions("ExampleSentences", available))
         assertEquals(emptyList<String>(), MarkerCatalog.suggestions("Hint", available))
         // Only markers that can be used
         assertEquals(listOf("glossary"), MarkerCatalog.suggestions("Meaning", listOf("glossary", "expression")))

@@ -86,6 +86,8 @@ data class CardFormat(
         fun guessTemplates(fieldNames: List<String>): Map<String, String> = fieldNames.associateWithTo(LinkedHashMap()) { name ->
             val n = name.lowercase().replace(Regex("[^a-z]"), "")
             when {
+                // Hiroi's: several example sentences in one field
+                "example" in n && "sentences" in n -> "{example-sentences}"
                 "sentence" in n && "audio" in n -> ""
                 "sentence" in n && "furigana" in n -> "{sentence-furigana}"
                 "sentence" in n -> "{sentence}"

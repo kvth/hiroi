@@ -1,5 +1,7 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.anki.Example
+import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.Html
 import io.github.kvth.hiroi.anki.Pronunciations
@@ -55,6 +57,8 @@ class ResultsHtml(
     private val collapsible: () -> Map<String, String> = { emptyMap() },
     /** Whether a word's kanji show each kanji dictionary on its own ([DictionarySettings.kanjiByDictionary]), read for each page */
     private val kanjiByDictionary: () -> Boolean = { false },
+    /** The example sentence sources a result's "Examples" asks ([examples]); none: no such row */
+    private val exampleSources: () -> List<String> = { emptyList() },
 ) {
     /** The names of the page being made ([Page]) */
     @Volatile
@@ -385,8 +389,21 @@ class ResultsHtml(
             // Shown if the definitions are longer than the look's lines (LONG_RESULTS)
             append("</ol><button class=\"long-toggle\" aria-expanded=\"false\" onclick=\"toggleLong(this)\"></button>")
             if (whole && term.more.isNotEmpty()) more(index, term)
+            if (examplesShown) examplesRow(term)
             append("</div>")
             return whole
+        }
+
+        /** Whether the results have an "Examples" row ([examplesRow]): if there are example sources */
+        private val examplesShown by lazy { exampleSources().isNotEmpty() }
+
+        /**
+         * A closed "Examples" row: opening it asks Hiroi for example sentences of [term]'s word
+         * (examplesOpened), which come as [examples] (setExamples).
+         */
+        private fun StringBuilder.examplesRow(term: TermGroup) {
+            append("<details class=\"examples\" data-word=\"").append(Html.escape(term.expression)).append("\" ontoggle=\"examplesOpened(this)\">")
+            append("<summary><span class=\"kanji-label\">Examples</span></summary><div class=\"examples-body\"></div></details>")
         }
 
         /**
@@ -854,6 +871,41 @@ class ResultsHtml(
             "</div>"
     }
 
+    /**
+     * What opening a result's "Examples" shows, as HTML: each source's examples ([results], in
+     * order), the first shown and the rest one by one with "More" (moreExamples); or why there
+     * are none. Each with its furigana (else the word in bold), its translation, a 🔊 for its
+     * recording, and where it's from (without links, which would leave the results).
+     */
+    fun examples(results: List<Pair<String, Result<List<Example>>>>): String = buildString {
+        for ((source, result) in results) {
+            append("<div class=\"example-group\">")
+            val examples = result.getOrNull()
+            if (examples == null) {
+                append("<div class=\"example-none\">").append(Html.escape(ExampleSentences.label(source))).append(" couldn't be reached</div></div>")
+                continue
+            }
+            if (examples.isEmpty()) append("<div class=\"example-none\">No example from ").append(Html.escape(ExampleSentences.label(source))).append("</div>")
+            for ((i, example) in examples.withIndex()) {
+                append("<div class=\"example\"").append(if (i > 0) " hidden" else "").append("><div class=\"example-sentence\" lang=\"ja\">")
+                if (example.furigana.isNotEmpty()) {
+                    append(ExampleSentences.rubyHtml(Html.escape(example.furigana)))
+                } else {
+                    val word = example.word
+                    if (word == null) append(Html.escape(example.sentence))
+                    else append(Html.escape(example.sentence.substring(0, word.first))).append("<b>").append(Html.escape(example.sentence.substring(word)))
+                        .append("</b>").append(Html.escape(example.sentence.substring(word.last + 1)))
+                }
+                example.audio?.let { append(" <button class=\"example-audio\" data-url=\"").append(Html.escape(it)).append("\" onclick=\"hiroi({type: 'playExample', url: this.dataset.url})\">🔊</button>") }
+                append("</div>")
+                if (example.translation.isNotEmpty()) append("<div class=\"example-translation\">").append(Html.escape(example.translation)).append("</div>")
+                append("<div class=\"example-credit\">").append(example.credit.replace(Regex("</?a\\b[^>]*>"), "")).append("</div></div>")
+            }
+            if (examples.size > 1) append("<button class=\"example-more\" onclick=\"moreExamples(this)\">More (").append(examples.size - 1).append(")</button>")
+            append("</div>")
+        }
+    }
+
     /** [label], a link to [kanji]'s card (a part without a character has none) */
     private fun kanjiLink(kanji: String?, label: String): String =
         if (kanji == null) Html.escape(label) else "<span class=\"link\" data-kanji=\"${Html.escape(kanji)}\">${Html.escape(label)}</span>"
@@ -899,7 +951,7 @@ class ResultsHtml(
             document.addEventListener('click', function (e) {
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
-              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts');
+              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .example-sentence');
               if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes')) return;
               var kanji = t.closest('[data-kanji]');
               if (kanji) { hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
@@ -1026,6 +1078,29 @@ class ResultsHtml(
         private const val LONG_SLACK = 10
 
         /**
+         * A result's "Examples" ([examplesRow]): opened the first time, it asks Hiroi for them, and
+         * setExamples() puts them in each of that word's rows; "More" shows the next example of a
+         * source, and says how many are left.
+         */
+        val EXAMPLES = """
+            function examplesOpened(d) {
+              if (d.open && !d.dataset.asked) { d.dataset.asked = '1'; hiroi({type: 'examples', word: d.dataset.word}); }
+            }
+            function setExamples(word, html) {
+              document.querySelectorAll('.examples').forEach(function (d) {
+                if (d.dataset.word !== word) return;
+                d.dataset.asked = '1'; d.querySelector('.examples-body').innerHTML = html;
+              });
+            }
+            function moreExamples(b) {
+              var group = b.parentNode, next = group.querySelector('.example[hidden]');
+              if (next) next.hidden = false;
+              var left = group.querySelectorAll('.example[hidden]').length;
+              if (left) b.textContent = 'More (' + left + ')'; else b.remove();
+            }
+        """.trimIndent().replace("\n", " ")
+
+        /**
          * A kanji's "Strokes" ([strokesRow]): opened the first time, it asks Hiroi for them, and
          * setStrokes() puts them in each of that kanji's rows. Tapping a part of the tree shows its
          * strokes in the drawing (the root: all, drawn again), tapping it again looks it up;
@@ -1129,6 +1204,7 @@ class ResultsHtml(
             append(COLLAPSIBLE)
             append(LONG_RESULTS)
             append(STROKES)
+            append(EXAMPLES)
         }
 
 
@@ -1219,6 +1295,21 @@ class ResultsHtml(
         .kanji-tree .tree-node.chosen text { fill: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
         .kanji-tree .tree-node.chosen .tree-strokes { stroke: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
         .strokes-hint { flex-basis: 100%; color: ${colors.secondary}; font-size: 0.8em; }
+        .examples { margin-top: 8px; font-size: 0.9em; }
+        .examples > summary { display: inline; cursor: pointer; list-style: none; }
+        .examples > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; }
+        .examples > summary::after { content: " ▸"; color: ${colors.accent}; }
+        .examples[open] > summary::after { content: " ▾"; }
+        .examples-body:empty::before { content: "…"; color: ${colors.secondary}; }
+        .example-group + .example-group { margin-top: 6px; }
+        .example { margin-top: 4px; padding: 5px 8px; border-radius: 6px; background: ${colors.secondary}14; }
+        .example-sentence { font-size: 1.1em; line-height: 1.6; }
+        .example-sentence rt { color: ${colors.secondary}; font-size: 0.55em; }
+        .example-translation { color: ${colors.secondary}; }
+        .example-credit { color: ${colors.secondary}; font-size: 0.75em; opacity: 0.8; }
+        .example-audio { padding: 0 4px; border: none; background: none; font-size: 0.9em; vertical-align: middle; }
+        .example-more { margin-top: 2px; padding: 2px 0; border: none; background: none; color: ${colors.accent}; font: inherit; font-size: 0.85em; }
+        .example-none { color: ${colors.secondary}; font-size: 0.85em; }
         /* The buttons go under the word, kept together on the right, when they don't fit beside it */
         .header { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 8px; }
         .headword { flex: 1 1 auto; font-size: 2em; line-height: 1.25; }

@@ -44,8 +44,15 @@ object AnkiMarkers {
             "sentence-translation", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-glossary", "kanji-strokes", "kanji-tree", "conjugation-description", "text-block",
             "text-block-prefix", "text-block-suffix", "frequency-sort-rank", "screenshot-region", "screenshot-picture", "screenshot-box", "screenshot-picture-box", "playback-time", "local-time",
             "hiroi-version",
-        ) + EXAMPLE_MARKERS
+        ) + EXAMPLE_MARKERS + EXAMPLE_LIST_MARKERS
     }
+
+    /**
+     * Several examples in one field, each in a box with its picture, sentence, furigana, audio,
+     * translation and source: Tatoeba's, Immersion Kit's, and each source's in their order
+     * ({example-sentences}), as many of each as the settings say.
+     */
+    val EXAMPLE_LIST_MARKERS = listOf("${ExampleSentences.TATOEBA}-sentences", "${ExampleSentences.IMMERSION_KIT}-sentences", "example-sentences")
 
     /**
      * An example sentence with the word, its furigana, translation, audio, image (Immersion Kit's
