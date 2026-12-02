@@ -600,7 +600,8 @@ class LookupSession(
 
     /** What a card from result [index] is made of. */
     private fun cardData(found: Lookup.Found, index: Int): CardData {
-        val term = found.result.terms[index]
+        // Found by meaning, the card has the whole entry, as for the word looked up
+        val term = found.result.terms[index].full()
         val start = found.result.start
         return CardData(
             term, found.text, start, start + term.source.length,

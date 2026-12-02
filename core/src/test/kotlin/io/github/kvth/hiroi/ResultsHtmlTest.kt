@@ -153,6 +153,26 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun aWordFoundByMeaningFoldsTheRestOfItsEntry() {
+        // Found by JMdict's "to arrive"; Jitendex's definition is the rest of the word's entry
+        val found = term.copy(entries = term.entries.drop(1), more = term.entries.take(1))
+        val result = LookupResult(0, 6, listOf(found), emptyList(), listOf(ResultSection(0, "Meaning", listOf("arrive"))))
+        val sectioned = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(result, null, emptyMap(), cards = false)
+        val matching = sectioned.indexOf("to reach")
+        val toggle = sectioned.indexOf("<button class=\"more-toggle\" aria-expanded=\"false\" aria-controls=\"more0\" onclick=\"toggleMore(this)\">" +
+            "Full entry: 1 more definition · Jitendex</button><ol class=\"definitions more\" id=\"more0\" start=\"2\" hidden>")
+        val rest = sectioned.indexOf("5-dan</span>")
+        assertTrue(sectioned, matching in 0 until toggle && toggle < rest)
+        // Inside the result, which closes after it
+        assertTrue(sectioned, sectioned.indexOf("</ol></div></div></div>", rest) > rest)
+        // The tile's gloss is from what was found
+        assertTrue(sectioned, "<div class=\"tile-gloss\">to arrive; to reach</div>" in sectioned)
+        // Its styles are on the page
+        assertTrue(sectioned, "data-dictionary=\"Jitendex\"" in sectioned)
+        assertFalse(html, "more-toggle\"" in html)
+    }
+
+    @Test
     fun explainsTheInflectionsOnATap() {
         assertTrue(html, "<div class=\"inflections\">« <span class=\"inflection\" role=\"button\"" in html)
         assertTrue(html, "onclick=\"inflection(this, 'inflection0-1')\">-た</span></div>" in html)

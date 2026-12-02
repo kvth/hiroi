@@ -131,7 +131,15 @@ data class TermGroup(
     val kanji: List<KanjiEntry> = emptyList(),
     /** The headword of the result before this one that this is another spelling of (いつ for 何時), if it is */
     val spellingOf: Headword? = null,
+    /**
+     * Found by meaning: its headwords' other entries, that the meaning isn't in (other
+     * dictionaries, other senses), which the result shows folded under [entries] ([full]).
+     */
+    val more: List<TermEntry> = emptyList(),
 ) {
+    /** The whole entry: [entries] followed by [more], as a lookup of the word would have them, for a card */
+    fun full(): TermGroup = if (more.isEmpty()) this else copy(entries = entries + more, more = emptyList())
+
     /** The headword of [entry] in [headwords] */
     fun headwordIndex(entry: TermEntry): Int =
         headwords.indexOfFirst { it.expression == entry.expression && it.reading == entry.reading }.coerceAtLeast(0)
@@ -490,14 +498,15 @@ class Translator(
             matched[entry] = Candidate(entry.expression, query, 0, emptyList(), fit = fit)
         }
         val rank = matched.values.sortedBy { it.fit }.withIndex().associate { (i, c) -> c to i }
-        return LookupResult(0, query.length, results(matched, rank), emptyList())
+        return LookupResult(0, query.length, results(matched, rank, more = true), emptyList())
     }
 
     /**
      * The results for the [matched] entries, each with the candidate that found it; [rank]: the
-     * candidates' order, best first. [definitions]: with their glossaries.
+     * candidates' order, best first. [definitions]: with their glossaries; [more]: with their
+     * headwords' other entries too ([TermGroup.more]).
      */
-    private fun results(found: Map<TermEntry, Candidate>, rank: Map<Candidate, Int>, definitions: Boolean = true): List<TermGroup> {
+    private fun results(found: Map<TermEntry, Candidate>, rank: Map<Candidate, Int>, definitions: Boolean = true, more: Boolean = false): List<TermGroup> {
         val matched = withoutNames(withoutForms(found))
         val groups = group(matched.keys, grouping())
         val expressions = groups.flatMapTo(HashSet()) { entries -> entries.map { it.expression } }
@@ -529,7 +538,8 @@ class Translator(
         }.sortedWith(ORDER)
         val shown = spellingsAfterWords(sorted.map { it.term }).take(options().maxResults)
         if (!definitions) return shown
-        val entries = shown.flatMapTo(LinkedHashSet()) { it.entries }.toList()
+        val others = if (more) otherEntries(shown) else emptyList()
+        val entries = (shown.flatMapTo(LinkedHashSet()) { it.entries } + others.flatten()).toList()
         // Related entries (grouped by sequence) can be forms of other words too: only their other definitions show.
         val withForms = store.dictionariesWithForms()
         val full = entries.zip(store.withGlossaries(entries)).associate { (entry, read) ->
@@ -542,9 +552,28 @@ class Translator(
                 store.findKanji(c.toString()).map { it.copy(frequencies = frequencies) }
             }
         }
-        return shown.mapNotNull { term ->
+        return shown.withIndex().mapNotNull { (i, term) ->
             val read = term.entries.mapNotNull { full[it] }
-            if (read.isEmpty()) null else term.copy(entries = read, kanji = kanjiOf(term.expression))
+            val folded = others.getOrNull(i).orEmpty().mapNotNull { full[it] }
+            if (read.isEmpty()) null else term.copy(entries = read, kanji = kanjiOf(term.expression), more = folded)
+        }
+    }
+
+    /**
+     * For each of [terms] (found by meaning), the entries of its headwords that it doesn't have:
+     * those of other dictionaries, and other senses, sorted as its own. Not those of names and
+     * encyclopedias ([DictionaryKind.onlyWithoutWords]), as a lookup of the word leaves them out.
+     */
+    private fun otherEntries(terms: List<TermGroup>): List<List<TermEntry>> {
+        if (terms.isEmpty()) return emptyList()
+        val kinds = kinds()
+        val found = store.findTerms(terms.flatMapTo(LinkedHashSet()) { term -> term.headwords.map { it.expression } })
+            .filter { kinds[it.dictionary]?.onlyWithoutWords != true }
+        return terms.map { term ->
+            val headwords = term.headwords.mapTo(HashSet()) { it.expression to it.reading }
+            val have = term.entries.toHashSet()
+            found.filter { (it.expression to it.reading) in headwords && it !in have }.distinct()
+                .sortedWith(compareBy<TermEntry> { it.priority }.thenByDescending { it.score })
         }
     }
 

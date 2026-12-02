@@ -224,6 +224,34 @@ class TranslatorTest {
     }
 
     @Test
+    fun aWordFoundByMeaningHasItsOtherEntriesFolded() {
+        fun entry(dictionary: String, glossary: String, reading: String = "やね", priority: Int = 1) =
+            TermEntry("屋根", reading, "", "", 0, """["$glossary"]""", 0, "", dictionary, priority)
+        val german = entry("JMdict German", "Dach", priority = 2)
+        val roof = object : DictionaryStore by store {
+            val terms = listOf(
+                entry("Jitendex", "roof"),
+                german,
+                entry("JMdict German", "Bedachung", priority = 2),
+                // Another word written the same
+                entry("Jitendex", "roofer", reading = "やねや"),
+                entry("JMnedict", "Yane (surname)"),
+            )
+
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermsByMeaning(query: String, limit: Int) = listOf(german to 32)
+        }
+        val kinds = mapOf("JMnedict" to DictionaryKind.NAMES)
+        val term = Translator(roof, kinds = { kinds }).lookUpMeaning("dach").terms.single()
+        // What the meaning was found in, then the rest of the word's entry, by dictionary priority
+        assertEquals(listOf("[\"Dach\"]"), term.entries.map { it.glossary })
+        assertEquals(listOf("[\"roof\"]", "[\"Bedachung\"]"), term.more.map { it.glossary })
+        assertEquals(listOf("[\"Dach\"]", "[\"roof\"]", "[\"Bedachung\"]"), term.full().entries.map { it.glossary })
+        // Not for a lookup of the word itself, which has them all anyway
+        assertTrue(Translator(roof, kinds = { kinds }).lookUp("屋根", 0)!!.terms.all { it.more.isEmpty() })
+    }
+
+    @Test
     fun wildcardSearchFindsWordsStartingWithTheText() {
         val result = translator.lookUpWildcard("食べ", suffix = false)
         assertEquals(setOf("食べる", "食べ物"), result.terms.mapTo(HashSet()) { it.expression })

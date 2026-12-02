@@ -376,8 +376,32 @@ class ResultsHtml(
                 append("</ol></div>")
                 return false
             }
-            append("</ol></div>")
+            append("</ol>")
+            if (term.more.isNotEmpty()) more(index, term)
+            append("</div>")
             return true
+        }
+
+        /**
+         * Found by meaning, [term]'s other entries ([TermGroup.more]): its whole entry, as a lookup
+         * of the word shows it, folded under a button saying how many definitions of which
+         * dictionaries they are. (Results found by meaning are shown whole, in sections, so the
+         * results' rest ([rest]) never ends in one.)
+         */
+        private fun StringBuilder.more(index: Int, term: TermGroup) {
+            val more = term.copy(entries = term.more, more = emptyList())
+            val count = more.definitions.size
+            if (count == 0) return
+            val dictionaries = more.definitions.map { name(it.entry.dictionary) }.distinct().joinToString(", ")
+            append("<button class=\"more-toggle\" aria-expanded=\"false\" aria-controls=\"more$index\" onclick=\"toggleMore(this)\">")
+            append("Full entry: ").append(count).append(if (count == 1) " more definition" else " more definitions")
+            append(" · ").append(Html.escape(dictionaries)).append("</button>")
+            append("<ol class=\"definitions more\" id=\"more$index\" start=\"").append(term.definitions.size + 1).append("\" hidden>")
+            val shown = definition
+            definition = 0
+            definitions(more)
+            definition = shown
+            append("</ol>")
         }
 
         private fun StringBuilder.header(index: Int, term: TermGroup) {
@@ -970,6 +994,9 @@ class ResultsHtml(
             append("function openTile(i) { var t = document.getElementById('tile' + i); t.classList.add('open'); collapsibleSoon(); t.scrollIntoView({block: 'nearest'}); }")
             append("document.addEventListener('click', function (e) { var h = e.target.closest && e.target.closest('.tile.open .headword'); ")
             append("if (h) h.closest('.tile').classList.remove('open'); });")
+            // A result found by meaning unfolds into its whole entry, and folds again
+            append("function toggleMore(b) { var m = document.getElementById(b.getAttribute('aria-controls')); m.hidden = !m.hidden; ")
+            append("b.setAttribute('aria-expanded', !m.hidden); collapsibleSoon(); }")
             // Results looked up from a definition (Yomitan's nested popups) go in place of these, which wait on a stack to come back
             append("var stack = [];")
             append("function pushResults() { closeTag(); stack.push({html: document.body.innerHTML, y: window.scrollY}); }")
@@ -1019,6 +1046,10 @@ class ResultsHtml(
         .tile.open { grid-column: 1 / -1; padding: 8px 0 12px; border-bottom: 1px solid ${colors.secondary}40; }
         .tile.open .tile-head { display: none; }
         .tile.open .tile-full { display: block; }
+        .more-toggle { display: block; margin: 10px 0 0; padding: 4px 0; border: none; background: none; color: ${colors.accent}; font: inherit; font-size: 0.9em; text-align: left; }
+        .more-toggle::after { content: " ▾"; }
+        .more-toggle[aria-expanded="true"]::after { content: " ▴"; }
+        ol.definitions.more { padding-top: 8px; border-top: 1px dashed ${colors.secondary}60; }
         .kanji-breakdown { margin-top: 4px; }
         .tag.kanji-toggle .label { background: #2a7f8a; }
         .tag.kanji-toggle .value::after { content: " ▸"; }
