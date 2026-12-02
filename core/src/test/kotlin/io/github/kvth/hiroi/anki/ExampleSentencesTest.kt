@@ -136,9 +136,9 @@ class ExampleSentencesTest {
         val data = CardData(term, "", 0, 0, examples = examples(tatoeba(), null, asked))
         val (filled, error) = hiroiMarkers(mapOf("A" to "[{tatoeba-sentence}]", "B" to "[{tatoeba-sentence-translation}]", "C" to "[{immersion-kit-sentence}]"), data)
         assertEquals(mapOf("A" to "[]", "B" to "[]", "C" to "[]"), filled)
-        // Once for each source; Tatoeba asked for a sentence with a recording, then for one without
+        // Once for each source; Tatoeba asked for a sentence with a recording, then one with a recording but no translation, then one without
         assertEquals("tatoeba-sentence: no example of 食べる in Tatoeba\nimmersion-kit-sentence: Immersion Kit didn't answer", error)
-        assertEquals(3, asked.size)
+        assertEquals(4, asked.size)
     }
 
     @Test
@@ -187,7 +187,7 @@ class ExampleSentencesTest {
         assertEquals(1, asked.size)
         // The same sentence once
         assertEquals(listOf("hiroi_tatoeba_3", "hiroi_tatoeba_1"), sources.findAll(ExampleSentences.TATOEBA, "食べる", 2).map { it.media })
-        assertEquals(3, asked.size)
+        assertEquals(4, asked.size)
     }
 
     @Test
@@ -260,5 +260,43 @@ class ExampleSentencesTest {
         val examples = fields["Examples"]!!
         assertTrue(examples, "[sound:hiroi_tatoeba_3.mp3]</div>" in examples && "[sound:hiroi_tatoeba_4.mp3]</div>" in examples)
         assertTrue(examples, "<div class=\"hiroi-example-image image tappable\"><img src=\"hiroi_immersionkit_anime_my_neighbor_totoro_000000172.jpg\"></div>" in examples)
+    }
+
+    @Test
+    fun prefersTatoebasSentencesWithARecordingThatMayBeUsed() {
+        // The search with a translation has only a recording that may not be used (Tatoeba won't
+        // send it); one without a translation has one that may: that first, then one without audio
+        val translated = tatoeba(tatoebaSentence(1, "健康を損なう。", "", audioLicense = null))
+        val untranslated = tatoeba(tatoebaSentence(2, "体を損なう。", "", audioLicense = "CC BY 2.0 FR"))
+        val unrecorded = tatoeba(tatoebaSentence(3, "夜更かしは健康を損なう。", "", audioLicense = null))
+        val asked = mutableListOf<String>()
+        val sources = ExampleSentences { url ->
+            asked += url
+            when {
+                "has_audio" in url && "&trans:lang" in url -> translated
+                "has_audio" in url -> untranslated
+                else -> unrecorded
+            }.toByteArray()
+        }
+        val found = sources.findAll(ExampleSentences.TATOEBA, "損なう", 2)
+        assertEquals(listOf("hiroi_tatoeba_2", "hiroi_tatoeba_1"), found.map { it.media })
+        assertEquals("https://api.tatoeba.org/v1/audios/222120/file", found.first().audio)
+        // The second search asked for recorded sentences without asking for a translation, but shows it where there is one
+        assertTrue(asked[1], "has_audio=yes" in asked[1] && "&trans:lang" !in asked[1] && "showtrans:lang=eng" in asked[1])
+        // Two sentences already: none without a recording asked for
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun leavesBracketsAndPunctuationOutOfImmersionKitsWordInBold() {
+        // Immersion Kit's match takes in the closing bracket after the word
+        val json = """{"examples":[{"id":"anime_hunter_x_hunter_000012345","sentence":"《２匹　仕留め損なった》",
+            "sentence_with_furigana":"《２ 匹[ひき]　 仕留[しと]め 損[そこ]なった》","translation":"I missed two.",
+            "word_list":["《","２","匹","　","仕留め","損なった","》"],"matched_indexes":[{"index":5,"length":2}],
+            "sound":"https://immersionkit.s3.bhs.io.cloud.ovh.net/media/anime/Hunter%20x%20Hunter/media/a.mp3","title":"hunter_x_hunter"}]}"""
+        val example = ExampleSentences.immersionKitExample(json, "損なう")!!
+        assertEquals("損なった", example.sentence.substring(example.word!!))
+        val data = CardData(term, "", 0, 0, examples = examples(tatoeba(), json))
+        assertEquals("《２匹　仕留め<b>損なった</b>》", hiroiMarkers(mapOf("F" to "{immersion-kit-sentence}"), data).first["F"])
     }
 }

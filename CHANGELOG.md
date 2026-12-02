@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.8.1
+
+- Immersion Kit's example sentences put just the word in bold: 仕留め損なった》 had 損なった》 in bold, with the closing bracket.
+- Tatoeba's example sentences with a recording come first more often: a recording Tatoeba won't send no longer counts as one, and a sentence with a recording but no English translation now comes before one without a recording. A word whose recordings Tatoeba all keeps to itself (損なう) still has none.
+
 ## 1.8.0
 
 - Each result has an **Examples ▸** row: opening it shows an example sentence from each example source (Tatoeba, Immersion Kit) with its furigana, translation and 🔊 for its recording, and **More** shows the next one. Words in them can be tapped to look them up.

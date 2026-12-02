@@ -37,15 +37,24 @@ class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::ht
 
     /**
      * [source]'s examples of [word] (its dictionary form), the best first, as many as it gives
-     * (Tatoeba: up to 20 of each kind); empty if it has none. Tatoeba's sentences with a recording
-     * come first, those without it only if there are fewer than [count]. Throws if [source] can't
-     * be asked.
+     * (Tatoeba: up to 20 of each search); empty if it has none. Throws if [source] can't be asked.
+     *
+     * Tatoeba's with a recording that may be used come first: its search for sentences with a
+     * recording and an English translation; if that has fewer than [count] such recordings (its
+     * search can't tell those whose license keeps them on Tatoeba), recorded ones without a
+     * translation too; and if there are still fewer than [count] sentences, those without a
+     * recording.
      */
     fun findAll(source: String, word: String, count: Int): List<Example> = when (source) {
         TATOEBA -> {
-            val recorded = tatoebaExamples(ask(TATOEBA, tatoebaUrl(word, withAudio = true)), word)
-            if (recorded.size >= count) recorded
-            else recorded + tatoebaExamples(ask(TATOEBA, tatoebaUrl(word, withAudio = false)), word).filter { e -> recorded.none { it.media == e.media } }
+            val found = ArrayList<Example>()
+            fun add(examples: List<Example>) { found += examples.filter { e -> found.none { it.media == e.media } } }
+            fun recorded() = found.count { it.audio != null }
+            add(tatoebaExamples(ask(TATOEBA, tatoebaUrl(word, withAudio = true)), word))
+            if (recorded() < count) add(tatoebaExamples(ask(TATOEBA, tatoebaUrl(word, withAudio = true, translated = false)), word).filter { it.audio != null })
+            if (found.size < count) add(tatoebaExamples(ask(TATOEBA, tatoebaUrl(word, withAudio = false)), word))
+            // Those with a recording first, each search's in its order
+            found.sortedBy { it.audio == null }
         }
         IMMERSION_KIT -> immersionKitExamples(ask(IMMERSION_KIT, immersionKitUrl(word)), word)
         else -> emptyList()
@@ -67,14 +76,15 @@ class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::ht
 
         /**
          * Tatoeba's search for Japanese sentences with [word] and an English translation, shortest
-         * first; [withAudio]: only those with a recording. Its search also finds inflected forms.
+         * first; [withAudio]: only those with a recording; not [translated]: also those without an
+         * English translation (with it where there is one). Its search also finds inflected forms.
          */
-        fun tatoebaUrl(word: String, withAudio: Boolean): String {
+        fun tatoebaUrl(word: String, withAudio: Boolean, translated: Boolean = true): String {
             val params = listOfNotNull(
                 "lang" to "jpn",
                 "q" to tatoebaQuery(word),
                 ("has_audio" to "yes").takeIf { withAudio },
-                "trans:lang" to "eng",
+                ("trans:lang" to "eng").takeIf { translated },
                 "showtrans:lang" to "eng",
                 "is_unapproved" to "no",
                 "sort" to "words",
@@ -191,10 +201,17 @@ class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::ht
             if (index < 0 || length <= 0 || index + length > words.size) return null
             var start = words.take(index).sumOf { it.length }
             var end = start + words.subList(index, index + length).sumOf { it.length }
-            while (start < end && text[start].isWhitespace()) start++
-            while (end > start && text[end - 1].isWhitespace()) end--
+            // Not the spaces or the brackets and punctuation it can take in (仕留め損なった》: 損なった)
+            while (start < end && edge(text[start])) start++
+            while (end > start && edge(text[end - 1])) end--
             return (start until end).takeIf { !it.isEmpty() }
         }
+
+        /** Whether [c] is space, a bracket or punctuation, which a word in bold leaves out */
+        private fun edge(c: Char) = c.isWhitespace() || c in EDGES
+
+        /** Brackets and punctuation around a word, as Hiroi's note types leave them out of it */
+        private const val EDGES = "《》「」『』（）()【】〈〉［］[]〔〕、。，．！？!?,.…・〜～\"“”‘’'"
 
         /** [word] in [text] as it's written, if it's there */
         private fun wordIn(text: String, word: String): IntRange? = text.indexOf(word).takeIf { it >= 0 && word.isNotEmpty() }?.let { it until it + word.length }
