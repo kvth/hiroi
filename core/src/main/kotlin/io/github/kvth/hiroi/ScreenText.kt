@@ -218,7 +218,18 @@ object ScreenTextReader {
         val text = node.text
         val description = node.description?.takeIf { labels.inWindow && !isLabel(node, it, labels.shortSide) }
         val hasText = !text.isNullOrBlank() || !description.isNullOrBlank()
-        if (hasText) out += Found(node, text?.takeIf { it.isNotBlank() }, description, lines)
+        // Chrome reports a block's lines as nodes of their own when the page sets each line
+        // apart, as mokuro's speech bubbles do: one text-less node with only lines in it. It
+        // also cuts a paragraph into pieces around each <ruby> (今日は, 漢字, を…), and a link
+        // among them is a node with its own pieces in it, which are the paragraph's too.
+        val pieces = inWeb && text.isNullOrBlank() && node.children.isNotEmpty() && node.children.all(::isPiece)
+        val childLines = when {
+            pieces && lines != null -> lines
+            pieces && node.children.size > 1 -> out.size
+            else -> null
+        }
+        // A link's description only repeats its pieces' text
+        if (hasText && childLines == null) out += Found(node, text?.takeIf { it.isNotBlank() }, description, lines)
         var toolbar = inToolbar
         if (source != null) {
             val view = SourceNode(
@@ -227,15 +238,16 @@ object ScreenTextReader {
             toolbar = inToolbar || source.toolbar(view)
             source.visit(view, toolbar)
         }
-        // Chrome reports a block's lines as nodes of their own when the page sets each line
-        // apart, as mokuro's speech bubbles do: one text-less node with only lines in it.
-        val childLines = out.size.takeIf { inWeb && !hasText && node.children.size > 1 && node.children.all(::isLine) }
         for (child in node.children) collect(child, out, source, toolbar, labels, inWeb, childLines)
     }
 
     /** Plain text with nothing in it: not a link, a button or a field */
     private fun isLine(node: RawNode) =
         node.visible && node.children.isEmpty() && !node.text.isNullOrBlank() && !node.clickable && !node.editable
+
+    /** A line, or a link with only pieces in it (its text is theirs) */
+    private fun isPiece(node: RawNode): Boolean = isLine(node) ||
+        (node.visible && node.clickable && !node.editable && node.text.isNullOrBlank() && node.children.isNotEmpty() && node.children.all(::isPiece))
 
     /**
      * Joins the [lines] of one element into a block, if they read on from each other: each line

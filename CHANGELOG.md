@@ -12,6 +12,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 ## 1.3.1
 
 - Text a window covers is left out: under a popup or a floating window (a selection toolbar, another app's bubble, Android's accessibility button) or the status bar, the app's text has no box, or a smaller one for the part still showing, so a tap there no longer finds the text hidden under it. Characters whose middle is covered can't be tapped.
+- A web page's paragraph with a link in it is one box, as a paragraph with furigana already was: Chrome cut 漢字を読む練習。, with 読む a link, into 漢字, を, 読む and 練習。, so a lookup or a card's sentence had only the piece tapped.
 
 ## 1.3.0
 

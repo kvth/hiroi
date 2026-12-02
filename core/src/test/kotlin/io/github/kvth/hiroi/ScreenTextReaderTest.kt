@@ -36,6 +36,36 @@ class ScreenTextReaderTest {
         assertEquals(BoxF(150f, 100f, 190f, 140f), blocks.single().characters!![4])
     }
 
+    /** A horizontal row of [text] from [left] on, a character [size] square each */
+    private fun row(text: String, left: Int, top: Int, size: Int = 70, className: String = "android.widget.TextView"): RawNode {
+        val characters = text.indices.map { i -> BoxF((left + i * size).toFloat(), top.toFloat(), (left + (i + 1) * size).toFloat(), (top + size).toFloat()) }
+        return RawNode(className, text = text, box = Box(left, top, left + text.length * size, top + size), characters = characters)
+    }
+
+    /** A <ruby>'s base text, as Chrome reports it: its box reaches up over the reading, which isn't in its text */
+    private fun ruby(text: String, left: Int, top: Int) = row(text, left, top, className = "android.view.View").let { it.copy(box = it.box.copy(top = top - 30)) }
+
+    private fun link(vararg pieces: RawNode) =
+        RawNode("android.view.View", description = pieces.joinToString("") { it.text!! }, box = pieces.map { it.box }.reduce(Box::union), clickable = true, children = pieces.toList())
+
+    @Test
+    fun joinsAParagraphCutIntoPiecesAroundItsRubyAndLinks() {
+        // <p>今日は<ruby>漢字<rt>かんじ</rt></ruby>を<ruby>読<rt>よ</rt></ruby>みます。</p>
+        val plain = RawNode("android.view.View", children = listOf(row("今日は", 0, 100), ruby("漢字", 210, 100), row("を", 350, 100), ruby("読", 420, 100), row("みます。", 490, 100)))
+        assertEquals(listOf("今日は漢字を読みます。"), read(app(page(plain))).blocks.map { it.text })
+        // <p>A:<ruby>漢字</ruby>を<a>読む</a>練習。</p>: the link's description doesn't come twice
+        val withLink = RawNode("android.view.View", children = listOf(row("A:", 0, 100), ruby("漢字", 140, 100), row("を", 280, 100), link(row("読む", 350, 100)), row("練習。", 490, 100)))
+        val blocks = read(app(page(withLink))).blocks
+        assertEquals(listOf("A:漢字を読む練習。"), blocks.map { it.text })
+        assertEquals(BoxF(350f, 100f, 420f, 170f), blocks.single().characters!![5])
+        // A paragraph that's all one link: <p><a><ruby>東京</ruby>の<ruby>天気</ruby></a></p>
+        val allLink = RawNode("android.view.View", children = listOf(link(ruby("東京", 0, 100), row("の", 140, 100), ruby("天気", 210, 100))))
+        assertEquals(listOf("東京の天気"), read(app(page(allLink))).blocks.map { it.text })
+        // Outside a web page, a link is its own: its description, and its text
+        val native = RawNode("android.view.ViewGroup", children = listOf(row("今日は", 0, 100), link(row("読む", 210, 100))))
+        assertEquals(listOf("今日は", "読む", "読む"), read(app(native)).blocks.map { it.text })
+    }
+
     @Test
     fun keepsLinesApartThatDontReadOn() {
         // A paragraph further away than three quarters of a character
