@@ -667,8 +667,9 @@ class LookupSession(
         // {screenshot} is the whole screen, {screenshot-region} just the box or region, {screenshot-box} where that is
         val screenshots = host.screenshots()
         data.screenshotBox = screenshots.box
-        // On no picture (text that isn't on one), the whole screen
+        // On no picture (text that isn't on one), the whole screen, with the box where it is on that
         val picture = screenshots.picture ?: screenshots.full
+        data.screenshotPictureBox = if (screenshots.picture != null) screenshots.pictureBox else screenshots.box
         worker.execute {
             val result = runCatching {
                 val creator = host.cardCreator()

@@ -148,16 +148,29 @@ class LookupSessionTest {
         }
         // Where the box is in the screenshot, as the card is made with it
         var box: ScreenshotBox? = null
+        var pictureBox: ScreenshotBox? = null
         host.screenshots = Screenshots(box = ScreenshotBox(10, 20, 110, 70, 1080, 2400))
         host.creator = {
-            CardCreator(format, ankiConnect, { data, _, _ -> box = data.screenshotBox; RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray()) }, wordAudio = false)
+            CardCreator(format, ankiConnect, { data, _, _ ->
+                box = data.screenshotBox
+                pictureBox = data.screenshotPictureBox
+                RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray())
+            }, wordAudio = false)
         }
         session.show(lookUp("食べた") as Lookup.Found)
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
         assertEquals(ScreenshotBox(10, 20, 110, 70, 1080, 2400), box)
+        // Without a picture, {screenshot-picture} is the whole screenshot, and so is where the box is on it
+        assertEquals(box, pictureBox)
         assertEquals(1, history.stats("食べる")?.cards)
         assertEquals(0, history.stats("食べる")?.lookups)
+        // With one, where the box is on the picture
+        host.screenshots = Screenshots(picture = { _, _ -> ByteArray(0) }, box = box, pictureBox = ScreenshotBox(5, 5, 105, 55, 500, 700))
+        host.scripts.clear()
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals(ScreenshotBox(5, 5, 105, 55, 500, 700), pictureBox)
     }
 
     @Test

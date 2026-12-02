@@ -79,6 +79,9 @@ class CardData(
     /** Where the box or region is in the whole screenshot, for {screenshot-box}; null without one */
     var screenshotBox: ScreenshotBox? = null
 
+    /** Where the box or region is in the picture the text is on, for {screenshot-picture-box}; null without one */
+    var screenshotPictureBox: ScreenshotBox? = null
+
     /** Each source's example of the word, asked for once for the card (both passes need it) */
     private val exampleCache = HashMap<String, Result<Example?>>()
 
@@ -114,14 +117,21 @@ fun interface Screenshot {
 /**
  * The screenshots a card can have: the [full] screen, its [region] with the text (the box or
  * region) for {screenshot-region}, and the [picture] the text is on for {screenshot-picture};
- * and where the [box] or region is in the full one, for {screenshot-box}.
+ * and where the [box] or region is in the full one, for {screenshot-box}, and in the picture
+ * ([pictureBox]), for {screenshot-picture-box}.
  */
-class Screenshots(val full: Screenshot? = null, val region: Screenshot? = null, val picture: Screenshot? = null, val box: ScreenshotBox? = null)
+class Screenshots(
+    val full: Screenshot? = null,
+    val region: Screenshot? = null,
+    val picture: Screenshot? = null,
+    val box: ScreenshotBox? = null,
+    val pictureBox: ScreenshotBox? = null,
+)
 
 /**
- * Where the box tapped or the region dragged out is in the whole screenshot ({screenshot}), in
- * its pixels: from [left], [top] to [right], [bottom] of a screenshot [width] × [height] (the
- * part on it, if it reaches beyond).
+ * Where the box tapped or the region dragged out is in a screenshot (the whole one, {screenshot},
+ * or the picture cut out of it, {screenshot-picture}), in its pixels: from [left], [top] to
+ * [right], [bottom] of a screenshot [width] × [height] (the part on it, if it reaches beyond).
  */
 data class ScreenshotBox(val left: Int, val top: Int, val right: Int, val bottom: Int, val width: Int, val height: Int) {
     /**
@@ -193,6 +203,7 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "screenshot-region" -> data.screenshotRegion?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
             "screenshot-picture" -> data.screenshotPicture?.let { "<img src=\"${Html.escape(it)}\">" }.orEmpty()
             "screenshot-box" -> data.screenshotBox?.css().orEmpty()
+            "screenshot-picture-box" -> data.screenshotPictureBox?.css().orEmpty()
             "playback-time" -> markerHtml(data.playbackTime)
             "hiroi-version" -> markerHtml(data.hiroiVersion)
             else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()

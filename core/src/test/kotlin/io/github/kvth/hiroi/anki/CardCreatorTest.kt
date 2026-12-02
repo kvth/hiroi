@@ -219,6 +219,7 @@ class CardCreatorTest {
         data.screenshotRegion = "hiroi_screenshot_region_1.png"
         data.screenshotPicture = "hiroi_screenshot_picture_1.png"
         data.screenshotBox = ScreenshotBox(45, 1476, 1035, 1626, 1080, 2400)
+        data.screenshotPictureBox = ScreenshotBox(0, 50, 500, 100, 1000, 500)
         val fields = mapOf(
             "Kanji" to "{kanji-meanings}|{kanji-readings}",
             "Conjugation" to "{conjugation-description}",
@@ -227,6 +228,7 @@ class CardCreatorTest {
             "Picture" to "{screenshot-region}",
             "Page" to "{screenshot-picture}",
             "Box" to "{screenshot-box}",
+            "PictureBox" to "{screenshot-picture-box}",
             "Word" to "{expression}",
         )
         val (filled, error) = hiroiMarkers(fields, data)
@@ -242,6 +244,7 @@ class CardCreatorTest {
         assertEquals("""<img src="hiroi_screenshot_picture_1.png">""", filled["Page"])
         // Where the box is in the screenshot, in percent of it; nothing without a box
         assertEquals("left: 4.17%; top: 61.5%; width: 91.67%; height: 6.25%;", filled["Box"])
+        assertEquals("left: 0%; top: 10%; width: 50%; height: 10%;", filled["PictureBox"])
         assertEquals("left: 0%; top: 0%; width: 100%; height: 10%;", ScreenshotBox(0, 0, 1080, 240, 1080, 2400).css())
         assertEquals("", hiroiMarkers(fields, CardData(term, "", 0, 0)).first["Box"])
         assertEquals("{expression}", filled["Word"])

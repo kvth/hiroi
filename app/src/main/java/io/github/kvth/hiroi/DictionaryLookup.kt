@@ -156,11 +156,12 @@ class DictionaryLookup(
         override fun screenshots(): Screenshots {
             val full = screenshot() ?: return Screenshots()
             val area = screenshotArea()
-            val picture = source().pictureAround(area?.box())?.let { crop(full, it.rect(), margin = false).asScreenshot() }
-            // The box or region in the screenshot's pixels, the part on it
-            val box = area?.let { Rect(it) }?.takeIf { it.intersect(0, 0, full.width, full.height) && !it.isEmpty }
-                ?.let { ScreenshotBox(it.left, it.top, it.right, it.bottom, full.width, full.height) }
-            return Screenshots(full.asScreenshot(), crop(full, area).asScreenshot(), picture, box)
+            val around = source().pictureAround(area?.box())?.rect()
+            val picture = around?.let { crop(full, it, margin = false).asScreenshot() }
+            // The box or region in the screenshot's pixels, and in the picture's (cut out as crop() cuts it), the part on each
+            val box = boxIn(area, Rect(0, 0, full.width, full.height))
+            val pictureBox = around?.let { Rect(it) }?.takeIf { it.intersect(0, 0, full.width, full.height) && !it.isEmpty }?.let { boxIn(area, it) }
+            return Screenshots(full.asScreenshot(), crop(full, area).asScreenshot(), picture, box, pictureBox)
         }
 
         override fun translate(sentence: String) = Translations(activity).translate(sentence).text
@@ -201,6 +202,12 @@ class DictionaryLookup(
     /** The clipboard's text, for {clipboard-text}; Hiroi is in the foreground, so it may read it. */
     private fun clipboardText(): String? =
         activity.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString()
+
+    /** Where [area] (screen coordinates) is in [image], a part of the screen, in its pixels; null without an area or if it's outside */
+    private fun boxIn(area: Rect?, image: Rect): ScreenshotBox? {
+        val inside = area?.let { Rect(it) }?.takeIf { it.intersect(image) && !it.isEmpty } ?: return null
+        return ScreenshotBox(inside.left - image.left, inside.top - image.top, inside.right - image.left, inside.bottom - image.top, image.width(), image.height())
+    }
 
     /** [area] of [full] (screen coordinates) with a [margin] around it, within the picture; all of it without an area. */
     private fun crop(full: Bitmap, area: Rect?, margin: Boolean = true): Bitmap {
