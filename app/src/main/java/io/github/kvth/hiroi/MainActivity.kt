@@ -423,7 +423,7 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    /** The results' text size and custom CSS ([DictionarySettings.look]), which an open overlay takes with its next lookup */
+    /** The results' text size, long results and custom CSS ([DictionarySettings.look]), which an open overlay takes with its next lookup */
     private fun setUpLook() {
         val settings = DictionarySettings(this)
         val sizes = DictionarySettings.FONT_SIZES
@@ -436,6 +436,26 @@ class MainActivity : Activity() {
                 override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                     value.text = getString(R.string.font_size_value, sizes.first + progress)
                     if (fromUser) settings.fontSize = sizes.first + progress
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        }
+        // Long results in steps of 10 lines, the first step off
+        val linesValue = findViewById<TextView>(R.id.long_lines_value)
+        val lineSteps = DictionarySettings.LONG_LINES.step(10).toList()
+        fun linesText(lines: Int) = if (lines == 0) getString(R.string.long_lines_off) else getString(R.string.long_lines_value, lines)
+        linesValue.text = linesText(settings.longLines)
+        findViewById<SeekBar>(R.id.long_lines).apply {
+            max = lineSteps.size
+            progress = if (settings.longLines == 0) 0 else lineSteps.indexOfFirst { it >= settings.longLines }.let { if (it < 0) lineSteps.size else it + 1 }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    val lines = if (progress == 0) 0 else lineSteps[progress - 1]
+                    linesValue.text = linesText(lines)
+                    if (fromUser) settings.longLines = lines
                 }
 
                 override fun onStartTrackingTouch(bar: SeekBar) {}

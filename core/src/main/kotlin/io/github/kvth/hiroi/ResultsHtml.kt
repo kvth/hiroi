@@ -99,14 +99,19 @@ class ResultsHtml(
      * How the results look besides the theme: [fontSize] the text's size in CSS pixels (the
      * headword and tags in proportion), [css] the user's own CSS, which comes after the
      * dictionaries' styles, so it can change theirs too (as Yomitan's "Custom popup CSS").
+     * [longLines]: how many lines of a result's definitions show until its "Show more", if it
+     * has more; 0 for all of them.
      */
-    data class Look(val fontSize: Int = DEFAULT_FONT_SIZE, val css: String = "") {
+    data class Look(val fontSize: Int = DEFAULT_FONT_SIZE, val css: String = "", val longLines: Int = DEFAULT_LONG_LINES) {
         /** As a style sheet; a "</" in the CSS can't end the page's style element */
-        fun sheet() = ":root { font-size: ${fontSize}px; }\n" + css.replace("</", "<\\/")
+        fun sheet() = ":root { font-size: ${fontSize}px; --long-lines: $longLines; }\n" + css.replace("</", "<\\/")
 
         companion object {
             /** The results' text size in CSS pixels, unless chosen otherwise */
             const val DEFAULT_FONT_SIZE = 15
+
+            /** The lines of a result's definitions shown until its "Show more", unless chosen otherwise */
+            const val DEFAULT_LONG_LINES = 70
         }
     }
 
@@ -300,8 +305,8 @@ class ResultsHtml(
         }
 
         /**
-         * The tabs, each with how many results it has (漢字: how many kanji), the empty ones
-         * greyed; the page shows All until [show]'s script chooses one.
+         * The tabs, each with how many results it has (漢字: how many kanji), without the empty
+         * ones; none if only All has any. The page shows All until [show]'s script chooses one.
          */
         private fun StringBuilder.tabBar() {
             val tabs = tabs ?: return
@@ -310,6 +315,8 @@ class ResultsHtml(
             val words = result.terms.filterIndexed { i, _ -> spellings[i]?.first().let { it == null || it == i } }
             for (tab in tabs.order) counts[tab] = words.count { term -> term.definitions.any { tabOf(it.entry.dictionary) == tab } }
             if (tabs.kanji) counts[ResultTabs.KANJI] = (wordKanji + result.kanji.map { it.character }).size
+            counts.values.removeAll { it == 0 }
+            if (counts.isEmpty()) return
             append("<div class=\"tabs\" id=\"tabs\" data-selected=\"\" role=\"tablist\">")
             tab("", "All", words.size + result.kanji.count { it.character !in wordKanji })
             for ((tab, count) in counts) tab(tab, tab, count)
@@ -317,9 +324,7 @@ class ResultsHtml(
         }
 
         private fun StringBuilder.tab(tab: String, label: String, count: Int) {
-            append("<button class=\"tab\" role=\"tab\" data-tab=\"").append(Html.escape(tab)).append("\" onclick=\"selectTab(this)\"")
-            if (count == 0) append(" disabled")
-            append('>').append(Html.escape(label)).append(" <span class=\"count\">").append(count).append("</span></button>")
+            append("<button class=\"tab\" role=\"tab\" data-tab=\"").append(Html.escape(tab)).append("\" onclick=\"selectTab(this)\">").append(Html.escape(label)).append(" <span class=\"count\">").append(count).append("</span></button>")
         }
 
         /** A script that adds the rest of the results to the page [first] or [show] made, and their styles; null if it has them all. */
@@ -373,14 +378,12 @@ class ResultsHtml(
          */
         private fun StringBuilder.term(index: Int, term: TermGroup, start: Int = length, budget: Int = Int.MAX_VALUE): Boolean {
             if (definition == 0) header(index, term)
-            if (!definitions(term, start, budget)) {
-                append("</ol></div>")
-                return false
-            }
-            append("</ol>")
-            if (term.more.isNotEmpty()) more(index, term)
+            val whole = definitions(term, start, budget)
+            // Shown if the definitions are longer than the look's lines (LONG_RESULTS)
+            append("</ol><button class=\"long-toggle\" aria-expanded=\"false\" onclick=\"toggleLong(this)\"></button>")
+            if (whole && term.more.isNotEmpty()) more(index, term)
             append("</div>")
-            return true
+            return whole
         }
 
         /**
@@ -900,7 +903,8 @@ class ResultsHtml(
         /**
          * Tabs ([Tabs]): the one chosen shows the results it has, with only its definitions (漢字:
          * the words' kanji instead of their definitions), as the bar's data-selected says. Choosing
-         * one is kept for the next results; useTab() chooses it, or All if the page has none in it.
+         * one is kept for the next results; useTab() chooses it, or All if the page has no such tab
+         * (no results in it).
          */
         val TABS = """
             function applyTab() {
@@ -918,12 +922,11 @@ class ResultsHtml(
             }
             function useTab(tab) {
               var bar = document.getElementById('tabs'); if (!bar) return;
-              var b = Array.prototype.find.call(bar.querySelectorAll('.tab'), function (b) { return b.dataset.tab === tab && !b.disabled; });
+              var b = Array.prototype.find.call(bar.querySelectorAll('.tab'), function (b) { return b.dataset.tab === tab; });
               bar.dataset.selected = b ? tab : '';
               applyTab();
             }
             function selectTab(b) {
-              if (b.disabled) return;
               document.getElementById('tabs').dataset.selected = b.dataset.tab;
               applyTab(); window.scrollTo(0, 0); hiroi({type: 'selectTab', tab: b.dataset.tab});
             }
@@ -944,6 +947,7 @@ class ResultsHtml(
               });
               var over = shown.map(function (li) { var g = li.querySelector('.glossary'); return g.scrollHeight > g.clientHeight || g.scrollWidth > g.clientWidth; });
               shown.forEach(function (li, i) { li.classList.remove('collapse-test'); li.classList.toggle('collapsible', over[i]); });
+              checkLong(false);
             }
             var collapseFrame = 0;
             function collapsibleSoon() {
@@ -957,6 +961,38 @@ class ResultsHtml(
             window.addEventListener('resize', collapsibleSoon);
             document.addEventListener('DOMContentLoaded', collapsibleSoon);
         """.trimIndent().replace("\n", " ")
+
+        /**
+         * Long results: a result whose definitions are longer than the look's --long-lines shows
+         * that many lines of them, fading out, and "Show more" for the rest, so the next result is
+         * near; only if the rest is more than a few lines, so the button doesn't hide just one.
+         * Measured with the definitions as they show (in the chosen tab, say), which are only laid
+         * out once near the screen (content-visibility) and estimated until then: so measured
+         * again when scrolling stops, for the results that start on the screen or below it, so
+         * that nothing above moves. One that was opened stays open.
+         */
+        val LONG_RESULTS = """
+            function checkLong(scrolling) {
+              var lines = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--long-lines')) || 0;
+              document.querySelectorAll('.entry').forEach(function (e) {
+                var ol = e.querySelector(':scope > ol.definitions:not(.more)');
+                if (!lines || !ol || ol.offsetParent === null) { e.classList.remove('long'); return; }
+                if (e.classList.contains('open') || scrolling && ol.getBoundingClientRect().top < 0) return;
+                var line = 1.45 * parseFloat(getComputedStyle(ol).fontSize);
+                e.classList.toggle('long', ol.scrollHeight > (lines + $LONG_SLACK) * line);
+              });
+            }
+            var longTimer = 0;
+            window.addEventListener('scroll', function () { clearTimeout(longTimer); longTimer = setTimeout(function () { checkLong(true); }, 150); });
+            function toggleLong(b) {
+              var e = b.parentNode, top = b.getBoundingClientRect().top, open = e.classList.toggle('open');
+              b.setAttribute('aria-expanded', open);
+              if (!open) window.scrollBy(0, b.getBoundingClientRect().top - top);
+            }
+        """.trimIndent().replace("\n", " ")
+
+        /** The lines more than --long-lines a result's definitions need before they're collapsed ([LONG_RESULTS]) */
+        private const val LONG_SLACK = 10
 
         /**
          * The page's functions, for Hiroi to change it once it shows. What's tapped goes to Hiroi
@@ -1025,6 +1061,7 @@ class ResultsHtml(
             append(NESTED_LOOKUP)
             append(TABS)
             append(COLLAPSIBLE)
+            append(LONG_RESULTS)
         }
 
 
@@ -1047,11 +1084,19 @@ class ResultsHtml(
         .tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; overflow-x: auto; margin: 0 0 8px; padding: 4px 0; background: ${colors.background}; }
         .tab { flex: none; padding: 3px 10px; border: none; border-radius: 14px; background: none; color: ${colors.secondary}; font: inherit; font-size: 0.9em; }
         .tab[aria-selected="true"] { background: ${colors.accent}1f; color: ${colors.accent}; font-weight: bold; }
-        .tab:disabled { opacity: 0.4; }
         .tab .count { font-size: 0.8em; font-weight: normal; opacity: 0.75; }
         /* 漢字: each word with its kanji, open, instead of its definitions */
         .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos { display: none; }
         .kanji-tab .kanji-card[hidden] { display: flex; }
+        /* Long results (LONG_RESULTS): the first lines of the definitions, fading out, and a button for the rest */
+        .entry > .long-toggle { display: none; }
+        .entry.long > .long-toggle { display: block; width: 100%; margin-top: 2px; padding: 6px 4px; border: none; border-top: 1px dashed ${colors.secondary}60;
+            background: none; color: ${colors.accent}; font: inherit; font-size: 0.9em; text-align: center; }
+        .entry.long > .long-toggle::after { content: "Show more ▾"; }
+        .entry.long.open > .long-toggle::after { content: "Show less ▴"; }
+        .entry.long:not(.open) > ol.definitions:not(.more) { max-height: calc(var(--long-lines) * 1.45em); overflow: hidden;
+            -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 4em), transparent);
+            mask-image: linear-gradient(to bottom, black calc(100% - 4em), transparent); }
         .section { margin: 18px 0 8px; padding-bottom: 3px; border-bottom: 2px solid ${colors.accent}80; color: ${colors.accent}; font-size: 0.85em; font-weight: bold; }
         .section:first-child { margin-top: 0; }
         .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr)); gap: 4px; }

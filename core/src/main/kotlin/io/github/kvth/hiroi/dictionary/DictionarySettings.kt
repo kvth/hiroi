@@ -79,8 +79,13 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         get() = prefs.getBoolean("kanji_by_dictionary", false)
         set(value) = prefs.edit().putBoolean("kanji_by_dictionary", value).apply()
 
+    /** How many lines of a long result's definitions show until its "Show more" ([LONG_LINES]); 0 for all */
+    var longLines: Int
+        get() = prefs.getInt("long_lines", ResultsHtml.Look.DEFAULT_LONG_LINES).let { if (it == 0) 0 else it.coerceIn(LONG_LINES) }
+        set(value) = prefs.edit().putInt("long_lines", if (value == 0) 0 else value.coerceIn(LONG_LINES)).apply()
+
     /** How the results look ([ResultsHtml.Look]) */
-    fun look() = ResultsHtml.Look(fontSize, customCss)
+    fun look() = ResultsHtml.Look(fontSize, customCss, longLines)
 
     /** Yomitan's "Result grouping mode" (see [Grouping]); Yomitan's default groups term-reading pairs. */
     var resultGrouping: String
@@ -257,6 +262,9 @@ class DictionarySettings(private val prefs: KeyValueStore) {
     companion object {
         /** The text sizes to choose from, in CSS pixels */
         val FONT_SIZES = 10..30
+
+        /** The lines a long result can show until its "Show more", besides 0 for all */
+        val LONG_LINES = 10..200
 
         /** Yomitan's default "Text scan length", and the lengths to choose from */
         const val DEFAULT_SCAN_LENGTH = 16

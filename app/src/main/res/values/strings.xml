@@ -317,6 +317,10 @@
     <string name="collapsible_force_expanded">Force expanded</string>
     <string name="font_size_title">Text size</string>
     <string name="font_size_value">%1$d px</string>
+    <string name="long_lines_title">Long results</string>
+    <string name="long_lines_hint">A result whose definitions are longer shows only their first lines, with Show more for the rest, so the next result is near.</string>
+    <string name="long_lines_value">%1$d lines</string>
+    <string name="long_lines_off">Off</string>
     <string name="custom_css_title">Custom CSS</string>
     <string name="custom_css_hint">Your own CSS for the results, as Yomitan\'s \"Custom popup CSS\". It comes after the dictionaries\' styles, so it can change theirs too. Hiroi\'s results aren\'t laid out like Yomitan\'s popup, so CSS written for Yomitan needs other selectors: .headword (the word), .tag, .inflections, .pronunciation-group-list (pitch accents), ol.definitions, .glossary (a definition), .glossary[data-dictionary^=\"Jitendex\"] (one dictionary\'s, by the start of its title), .tabs, .card (the Anki buttons). For example: .tag.frequency { display: none; }</string>
     <string name="custom_css_none">Custom CSS: none</string>

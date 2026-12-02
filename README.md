@@ -77,6 +77,8 @@ Results look like Yomitan's popup:
 - the headword with furigana, each of its kanji underlined (tap one for its card), and its tags (★, *rarely used form*, …), then the inflections it went through (« causative « -た: tap one for what it means, as Yomitan describes it), then tags for Anki status and frequencies, then the pronunciations: pitch accents and IPA (see [Pronunciations](#pronunciations)),
 - the definitions, numbered and labelled with their dictionary, styled by the dictionary's own `styles.css` as in Yomitan (Jitendex's coloured labels and example-sentence boxes, for instance), with the dictionary's images.
 
+A long result shows the first 70 lines of its definitions, fading out, then **Show more ▾** for the rest, so the next result is a short scroll away. **Show less ▴** collapses it again and keeps the button where it was. Results only a few lines longer than that show whole. *Results → Long results* sets the number of lines (10 to 200) or turns it off.
+
 The looked-up word is also marked in the box on screen, where the app reports its character positions. Dictionaries imported before styles and images were supported need importing again to get them.
 
 **Kanji cards**: tapping a kanji in a word's headword (勉 in 勉強) opens its card under the word's tags, and tapping it again closes it; each kanji opens on its own. A card shows what the kanji dictionaries say of the kanji as one: their meanings by dictionary, the on and kun readings once with how often each is read so in words (JPDB Kanji's shares: *On ソン 68% · Kun そこ.なう・そこ.ねる 29%*), the readings only words have (*Also in words ぞん 1%*: 大損's), the strokes, grade and other numbers once, and the words written with the kanji. *Results → Kanji* switches to each kanji dictionary on its own, as Yomitan shows them.
@@ -92,7 +94,7 @@ The data is [cjkvi-ids](https://github.com/cjkvi/cjkvi-ids)' `ids.txt`, based on
 
 **Tabs** above the results show them in parts, once there's more than one:
 - **All**, as usual, then one tab per language of the dictionaries' definitions: **国語** for Japanese–Japanese dictionaries, **EN**, **DE** and so on for the others. A dictionary that doesn't say its language goes by its definitions: Japanese ones in 国語, ones in Latin letters in EN.
-- A tab shows the same results in the same order, with only its dictionaries' definitions. Results without any are left out. Each tab says how many results it has; an empty one is greyed.
+- A tab shows the same results in the same order, with only its dictionaries' definitions. Results without any are left out. Each tab says how many results it has. A tab without any isn't shown for that lookup, and with only All left there's no bar.
 - **漢字** shows each word with its kanji (meanings, readings, strokes) instead of its definitions, if a kanji dictionary is on.
 - The tab you choose stays for the next lookups, and for words looked up in definitions. If a word has nothing in it, its results show in All, and the next word with something in it shows in your tab again.
 - Dictionaries that aren't of words have a tab of their own: **名前** for names (JMnedict), **文法** for grammar (Bunpro, DOJG, 日本語文型辞典), **百科** for encyclopedias (Wikipedia, Pixiv). Their kind is read from the title, the description, or name tags like JMnedict's (fem, surname, place); **⋮ → Kind…** on a dictionary sets it by hand, the detected one marked.

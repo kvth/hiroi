@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.6.0
+
+- A long result shows the first 70 lines of its definitions, then *Show more* for the rest, so the next result is a short scroll away. *Results → Long results* sets how many lines (10 to 200) or turns it off.
+- Tabs without results for a lookup aren't shown, instead of greyed out.
+
 ## 1.5.0
 
 - The search page can take kanji written by hand: **✎** next to the search box opens a box to write in with a finger, in place of the keyboard. The characters it may be show above it after each stroke, in any stroke order, and tapping one adds it to the search. Its model is downloaded from Google the first time (ML Kit, on the phone).

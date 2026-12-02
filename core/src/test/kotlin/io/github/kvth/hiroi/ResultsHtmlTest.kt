@@ -257,11 +257,19 @@ class ResultsHtmlTest {
     }
 
     @Test
-    fun greysEmptyTabsAndShowsNoneForOne() {
+    fun leavesOutEmptyTabsAndShowsNoneForOne() {
         val tabs = ResultsHtml.Tabs(mapOf("Jitendex" to "EN", "JMdict <b>" to "EN", "大辞林" to "国語"), listOf("EN", "国語"), kanji = false)
         val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
             .document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false, tabs = tabs)
-        assertTrue(page, "data-tab=\"国語\" onclick=\"selectTab(this)\" disabled>国語 <span class=\"count\">0</span>" in page)
+        val bar = page.substringAfter("<div class=\"tabs\" id=\"tabs\"").substringBefore("</div>")
+        assertTrue(bar, ">All <span class=\"count\">1</span>" in bar && ">EN <span class=\"count\">1</span>" in bar)
+        assertFalse(bar, "国語" in bar || "disabled" in bar)
+        // Only All has results: no bar
+        val none = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
+            LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false,
+            tabs = ResultsHtml.Tabs(mapOf("大辞林" to "国語", "明鏡" to "国語2"), listOf("国語", "国語2"), kanji = false),
+        )
+        assertFalse(none, "id=\"tabs\"" in none.substringAfter("<body>"))
         // One tab is no choice: no bar, nothing marked
         val one = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
             .document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false, tabs = ResultsHtml.Tabs(mapOf("Jitendex" to "EN"), listOf("EN"), kanji = false))
@@ -443,15 +451,31 @@ class ResultsHtmlTest {
         val results = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), look = { look })
         val shell = results.shell()
         // Last among the styles, so it wins over the dictionaries' (added before it), and it can't end its element
-        assertTrue(shell, "<style id=\"look\">:root { font-size: 18px; }\n.glossary { color: teal; } /* <\\/style><script> */</style><script>" in shell)
+        assertTrue(shell, "<style id=\"look\">:root { font-size: 18px; --long-lines: 70; }\n.glossary { color: teal; } /* <\\/style><script> */</style><script>" in shell)
         assertTrue(shell, "document.head.insertBefore(s, document.getElementById('look'))" in shell)
         fun show() = results.Page(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false).show()
         assertTrue("the page has it", show().startsWith("showResults("))
         // Changed while the page stays loaded: the next results bring it, once
         look = ResultsHtml.Look(20)
         val changed = show()
-        assertTrue(changed, changed.startsWith("setLook(\":root { font-size: 20px; }\\n\");showResults("))
+        assertTrue(changed, changed.startsWith("setLook(\":root { font-size: 20px; --long-lines: 70; }\\n\");showResults("))
+        // Long results' lines too, 0 for off
+        look = ResultsHtml.Look(20, longLines = 0)
+        assertTrue(show().startsWith("setLook(\":root { font-size: 20px; --long-lines: 0; }\\n\");showResults("))
         assertTrue(show().startsWith("showResults("))
+    }
+
+    @Test
+    fun givesEachResultAShowMoreButton() {
+        val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
+        val first = page.Page(LookupResult(0, 6, listOf(term, term), emptyList()), null, emptyMap(), cards = false)
+        // After each result's definitions, also when the page ends in the middle of one (the rest go into its list)
+        val html = first.first(budget = 1)
+        assertEquals(html, 1, Regex("</ol><button class=\"long-toggle\" aria-expanded=\"false\" onclick=\"toggleLong\\(this\\)\"></button></div>").findAll(html).count())
+        val rest = first.rest()!!
+        assertTrue(rest, "addResults(" in rest && "toggleLong(this)" in rest)
+        // The page measures them, shown or not by the look's lines
+        assertTrue(html, "function checkLong(" in html && "--long-lines" in html)
     }
 
     @Test
