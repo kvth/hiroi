@@ -187,6 +187,8 @@ English or German finds Japanese words by their meaning: `eat` finds 食べる, 
 
 Other apps can send text there: select it and choose **Hiroi search** in the selection menu (Android's `PROCESS_TEXT`, like the dictionary apps Hiroi's own *Look up* offers).
 
+While nothing is typed, the page lists your **recent searches**, the latest first, each with the word it found (たべさせられた → 食べる・たべる); tap one to search it again. A search is kept once its results have shown for two seconds or another search follows it, and right away when you press the keyboard's search key, tap a character in the text or send text from another app. Typing on keeps one search, not every step: たべ, then たべさせられた, is just たべさせられた. Searches that find nothing aren't kept. **✕** removes one, **Clear all** all of them; it keeps the last 100. They're on the phone only, shared by all [profiles](#profiles), and not in the [settings backup](#settings-backup).
+
 ## Audio
 
 Each result has a 🔊 button that plays the word, as in Yomitan. It tries the **audio sources** in their order and plays the first recording one has (*Dictionaries → Audio → Sources*):

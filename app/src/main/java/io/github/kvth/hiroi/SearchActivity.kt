@@ -2,6 +2,7 @@ package io.github.kvth.hiroi
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -9,10 +10,12 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -26,6 +29,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import io.github.kvth.hiroi.dictionary.LookupResult
 import io.github.kvth.hiroi.dictionary.Meanings
 import io.github.kvth.hiroi.dictionary.Wildcard
 import io.github.kvth.hiroi.handwriting.HandwritingPad
@@ -37,6 +41,7 @@ import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.MarkStyle
 import io.github.kvth.hiroi.marks.MarkedTextView
 import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.SearchHistory
 import io.github.kvth.hiroi.settings.activeProfile
 import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.translation.TranslationStrip
@@ -47,7 +52,8 @@ import java.util.concurrent.Executors
  * first Japanese character, as it is typed. The text is shown below the search box too, with
  * furigana over its words as Yomitan's scanning parser finds them, where tapping a character
  * looks up the word starting there. Kanji can be written by hand in a pad instead of typed (✎).
- * Selected text from other apps can be sent here ("Hiroi search" in the selection menu).
+ * Selected text from other apps can be sent here ("Hiroi search" in the selection menu). While
+ * nothing is typed, it lists the searches made before.
  */
 class SearchActivity : Activity() {
 
@@ -56,6 +62,8 @@ class SearchActivity : Activity() {
     private lateinit var queryView: MarkedTextView
     private lateinit var queryScroll: ScrollView
     private lateinit var message: TextView
+    private lateinit var hint: ScrollView
+    private lateinit var historyList: LinearLayout
     private lateinit var translation: TranslationStrip
     private lateinit var handwriting: HandwritingPad
 
@@ -65,6 +73,20 @@ class SearchActivity : Activity() {
     private val searchSoon = Runnable { search() }
 
     private val prefs by lazy { profilePreferences(LookupActivity.PREFS) }
+    private val history by lazy { SearchHistory(this) }
+
+    /**
+     * A search that found something, kept in the history once its results have shown a while
+     * ([rememberSoon]), or when another search follows that isn't it typed on or back, or the page is left.
+     */
+    private var pending: SearchHistory.Entry? = null
+    private val rememberSoon = Runnable { pending?.let { remember(it) } }
+
+    /** Whether the search under way was asked for outright (the keyboard's search key, a tap, another app), so it's kept right away */
+    private var rememberNow = false
+
+    /** The query this visit put in the history last, which typing on from replaces */
+    private var remembered: String? = null
 
     /** Typed romaji is searched as kana (taberu → たべる, TEREBI → テレビ), like Yomitan's search box. */
     private var romaji: Boolean
@@ -99,6 +121,7 @@ class SearchActivity : Activity() {
                 val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
                 if (action == EditorInfo.IME_ACTION_SEARCH || enter) {
                     main.removeCallbacks(searchSoon)
+                    rememberNow = true
                     search()
                     hideKeyboard()
                     true
@@ -111,6 +134,7 @@ class SearchActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
                     // Search as you type, once typing pauses (and the IME has committed its conversion).
+                    rememberNow = false
                     main.removeCallbacks(searchSoon)
                     main.postDelayed(searchSoon, SEARCH_DELAY_MS)
                 }
@@ -185,6 +209,7 @@ class SearchActivity : Activity() {
                 val offset = queryView.characterAt(e.x, e.y)
                 if (offset >= 0) {
                     hideKeyboard()
+                    rememberNow = true
                     lookUpAt(offset)
                 }
                 return true
@@ -207,6 +232,20 @@ class SearchActivity : Activity() {
             setPadding(0, (8 * dp).toInt(), 0, 0)
         }
 
+        // While nothing is typed: the searches made before, then how to search
+        historyList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        hint = ScrollView(this).apply {
+            addView(LinearLayout(this@SearchActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(historyList, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                addView(TextView(this@SearchActivity).apply {
+                    textSize = 16f
+                    setPadding(0, (8 * dp).toInt(), 0, pad)
+                    setText(R.string.search_intro)
+                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            })
+        }
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
@@ -215,7 +254,10 @@ class SearchActivity : Activity() {
             addView(queryScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(translation.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(message, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(lookup.web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(FrameLayout(this@SearchActivity).apply {
+                addView(lookup.web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                addView(hint, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
         // The insets become the frame's padding, so the content keeps its own.
         setContentView(FrameLayout(this).apply {
@@ -244,6 +286,7 @@ class SearchActivity : Activity() {
     }
 
     override fun onStop() {
+        pending?.let { remember(it) }
         // Hidden: settings read meanwhile aren't this screen's
         profile.release()
         super.onStop()
@@ -251,6 +294,7 @@ class SearchActivity : Activity() {
 
     override fun onDestroy() {
         main.removeCallbacks(searchSoon)
+        main.removeCallbacks(rememberSoon)
         marker.shutdownNow()
         lookup.close()
         profile.release()
@@ -268,9 +312,15 @@ class SearchActivity : Activity() {
             if (!handwriting.isShown) window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
             return
         }
-        input.setText(text.toString().trim())
+        searchFor(text.toString().trim())
+    }
+
+    /** Puts [text] in the search box and searches it, kept in the history once it finds something */
+    private fun searchFor(text: String) {
+        input.setText(text)
         input.setSelection(input.text.length)
         main.removeCallbacks(searchSoon)
+        rememberNow = true
         search()
     }
 
@@ -288,15 +338,19 @@ class SearchActivity : Activity() {
         queryView.rubies = emptyList()
         queryView.furigana = false
         queryScroll.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        // The search shown before is kept, unless this is it typed on or back
+        pending?.let { if (text.isEmpty() || !(text.startsWith(it.query) || it.query.startsWith(text))) remember(it) else forgetPending() }
         val first = text.indexOfFirst(Japanese::isJapanese)
         val wildcard = Wildcard.parse(text)
         when {
             text.isEmpty() -> {
                 lookup.cancel()
+                rememberNow = false
                 show(Shown.Hint)
             }
             wildcard != null && wildcard.affix.isEmpty() -> {
                 lookup.cancel()
+                rememberNow = false
                 show(Shown.Message, getString(R.string.search_wildcard_empty))
             }
             wildcard != null -> lookUpWildcard(wildcard)
@@ -305,6 +359,7 @@ class SearchActivity : Activity() {
                 lookUpLatin(typed, kana = text.takeIf { first == 0 && it.none { c -> c in 'a'..'z' || c in 'A'..'Z' } })
             first < 0 -> {
                 lookup.cancel()
+                rememberNow = false
                 show(Shown.Message, getString(R.string.search_not_japanese))
             }
             else -> {
@@ -349,13 +404,126 @@ class SearchActivity : Activity() {
     private fun showOutcome(text: String, outcome: Lookup, shift: Int) {
         if (queryView.text.toString() != text) return
         when (outcome) {
-            is Lookup.Message -> show(Shown.Message, outcome.text)
+            is Lookup.Message -> {
+                rememberNow = false
+                show(Shown.Message, outcome.text)
+            }
             is Lookup.Found -> {
                 queryView.highlight = outcome.result.start + shift to outcome.result.end + shift
                 show(Shown.Results)
                 lookup.show(outcome)
+                found(text, outcome.result)
             }
         }
+    }
+
+    /** [result] found for [text]: kept in the history now if the search was asked for outright, else once it has shown a while */
+    private fun found(text: String, result: LookupResult) {
+        val first = result.terms.firstOrNull()
+        val entry = SearchHistory.Entry(text, first?.expression.orEmpty(), first?.reading.orEmpty())
+        forgetPending()
+        if (rememberNow) {
+            rememberNow = false
+            history.add(entry)
+            remembered = entry.query
+        } else {
+            pending = entry
+            main.postDelayed(rememberSoon, REMEMBER_DELAY_MS)
+        }
+    }
+
+    /**
+     * Puts [entry] in the history, instead of the query this visit kept last if it's that typed
+     * on (たべ, then たべさせ), and not at all if it's that typed back.
+     */
+    private fun remember(entry: SearchHistory.Entry) {
+        forgetPending()
+        val last = remembered
+        when {
+            last == null || !(entry.query.startsWith(last) || last.startsWith(entry.query)) -> history.add(entry)
+            entry.query.length >= last.length -> history.add(entry, replacing = last)
+            else -> return
+        }
+        remembered = entry.query
+    }
+
+    private fun forgetPending() {
+        main.removeCallbacks(rememberSoon)
+        pending = null
+    }
+
+    /** The searches made before, each to search again or remove, and a button that removes them all */
+    private fun showHistory() {
+        historyList.removeAllViews()
+        val entries = history.list()
+        if (entries.isEmpty()) return
+        historyList.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@SearchActivity).apply {
+                setText(R.string.search_history)
+                textSize = 14f
+                alpha = 0.7f
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(Button(this@SearchActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.search_history_clear)
+                isAllCaps = false
+                setOnClickListener { confirmClearHistory() }
+            })
+        })
+        for (entry in entries) historyList.addView(historyRow(entry), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+
+    /** [entry]'s query, with the word it found under it if that's another; tapping it searches it again */
+    private fun historyRow(entry: SearchHistory.Entry): View = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundResource(TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId)
+        setOnClickListener {
+            hideKeyboard()
+            searchFor(entry.query)
+        }
+        addView(LinearLayout(this@SearchActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
+            addView(TextView(this@SearchActivity).apply {
+                text = entry.query
+                textSize = 18f
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            val word = listOf(entry.word, entry.reading).filter { it.isNotEmpty() }.distinct().joinToString("・")
+            if (entry.word.isNotEmpty() && entry.word != entry.query) addView(TextView(this@SearchActivity).apply {
+                text = getString(R.string.search_history_found, word)
+                textSize = 14f
+                alpha = 0.7f
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(Button(this@SearchActivity, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "✕"
+            minWidth = 0
+            minimumWidth = 0
+            alpha = 0.6f
+            contentDescription = getString(R.string.search_history_remove, entry.query)
+            tooltipText = contentDescription
+            setOnClickListener {
+                history.remove(entry.query)
+                if (remembered == entry.query) remembered = null
+                showHistory()
+            }
+        })
+    }
+
+    private fun confirmClearHistory() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.search_history_clear_confirm)
+            .setPositiveButton(R.string.search_history_clear) { _, _ ->
+                history.clear()
+                remembered = null
+                showHistory()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** Readings over the query's words, once they're found (after its results). */
@@ -390,9 +558,11 @@ class SearchActivity : Activity() {
     private enum class Shown { Hint, Message, Results }
 
     private fun show(what: Shown, text: String = "") {
-        message.text = if (what == Shown.Hint) getString(R.string.search_intro) else text
-        message.visibility = if (what == Shown.Results) View.GONE else View.VISIBLE
+        message.text = text
+        message.visibility = if (what == Shown.Message) View.VISIBLE else View.GONE
         lookup.web.visibility = if (what == Shown.Results) View.VISIBLE else View.INVISIBLE
+        hint.visibility = if (what == Shown.Hint) View.VISIBLE else View.GONE
+        if (what == Shown.Hint) showHistory()
     }
 
     /**
@@ -445,6 +615,9 @@ class SearchActivity : Activity() {
 
     companion object {
         private const val SEARCH_DELAY_MS = 300L
+
+        /** How long a search's results show before it's kept in the history, unless it's asked for outright */
+        private const val REMEMBER_DELAY_MS = 2000L
         const val EXTRA_QUERY = "io.github.kvth.hiroi.QUERY"
 
         fun intent(context: Context, query: String? = null): Intent =

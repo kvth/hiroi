@@ -20,6 +20,9 @@ fun Profiles(context: Context) = Profiles(PreferencesStore(context.getSharedPref
 /** The apps Hiroi was opened over last, kept in a settings file of their own */
 fun RecentApps(context: Context) = RecentApps(PreferencesStore(context.getSharedPreferences(RecentApps.PREFS, Context.MODE_PRIVATE)))
 
+/** The searches made on the search page, kept in a settings file of their own */
+fun SearchHistory(context: Context) = SearchHistory(PreferencesStore(context.getSharedPreferences(SearchHistory.PREFS, Context.MODE_PRIVATE)))
+
 /** The profile settings are read for now: the overlay's, the settings pages', else the default one ([ActiveProfile]) */
 fun Context.activeProfile(): Int = ActiveProfile.current { Profiles(this).default }
 

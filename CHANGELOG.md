@@ -13,6 +13,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 
 - A long result shows the first 70 lines of its definitions, then *Show more* for the rest, so the next result is a short scroll away. *Results → Long results* sets how many lines (10 to 200) or turns it off.
 - Tabs without results for a lookup aren't shown, instead of greyed out.
+- The search page lists your recent searches while nothing is typed, the latest first, each with the word it found; tap one to search it again. ✕ removes one, *Clear all* all of them. A search is kept once its results have shown a moment, or right away with the keyboard's search key, and typing on keeps the longer search instead of each step.
 
 ## 1.5.0
 

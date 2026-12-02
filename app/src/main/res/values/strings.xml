@@ -514,6 +514,11 @@
     <string name="handwriting_undo">Undo the last stroke</string>
     <string name="handwriting_clear">Clear</string>
     <string name="handwriting_backspace">Delete a character</string>
+    <string name="search_history">Recent searches</string>
+    <string name="search_history_found">→ %1$s</string>
+    <string name="search_history_remove">Remove %1$s from the recent searches</string>
+    <string name="search_history_clear">Clear all</string>
+    <string name="search_history_clear_confirm">Forget every recent search?</string>
 
     <string name="marks_section">Mark words you have</string>
     <string name="marks_section_hint">Like AnkiMark: words with a note in Anki get a colour in the overlay, by rule (new, learning, mature, …), and the bar shows how much of the screen\'s text you know.</string>
