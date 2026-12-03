@@ -107,6 +107,8 @@ class DictionaryLookup(
     fun lookUpLatin(query: String, kana: String?, correctRomaji: Boolean, onResult: (Lookup) -> Unit) =
         session.lookUpLatin(query, kana, correctRomaji, onResult)
 
+    fun lookUpKanji(character: String, onResult: (Lookup) -> Unit) = session.lookUpKanji(character, onResult)
+
     fun cancel() = session.cancel()
 
     fun back(): Boolean = session.back()

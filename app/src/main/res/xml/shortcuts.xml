@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long-press the launcher icon: Search -->
+<!-- Long-press the launcher icon: Search, Write a kanji -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:icon="@mipmap/ic_launcher"
@@ -9,6 +9,16 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="io.github.kvth.hiroi.SearchActivity"
+            android:targetPackage="io.github.kvth.hiroi" />
+    </shortcut>
+    <shortcut
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="kanji_writing"
+        android:shortcutLongLabel="@string/kanji_writing_title"
+        android:shortcutShortLabel="@string/kanji_writing_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="io.github.kvth.hiroi.KanjiWritingActivity"
             android:targetPackage="io.github.kvth.hiroi" />
     </shortcut>
 </shortcuts>

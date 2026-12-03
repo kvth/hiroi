@@ -572,6 +572,9 @@ class MainActivity : Activity() {
         main.addView(homeCard(R.drawable.ic_search, getString(R.string.search_title), getString(R.string.home_search_summary)) {
             startActivity(SearchActivity.intent(this))
         })
+        main.addView(homeCard(R.drawable.ic_kanji_writing, getString(R.string.kanji_writing_title), getString(R.string.home_kanji_writing_summary)) {
+            startActivity(KanjiWritingActivity.intent(this))
+        })
         val history = LookupHistory.get(this).period(null)
         val historySummary = if (history.words == 0 && history.cards == 0) getString(R.string.page_stats_none)
         else resources.getQuantityString(R.plurals.page_stats_words, history.words, history.words) + " · " +

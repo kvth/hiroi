@@ -396,11 +396,21 @@ class LookupSession(
      */
     private fun lookUpKanji(character: String) {
         val parent = shown ?: return
-        find("for kanji $character", character, { showNested(parent, it) }, nested = true) {
-            val result = translator.lookUpKanji(character)
-            if (result.kanji.isNotEmpty() || kanjiParts?.has(character) != true) result
-            else result.copy(kanji = listOf(KanjiEntry(character, "", "", "", emptyList())))
-        }
+        find("for kanji $character", character, { showNested(parent, it) }, nested = true) { kanjiCard(character) }
+    }
+
+    /**
+     * Kanji [character]'s card alone, as [lookUp] (no words written with it): a kanji or radical
+     * written by hand. If no kanji dictionary has it, a card with what it's built from and what's built with it.
+     */
+    fun lookUpKanji(character: String, onResult: (Lookup) -> Unit) =
+        find("for kanji $character", character, onResult) { kanjiCard(character) }
+
+    /** [character]'s kanji entries, or the card of its parts if there are none but [kanjiParts] has it; on the lookup thread */
+    private fun kanjiCard(character: String): LookupResult {
+        val result = translator.lookUpKanji(character)
+        return if (result.kanji.isNotEmpty() || kanjiParts?.has(character) != true) result
+        else result.copy(kanji = listOf(KanjiEntry(character, "", "", "", emptyList())))
     }
 
     /** [outcome] in place of [parent] (still shown), with a bar back to it; nothing if it found nothing */

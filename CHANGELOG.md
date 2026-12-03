@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.11.0
+
+- Writing a kanji by hand has a page of its own, *Write a kanji* on the main screen and in the launcher icon's long-press menu, in place of ✎ on the search page. Tapping one of the kanji it may be opens its entry in the kanji dictionaries right away, without the words written with it. Only kanji, radicals and strokes are offered, no kana, letters or words; kana that look like a radical (ロ, ハ, ノ) are offered as it (口, 八, 丿). The strokes stay after a tap, so another can be tried.
+
 ## 1.10.0
 
 - Verbs and adjectives have a **Conjugations ▸** row under their definitions, as Akebi has: opening it shows their forms (past, て-form, potential, passive, causative, ば and たら…), affirmative and negative, with the polite ones under the plain ones, and the form that was looked up in bold. It knows the irregular ones (する, 来る, 行く, ある, くださる, 愛する, いい…). する nouns (勉強) show 勉強する's forms, な-adjectives (静か) 静かだ's, and a word that's both (心配) has both.

@@ -20,24 +20,24 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.mlkit.vision.digitalink.recognition.Ink
 import io.github.kvth.hiroi.R
+import io.github.kvth.hiroi.japanese.WrittenKanji
 
 /**
- * A box to write a kanji (or kana) in with a finger, as dictionary apps have: after each stroke,
- * the characters it may be show in a row above it, the likeliest first, and tapping one hands
- * it to [onCandidate] and clears the box for the next. Stroke order and count don't matter.
- * Beside the box: undo the last stroke, clear the box, and [onBackspace] (delete a character of
- * the text written so far). [preContext] is that text up to where the next character goes.
+ * A box to write a kanji (or a radical) in with a finger, as dictionary apps have: after each
+ * stroke, the kanji it may be show in a row above it, the likeliest first ([WrittenKanji]: no
+ * kana, letters or words), and tapping one hands it to [onCandidate] and marks it, the strokes
+ * staying for another to be tried. Stroke order and count don't matter. Beside the box: undo
+ * the last stroke, and clear the box for the next kanji.
  */
 @SuppressLint("ViewConstructor")
 class HandwritingPad(
     private val activity: Activity,
-    private val preContext: () -> String,
     private val onCandidate: (String) -> Unit,
-    private val onBackspace: () -> Unit,
 ) {
     private val dp = activity.resources.displayMetrics.density
     private val primary = themeColor(android.R.attr.textColorPrimary)
     private val secondary = themeColor(android.R.attr.textColorSecondary)
+    private val accent = themeColor(android.R.attr.colorAccent)
     private val recognizer = HandwritingRecognizer()
     private var preparing = false
     private var generation = 0
@@ -64,9 +64,11 @@ class HandwritingPad(
         addView(candidates, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
     }
 
+    /** The candidate tapped last, until the strokes change */
+    private var chosen: String? = null
+
     val view: View = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        visibility = View.GONE
         addView(candidateScroll, LinearLayout.LayoutParams(MATCH_PARENT, (48 * dp).toInt()))
         val box = FrameLayout(activity).apply {
             addView(ink, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -76,7 +78,6 @@ class HandwritingPad(
             orientation = LinearLayout.VERTICAL
             addView(button("↶", R.string.handwriting_undo) { ink.undo() }, LinearLayout.LayoutParams(WRAP_CONTENT, 0, 1f))
             addView(button("✕", R.string.handwriting_clear) { ink.clear() }, LinearLayout.LayoutParams(WRAP_CONTENT, 0, 1f))
-            addView(button("⌫", R.string.handwriting_backspace) { onBackspace() }, LinearLayout.LayoutParams(WRAP_CONTENT, 0, 1f))
         }
         val height = (activity.resources.displayMetrics.heightPixels * HEIGHT_OF_SCREEN).toInt()
         addView(LinearLayout(activity).apply {
@@ -85,18 +86,11 @@ class HandwritingPad(
         }, LinearLayout.LayoutParams(MATCH_PARENT, height))
     }
 
-    /** Shows the pad, getting the recognizer ready (downloading its model the first time) */
-    fun show() {
-        view.visibility = View.VISIBLE
+    /** Gets the recognizer ready (downloading its model the first time) */
+    fun start() {
         showStatus()
         prepare()
     }
-
-    fun hide() {
-        view.visibility = View.GONE
-    }
-
-    val isShown get() = view.visibility == View.VISIBLE
 
     fun close() {
         generation++
@@ -131,6 +125,7 @@ class HandwritingPad(
     /** What's written in the box, as candidates above it */
     private fun recognize() {
         val generation = ++generation
+        chosen = null
         val strokes = ink.strokes()
         if (strokes == null) {
             showCandidates(emptyList())
@@ -138,11 +133,11 @@ class HandwritingPad(
         }
         if (!recognizer.isReady) return prepare()
         recognizer.recognize(
-            strokes, ink.width.toFloat(), ink.height.toFloat(), preContext(),
+            strokes, ink.width.toFloat(), ink.height.toFloat(),
             done = { texts ->
                 if (generation == this.generation) {
                     if (message != null) showStatus(null)
-                    showCandidates(texts)
+                    showCandidates(WrittenKanji.of(texts).take(MAX_SHOWN))
                 }
             },
             failed = { error -> if (generation == this.generation) showStatus(activity.getString(R.string.handwriting_failed, error)) },
@@ -155,18 +150,29 @@ class HandwritingPad(
             candidates.addView(TextView(activity).apply {
                 this.text = text
                 textSize = 26f
-                setTextColor(primary)
                 gravity = Gravity.CENTER
                 minWidth = (48 * dp).toInt()
                 setPadding((10 * dp).toInt(), 0, (10 * dp).toInt(), 0)
                 setBackgroundResource(selectableBackground())
                 setOnClickListener {
-                    ink.clear()
+                    chosen = text
+                    markChosen()
                     onCandidate(text)
                 }
             }, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         }
+        markChosen()
         candidateScroll.scrollTo(0, 0)
+    }
+
+    /** The candidate tapped last in the accent colour, the others as usual */
+    private fun markChosen() {
+        for (i in 0 until candidates.childCount) {
+            val view = candidates.getChildAt(i) as TextView
+            val isChosen = view.text == chosen
+            view.setTextColor(if (isChosen) accent else primary)
+            view.isSelected = isChosen
+        }
     }
 
     private fun button(text: String, description: Int, onClick: () -> Unit) = Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
@@ -315,5 +321,8 @@ class HandwritingPad(
     private companion object {
         /** The box's height, of the screen's */
         const val HEIGHT_OF_SCREEN = 0.3f
+
+        /** The most kanji shown above the box */
+        const val MAX_SHOWN = 10
     }
 }

@@ -94,6 +94,12 @@
             </intent-filter>
         </activity>
 
+        <!-- A kanji written by hand, and its entry in the kanji dictionaries -->
+        <activity
+            android:name=".KanjiWritingActivity"
+            android:exported="false"
+            android:label="@string/kanji_writing_title" />
+
         <activity
             android:name=".TemplatesActivity"
             android:exported="false"

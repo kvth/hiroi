@@ -13,7 +13,7 @@ import com.google.mlkit.vision.digitalink.recognition.WritingArea
 
 /**
  * ML Kit's on-device handwriting recognition for Japanese: kanji, kana and Latin letters, in any
- * stroke order. Its model is downloaded from Google once, on first use; recognizing then needs
+ * stroke order (the [HandwritingPad] keeps the kanji). Its model is downloaded from Google once, on first use; recognizing then needs
  * no network. Callbacks come on the main thread.
  */
 class HandwritingRecognizer {
@@ -50,14 +50,10 @@ class HandwritingRecognizer {
             .addOnFailureListener(fail)
     }
 
-    /**
-     * What [ink], written in an area of [width] × [height], may be: the likeliest first, without
-     * repeats. [preContext] is the text before where it goes, which helps tell look-alikes apart
-     * (ロ and 口, へ and ヘ).
-     */
-    fun recognize(ink: Ink, width: Float, height: Float, preContext: String, done: (List<String>) -> Unit, failed: (String) -> Unit) {
+    /** What [ink], written alone in an area of [width] × [height], may be: the likeliest first, without repeats */
+    fun recognize(ink: Ink, width: Float, height: Float, done: (List<String>) -> Unit, failed: (String) -> Unit) {
         val recognizer = recognizer ?: return failed("Not ready")
-        val context = RecognitionContext.builder().setPreContext(preContext.takeLast(PRE_CONTEXT_LENGTH)).setWritingArea(WritingArea(width, height)).build()
+        val context = RecognitionContext.builder().setPreContext("").setWritingArea(WritingArea(width, height)).build()
         recognizer.recognize(ink, context)
             .addOnSuccessListener { result -> if (!closed) done(result.candidates.map { it.text }.filter { it.isNotBlank() }.distinct()) }
             .addOnFailureListener { error -> if (!closed) failed(error.message ?: error.javaClass.simpleName) }
@@ -70,8 +66,7 @@ class HandwritingRecognizer {
     }
 
     private companion object {
-        const val MAX_CANDIDATES = 10
-        /** ML Kit looks at about the last 20 characters */
-        const val PRE_CONTEXT_LENGTH = 20
+        /** Kana and letters among them are dropped, so more than are shown */
+        const val MAX_CANDIDATES = 20
     }
 }
