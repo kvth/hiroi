@@ -188,6 +188,16 @@
             android:text="@string/cards_example_sources_hint" />
 
         <Button
+            android:id="@+id/cards_conjugation_rows"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/cards_conjugation_rows_hint" />
+
+        <Button
             android:id="@+id/cards_screenshot_format"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />

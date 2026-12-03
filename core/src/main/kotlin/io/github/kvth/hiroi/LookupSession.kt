@@ -645,6 +645,7 @@ class LookupSession(
             exampleSources = anki.exampleSources,
             examplesPerSource = anki.examplesPerSource,
             sentenceParsing = settings.sentenceParsing,
+            conjugationRows = anki.conjugationCardRows,
         )
     }
 

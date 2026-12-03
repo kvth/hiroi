@@ -56,7 +56,7 @@ object MarkerCatalog {
                 listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary") + dictionaryGlossaries
             has("misc", "info", "source", "document", "title") -> listOf("document-title", "url", "playback-time")
             has("tag") -> listOf("tags", "part-of-speech")
-            has("conjugat", "inflect", "grammar") -> listOf("conjugation", "conjugation-description", "part-of-speech")
+            has("conjugat", "inflect", "grammar") -> listOf("conjugation", "conjugations", "conjugation-description", "part-of-speech")
             has("pos", "partofspeech", "wordtype") -> listOf("part-of-speech")
             has("expression", "word", "vocab", "term", "front", "key") -> listOf("expression", "furigana-plain")
             else -> emptyList()
@@ -88,6 +88,7 @@ object MarkerCatalog {
         "part-of-speech" to (Group.WORD to "What kind of word it is: noun, ichidan verb…"),
         "conjugation" to (Group.WORD to "How the text was inflected from the word: past, negative…"),
         "conjugation-description" to (Group.WORD to "The inflections, each with what it means"),
+        "conjugations" to (Group.WORD to "A verb's or adjective's conjugation table, the form looked up in bold"),
         "tags" to (Group.WORD to "The word's tags from the dictionaries"),
         "cloze-prefix" to (Group.SENTENCE to "The sentence before the word"),
         "cloze-body" to (Group.SENTENCE to "The word as it is in the sentence"),

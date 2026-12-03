@@ -1,10 +1,12 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.ConjugationTable
 import io.github.kvth.hiroi.KanjiCards
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.WordAudio
 import io.github.kvth.hiroi.dictionary.FrequencySort
 import io.github.kvth.hiroi.dictionary.KanjiEntry
+import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.TermMeta
 import io.github.kvth.hiroi.dictionary.Yomitan
@@ -251,6 +253,62 @@ class CardCreatorTest {
         // Without a sorting dictionary or a region: empty
         val bare = hiroiMarkers(fields, CardData(term, "", 0, 0)).first
         assertEquals(listOf("", ""), listOf(bare["Rank"], bare["Picture"]))
+    }
+
+    @Test
+    fun fillsTheConjugationTable() {
+        val entry = TermEntry("食べる", "たべる", "", "v1", 0, "[\"to eat\"]", 1, "", "JMdict")
+        val term = TermGroup("食べる", "たべる", "食べた", listOf("-た"), listOf(entry), emptyList())
+        val table = hiroiMarkers(mapOf("Forms" to "{conjugations}"), CardData(term, "食べた", 0, 3)).first["Forms"]!!
+        assertTrue(table, table.startsWith("<table class=\"conjugation-table\" data-kind=\"ichidan verb\" style=\"border-collapse: collapse;\">"))
+        // The form looked up in bold, the polite ones fainter
+        assertTrue(table, "<div class=\"plain\"><b class=\"looked-up\">食べた</b></div>" in table)
+        assertTrue(table, "<div class=\"polite\" style=\"opacity: 0.65;\">食べませんでした</div>" in table)
+        // The forms' descriptions as tooltips, without the more forms nor anything to tap
+        assertTrue(table, "<th style=\"padding: 1px 12px 1px 0; vertical-align: top; text-align: left; font-weight: normal; opacity: 0.65;\" title=\"&quot;Can&quot;: " in table)
+        assertFalse(table, "conjugation-more" in table || "onclick" in table || "form-info" in table)
+        // A verb's transitive or intransitive partner
+        val aku = TermGroup("開く", "あく", "開いた", listOf("-た"), listOf(entry.copy(expression = "開く", reading = "あく", rules = "v5")), emptyList())
+        val pair = hiroiMarkers(mapOf("Forms" to "{conjugations}"), CardData(aku, "開いた", 0, 3)).first["Forms"]!!
+        assertTrue(pair, pair.startsWith("<div class=\"verb-pair\" style=\"margin-bottom: 0.3em; opacity: 0.8;\">Intransitive (no object) · transitive: <span lang=\"ja\">開ける</span> <span class=\"guessed\" style=\"opacity: 0.65; font-size: 0.85em;\">(guessed)</span></div><table"))
+        // A word that doesn't conjugate: empty
+        val noun = TermGroup("猫", "ねこ", "猫", emptyList(), listOf(entry.copy(expression = "猫", reading = "ねこ", rules = "")), emptyList())
+        assertEquals("", hiroiMarkers(mapOf("Forms" to "{conjugations}"), CardData(noun, "猫", 0, 1)).first["Forms"])
+        // Two tables, each under what it's for, if the rows chosen have both: the な-adjective's have none by default
+        val shinpai = TermGroup("心配", "しんぱい", "心配した", listOf("する", "-た"), listOf(entry.copy(expression = "心配", reading = "しんぱい", rules = "", definitionTags = "adj-na n vs")), emptyList())
+        val both = hiroiMarkers(mapOf("Forms" to "{conjugations}"), CardData(shinpai, "心配した", 0, 4, conjugationRows = ConjugationTable.CARD_DEFAULT + "adj-na:Before a noun")).first["Forms"]!!
+        assertTrue(both, both.startsWith("<div class=\"conjugation-kind\" style=\"margin-top: 0.5em; opacity: 0.65;\">する verb</div><table"))
+        assertTrue(both, "<div class=\"conjugation-kind\" style=\"margin-top: 0.5em; opacity: 0.65;\">な-adjective</div><table" in both)
+        assertTrue(both, "<b class=\"looked-up\">心配した</b>" in both)
+        val one = hiroiMarkers(mapOf("Forms" to "{conjugations}"), CardData(shinpai, "心配した", 0, 4)).first["Forms"]!!
+        assertFalse(one, "conjugation-kind" in one || "心配だ" in one)
+    }
+
+    @Test
+    fun putsOnlyTheChosenConjugationsOnTheCard() {
+        val entry = TermEntry("待つ", "まつ", "", "v5", 0, "[\"to wait\"]", 1, "", "JMdict")
+        val term = TermGroup("待つ", "まつ", "待った", listOf("-た"), listOf(entry), emptyList())
+        fun card(rows: Set<String> = ConjugationTable.CARD_DEFAULT) = hiroiMarkers(mapOf("Forms" to "{conjugations}"), CardData(term, "待った", 0, 3, conjugationRows = rows)).first["Forms"]!!
+        // By default the forms where it changes, not those made from them, nor the guessed keigo
+        val default = card()
+        val rows = Regex("<tr><th[^>]*>([^<]+)").findAll(default).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("Present", "Past", "て-form", "Volitional", "Potential"), rows)
+        assertFalse(default, "お待ちになる" in default || "待たれる" in default || "待っている" in default)
+        // A verb's own keigo words are
+        val tabemasu = TermGroup("食べる", "たべる", "食べる", emptyList(), listOf(entry.copy(expression = "食べる", reading = "たべる", rules = "v1")), emptyList())
+        assertTrue(hiroiMarkers(mapOf("F" to "{conjugations}"), CardData(tabemasu, "食べる", 0, 3)).first["F"]!!.contains("召し上がる"))
+        // Chosen rows, more forms after the others; nothing chosen of it: empty
+        val chosen = card(setOf("verb:Past", "verb:Honorific (guessed)", "more:Progressive (ている)"))
+        assertEquals(listOf("Past", "Honorific", "Progressive (ている)"), Regex("<tr><th[^>]*>([^<]+)").findAll(chosen).map { it.groupValues[1].trim() }.toList())
+        assertTrue(chosen, "お待ちになる" in chosen && "(guessed)" in chosen)
+        assertEquals("", card(setOf("adj-i:Present")))
+        // Every row there is can be chosen, and the defaults are among them
+        val keys = ConjugationTable.CARD_ROWS.map { it.first }
+        assertTrue(keys.toString(), keys.containsAll(ConjugationTable.CARD_DEFAULT))
+        // The keigo rows where the table has them: own words, then guessed
+        assertEquals(listOf("verb:Causative-passive", "verb:Honorific", "verb:Humble", "verb:Honorific (guessed)", "verb:Humble (guessed)", "verb:ます-stem"),
+            keys.subList(keys.indexOf("verb:Causative-passive"), keys.indexOf("verb:ます-stem") + 1))
+        assertTrue(keys.toString(), listOf("verb:Causative-passive", "verb:Humble (guessed)", "more:Done and so (てある)", "more:Command, written (よ)", "adj-na:Adverb", "more:Become (なる)").all { it in keys })
     }
 
     @Test

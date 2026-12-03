@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.ConjugationTable
 import io.github.kvth.hiroi.settings.KeyValueStore
 
 /**
@@ -100,6 +101,11 @@ class AnkiSettings(
     var examplesPerSource: Int
         get() = prefs.getInt("examples_per_source", EXAMPLES_PER_SOURCE).coerceIn(EXAMPLES_PER_SOURCES)
         set(value) = prefs.edit().putInt("examples_per_source", value.coerceIn(EXAMPLES_PER_SOURCES)).apply()
+
+    /** The rows {conjugations} puts on cards ([ConjugationTable.CARD_ROWS]'s keys); [ConjugationTable.CARD_DEFAULT] until chosen */
+    var conjugationCardRows: Set<String>
+        get() = prefs.getString("conjugation_card_rows", null)?.split('\n')?.filter { it.isNotEmpty() }?.toSet() ?: ConjugationTable.CARD_DEFAULT
+        set(value) = prefs.edit().putString("conjugation_card_rows", value.joinToString("\n")).apply()
 
     /** [timeoutMs]: for AnkiConnect; AnkiDroid's own API has none. */
     fun client(timeoutMs: Int = 3000): AnkiBackend =

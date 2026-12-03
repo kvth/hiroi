@@ -1049,6 +1049,10 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.cards_example_sources).setOnClickListener { editExampleSources() }
         showExampleSources()
+        findViewById<Button>(R.id.cards_conjugation_rows).apply {
+            text = getString(R.string.cards_conjugation_rows, anki.conjugationCardRows.count { key -> ConjugationTable.CARD_ROWS.any { it.first == key } })
+            setOnClickListener { editConjugationRows(this) }
+        }
         findViewById<Button>(R.id.cards_examples_per_source).apply {
             fun show() { text = getString(R.string.cards_examples_per_source, anki.examplesPerSource) }
             show()
@@ -1064,6 +1068,26 @@ class MainActivity : Activity() {
                     .show()
             }
         }
+    }
+
+    /** The rows {conjugations} puts on cards: every row the results' tables have, as checkboxes; Default puts back [ConjugationTable.CARD_DEFAULT] */
+    private fun editConjugationRows(button: Button) {
+        val rows = ConjugationTable.CARD_ROWS
+        val checked = BooleanArray(rows.size) { rows[it].first in anki.conjugationCardRows }
+        fun show() { button.text = getString(R.string.cards_conjugation_rows, anki.conjugationCardRows.count { key -> rows.any { it.first == key } }) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.cards_conjugation_rows_title)
+            .setMultiChoiceItems(rows.map { it.second }.toTypedArray(), checked) { _, which, on -> checked[which] = on }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                anki.conjugationCardRows = rows.filterIndexed { i, _ -> checked[i] }.map { it.first }.toSet()
+                show()
+            }
+            .setNeutralButton(R.string.cards_conjugation_rows_default) { _, _ ->
+                anki.conjugationCardRows = ConjugationTable.CARD_DEFAULT
+                show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun showExampleSources() {

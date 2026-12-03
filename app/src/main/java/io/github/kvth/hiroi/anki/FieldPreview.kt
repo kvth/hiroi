@@ -40,6 +40,7 @@ object FieldPreview {
             exampleSources = anki.exampleSources,
             examplesPerSource = anki.examplesPerSource,
             sentenceParsing = settings.sentenceParsing,
+            conjugationRows = anki.conjugationCardRows,
             // As if its first definition were marked, so {marked-glossary} shows something
             marked = MarkedGlossary.term(term, listOf(MarkedGlossary.Mark(0))),
         )

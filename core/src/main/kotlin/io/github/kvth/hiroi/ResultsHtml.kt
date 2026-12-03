@@ -389,9 +389,26 @@ class ResultsHtml(
             // Shown if the definitions are longer than the look's lines (LONG_RESULTS)
             append("</ol><button class=\"long-toggle\" aria-expanded=\"false\" onclick=\"toggleLong(this)\"></button>")
             if (whole && term.more.isNotEmpty()) more(index, term)
+            conjugationsRow(term)
             if (examplesShown) examplesRow(term)
             append("</div>")
             return whole
+        }
+
+        /**
+         * A closed "Conjugations" row, saying what kind of word it is and which form was looked
+         * up ("godan verb · Past, negative"): opening it shows the word's conjugation table
+         * ([ConjugationTable]), scrolled to that form, in bold. None for a word that doesn't
+         * conjugate.
+         */
+        private fun StringBuilder.conjugationsRow(term: TermGroup) {
+            val tables = ConjugationTable.of(term).ifEmpty { return }
+            val found = ConjugationTable.find(tables, term)
+            append("<details class=\"conjugations\" ontoggle=\"conjugationsOpened(this)\"><summary><span class=\"kanji-label\">Conjugations</span> ")
+            append(Html.escape(tables.joinToString(" · ") { it.kind }))
+            found?.let { append(" · <span class=\"form-looked-up\">").append(Html.escape(it.name)).append("</span>") }
+            append("</summary>")
+            append(ConjugationTable.html(tables, listOfNotNull(found?.text), card = false, pairs = ConjugationTable.pairs(term, tables))).append("</details>")
         }
 
         /** Whether the results have an "Examples" row ([examplesRow]): if there are example sources */
@@ -957,7 +974,7 @@ class ResultsHtml(
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
               if (toggleMark(e)) return;
-              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .example-sentence');
+              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .example-sentence, .verb-pair');
               if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes')) return;
               var kanji = t.closest('[data-kanji]');
               if (kanji) { hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
@@ -1119,6 +1136,21 @@ class ResultsHtml(
         private const val LONG_SLACK = 10
 
         /**
+         * A result's "Conjugations" ([conjugationsRow]): opening it scrolls to the form looked up;
+         * a form's name tapped says what it's for, tapped again hides that.
+         */
+        val CONJUGATIONS = """
+            function conjugationsOpened(d) {
+              var b = d.open && d.querySelector('.looked-up');
+              if (b) b.scrollIntoView({block: 'nearest'});
+            }
+            function formInfo(name) {
+              var info = name.closest('tr').nextElementSibling, show = info.hidden;
+              info.hidden = !show; name.setAttribute('aria-expanded', show ? 'true' : 'false');
+            }
+        """.trimIndent()
+
+        /**
          * A result's "Examples" ([examplesRow]): opened the first time, it asks Hiroi for them, and
          * setExamples() puts them in each of that word's rows; "More" shows the next example of a
          * source, and says how many are left.
@@ -1247,6 +1279,7 @@ class ResultsHtml(
             append(LONG_RESULTS)
             append(STROKES)
             append(EXAMPLES)
+            append(CONJUGATIONS)
         }
 
 
@@ -1271,7 +1304,7 @@ class ResultsHtml(
         .tab[aria-selected="true"] { background: ${colors.accent}1f; color: ${colors.accent}; font-weight: bold; }
         .tab .count { font-size: 0.8em; font-weight: normal; opacity: 0.75; }
         /* 漢字: each word with its kanji, open, instead of its definitions */
-        .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos { display: none; }
+        .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos, .kanji-tab .conjugations { display: none; }
         .kanji-tab .kanji-card[hidden] { display: flex; }
         /* Long results (LONG_RESULTS): the first lines of the definitions, fading out, and a button for the rest */
         .entry > .long-toggle { display: none; }
@@ -1337,6 +1370,32 @@ class ResultsHtml(
         .kanji-tree .tree-node.chosen text { fill: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
         .kanji-tree .tree-node.chosen .tree-strokes { stroke: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
         .strokes-hint { flex-basis: 100%; color: ${colors.secondary}; font-size: 0.8em; }
+        .conjugations { margin-top: 8px; font-size: 0.9em; }
+        .conjugations > summary { display: inline; cursor: pointer; list-style: none; }
+        .conjugations > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; }
+        .conjugations > summary::after { content: " ▸"; color: ${colors.accent}; }
+        .conjugations[open] > summary::after { content: " ▾"; }
+        .conjugation-table { margin-top: 4px; border-collapse: collapse; }
+        .conjugation-table th, .conjugation-table td { padding: 3px 12px 3px 0; vertical-align: top; text-align: left; }
+        /* The names wrap (Causative-passive at its hyphen) rather than the forms */
+        .conjugation-table th { max-width: 6.5em; color: ${colors.secondary}; font-size: 0.85em; font-weight: normal; word-break: keep-all; }
+        .conjugation-table tr + tr > * { border-top: 1px solid ${colors.secondary}26; }
+        .conjugation-table .polite { color: ${colors.secondary}; }
+        .conjugation-table .looked-up { color: ${colors.accent}; }
+        .conjugation-kind { margin-top: 6px; color: ${colors.secondary}; font-size: 0.85em; }
+        .conjugations .form-looked-up { color: ${colors.accent}; }
+        .conjugation-table .form-name { text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+        .conjugation-table .form-name[aria-expanded="true"] { color: ${colors.accent}; text-decoration-style: solid; }
+        .conjugation-table tr.form-info > td { padding: 0 0 6px; border-top: none; color: ${colors.secondary}; font-size: 0.9em; }
+        .conjugation-table tr.form-info + tr > * { border-top: 1px solid ${colors.secondary}26; }
+        .verb-pair { margin-top: 4px; color: ${colors.secondary}; font-size: 0.9em; }
+        .conjugations .guessed { color: ${colors.secondary}; font-size: 0.85em; font-style: italic; }
+        .verb-pair .pair-word { color: ${colors.accent}; font-size: 1.1em; cursor: pointer; }
+        .conjugation-more { margin-top: 6px; }
+        .conjugation-table tr.form-group > th { max-width: none; padding-top: 10px; color: ${colors.accent}; font-size: 0.8em; }
+        .conjugation-more > summary { cursor: pointer; list-style: none; color: ${colors.secondary}; font-size: 0.85em; }
+        .conjugation-more > summary::after { content: " ▸"; color: ${colors.accent}; }
+        .conjugation-more[open] > summary::after { content: " ▾"; }
         .examples { margin-top: 8px; font-size: 0.9em; }
         .examples > summary { display: inline; cursor: pointer; list-style: none; }
         .examples > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; }

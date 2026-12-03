@@ -445,6 +445,10 @@
     <string name="cards_example_sources_none">none</string>
     <string name="cards_examples_per_source">Examples per source in a list: %1$d</string>
     <string name="cards_examples_per_source_title">Examples per source</string>
+    <string name="cards_conjugation_rows">Conjugations on cards: %1$d forms…</string>
+    <string name="cards_conjugation_rows_title">Conjugations on cards</string>
+    <string name="cards_conjugation_rows_default">Default</string>
+    <string name="cards_conjugation_rows_hint">{conjugations} puts a verb\'s or adjective\'s conjugation table in a field, with only these rows of the results\' Conjugations. By default the forms where the word changes: present, past, て-form, volitional and potential, a verb\'s own honorific and humble words (召し上がる) and its intransitive or transitive pair; い-adjectives\' present, past, て-form and adverb; な-adjectives none.</string>
     <string name="cards_example_sources_hint">Fields can have an example sentence with the word, with its furigana, translation, audio and where it\'s from: {tatoeba-sentence}… from Tatoeba, {immersion-kit-sentence}… from Immersion Kit (with a screenshot), and {example-sentence}… from the first of these sources that has one. {tatoeba-sentences}, {immersion-kit-sentences} and {example-sentences} (each source in this order) put several in one field, each with all it has, as many of each source as set above. They\'re only asked for when a field has them. In the results, a word\'s Examples shows these sources\' examples one by one.</string>
     <string name="example_sources_title">Example sentences for {example-sentence}</string>
     <string name="example_sources_add">Add %1$s</string>

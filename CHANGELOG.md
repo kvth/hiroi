@@ -9,6 +9,16 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.10.0
+
+- Verbs and adjectives have a **Conjugations ▸** row under their definitions, as Akebi has: opening it shows their forms (past, て-form, potential, passive, causative, ば and たら…), affirmative and negative, with the polite ones under the plain ones, and the form that was looked up in bold. It knows the irregular ones (する, 来る, 行く, ある, くださる, 愛する, いい…). する nouns (勉強) show 勉強する's forms, な-adjectives (静か) 静かだ's, and a word that's both (心配) has both.
+  - The row says which form was looked up (*godan verb · Past, negative*; 壊れちゃった: *Completed (てしまう) + -た*), and opens at it.
+  - Tap a form's name for what it's for (Potential: "can", with an example).
+  - Verbs have their honorific and humble forms: their own words where they have them (食べる: 召し上がる, いただく; 行く: いらっしゃる, 参る), else 〜なさる and 〜いたす, or the regular お〜になる and お〜する, marked *(guessed)*.
+  - **More forms ▸** under the table has those made with them, under what they're made from (て-form, ます-stem, た-form, negative, dictionary form, commands): ている, てある (transitive verbs), てしまう (ちゃう), ておく (とく), てみる, てあげる, てくれる, てもらう, ていく, てくる, てもいい, てはいけない, なければならない (なきゃ), ずに, ず and ぬ, ん, ながら, たり, たばかり, たほうがいい, ことができる, ことにする, 前に, べき, なさい, 食べよ, ら抜き… It's open when the form looked up is one of them.
+  - A verb with an intransitive or transitive partner says so above the table (開ける: *Transitive · intransitive: 開く (guessed)*); tap the partner to look it up.
+- New card marker `{conjugations}`: that table in a field, the form looked up in bold, with the partner verb and the forms' descriptions as tooltips. *Anki → Cards → Conjugations on cards* chooses its rows; by default the forms where the word changes (present, past, て-form, volitional, potential; adjectives' adverb), a verb's own honorific and humble words and its pair. A field named like *Conjugations* gets it suggested.
+
 ## 1.9.0
 
 - A definition can be marked for the card: tap its number in the results, or the number of one sense in it (Jitendex's ①, ②…, which are all one definition), and new card markers `{marked-glossary}` (and `-brief`, `-no-dictionary`, `-plain`, `-plain-no-dictionary`) put only what's marked in a field, as `{glossary}` would show it, so a note type can show it first. Tap again to unmark. A field named like Lapis's *SelectionText* gets it suggested.

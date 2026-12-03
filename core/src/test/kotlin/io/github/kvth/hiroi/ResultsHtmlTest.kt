@@ -166,8 +166,9 @@ class ResultsHtmlTest {
             "Full entry: 1 more definition · Jitendex</button><ol class=\"definitions more\" id=\"more0\" start=\"2\" hidden>")
         val rest = sectioned.indexOf("5-dan</span>")
         assertTrue(sectioned, matching in 0 until toggle && toggle < rest)
-        // Inside the result, which closes after it
-        assertTrue(sectioned, sectioned.indexOf("</ol></div></div></div>", rest) > rest)
+        // Inside the result, which closes after it (and its conjugations)
+        assertTrue(sectioned, sectioned.indexOf("</ol><details class=\"conjugations\"", rest) > rest)
+        assertTrue(sectioned, sectioned.indexOf("</table></details></details></div></div></div>", rest) > rest)
         // The tile's gloss is from what was found
         assertTrue(sectioned, "<div class=\"tile-gloss\">to arrive; to reach</div>" in sectioned)
         // Its styles are on the page
@@ -314,6 +315,48 @@ class ResultsHtmlTest {
         // A kanji without parts has no tree; one without strokes, nothing
         assertFalse(html.kanjiStrokes("人")!!.contains("kanji-tree"))
         assertEquals(null, html.kanjiStrokes("届"))
+    }
+
+    @Test
+    fun foldsTheConjugationsOfAVerbWithTheFormLookedUpInBold() {
+        // Which form was looked up, and the verb's transitive partner, to look up
+        assertTrue(html, "<details class=\"conjugations\" ontoggle=\"conjugationsOpened(this)\"><summary><span class=\"kanji-label\">Conjugations</span> godan verb · " +
+            "<span class=\"form-looked-up\">Past, negative</span></summary><div class=\"verb-pair\">Intransitive (no object) · transitive: " +
+            "<span class=\"pair-word\" lang=\"ja\" role=\"link\" tabindex=\"0\" data-query=\"届ける\">届ける</span> <span class=\"guessed\">(guessed)</span></div><table class=\"conjugation-table\" data-kind=\"godan verb\">" in html)
+        // A form's name says what it's for when tapped
+        assertTrue(html, "<span class=\"form-name\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"formInfo(this)\">Potential</span>" in html)
+        assertTrue(html, "<tr class=\"form-info\" hidden><td colspan=\"3\">&quot;Can&quot;: 食べられる" in html)
+        // The more forms folded, closed if the form looked up isn't among them
+        // ...under what they're made from
+        assertTrue(html, "<details class=\"conjugation-more\"><summary>More forms</summary><table class=\"conjugation-table\"><tr class=\"form-group\"><th colspan=\"3\">て-form</th></tr><tr><th><span class=\"form-name\"" in html)
+        assertTrue(html, "<tr class=\"form-group\"><th colspan=\"3\">Negative</th></tr>" in html)
+        assertTrue(html, "<div class=\"plain\">届いている</div>" in html)
+        assertTrue(html, "<div class=\"plain\">届いた</div>" in html)
+        assertTrue(html, "<div class=\"polite\">届きませんでした</div>" in html)
+        assertTrue(html, "<div class=\"plain\"><b class=\"looked-up\">届かなかった</b></div>" in html)
+        // Looked up as it's written: nothing in bold; a noun: no conjugations
+        fun page(term: TermGroup) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 2, listOf(term), emptyList()), null, emptyMap(), cards = false)
+        val plain = page(term.copy(source = "届く", inflections = emptyList()))
+        assertTrue(plain, "class=\"conjugation-table\"" in plain && "looked-up\">" !in plain && "<span class=\"form-looked-up\">" !in plain)
+        // Looked up as one of the more forms: they're open
+        val progressive = page(term.copy(source = "届いている", transformed = "届いている", inflections = listOf("-て", "-いる")))
+        assertTrue(progressive, "<span class=\"form-looked-up\">Progressive (ている)</span>" in progressive)
+        assertTrue(progressive, "<details class=\"conjugation-more\" open>" in progressive)
+        // A form of one in the tables: that one, with the rest of the steps
+        val chatta = page(term.copy(source = "届いちゃった", transformed = "届いちゃった", inflections = listOf("-ちゃう", "-た")))
+        assertTrue(chatta, "<span class=\"form-looked-up\">Completed (てしまう) + -た</span>" in chatta)
+        assertTrue(chatta, "<b class=\"looked-up\">届いちゃう</b>" in chatta)
+        val made = page(term.copy(source = "届かせられなかった", transformed = "届かせられなかった", inflections = listOf("causative", "potential or passive", "negative", "-た")))
+        assertTrue(made, "<span class=\"form-looked-up\">Causative-passive, negative + -た</span>" in made)
+        val noun = page(term.copy(expression = "猫", reading = "ねこ", source = "猫", inflections = emptyList(), entries = term.entries.map { it.copy(expression = "猫", reading = "ねこ", rules = "") }))
+        assertFalse(noun, "class=\"conjugations\"" in noun)
+        // The regular honorific and humble forms are a guess (届く, a pair's intransitive verb, has none)
+        val matsu = page(term.copy(expression = "待つ", reading = "まつ", source = "待つ", inflections = emptyList(), entries = term.entries.map { it.copy(expression = "待つ", reading = "まつ") }))
+        assertTrue(matsu, "onclick=\"formInfo(this)\">Honorific</span> <span class=\"guessed\">(guessed)</span></th><td lang=\"ja\"><div class=\"plain\">お待ちになる</div>" in matsu)
+        assertFalse(html, "formInfo(this)\">Honorific" in html)
+        // A な-adjective has them too, and a word with two kinds says both
+        val shizuka = page(term.copy(expression = "静か", reading = "しずか", source = "静か", inflections = emptyList(), entries = term.entries.map { it.copy(expression = "静か", reading = "しずか", rules = "", definitionTags = "adj-na n vs") }))
+        assertTrue(shizuka, "<span class=\"kanji-label\">Conjugations</span> な-adjective · する verb</summary>" in shizuka)
     }
 
     @Test
@@ -525,7 +568,7 @@ class ResultsHtmlTest {
         val first = page.Page(LookupResult(0, 6, listOf(term, term), emptyList()), null, emptyMap(), cards = false)
         // After each result's definitions, also when the page ends in the middle of one (the rest go into its list)
         val html = first.first(budget = 1)
-        assertEquals(html, 1, Regex("</ol><button class=\"long-toggle\" aria-expanded=\"false\" onclick=\"toggleLong\\(this\\)\"></button></div>").findAll(html).count())
+        assertEquals(html, 1, Regex("</ol><button class=\"long-toggle\" aria-expanded=\"false\" onclick=\"toggleLong\\(this\\)\"></button><details class=\"conjugations\"").findAll(html).count())
         val rest = first.rest()!!
         assertTrue(rest, "addResults(" in rest && "toggleLong(this)" in rest)
         // The page measures them, shown or not by the look's lines

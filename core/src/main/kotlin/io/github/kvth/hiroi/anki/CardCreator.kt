@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.ConjugationTable
 import io.github.kvth.hiroi.KanjiCards
 import io.github.kvth.hiroi.KanjiDrawings
 import io.github.kvth.hiroi.SentenceParsing
@@ -70,6 +71,8 @@ class CardData(
     val examplesPerSource: Int = AnkiSettings.EXAMPLES_PER_SOURCE,
     /** How the sentence is cut out of [text] around the word, for {sentence} and the rest */
     val sentenceParsing: SentenceParsing = SentenceParsing(),
+    /** The rows {conjugations} has ([ConjugationTable.CARD_ROWS]'s keys) */
+    val conjugationRows: Set<String> = ConjugationTable.CARD_DEFAULT,
 ) {
     /** When the card is made, for {local-time}: once, so both passes have the same */
     val time: LocalDateTime by lazy(now)
@@ -200,6 +203,10 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "kanji-tree" -> kanjiDrawings(data) { kanji -> KanjiDrawings.tree(kanji, interactive = false).takeIf { kanji.tree.parts.isNotEmpty() } }
             "conjugation-description" -> data.term.inflections.joinToString("<br>") { name ->
                 markerHtml(Deinflector.description(name)?.let { "$name: " + it.replace("\n", " ") } ?: name)
+            }
+            // The word's conjugation table, the form looked up in bold, and its intransitive or transitive partner; empty for a word that doesn't conjugate
+            "conjugations" -> ConjugationTable.of(data.term).let { tables ->
+                ConjugationTable.html(tables, listOfNotNull(ConjugationTable.find(tables, data.term)?.text), card = true, pairs = ConjugationTable.pairs(data.term, tables), cardRows = data.conjugationRows)
             }
             "text-block" -> markerHtml(data.text.trim())
             // The text block around the word ({cloze-body} is the word as it is there), as {cloze-prefix} and {cloze-suffix} are the sentence around it

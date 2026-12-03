@@ -88,6 +88,8 @@ data class CardFormat(
             when {
                 // Hiroi's: several example sentences in one field
                 "example" in n && "sentences" in n -> "{example-sentences}"
+                // Hiroi's: the word's conjugation table
+                "conjugations" in n || "conjugationtable" in n -> "{conjugations}"
                 "sentence" in n && "audio" in n -> ""
                 "sentence" in n && "furigana" in n -> "{sentence-furigana}"
                 "sentence" in n -> "{sentence}"
