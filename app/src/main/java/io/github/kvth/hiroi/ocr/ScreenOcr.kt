@@ -38,7 +38,9 @@ object ScreenOcr {
      * Reads [screenshot] for the overlay. With [check], the app's boxes that don't say where
      * their characters are ([appText]) are kept only if OCR read their text there ([OcrCheck]),
      * unless the screenshot is black (an app that forbids screenshots). The lines added are
-     * Japanese, not text the app already provides (see [duplicates]), and not in an area left out
+     * Japanese, not text the app already provides (see [duplicates]; in pieces, [OcrCheck.spelledOut]),
+     * not furigana over text there is ([OcrCheck.isFurigana]), not a Latin line with a symbol read as
+     * kana ([OcrCheck.isMisreadSymbol]), and not in an area left out
      * ([ignored]: Android's accessibility button, the status bar). Blocks like [recognize].
      */
     fun scan(screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>, check: Boolean): Scan {
@@ -51,7 +53,13 @@ object ScreenOcr {
             app = appText.indices.mapNotNull { i -> checked.boxes[i]?.let { if (it === asScreen[i]) appText[i] else it.textBlock() } }
             used = checked.used
         }
-        val newLines = lines.filterIndexed { i, line -> i !in used && line.hasJapanese() && !duplicates(line, app) }
+        // OCR's own lines too: the furigana a picture has over its text
+        val appBlocks = app.map { it.screenBlock() }
+        val lineBlocks = lines.map { it.screenBlock() }
+        val newLines = lines.filterIndexed { i, line ->
+            i !in used && line.hasJapanese() && !OcrCheck.isMisreadSymbol(lineBlocks[i]) && !duplicates(line, app) &&
+                !OcrCheck.spelledOut(lineBlocks[i], appBlocks) && !OcrCheck.isFurigana(lineBlocks[i], appBlocks + lineBlocks)
+        }
         return Scan(app, newLines)
     }
 

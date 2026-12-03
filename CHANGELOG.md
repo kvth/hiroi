@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.11.1
+
+- Furigana on a web page, such as those of Jitendex's *See also* links on an Anki card, are no longer read as text of their own (dashed boxes of あな over 穴), and neither are furigana in pictures; a tap there looks up the word under them. A list's ○ is no longer read as る.
+- With only the assistant (the accessibility service off), the text of a scrolled web page, such as a long Anki card, is where it's shown again, not off the top of the screen, so the page is no longer read as one big image.
+
 ## 1.11.0
 
 - Writing a kanji by hand has a page of its own, *Write a kanji* on the main screen and in the launcher icon's long-press menu, in place of ✎ on the search page. Tapping one of the kanji it may be opens its entry in the kanji dictionaries right away, without the words written with it. Only kanji, radicals and strokes are offered, no kana, letters or words; kana that look like a radical (ロ, ハ, ノ) are offered as it (口, 八, 丿). The strokes stay after a tap, so another can be tried.

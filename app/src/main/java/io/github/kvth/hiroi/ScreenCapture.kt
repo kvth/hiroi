@@ -186,7 +186,10 @@ object AssistStructureCapture {
         return Capture(out, source.result(windowTitle))
     }
 
-    /** [originX]/[originY] is where the parent's content (after its scroll offset) starts on screen. */
+    /**
+     * [originX]/[originY] is where the parent's content (after its scroll offset) starts on
+     * screen; a WebView's page is placed as it's scrolled already.
+     */
     private fun collect(node: AssistStructure.ViewNode, originX: Int, originY: Int, out: MutableList<TextBlock>, source: ScreenSourceCollector, inToolbar: Boolean) {
         if (node.visibility != View.VISIBLE) return
         val x = originX + node.left
@@ -202,8 +205,11 @@ object AssistStructureCapture {
         )
         val toolbar = inToolbar || source.toolbar(view)
         source.visit(view, toolbar)
+        // A WebView's page is where it's shown already: Chromium places its nodes in the view as
+        // scrolled (AnkiDroid's card scrolled by 2006 has its text there, not 2006 higher up)
+        val web = node.className == ScreenSourceCollector.WEB_VIEW
         for (i in 0 until node.childCount) {
-            collect(node.getChildAt(i), x - node.scrollX, y - node.scrollY, out, source, toolbar)
+            collect(node.getChildAt(i), x - if (web) 0 else node.scrollX, y - if (web) 0 else node.scrollY, out, source, toolbar)
         }
     }
 }
