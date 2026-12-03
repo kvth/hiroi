@@ -83,9 +83,28 @@ class OverlayView(
      */
     var frozen: Bitmap? = null
         set(value) {
+            // Another screen isn't zoomed in where this one was
+            if (value !== field) setZoom(1f, 0f, 0f)
             field = value
             invalidate()
         }
+
+    /**
+     * The frozen screen pinched bigger: drawn [zoomScale] times as big, moved by [zoomX] and
+     * [zoomY], with its boxes; Hiroi's own picture, so neither the app nor OCR need do anything.
+     */
+    private var zoomScale = 1f
+    private var zoomX = 0f
+    private var zoomY = 0f
+
+    /** [screen] (in screen coordinates) where the overlay shows it, zoomed in or not */
+    fun shown(screen: Rect): Rect {
+        getLocationOnScreen(screenOffset)
+        rect.set(screen)
+        rect.toView()
+        rect.offset(screenOffset[0].toFloat(), screenOffset[1].toFloat())
+        return Rect().also(rect::round)
+    }
 
     /** The system bars, which stay live: the system draws them over the overlay anyway. */
     var liveBars: Insets = Insets.NONE
@@ -141,6 +160,7 @@ class OverlayView(
     private val dp = resources.displayMetrics.density
     private val screenOffset = IntArray(2)
     private val rect = RectF()
+    private val characterRect = RectF()
 
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -192,33 +212,37 @@ class OverlayView(
         frozen?.let { picture ->
             canvas.save()
             canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
+            canvas.translate(zoomX, zoomY)
+            canvas.scale(zoomScale, zoomScale)
             canvas.drawBitmap(picture, -screenOffset[0].toFloat(), -screenOffset[1].toFloat(), null)
             canvas.restore()
         }
         canvas.drawColor(0x33000000)
+        // Zoomed in, the boxes go with the picture: not over the bars, which show the live screen
+        if (zoomScale > 1f) canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
         val radius = 4 * dp
         for (block in blocks) {
             rect.set(block.bounds)
-            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            rect.toView()
             if (block.ocr) drawRecognizedText(canvas, block)
             canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
             canvas.drawRoundRect(rect, radius, radius, if (block.ocr) ocrOutline else outline)
         }
         for ((block, color) in flagged) {
             rect.set(block.bounds)
-            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            rect.toView()
             flaggedOutline.color = color
             canvas.drawRoundRect(rect, radius, radius, flaggedOutline)
         }
         for (box in gone) {
             rect.set(box)
-            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            rect.toView()
             canvas.drawRoundRect(rect, radius, radius, goneOutline)
         }
         for (mark in marks) {
             for (line in mark.lines) {
                 rect.set(line)
-                rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+                rect.toView()
                 markStyle.draw(canvas, rect, mark.color, markPaint, dp)
             }
         }
@@ -226,13 +250,13 @@ class OverlayView(
         for (reading in readings) drawReading(canvas, reading)
         region?.let {
             rect.set(it)
-            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            rect.toView()
             canvas.drawRect(rect, regionFill)
             canvas.drawRect(rect, regionOutline)
         }
         for (line in highlight) {
             rect.set(line)
-            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            rect.toView()
             canvas.drawRect(rect, highlightFill)
             canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
         }
@@ -244,7 +268,7 @@ class OverlayView(
         val inset = 2 * dp
         for (line in word.lines) {
             rect.set(line)
-            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            rect.toView()
             // Clear of the box's outline
             if (word.vertical) canvas.drawLine(rect.left - 3 * dp, rect.top + inset, rect.left - 3 * dp, rect.bottom - inset, wordLine)
             else canvas.drawLine(rect.left + inset, rect.bottom + 3 * dp, rect.right - inset, rect.bottom + 3 * dp, wordLine)
@@ -268,7 +292,7 @@ class OverlayView(
             shown = share
             if (part.isEmpty()) continue
             rect.set(line)
-            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            rect.toView()
             if (reading.vertical) {
                 val size = rect.width() * RUBY_SIZE
                 setRubySize(size, 1f)
@@ -290,6 +314,13 @@ class OverlayView(
         }
     }
 
+    /** This, in screen coordinates, where the view draws it: in its own coordinates, zoomed in as the frozen screen is */
+    private fun RectF.toView(): RectF {
+        offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+        set(left * zoomScale + zoomX, top * zoomScale + zoomY, right * zoomScale + zoomX, bottom * zoomScale + zoomY)
+        return this
+    }
+
     private fun setRubySize(size: Float, scaleX: Float) {
         for (paint in listOf(rubyInk, rubyOutline)) {
             paint.textSize = size
@@ -303,9 +334,7 @@ class OverlayView(
      */
     private fun drawRecognizedText(canvas: Canvas, block: TextBlock) {
         val characters = block.characters
-        val dx = -screenOffset[0].toFloat()
-        val dy = -screenOffset[1].toFloat()
-        val area = RectF(block.bounds).apply { offset(dx, dy) }
+        val area = RectF(block.bounds).toView()
         canvas.drawRect(area, ocrBackground)
         if (characters == null) {
             ocrText.textSize = minOf(area.height() * 0.8f, area.width() / maxOf(block.text.length, 1) * 1.1f)
@@ -313,10 +342,11 @@ class OverlayView(
             return
         }
         for (i in block.text.indices) {
-            val box = characters.getOrNull(block.textOffset + i) ?: continue
+            characterRect.set(characters.getOrNull(block.textOffset + i) ?: continue)
+            val box = characterRect.toView()
             ocrText.textSize = maxOf(box.height(), box.width()) * 0.9f
-            val x = box.centerX() + dx
-            val y = box.centerY() + dy - (ocrText.ascent() + ocrText.descent()) / 2
+            val x = box.centerX()
+            val y = box.centerY() - (ocrText.ascent() + ocrText.descent()) / 2
             canvas.drawText(block.text, i, i + 1, x, y, ocrText)
         }
     }
@@ -332,18 +362,26 @@ class OverlayView(
     private val scrollTimes = mutableListOf<Long>()
     private var scrollEnded = false // a finger was lifted: the rest of the gesture doesn't count
     private val scrollShift = PointF() // how far the screen is drawn moved with the fingers
+    private var twoFingers = TwoFingers.UNDECIDED
+    private var startSpan = 0f // how far apart the fingers were when the second came down
+    private val startFocus = PointF() // the point between them then, in the view
+    private var startZoom = floatArrayOf(1f, 0f, 0f) // the zoom then: scale, x, y
+
+    /** What two fingers do: not known until they've moved; scroll the app below, zoom the frozen screen, or nothing */
+    private enum class TwoFingers { UNDECIDED, SCROLL, ZOOM, NONE }
 
     /**
      * A tap picks a box; a drag selects the region between where it started and ended. A drag
      * with two fingers scrolls the app below: the screen follows the fingers, and the drag is
-     * handed on ([onScroll]) when they're lifted.
+     * handed on ([onScroll]) when they're lifted. Two fingers pinching zoom the frozen screen
+     * instead, and move it about while it's zoomed in; a tap or drag there is where it shows.
      */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         getLocationOnScreen(screenOffset)
         if (scrollTouch(event)) return true
-        val x = event.x.toInt() + screenOffset[0]
-        val y = event.y.toInt() + screenOffset[1]
+        val x = ((event.x - zoomX) / zoomScale).toInt() + screenOffset[0]
+        val y = ((event.y - zoomY) / zoomScale).toInt() + screenOffset[1]
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = x
@@ -368,7 +406,11 @@ class OverlayView(
         return true
     }
 
-    /** Two fingers: follows them and hands the drag on ([onScroll]); true while that's what the touch is. */
+    /**
+     * Two fingers: once they've moved, either they pinch (or the frozen screen is zoomed in
+     * already), and zoom and move it, or they drag, and the screen follows them and the drag is
+     * handed on ([onScroll]). True while that's what the touch is.
+     */
     private fun scrollTouch(event: MotionEvent): Boolean {
         val points = scrollPoints
         if (points == null) {
@@ -380,6 +422,10 @@ class OverlayView(
             scrollTimes.clear()
             scrollTimes += event.eventTime
             scrollEnded = false
+            startSpan = span(event)
+            startFocus.set(focus(event))
+            startZoom = floatArrayOf(zoomScale, zoomX, zoomY)
+            twoFingers = if (zoomScale > 1f) TwoFingers.ZOOM else TwoFingers.UNDECIDED
             return true
         }
         when (event.actionMasked) {
@@ -387,23 +433,61 @@ class OverlayView(
                 val point = between(event)
                 points += point
                 scrollTimes += event.eventTime
-                scrollShift.set(point.x - points[0].x, point.y - points[0].y)
+                val focus = focus(event)
+                if (twoFingers == TwoFingers.UNDECIDED) twoFingers = when {
+                    // Only Hiroi's own picture can be zoomed: the live screen is the app's
+                    abs(span(event) - startSpan) > dragSlop -> if (frozen != null) TwoFingers.ZOOM else TwoFingers.NONE
+                    hypot(focus.x - startFocus.x, focus.y - startFocus.y) > dragSlop -> TwoFingers.SCROLL
+                    else -> TwoFingers.UNDECIDED
+                }
+                when (twoFingers) {
+                    TwoFingers.SCROLL -> scrollShift.set(point.x - points[0].x, point.y - points[0].y)
+                    TwoFingers.ZOOM -> pinch(startSpan.takeIf { it > 0f }?.let { span(event) / it } ?: 1f, focus)
+                    else -> {}
+                }
                 invalidate()
                 scrollEnded = event.actionMasked == MotionEvent.ACTION_POINTER_UP
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 scrollPoints = null
-                val moved = points.maxOf { hypot(it.x - points[0].x, it.y - points[0].y) }
                 // Stays where the fingers left it while the overlay closes
-                val handedOn = event.actionMasked == MotionEvent.ACTION_UP && moved > dragSlop && onScroll(AppScroll(points, scrollTimes.toList()))
+                val handedOn = twoFingers == TwoFingers.SCROLL && event.actionMasked == MotionEvent.ACTION_UP && onScroll(AppScroll(points, scrollTimes.toList()))
                 if (!handedOn) {
                     scrollShift.set(0f, 0f)
+                    // Pinched back almost all the way: as it was
+                    if (zoomScale < MIN_ZOOM) setZoom(1f, 0f, 0f)
                     invalidate()
                 }
             }
         }
         return true
     }
+
+    /**
+     * The zoom the fingers started with, [factor] times as big: what was under the point
+     * between them stays under it as it moves to [focus], and the picture covers the view.
+     */
+    private fun pinch(factor: Float, focus: PointF) {
+        val (scale, x, y) = startZoom
+        val newScale = (scale * factor).coerceIn(1f, MAX_ZOOM)
+        // Where the fingers started on the unzoomed picture
+        val pictureX = (startFocus.x - x) / scale
+        val pictureY = (startFocus.y - y) / scale
+        setZoom(newScale, focus.x - pictureX * newScale, focus.y - pictureY * newScale)
+    }
+
+    private fun setZoom(scale: Float, x: Float, y: Float) {
+        zoomScale = scale
+        zoomX = x.coerceIn(width * (1 - scale), 0f)
+        zoomY = y.coerceIn(height * (1 - scale), 0f)
+        invalidate()
+    }
+
+    /** How far apart the first two fingers are */
+    private fun span(event: MotionEvent) = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+
+    /** The point between the fingers, in the view */
+    private fun focus(event: MotionEvent) = between(event).apply { offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat()) }
 
     /** The point between the fingers on the screen, which the view moves with while they drag */
     private fun between(event: MotionEvent): PointF {
@@ -436,6 +520,10 @@ class OverlayView(
         /** Furigana's size, of their characters' (as the panel's); squeezed at most to this much of their width */
         const val RUBY_SIZE = 0.45f
         const val MIN_RUBY_SCALE_X = 0.6f
+
+        /** How far the frozen screen can be zoomed in; less than [MIN_ZOOM] when the fingers are lifted is back to as it was */
+        const val MAX_ZOOM = 5f
+        const val MIN_ZOOM = 1.1f
 
         /** Words underlined on their own, the next in the other colour: neither the boxes' blue nor the highlight's orange */
         val WORD_COLORS = intArrayOf(0xF02E9E5B.toInt(), 0xF09C27B0.toInt())

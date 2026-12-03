@@ -1114,7 +1114,8 @@ class LookupActivity : Activity() {
     private fun showBlock(block: TextBlock, offset: Int?) {
         overlay.selected = block
         // Keep the panel away from the text being read.
-        setPanelText(block.text, atTop = block.bounds.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = block.bounds)
+        val shown = overlay.shown(block.bounds) // where it is on the frozen screen zoomed in
+        setPanelText(block.text, atTop = shown.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = shown)
         shownBlock = block
         // After the TextView has its text, which the selection needs.
         if (offset != null) textView.post { lookUpAt(offset) }
@@ -1168,7 +1169,8 @@ class LookupActivity : Activity() {
             return
         }
         overlay.selected = null
-        setPanelText(text, atTop = region.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = region)
+        val shown = overlay.shown(region)
+        setPanelText(text, atTop = shown.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = shown)
         panelSource = R.string.scope_region
         overlay.region = region
         refreshTranslation()
