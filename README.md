@@ -47,7 +47,7 @@ Hiroi's home screen leads to what you use it for: **Search dictionaries** ([Sear
    On Android 13+ a sideloaded app's switch is greyed out at first. Open *App info*, tap ⋮ and choose **Allow restricted settings**, then try again.
 3. Optional: *Digital assistant settings* → choose Hiroi, and enable *Use text from screen*.
 4. Optional: import a Yomitan dictionary zip under *Dictionaries*.
-5. Trigger it on any screen and tap a box. Then:
+5. Trigger it on any screen and tap a box. If you had text selected in the app, or were typing Japanese in a field, it opens right on that box instead, with the word the selection starts with, or the word the cursor is in, looked up (the character after the cursor, or before it at the end of what you typed). Then:
    - tap a word to look it up in your dictionaries. The matched word gets selected, and **Share** offers it, its sentence or the box ([Sharing](#sharing));
    - or long-press to select text yourself, then pick a dictionary app in the selection menu, or tap **Look up**. The first time, you pick the app and Hiroi remembers it. Long-press **Look up** to change it.
    - or drag over the screen instead of tapping: the panel gets just the text inside that region, from one box or several.

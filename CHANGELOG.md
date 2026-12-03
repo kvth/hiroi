@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.17.0
+
+- Typing in a field with Japanese in it, Hiroi opens right on that field, with the word the cursor is in looked up (the character after the cursor, or before it at the end of what you typed), as it already did with text selected in the app.
+- With only the assistant (the accessibility service off), text selected in the app, or a field's cursor, opens Hiroi on it too.
+
 ## 1.16.0
 
 - **Kanji** on the main screen, in place of *Write a kanji*, has three tabs:

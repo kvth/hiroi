@@ -7,8 +7,8 @@ import kotlin.math.ceil
  * A piece of text on screen and where it is: core's side of the app's TextBlock. [characters] are
  * where its source text's characters are, if known; [textOffset] is where [text] starts in that
  * source text. [ocr]: read from the screenshot rather than from the app. [selection]: the
- * characters of its source text selected in the app, if any. [rubies]: the furigana a web page
- * wrote over its source text.
+ * characters of its source text selected in the app, if any; [cursor]: where the cursor is in
+ * it, if it's the field being typed in. [rubies]: the furigana a web page wrote over its source text.
  */
 data class ScreenBlock(
     val text: String,
@@ -18,6 +18,7 @@ data class ScreenBlock(
     val ocr: Boolean = false,
     val selection: IntRange? = null,
     val rubies: List<Ruby> = emptyList(),
+    val cursor: Int? = null,
 ) {
     fun hasJapanese() = text.any(Japanese::isJapanese)
 }
@@ -28,6 +29,7 @@ data class ScreenBlock(
  * control says about its state; [hint]: its text is only the hint of an empty field;
  * [characters] where its text's characters are, as the app reported them (asked for visible
  * views with Japanese text); [selection] the characters of its text selected (not a cursor);
+ * [cursor] where the cursor is in its text, if it's the focused field and has text, not a hint;
  * [extras] what else the app said about it, as text: Chrome (and its WebView) says what each
  * element is ([CHROME_ROLE]) and a <ruby>'s reading ([CHROME_HINT]). An
  * invisible view's children aren't captured.
@@ -45,6 +47,7 @@ data class RawNode(
     val hint: Boolean = false,
     val characters: List<BoxF?>? = null,
     val selection: IntRange? = null,
+    val cursor: Int? = null,
     val extras: Map<String, String> = emptyMap(),
     val children: List<RawNode> = emptyList(),
 ) {
@@ -134,6 +137,7 @@ object ScreenTextReader {
                 ScreenBlock(
                     f.text, f.box, f.characters, selection = f.node.selection?.takeIf { it.last < f.text.length },
                     rubies = listOfNotNull(f.node.rubyReading?.let { Ruby(0, f.text.length, it) }),
+                    cursor = f.node.cursor?.takeIf { it <= f.text.length },
                 )
             } else {
                 ScreenBlock(f.description!!, f.box)

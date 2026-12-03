@@ -94,6 +94,7 @@ object AccessibilityCapture {
             clickable = info.isClickable,
             hint = info.isShowingHintText,
             selection = selection(info),
+            cursor = cursor(info),
             extras = extras(info.extras),
         )
         val children = if (!node.visible) emptyList() else (0 until info.childCount).mapNotNull { i -> info.getChild(i)?.let(::walk) }
@@ -105,6 +106,16 @@ object AccessibilityCapture {
         val start = minOf(info.textSelectionStart, info.textSelectionEnd)
         val end = maxOf(info.textSelectionStart, info.textSelectionEnd)
         return (start until end).takeIf { start >= 0 && end > start && end <= (info.text?.length ?: 0) }
+    }
+
+    /**
+     * Where the cursor is in [info]'s text, if it's the field typed in (focused and editable)
+     * with text of its own (not its hint) and nothing selected: the overlay starts on the word there
+     */
+    private fun cursor(info: AccessibilityNodeInfo): Int? {
+        if (!info.isEditable || !info.isFocused || info.isShowingHintText) return null
+        val start = info.textSelectionStart
+        return start.takeIf { it >= 0 && it == info.textSelectionEnd && it <= (info.text?.length ?: 0) }
     }
 
     /**
@@ -195,10 +206,16 @@ object AssistStructureCapture {
         val x = originX + node.left
         val y = originY + node.top
         val bounds = Rect(x, y, x + node.width, y + node.height)
-        val text = node.text?.toString()?.takeIf { it.isNotBlank() }
-            ?: node.contentDescription?.toString()
+        val ownText = node.text?.toString()?.takeIf { it.isNotBlank() }
+        val text = ownText ?: node.contentDescription?.toString()
         if (!text.isNullOrBlank()) {
-            out += TextBlock(text, bounds)
+            // What's selected in it, or the cursor in the field typed in, as the accessibility service has them
+            val start = minOf(node.textSelectionStart, node.textSelectionEnd)
+            val end = maxOf(node.textSelectionStart, node.textSelectionEnd)
+            val known = ownText != null && start >= 0 && end <= ownText.length
+            val selection = (start until end).takeIf { known && end > start }
+            val cursor = start.takeIf { known && end == start && node.isFocused && node.inputType != 0 }
+            out += TextBlock(text, bounds, selection = selection, cursor = cursor)
         }
         val view = SourceNode(
             node.className, node.idEntry, node.text?.toString(), node.contentDescription?.toString(), null, bounds.box(), editable = node.inputType != 0,
@@ -222,6 +239,6 @@ fun RectF.boxF() = BoxF(left, top, right, bottom)
 
 fun BoxF.rectF() = RectF(left, top, right, bottom)
 
-fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection, rubies)
+fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection, rubies, cursor)
 
-fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection, rubies)
+fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection, rubies, cursor)

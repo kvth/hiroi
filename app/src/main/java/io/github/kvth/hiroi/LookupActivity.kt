@@ -157,7 +157,7 @@ class LookupActivity : Activity() {
         shownScreenshot = CaptureStore.screenshot
         overlay.frozen = frozenScreen()
         startScan()
-        if (!showSelection()) showHint()
+        if (!showSelection() && !showCursorWord()) showHint()
         KnownWords.listeners += onKnownWordsChanged
         history.listeners += onHistoryChanged
         refreshMarks()
@@ -176,7 +176,7 @@ class LookupActivity : Activity() {
         shownScreenshot = CaptureStore.screenshot
         overlay.frozen = frozenScreen()
         startScan()
-        if (!showSelection()) showHint()
+        if (!showSelection() && !showCursorWord()) showHint()
         refreshMarks()
         KnownWords.syncIfDue(this)
     }
@@ -1132,6 +1132,25 @@ class LookupActivity : Activity() {
         return true
     }
 
+    /**
+     * The field being typed in, if it has Japanese text: its box, and the word the cursor is in
+     * looked up ([FieldCursor]), once the text around it is split into words. Whether there was one.
+     */
+    private fun showCursorWord(): Boolean {
+        val block = overlay.blocks.firstOrNull { !it.ocr && it.cursor != null && it.hasJapanese() } ?: return false
+        val at = FieldCursor.character(block.text, block.cursor!! - block.textOffset) ?: return false
+        showBlock(block, null)
+        // The words around it are enough in a long text
+        val from = maxOf(0, at - CURSOR_CONTEXT)
+        val to = minOf(block.text.length, at + CURSOR_CONTEXT)
+        lookup.parse(block.text.substring(from, to)) { segments ->
+            // Unless another box was tapped meanwhile
+            if (isDestroyed || shownBlock !== block) return@parse
+            lookUpAt(from + FieldCursor.wordStart(ScreenWords.of(segments).words, at - from))
+        }
+        return true
+    }
+
     private fun showAll() {
         overlay.selected = null
         val text = allBoxesText()
@@ -1505,6 +1524,9 @@ class LookupActivity : Activity() {
     }
 
     companion object {
+        /** How many characters on either side of the cursor are split into words to find the one it's in */
+        private const val CURSOR_CONTEXT = 40
+
         private const val TAG = "HiroiLookup"
         const val PREFS = "hiroi"
 

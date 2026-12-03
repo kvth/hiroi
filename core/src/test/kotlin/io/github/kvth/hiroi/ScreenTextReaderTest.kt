@@ -80,6 +80,17 @@ class ScreenTextReaderTest {
         // Trimmed, a box's text starts later in its source text; the selection stays where it was in that
         val box = ScreenTextReader.boxes(listOf(ScreenBlock("  猫が  ", Box(0, 0, 100, 50), selection = 2..2))).single()
         assertEquals(2..2, box.selection)
+    }
+
+    @Test
+    fun keepsWhereTheCursorIsInTheFieldTypedIn() {
+        val field = RawNode("android.widget.EditText", text = "寿司を食べたい", box = Box(0, 2000, 1080, 2100), editable = true, cursor = 7)
+        val blocks = read(app(field, text("名前はまだ無い", Box(0, 200, 700, 270)))).blocks
+        assertEquals(listOf(7, null), blocks.map { it.cursor })
+        // Not past its text
+        assertNull(read(app(field.copy(cursor = 9))).blocks.single().cursor)
+        // Trimmed, it stays where it was in the source text, as the selection
+        assertEquals(3, ScreenTextReader.boxes(listOf(ScreenBlock(" 猫が", Box(0, 0, 100, 50), cursor = 3))).single().cursor)
         // A link's description and the text in it: the one with the characters, and the selection either had
         val characters = listOf(BoxF(0f, 200f, 10f, 210f), BoxF(10f, 200f, 20f, 210f), BoxF(20f, 200f, 30f, 210f))
         val links = ScreenTextReader.boxes(

@@ -23,6 +23,7 @@ class ScreenJsonTest {
                                 "android.view.View", text = "無防備に", description = "説明", state = "12:34", box = Box(1, 2, 3, 4), clickable = true, characters = characters,
                                 selection = 1..2, extras = mapOf(RawNode.CHROME_ROLE to "ruby", RawNode.CHROME_HINT to "むぼうび"),
                             ),
+                            RawNode("android.widget.EditText", text = "寿司を食べ", box = Box(0, 2000, 1080, 2100), editable = true, cursor = 5),
                             RawNode("android.widget.FrameLayout", visible = false),
                         ),
                     ),
@@ -44,6 +45,7 @@ class ScreenJsonTest {
             ScreenBlock("猫が", Box(0, 0, 100, 50), characters, textOffset = 2),
             ScreenBlock("写真の字", Box(0, 50, 100, 100), ocr = true),
             ScreenBlock("吾輩は猫である", Box(0, 100, 100, 150), selection = 3..3),
+            ScreenBlock("寿司を食べ", Box(0, 2000, 1080, 2100), cursor = 5),
             ScreenBlock("今日は漢字", Box(0, 100, 100, 150), rubies = listOf(Ruby(3, 5, "かんじ"))),
         )
         assertEquals(blocks, ScreenJson.blocks(JSONArray(ScreenJson.blocks(blocks).toString())))
