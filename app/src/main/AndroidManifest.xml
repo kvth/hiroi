@@ -101,7 +101,13 @@
             </intent-filter>
         </activity>
 
-        <!-- A kanji written by hand, and its entry in the kanji dictionaries -->
+        <!-- The kanji by JLPT level, by radicals, written by hand -->
+        <activity
+            android:name=".KanjiActivity"
+            android:exported="false"
+            android:label="@string/kanji_title" />
+
+        <!-- Write a kanji (the launcher shortcut): the kanji page's Write tab -->
         <activity
             android:name=".KanjiWritingActivity"
             android:exported="false"

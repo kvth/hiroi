@@ -515,9 +515,15 @@
     <string name="search_preparing_suffix">Preparing suffix search, once: this takes a while with big dictionaries…</string>
     <string name="search_romaji_on">Romaji is searched as kana</string>
     <string name="search_romaji_off">Romaji stays as typed</string>
+    <string name="kanji_title">Kanji</string>
+    <string name="home_kanji_summary">By JLPT level, coloured by the words you have in Anki; by radicals; written by hand</string>
+    <string name="kanji_tab_jlpt">JLPT</string>
+    <string name="kanji_tab_radicals">Radicals</string>
+    <string name="kanji_tab_write">Write</string>
+    <string name="kanji_nickname_title">Your names for %1$s</string>
+    <string name="kanji_nickname_hint">box, square (separated by commas)</string>
     <string name="kanji_writing_title">Write a kanji</string>
     <string name="kanji_writing_short">Write kanji</string>
-    <string name="home_kanji_writing_summary">Find a kanji or radical you can\'t read by writing it</string>
     <string name="kanji_writing_intro">Write a kanji or a radical in the box with your finger, in any stroke order. The kanji it may be show above it as you write; tap one to see its entry in your kanji dictionaries. ✕ clears the box for the next one.\n\nOnly the kanji\'s own entry shows here, not the words written with it: search the kanji for those.</string>
     <string name="handwriting_hint">Write a kanji or radical here</string>
     <string name="handwriting_downloading">Downloading the handwriting model from Google, once…</string>

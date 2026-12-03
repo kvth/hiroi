@@ -17,6 +17,8 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
+import io.github.kvth.hiroi.marks.MarkSettings
+import io.github.kvth.hiroi.marks.KnownWords
 import io.github.kvth.hiroi.anki.AnkiDroidApi
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
@@ -115,6 +117,8 @@ class DictionaryLookup(
 
     fun lookUpKanji(character: String, onResult: (Lookup) -> Unit) = session.lookUpKanji(character, onResult)
 
+    fun wordsWith(kanji: String, limit: Int, onResult: (List<Pair<String, String>>) -> Unit) = session.wordsWith(kanji, limit, onResult)
+
     fun cancel() = session.cancel()
 
     fun back(): Boolean = session.back()
@@ -181,6 +185,13 @@ class DictionaryLookup(
          * in the background may not). With AnkiDroid's permission, [note]'s deck is made the
          * current one first, for the browser to show it ([AnkiDroidApi.selectDeckOfNote]).
          */
+        override fun deckWords(kanji: String): List<Pair<String, Int>> {
+            val settings = MarkSettings(activity)
+            val deck = KnownWords.deckKanji(activity, settings) ?: return emptyList()
+            val colors = settings.markColors
+            return deck.words(kanji).mapNotNull { word -> colors[word.rule]?.let { word.word to it } }
+        }
+
         override fun browseInLocalAnki(query: String, note: Long): Boolean {
             val intent = AnkiDroidApi.browseIntent(query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (intent.resolveActivity(activity.packageManager) == null) return false

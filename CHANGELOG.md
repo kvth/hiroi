@@ -9,6 +9,14 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.16.0
+
+- **Kanji** on the main screen, in place of *Write a kanji*, has three tabs:
+  - **JLPT**: the kanji by JLPT level, N5 to N1, then the rest of the Jōyō kanji, the name kanji and the other kanji of your words in Anki. Each is coloured as the marks colour your words (Mature, Learning, New…), by the best known of your words with it, with how many there are, and each level says how many of its kanji are yours. **List** shows each kanji with your words and then common words written with it. A tap on a kanji opens its card, on a word looks it up.
+  - **Radicals**: finds kanji by their parts, as Akebi does: tap radicals, and the kanji with all of them show, while the radicals none of them have are dimmed. Find a radical by typing its meaning, its Japanese name or a name of your own (long-press it to give it one).
+  - **Write**: a kanji written by hand, as *Write a kanji* was; the launcher's *Write kanji* opens it.
+- A kanji's card, in the results too, has an **In your deck** line: your words with it, in their marks' colours; a tap looks one up.
+
 ## 1.15.0
 
 - A link can open the search page: `hiroi://search?q=食べる` searches 食べる, from an Anki card in AnkiDroid (a link to the card's word, `hiroi://search?q={{text:Expression}}`) or a web page.

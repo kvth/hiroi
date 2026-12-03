@@ -21,7 +21,7 @@ object SettingsBackup {
     const val VERSION = 1
 
     /** The settings files, by their SharedPreferences name; each profile has its own ([Profiles.file]). */
-    val FILES = listOf("hiroi", "dictionaries", "audio", "translation", "share", "anki", "marks")
+    val FILES = listOf("hiroi", "dictionaries", "audio", "translation", "share", "anki", "marks", "kanji")
 
     /** A dictionary's place in the order (the list's) and whether it's on */
     data class DictionaryState(val title: String, val enabled: Boolean)

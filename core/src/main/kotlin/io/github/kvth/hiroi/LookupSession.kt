@@ -161,6 +161,9 @@ interface LookupHost {
      */
     fun browseInLocalAnki(query: String, note: Long): Boolean
 
+    /** Your words in Anki with [kanji], each with its marks' colour, the best known first; none without marks. Called off the main thread. */
+    fun deckWords(kanji: String): List<Pair<String, Int>> = emptyList()
+
     fun play(audio: ByteArray, volume: Int)
 
     /** Says [text] with text-to-speech; [onFailure] if it can't */
@@ -212,7 +215,7 @@ class LookupSession(
     // The HTML itself is made on the lookup thread.
     val html = ResultsHtml(
         colors, { settings.aliases }, { kanjiParts }, { kanjiStrokes }, dictionaries::summaries, settings::look, exampleSources = { anki.exampleSources },
-        collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary },
+        collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary }, deckWords = host::deckWords,
     )
 
     /** The dictionaries whose styles the results page has, or are on their way to it */
@@ -416,6 +419,30 @@ class LookupSession(
      */
     fun lookUpKanji(character: String, onResult: (Lookup) -> Unit) =
         find("for kanji $character", character, onResult) { kanjiCard(character) }
+
+    /**
+     * Common words written with [kanji], as expression and reading, for [onResult] on the main
+     * thread: those it starts and those it ends, in turn, each the dictionaries' commonest first,
+     * [limit] at most; not [kanji] itself. Words that only have it in the middle aren't searched
+     * for (the dictionaries' keys are found by their start or end).
+     */
+    fun wordsWith(kanji: String, limit: Int, onResult: (List<Pair<String, String>>) -> Unit) {
+        worker.execute {
+            val words = runCatching {
+                val starting = translator.lookUpWildcard(kanji, suffix = false).terms
+                val ending = translator.lookUpWildcard(kanji, suffix = true).terms
+                val found = LinkedHashMap<String, String>()
+                for (i in 0 until maxOf(starting.size, ending.size)) {
+                    if (found.size >= limit) break
+                    for (term in listOfNotNull(starting.getOrNull(i), ending.getOrNull(i))) {
+                        if (term.expression != kanji && kanji in term.expression) found.putIfAbsent(term.expression, term.reading)
+                    }
+                }
+                found.entries.take(limit).map { it.key to it.value }
+            }.onFailure { host.log("Finding words with $kanji failed", it) }.getOrDefault(emptyList())
+            host.onMain { onResult(words) }
+        }
+    }
 
     /** [character]'s kanji entries, or the card of its parts if there are none but [kanjiParts] has it; on the lookup thread */
     private fun kanjiCard(character: String): LookupResult {

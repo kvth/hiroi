@@ -1,0 +1,49 @@
+package io.github.kvth.hiroi
+
+import io.github.kvth.hiroi.japanese.KanjiLevels
+import io.github.kvth.hiroi.japanese.Radicals
+import io.github.kvth.hiroi.marks.DeckKanji
+import io.github.kvth.hiroi.marks.RuleNote
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KanjiPageTest {
+    private val page = KanjiPage(ResultsHtml.Colors("#000000", "#666666", "#0055AA", "#FFFFFF"))
+    private val deck = DeckKanji(mapOf("日本" to listOf(RuleNote("mature", 1)), "一日" to listOf(RuleNote("new", 2))), listOf("mature", "new"))
+    private val rules = KanjiPage.Rules(mapOf("mature" to "Mature", "new" to "New"), mapOf("mature" to 0xFF28C85A.toInt(), "new" to 0xFF408CFF.toInt()), 40)
+    private val sections = listOf(KanjiLevels.Section("N5", listOf("日", "一", "人")))
+
+    @Test
+    fun aGridOfKanjiColouredByYourWords() {
+        val html = page.grid(sections, deck, rules, list = false)
+        // 日: two words, the best mature; 人: none
+        assertTrue(html, "<button class=\"k\" data-k=\"日\" style=\"background: #28C85A66\">日<small>2</small></button>" in html)
+        assertTrue(html, "<button class=\"k\" data-k=\"人\">人</button>" in html)
+        // How many are yours, by rule
+        assertTrue(html, "<div class=\"summary\">2 in your deck: <span class=\"rule\"><span class=\"dot\" style=\"color: #28C85A\">●</span> 1 Mature</span> " +
+            "<span class=\"rule\"><span class=\"dot\" style=\"color: #408CFF\">●</span> 1 New</span></div>" in html)
+        assertTrue(html, "<a href=\"#s0\">N5</a>" in html)
+    }
+
+    @Test
+    fun aListWithYourWordsThenCommonOnes() {
+        val html = page.grid(sections, deck, rules, list = true)
+        assertTrue(html, "<span class=\"word\" data-word=\"日本\" style=\"border-bottom-color: #28C85A\">日本</span>" in html)
+        assertTrue(html, "<span class=\"common\" data-common=\"日\"></span>" in html)
+        // Common words, but yours
+        val script = page.commonWords("日", listOf("日本" to "にほん", "毎日" to "まいにち"), deck)
+        assertTrue(script, "毎日" in script && "data-word=\\\"日本\\\"" !in script)
+    }
+
+    @Test
+    fun radicalsByStrokesAndWhatTheyFind() {
+        val html = page.radicals(Radicals.all, mapOf("口" to listOf("box")))
+        assertTrue(html, "<span class=\"strokes\">3</span>" in html)
+        assertTrue(html, "data-r=\"口\" title=\"mouth, くち, くちへん, box\"" in html)
+        val search = Radicals.search(setOf("口", "木"))
+        val script = page.update(setOf("口", "木"), search.possible, null, search.kanji, deck, rules)
+        assertTrue(script, "data-k=\\\"杏\\\"" in script && "kanji\");" in script)
+        assertFalse(script, "Choose radicals" in script)
+    }
+}

@@ -59,6 +59,8 @@ class ResultsHtml(
     private val kanjiByDictionary: () -> Boolean = { false },
     /** The example sentence sources a result's "Examples" asks ([examples]); none: no such row */
     private val exampleSources: () -> List<String> = { emptyList() },
+    /** Your words in Anki with a kanji, each with its marks' colour, for its card's "In your deck" ([deckWordsRow]) */
+    private val deckWords: (String) -> List<Pair<String, Int>> = { emptyList() },
 ) {
     /** The names of the page being made ([Page]) */
     @Volatile
@@ -665,6 +667,7 @@ class ResultsHtml(
                 kanjiRanks(entries)
             }
             kanjiParts(character)
+            deckWordsRow(character)
             strokesRow(character)
             append("</div></div>")
         }
@@ -849,8 +852,31 @@ class ResultsHtml(
         }
         append("</table>")
         kanjiParts(kanji.character)
+        deckWordsRow(kanji.character)
         strokesRow(kanji.character)
         kanji.meanings.joinTo(this, "", "<ol class=\"definitions\">", "</ol>") { "<li>${Html.escape(it)}</li>" }
+        append("</div>")
+    }
+
+    /**
+     * "In your deck": your words in Anki with [character] ([deckWords]), the best known first,
+     * each underlined in its marks' colour; a tap looks one up, as a word in a definition. The
+     * first [DECK_WORDS], the rest folded.
+     */
+    private fun StringBuilder.deckWordsRow(character: String) {
+        val words = deckWords(character)
+        if (words.isEmpty()) return
+        fun StringBuilder.word(word: String, color: Int) {
+            append("<span class=\"deck-word\" lang=\"ja\" data-query=\"").append(Html.escape(word)).append("\" style=\"border-bottom-color: ")
+                .append(String.format("#%06X", color and 0xFFFFFF)).append("\">").append(Html.escape(word)).append("</span> ")
+        }
+        append("<div class=\"kanji-deck\"><span class=\"kanji-label\">In your deck</span> ").append(words.size).append(" ")
+        for ((word, color) in words.take(DECK_WORDS)) word(word, color)
+        if (words.size > DECK_WORDS) {
+            append("<details class=\"used-in-more\"><summary>+").append(words.size - DECK_WORDS).append("</summary>")
+            for ((word, color) in words.drop(DECK_WORDS)) word(word, color)
+            append("</details>")
+        }
         append("</div>")
     }
 
@@ -985,6 +1011,9 @@ class ResultsHtml(
     }
 
     private companion object {
+        /** How many of your words with a kanji its card shows before the rest are folded */
+        const val DECK_WORDS = 12
+
         /**
          * A tap in a definition or a kanji's meanings looks up the word starting at the character
          * tapped, in the text of the whole definition (without furigana or hidden parts, a line
@@ -996,7 +1025,7 @@ class ResultsHtml(
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
               if (toggleMark(e)) return;
-              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .example-sentence, .verb-pair');
+              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .kanji-deck, .example-sentence, .verb-pair');
               if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes')) return;
               var kanji = t.closest('[data-kanji]');
               if (kanji) { hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
@@ -1411,6 +1440,8 @@ class ResultsHtml(
         .kanji-share { font-size: 0.9em; opacity: 0.8; }
         .kanji-label { font-weight: bold; }
         .kanji-parts { margin-top: 4px; font-size: 0.9em; line-height: 1.7; }
+        .kanji-deck { margin-top: 4px; font-size: 0.9em; line-height: 1.9; }
+        .kanji-deck .deck-word { border-bottom: 2px solid; cursor: pointer; margin-right: 2px; }
         .kanji-parts .kanji-label { color: ${colors.secondary}; font-size: 0.85em; margin-right: 4px; }
         .kanji-parts .link { font-size: 1.2em; text-decoration: none; }
         .used-in-more { display: inline; }

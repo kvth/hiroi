@@ -36,6 +36,8 @@ object KnownWords {
         var info: SyncInfo? = null
         var matcherKey: Any? = null
         var matcher: WordMatcher<RuleNote>? = null
+        var deckKey: Any? = null
+        var deck: DeckKanji? = null
         var syncing = false
         val waiting = mutableListOf<(kotlin.Result<SyncInfo>) -> Unit>()
     }
@@ -109,6 +111,24 @@ object KnownWords {
     }
 
     /** The words from Anki in [text], in their rules' colours, and the looked-up ones; none where marking is off for [app]. Call it off the main thread. */
+    /**
+     * The words you have in Anki by their kanji ([DeckKanji]), by the enabled rules, for the
+     * kanji page and the kanji cards' "In your deck"; null if the marks never synced.
+     */
+    fun deckKanji(context: Context, settings: MarkSettings, profile: Int = context.activeProfile()): DeckKanji? {
+        val state = load(context, profile)
+        if (state.info == null) return null
+        val rules = settings.rules.filter { it.enabled }.map { it.id }
+        synchronized(state) {
+            val key = listOf(state.dictVersion, rules)
+            if (key != state.deckKey) {
+                state.deck = DeckKanji(state.dict, rules)
+                state.deckKey = key
+            }
+            return state.deck
+        }
+    }
+
     fun marksIn(context: Context, text: String, app: String? = null): List<MarkedTextView.Mark> {
         val profile = context.activeProfile()
         val settings = MarkSettings(context, profile)

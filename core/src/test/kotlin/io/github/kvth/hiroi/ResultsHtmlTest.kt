@@ -204,6 +204,24 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun aKanjisCardHasYourWordsWithIt() {
+        val withKanji = term.copy(kanji = listOf(KanjiEntry("届", "カイ", "とど.く", "", listOf("deliver"), "KANJIDIC")))
+        val words = (1..14).map { "届$it" to 0xFF28C85A.toInt() }
+        val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), deckWords = { if (it == "届") words else emptyList() })
+            .document(LookupResult(0, 6, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
+        // Each a word to look up, in its marks' colour; past 12, folded
+        assertTrue(page, "<div class=\"kanji-deck\"><span class=\"kanji-label\">In your deck</span> 14 " +
+            "<span class=\"deck-word\" lang=\"ja\" data-query=\"届1\" style=\"border-bottom-color: #28C85A\">届1</span> " in page)
+        assertTrue(page, "<details class=\"used-in-more\"><summary>+2</summary><span class=\"deck-word\" lang=\"ja\" data-query=\"届13\"" in page)
+        // A kanji result's too (the 漢字 tab, a kanji written by hand)
+        val kanji = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), deckWords = { words.take(1) })
+            .document(LookupResult(0, 1, emptyList(), withKanji.kanji), null, emptyMap(), cards = false)
+        assertTrue(kanji, "data-query=\"届1\"" in kanji)
+        // Nothing without words
+        assertFalse(html, "kanji-deck\">" in html)
+    }
+
+    @Test
     fun foldsTheKanjiOfTheWord() {
         val withKanji = term.copy(kanji = listOf(KanjiEntry("届", "カイ", "とど.く", "", listOf("deliver", "reach"), "KANJIDIC", stats = """{"strokes":"8","grade":"6","skip":"3-3-5"}""")))
         val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 6, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
