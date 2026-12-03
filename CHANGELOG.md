@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.15.0
+
+- A link can open the search page: `hiroi://search?q=食べる` searches 食べる, from an Anki card in AnkiDroid (a link to the card's word, `hiroi://search?q={{text:Expression}}`) or a web page.
+
 ## 1.14.0
 
 - A word can have a comment: ✎ beside a result's buttons writes one, and it shows under the word, in a box, every time you look the word up (in the overlay and on the search page), until you change or empty it (tap it or ✎ again). New card marker `{comment}` puts it in a field; a field named like *Comment* or *Notes* gets it suggested. Comments are per word and reading, the same in every profile.

@@ -270,9 +270,10 @@ class SearchActivity : Activity() {
         super.onDestroy()
     }
 
-    /** Text selected in another app (PROCESS_TEXT) or handed over by Hiroi itself (EXTRA_QUERY). */
+    /** Text selected in another app (PROCESS_TEXT), linked to (hiroi://search?q=…) or handed over by Hiroi itself (EXTRA_QUERY). */
     private fun takeText(intent: Intent) {
         val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) ?: intent.getStringExtra(EXTRA_QUERY)
+            ?: intent.data?.takeIf { it.scheme == "hiroi" }?.getQueryParameter("q")
         source = referrer?.host?.takeIf { it != packageName }?.let(::appLabel).orEmpty()
         if (text.isNullOrBlank()) {
             input.requestFocus()

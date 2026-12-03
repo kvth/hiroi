@@ -92,6 +92,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- A link to a search, hiroi://search?q=食べる (an Anki card's, a web page's) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hiroi" android:host="search" />
+            </intent-filter>
         </activity>
 
         <!-- A kanji written by hand, and its entry in the kanji dictionaries -->

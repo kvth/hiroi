@@ -210,7 +210,15 @@ A renamed dictionary's tags still say its own title.
 
 English or German finds Japanese words by their meaning: `eat` finds 食べる, `Haus` finds 家, `Mädchen` finds 女の子, the words whose definitions fit best first. This searches the dictionaries whose definitions are in English, German or another language of Latin letters (Jitendex, JMdict, Wadoku, …), which Hiroi tells from their `index.json` or their text when importing them; dictionaries imported before need importing again for it. Several words find the definitions with all of them (`to eat`), and the last word counts as the start of longer ones too (`hous` → house, household). Case and accents don't matter (`fur` finds *für*), nor does the language: `gift` finds 贈り物 and also 毒 (German *Gift*). Text in Latin letters is searched every way it can be meant, in sections of small tiles (reading, word, first glosses; darker for common words) that open into the whole result when tapped, as Akebi shows them. A word found by its meaning shows the definitions the meaning is in; **Full entry** under them unfolds its other definitions, from the other dictionaries too, as looking up the word shows them (`dach` finds 屋根 by JMdict German's *Dach*, and Full entry adds JMdict's *roof*), and a card from it gets the whole entry. The sections: with **a→あ** on, the Japanese word the romaji reads as in full (`taberu` → 食べる), and the words of its meaning; a common Japanese word comes first, else the meaning (`house` → 家 before 法施, ほうせ). If neither finds anything, spellings one letter away are searched, one left out, put in, changed, or two swapped: *Did you mean water?* for `wter`, *beautiful* for `beatiful`, *house* for `hosue`, and as romaji 食べ物 for `tabemonoo`.
 
-Other apps can send text there: select it and choose **Hiroi search** in the selection menu (Android's `PROCESS_TEXT`, like the dictionary apps Hiroi's own *Look up* offers).
+Other apps can send text there: select it and choose **Hiroi search** in the selection menu (Android's `PROCESS_TEXT`, like the dictionary apps Hiroi's own *Look up* offers). A link can too: `hiroi://search?q=食べる` opens the page searching 食べる, from an Anki card in AnkiDroid or a web page. On a card, for the card's word, and only on the phone (AnkiDroid gives the card's `<html>` the classes `mobile android`):
+
+```html
+<a class="hiroi-search" href="hiroi://search?q={{text:Expression}}">Hiroi</a>
+```
+```css
+.hiroi-search { display: none; }
+.android .hiroi-search { display: inline; }
+```
 
 While nothing is typed, the page lists your **recent searches**, the latest first, each with the word it found (たべさせられた → 食べる・たべる); tap one to search it again. A search is kept once its results have shown for two seconds or another search follows it, and right away when you press the keyboard's search key, tap a character in the text or send text from another app. Typing on keeps one search, not every step: たべ, then たべさせられた, is just たべさせられた. Searches that find nothing aren't kept. **✕** removes one, **Clear all** all of them; it keeps the last 100. They're on the phone only, shared by all [profiles](#profiles), and not in the [settings backup](#settings-backup).
 
