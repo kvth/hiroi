@@ -13,6 +13,7 @@ import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.WordAudio
 import io.github.kvth.hiroi.dictionary.DictionaryDb
+import io.github.kvth.hiroi.dictionary.DictionaryImages
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.LookupResult
@@ -24,6 +25,7 @@ import io.github.kvth.hiroi.japanese.KanjiStrokes
 import io.github.kvth.hiroi.stats.LookupHistory
 import org.json.JSONObject
 import java.net.URI
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -485,6 +487,7 @@ class LookupSession(
             "kanjiStrokes" -> showStrokes(m.optString("character"))
             "examples" -> showExamples(m.optString("word"))
             "playExample" -> playExample(m.optString("url"))
+            "exampleImage" -> showExampleImage(m.optString("url"))
             // A tab was chosen: the next results show in it too
             "selectTab" -> settings.lastTab = m.optString("tab")
             "back" -> back()
@@ -751,27 +754,69 @@ class LookupSession(
 
     // ---- Example sentences -------------------------------------------------------------------
 
-    /** Asks the example sources, which can take a while, without holding up lookups */
-    private val exampleWorker = Executors.newSingleThreadExecutor()
+    /** Asks the example sources, which can take a while, without holding up lookups; a few words at once, as several results are on screen */
+    private val exampleWorker = Executors.newFixedThreadPool(3)
 
     /** The recordings of the examples shown, the only ones the page may have played */
     private val exampleAudio: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** The pictures of the examples shown, the only ones the page may ask for */
+    private val exampleImageUrls: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The words' examples as the page shows them, by the sources asked and the word, the last few, so a word looked up again isn't asked again */
+    private val examplesShown = lru<String>(50)
+
+    /** The words whose examples are being asked for, by the same key */
+    private val examplesAsked: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The last few pictures as the page shows them (data: URLs), by their address; one that couldn't be had is asked again next time */
+    private val exampleImages = lru<String>(20)
+
     /**
-     * Puts [word]'s example sentences in its results' "Examples" rows, which the page asked for as
-     * one was opened: each example source's, in the order the cards take them, up to
-     * [OVERLAY_EXAMPLES] of each, the first shown and the rest one by one with "More".
+     * Puts [word]'s example sentences in its results' "Examples" rows, which the page asked for
+     * as one was on screen: Immersion Kit's first, and the rest of each example source's, in the
+     * order the cards take them, up to [OVERLAY_EXAMPLES] of each, one by one with "More
+     * examples"; none if they have none or can't be reached.
      */
     private fun showExamples(word: String) {
         val sources = anki.exampleSources
+        val key = sources.joinToString(",") + "\n" + word
+        fun show(examples: String) = host.onMain { host.runScript("setExamples(${JSONObject.quote(word)}, ${JSONObject.quote(examples)})") }
+        synchronized(examplesShown) { examplesShown[key] }?.let { show(it); return }
+        if (!examplesAsked.add(key)) return
         exampleWorker.execute {
-            val results = sources.map { source ->
-                source to runCatching { exampleSentences.findAll(source, word, OVERLAY_EXAMPLES).take(OVERLAY_EXAMPLES) }
-                    .onFailure { host.log("Example sentences of $word from $source failed", it) }
+            try {
+                val results = sources.map { source ->
+                    source to runCatching { exampleSentences.findAll(source, word, OVERLAY_EXAMPLES).take(OVERLAY_EXAMPLES) }
+                        .onFailure { host.log("Example sentences of $word from $source failed", it) }
+                }
+                results.forEach { (_, result) ->
+                    result.getOrNull()?.forEach { example ->
+                        example.audio?.let(exampleAudio::add)
+                        example.image?.let(exampleImageUrls::add)
+                    }
+                }
+                val examples = html.examples(results)
+                // Not kept if a source couldn't be reached: it may answer next time
+                if (results.all { it.second.isSuccess }) synchronized(examplesShown) { examplesShown[key] = examples }
+                show(examples)
+            } finally {
+                examplesAsked.remove(key)
             }
-            results.forEach { (_, result) -> result.getOrNull()?.forEach { example -> example.audio?.let(exampleAudio::add) } }
-            val examples = html.examples(results)
-            host.onMain { host.runScript("setExamples(${JSONObject.quote(word)}, ${JSONObject.quote(examples)})") }
+        }
+    }
+
+    /** Puts an example's picture, one of those shown ([exampleImageUrls]), in its thumbnails; removes them if it can't be had */
+    private fun showExampleImage(url: String) {
+        if (url !in exampleImageUrls) return
+        exampleWorker.execute {
+            val src = synchronized(exampleImages) { exampleImages[url] } ?: run {
+                val type = DictionaryImages.mediaType(runCatching { URI(url).path }.getOrNull().orEmpty())?.takeIf { it != "image/svg+xml" } ?: "image/jpeg"
+                val bytes = exampleSentences.download(url)
+                (if (bytes == null) "" else "data:$type;base64," + Base64.getEncoder().encodeToString(bytes))
+                    .also { if (bytes != null) synchronized(exampleImages) { exampleImages[url] = it } }
+            }
+            host.onMain { host.runScript("setExampleImage(${JSONObject.quote(url)}, ${if (src.isEmpty()) "null" else JSONObject.quote(src)})") }
         }
     }
 
@@ -802,5 +847,10 @@ class LookupSession(
 
         /** How many examples of each source a result's "Examples" has to show, one by one */
         const val OVERLAY_EXAMPLES = 10
+
+        /** A map that keeps its last [max] entries, the least recently used going first */
+        fun <V> lru(max: Int) = object : LinkedHashMap<String, V>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>) = size > max
+        }
     }
 }

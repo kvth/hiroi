@@ -415,12 +415,12 @@ class ResultsHtml(
         private val examplesShown by lazy { exampleSources().isNotEmpty() }
 
         /**
-         * A closed "Examples" row: opening it asks Hiroi for example sentences of [term]'s word
-         * (examplesOpened), which come as [examples] (setExamples).
+         * An "Examples" row, empty until it's been on screen for a moment: then the page asks
+         * Hiroi for example sentences of [term]'s word (watchExamples), which come as [examples]
+         * (setExamples). It stays empty, so unseen, if there are none.
          */
         private fun StringBuilder.examplesRow(term: TermGroup) {
-            append("<details class=\"examples\" data-word=\"").append(Html.escape(term.expression)).append("\" ontoggle=\"examplesOpened(this)\">")
-            append("<summary><span class=\"kanji-label\">Examples</span></summary><div class=\"examples-body\"></div></details>")
+            append("<div class=\"examples\" data-word=\"").append(Html.escape(term.expression)).append("\"></div>")
         }
 
         /**
@@ -894,38 +894,45 @@ class ResultsHtml(
     }
 
     /**
-     * What opening a result's "Examples" shows, as HTML: each source's examples ([results], in
-     * order), the first shown and the rest one by one with "More" (moreExamples); or why there
-     * are none. Each with its furigana (else the word in bold), its translation, a 🔊 for its
-     * recording, and where it's from (without links, which would leave the results).
+     * What a result's "Examples" shows, as HTML: Immersion Kit's first example, if it has one,
+     * and the others hidden, shown one by one with "More examples" (moreExamples), taking turns
+     * between the sources ([results], in order); nothing if no source has one. A source that
+     * couldn't be asked is left out, as one without examples. Each with its furigana (else the
+     * word in bold), its translation, a 🔊 for its recording, its picture (setExampleImage), and
+     * where it's from (without links, which would leave the results).
      */
     fun examples(results: List<Pair<String, Result<List<Example>>>>): String = buildString {
-        for ((source, result) in results) {
-            append("<div class=\"example-group\">")
-            val examples = result.getOrNull()
-            if (examples == null) {
-                append("<div class=\"example-none\">").append(Html.escape(ExampleSentences.label(source))).append(" couldn't be reached</div></div>")
-                continue
-            }
-            if (examples.isEmpty()) append("<div class=\"example-none\">No example from ").append(Html.escape(ExampleSentences.label(source))).append("</div>")
-            for ((i, example) in examples.withIndex()) {
-                append("<div class=\"example\"").append(if (i > 0) " hidden" else "").append("><div class=\"example-sentence\" lang=\"ja\">")
-                if (example.furigana.isNotEmpty()) {
-                    append(ExampleSentences.rubyHtml(Html.escape(example.furigana)))
-                } else {
-                    val word = example.word
-                    if (word == null) append(Html.escape(example.sentence))
-                    else append(Html.escape(example.sentence.substring(0, word.first))).append("<b>").append(Html.escape(example.sentence.substring(word)))
-                        .append("</b>").append(Html.escape(example.sentence.substring(word.last + 1)))
-                }
-                example.audio?.let { append(" <button class=\"example-audio\" data-url=\"").append(Html.escape(it)).append("\" onclick=\"hiroi({type: 'playExample', url: this.dataset.url})\">🔊</button>") }
-                append("</div>")
-                if (example.translation.isNotEmpty()) append("<div class=\"example-translation\">").append(Html.escape(example.translation)).append("</div>")
-                append("<div class=\"example-credit\">").append(example.credit.replace(Regex("</?a\\b[^>]*>"), "")).append("</div></div>")
-            }
-            if (examples.size > 1) append("<button class=\"example-more\" onclick=\"moreExamples(this)\">More (").append(examples.size - 1).append(")</button>")
-            append("</div>")
+        val lists = results.mapNotNull { (_, result) -> result.getOrNull()?.takeIf { it.isNotEmpty() } }
+        val first = lists.firstOrNull { it.first().source == ExampleSentences.IMMERSION_KIT }?.first()
+        val others = lists.map { list -> list.filter { it !== first } }
+        val rest = (0 until (others.maxOfOrNull { it.size } ?: 0)).flatMap { i -> others.mapNotNull { it.getOrNull(i) } }
+        first?.let { example(it, hidden = false) }
+        rest.forEach { example(it, hidden = true) }
+        if (rest.isNotEmpty()) {
+            append("<button class=\"example-more\" onclick=\"moreExamples(this)\">").append(if (first == null) "Examples" else "More examples")
+            append(" (").append(rest.size).append(")</button>")
         }
+    }
+
+    /** [example] for [examples], [hidden] until "More examples" shows it; its picture a thumbnail beside it, a tap shows it whole (viewExampleImage) */
+    private fun StringBuilder.example(example: Example, hidden: Boolean) {
+        append("<div class=\"example\"").append(if (hidden) " hidden" else "").append(">")
+        example.image?.let {
+            append("<div class=\"example-image\" role=\"button\" aria-label=\"Picture\" data-url=\"").append(Html.escape(it)).append("\" onclick=\"viewExampleImage(this)\"></div>")
+        }
+        append("<div class=\"example-sentence\" lang=\"ja\">")
+        if (example.furigana.isNotEmpty()) {
+            append(ExampleSentences.rubyHtml(Html.escape(example.furigana)))
+        } else {
+            val word = example.word
+            if (word == null) append(Html.escape(example.sentence))
+            else append(Html.escape(example.sentence.substring(0, word.first))).append("<b>").append(Html.escape(example.sentence.substring(word)))
+                .append("</b>").append(Html.escape(example.sentence.substring(word.last + 1)))
+        }
+        example.audio?.let { append(" <button class=\"example-audio\" data-url=\"").append(Html.escape(it)).append("\" onclick=\"hiroi({type: 'playExample', url: this.dataset.url})\">🔊</button>") }
+        append("</div>")
+        if (example.translation.isNotEmpty()) append("<div class=\"example-translation\">").append(Html.escape(example.translation)).append("</div>")
+        append("<div class=\"example-credit\">").append(example.credit.replace(Regex("</?a\\b[^>]*>"), "")).append("</div></div>")
     }
 
     /** [label], a link to [kanji]'s card (a part without a character has none) */
@@ -1151,25 +1158,70 @@ class ResultsHtml(
         """.trimIndent()
 
         /**
-         * A result's "Examples" ([examplesRow]): opened the first time, it asks Hiroi for them, and
-         * setExamples() puts them in each of that word's rows; "More" shows the next example of a
-         * source, and says how many are left.
+         * A result's "Examples" ([examplesRow]): once it's been on screen for a moment, or just
+         * below it (an empty row at the page's end can't be scrolled to; scrolled past quickly, or
+         * a page typed over, it isn't), the page asks Hiroi for that word's
+         * examples, and setExamples() puts them in each of its rows. An example shown asks for
+         * its picture, once per page (exampleImages: undefined, not asked; null, on its way; ''
+         * none), which setExampleImage() puts in each of its thumbnails (null: there's none, so
+         * the thumbnail goes); a tap on one shows it whole until tapped again. "More examples"
+         * shows the next example and says how many are left. Rows are watched as pages put them
+         * in; rows a page brings back (popResults) that have their examples aren't asked again.
          */
         val EXAMPLES = """
-            function examplesOpened(d) {
-              if (d.open && !d.dataset.asked) { d.dataset.asked = '1'; hiroi({type: 'examples', word: d.dataset.word}); }
+            var exampleWatch = window.IntersectionObserver && new IntersectionObserver(function (entries) {
+              entries.forEach(function (e) {
+                var d = e.target; clearTimeout(d.exampleTimer);
+                if (e.isIntersecting) d.exampleTimer = setTimeout(function () { askExamples(d); }, 300);
+              });
+            }, {rootMargin: '0px 0px 48px 0px'});
+            var exampleImages = {}, examplesFrame = 0;
+            function watchExamples() {
+              examplesFrame = 0;
+              document.querySelectorAll('.examples:empty').forEach(function (d) {
+                if (d.watched) return;
+                d.watched = true; if (exampleWatch) exampleWatch.observe(d); else askExamples(d);
+              });
+            }
+            new MutationObserver(function () { if (!examplesFrame) examplesFrame = setTimeout(watchExamples, 50); })
+              .observe(document.documentElement, {childList: true, subtree: true});
+            function askExamples(d) {
+              if (exampleWatch) exampleWatch.unobserve(d);
+              if (!d.isConnected || d.asked) return;
+              document.querySelectorAll('.examples').forEach(function (o) { if (o.dataset.word === d.dataset.word) o.asked = true; });
+              hiroi({type: 'examples', word: d.dataset.word});
             }
             function setExamples(word, html) {
               document.querySelectorAll('.examples').forEach(function (d) {
                 if (d.dataset.word !== word) return;
-                d.dataset.asked = '1'; d.querySelector('.examples-body').innerHTML = html;
+                d.asked = true; d.innerHTML = html; exampleImagesIn(d);
               });
             }
+            function exampleImagesIn(root) {
+              root.querySelectorAll('.example-image').forEach(function (i) {
+                if (i.closest('.example').hidden) return;
+                var src = exampleImages[i.dataset.url];
+                if (src === undefined) { exampleImages[i.dataset.url] = null; hiroi({type: 'exampleImage', url: i.dataset.url}); }
+                else if (src !== null) showExampleImage(i, src);
+              });
+            }
+            function showExampleImage(i, src) { if (src) i.style.backgroundImage = 'url("' + src + '")'; else i.remove(); }
+            function setExampleImage(url, src) {
+              exampleImages[url] = src || '';
+              document.querySelectorAll('.example-image').forEach(function (i) { if (i.dataset.url === url) showExampleImage(i, src); });
+            }
+            function viewExampleImage(i) {
+              var src = exampleImages[i.dataset.url];
+              if (!src) return;
+              var v = document.createElement('div'), img = document.createElement('img');
+              v.className = 'image-view'; v.setAttribute('role', 'button'); img.src = src; img.alt = '';
+              v.appendChild(img); v.onclick = function () { v.remove(); }; document.body.appendChild(v);
+            }
             function moreExamples(b) {
-              var group = b.parentNode, next = group.querySelector('.example[hidden]');
-              if (next) next.hidden = false;
-              var left = group.querySelectorAll('.example[hidden]').length;
-              if (left) b.textContent = 'More (' + left + ')'; else b.remove();
+              var row = b.parentNode, next = row.querySelector('.example[hidden]');
+              if (next) { next.hidden = false; exampleImagesIn(next); }
+              var left = row.querySelectorAll('.example[hidden]').length;
+              if (left) b.textContent = 'More examples (' + left + ')'; else b.remove();
             }
         """.trimIndent().replace("\n", " ")
 
@@ -1396,21 +1448,19 @@ class ResultsHtml(
         .conjugation-more > summary { cursor: pointer; list-style: none; color: ${colors.secondary}; font-size: 0.85em; }
         .conjugation-more > summary::after { content: " ▸"; color: ${colors.accent}; }
         .conjugation-more[open] > summary::after { content: " ▾"; }
-        .examples { margin-top: 8px; font-size: 0.9em; }
-        .examples > summary { display: inline; cursor: pointer; list-style: none; }
-        .examples > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; }
-        .examples > summary::after { content: " ▸"; color: ${colors.accent}; }
-        .examples[open] > summary::after { content: " ▾"; }
-        .examples-body:empty::before { content: "…"; color: ${colors.secondary}; }
-        .example-group + .example-group { margin-top: 6px; }
-        .example { margin-top: 4px; padding: 5px 8px; border-radius: 6px; background: ${colors.secondary}14; }
+        .examples { font-size: 0.9em; }
+        .examples:not(:empty) { margin-top: 8px; }
+        .example { display: flow-root; margin-top: 4px; padding: 5px 8px; border-radius: 6px; background: ${colors.secondary}14; }
+        .example[hidden] { display: none; }
         .example-sentence { font-size: 1.1em; line-height: 1.6; }
         .example-sentence rt { color: ${colors.secondary}; font-size: 0.55em; }
         .example-translation { color: ${colors.secondary}; }
         .example-credit { color: ${colors.secondary}; font-size: 0.75em; opacity: 0.8; }
         .example-audio { padding: 0 4px; border: none; background: none; font-size: 0.9em; vertical-align: middle; }
+        .example-image { float: right; width: 30%; max-width: 128px; aspect-ratio: 16 / 9; margin: 3px 0 4px 8px; border-radius: 4px; background: ${colors.secondary}26 center / cover no-repeat; cursor: zoom-in; }
         .example-more { margin-top: 2px; padding: 2px 0; border: none; background: none; color: ${colors.accent}; font: inherit; font-size: 0.85em; }
-        .example-none { color: ${colors.secondary}; font-size: 0.85em; }
+        .image-view { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: #000000D9; cursor: zoom-out; }
+        .image-view img { max-width: 100%; max-height: 100%; object-fit: contain; }
         /* The buttons go under the word, kept together on the right, when they don't fit beside it */
         .header { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 8px; }
         .headword { flex: 1 1 auto; font-size: 2em; line-height: 1.25; }

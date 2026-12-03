@@ -360,32 +360,50 @@ class ResultsHtmlTest {
     }
 
     @Test
-    fun showsExampleSentencesOneByOneWhenAsked() {
-        // A closed row under each result, if there are example sources
+    fun showsImmersionKitsExampleAndTheOthersOneByOne() {
+        // An empty row under each result, if there are example sources, filled once it's on screen
         val html = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), exampleSources = { listOf("tatoeba", "immersion-kit") })
         val page = html.document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false)
-        assertTrue(page, "<details class=\"examples\" data-word=\"届く\" ontoggle=\"examplesOpened(this)\"><summary><span class=\"kanji-label\">Examples</span></summary><div class=\"examples-body\"></div></details></div>" in page)
+        assertTrue(page, "<div class=\"examples\" data-word=\"届く\"></div></div>" in page)
         val none = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false)
         assertFalse("class=\"examples\"" in none)
 
-        fun example(n: Int, furigana: String = "", audio: String? = null) = Example(
+        fun tatoeba(n: Int, furigana: String = "", audio: String? = null) = Example(
             "tatoeba", "手紙が届く。", 3..4, furigana, "The letter arrives.", audio, null, "<a href=\"https://tatoeba.org/sentences/show/$n\">Tatoeba #$n</a> (CC BY 2.0 FR)", "hiroi_tatoeba_$n",
         )
-        val opened = html.examples(listOf(
-            "tatoeba" to Result.success(listOf(example(1, furigana = " 手紙[てがみ]が 届[とど]く。", audio = "https://api.tatoeba.org/v1/audios/7/file"), example(2), example(3))),
+        fun immersionKit(n: Int) = Example(
+            "immersion-kit", "声が届く", 2..3, "", "", "https://example.org/$n.mp3", "https://example.org/$n.jpg", "Immersion Kit · Show $n", "hiroi_immersionkit_$n",
+        )
+        val tatoebaOnly = html.examples(listOf(
+            "tatoeba" to Result.success(listOf(tatoeba(1, furigana = " 手紙[てがみ]が 届[とど]く。", audio = "https://api.tatoeba.org/v1/audios/7/file"), tatoeba(2))),
             "immersion-kit" to Result.failure(IllegalStateException("Immersion Kit didn't answer")),
         ))
-        // The first with its furigana, translation, recording and credit (without its link)
-        assertTrue(opened, opened.startsWith(
-            "<div class=\"example-group\"><div class=\"example\"><div class=\"example-sentence\" lang=\"ja\"><ruby><rb>手紙</rb><rt>てがみ</rt></ruby>が<ruby><rb>届</rb><rt>とど</rt></ruby>く。" +
+        // Without Immersion Kit's, all hidden behind a button, each with its furigana, translation, recording and credit (without its link)
+        assertTrue(tatoebaOnly, tatoebaOnly.startsWith(
+            "<div class=\"example\" hidden><div class=\"example-sentence\" lang=\"ja\"><ruby><rb>手紙</rb><rt>てがみ</rt></ruby>が<ruby><rb>届</rb><rt>とど</rt></ruby>く。" +
                 " <button class=\"example-audio\" data-url=\"https://api.tatoeba.org/v1/audios/7/file\" onclick=\"hiroi({type: 'playExample', url: this.dataset.url})\">🔊</button></div>" +
                 "<div class=\"example-translation\">The letter arrives.</div><div class=\"example-credit\">Tatoeba #1 (CC BY 2.0 FR)</div></div>",
         ))
-        // The others hidden, the word in bold where there's no furigana, and how many more there are
-        assertTrue(opened, "<div class=\"example\" hidden><div class=\"example-sentence\" lang=\"ja\">手紙が<b>届く</b>。</div>" in opened)
-        assertTrue(opened, "<button class=\"example-more\" onclick=\"moreExamples(this)\">More (2)</button></div>" in opened)
-        assertTrue(opened, opened.endsWith("<div class=\"example-group\"><div class=\"example-none\">Immersion Kit couldn't be reached</div></div>"))
-        assertTrue(html.examples(listOf("tatoeba" to Result.success(emptyList()))).contains("No example from Tatoeba"))
+        // The word in bold where there's no furigana; a source that can't be reached says nothing
+        assertTrue(tatoebaOnly, "<div class=\"example\" hidden><div class=\"example-sentence\" lang=\"ja\">手紙が<b>届く</b>。</div>" in tatoebaOnly)
+        assertTrue(tatoebaOnly, tatoebaOnly.endsWith("<button class=\"example-more\" onclick=\"moreExamples(this)\">Examples (2)</button>"))
+
+        // Immersion Kit's first shown, with its picture's thumbnail; the others taking turns, in the sources' order
+        val both = html.examples(listOf(
+            "tatoeba" to Result.success(listOf(tatoeba(1), tatoeba(2))),
+            "immersion-kit" to Result.success(listOf(immersionKit(1), immersionKit(2), immersionKit(3))),
+        ))
+        assertTrue(both, both.startsWith(
+            "<div class=\"example\"><div class=\"example-image\" role=\"button\" aria-label=\"Picture\" data-url=\"https://example.org/1.jpg\" onclick=\"viewExampleImage(this)\"></div>" +
+                "<div class=\"example-sentence\" lang=\"ja\">声が<b>届く</b>",
+        ))
+        val order = Regex("Tatoeba #\\d|Show \\d").findAll(both).map { it.value }.toList()
+        assertEquals(listOf("Show 1", "Tatoeba #1", "Show 2", "Tatoeba #2", "Show 3"), order)
+        assertTrue(both, both.endsWith("<button class=\"example-more\" onclick=\"moreExamples(this)\">More examples (4)</button>"))
+        assertFalse(both, "example-more" in html.examples(listOf("immersion-kit" to Result.success(listOf(immersionKit(1))))))
+
+        // Nothing at all when no source has one
+        assertEquals("", html.examples(listOf("tatoeba" to Result.success(emptyList()), "immersion-kit" to Result.failure(IllegalStateException()))))
     }
 
     @Test

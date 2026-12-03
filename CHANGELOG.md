@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.13.0
+
+- Example sentences show by themselves under a word's definitions once it's on screen, in place of the **Examples ▸** row: Immersion Kit's first one, with a thumbnail of its scene beside it (tap it to see it whole), and the others behind **More examples**. Without an Immersion Kit example, they're all behind **Examples (n)**.
+- A word without example sentences shows nothing, and a source that has none or can't be reached no longer says so.
+
 ## 1.12.0
 
 - The overlay shows furigana over the kanji of the text on screen, and the panel over its text: by default over the words you don't have in Anki (over all of them without Anki). **Furigana** in the overlay's full hint switches between that, *Over all words* and *Off*, per profile.
