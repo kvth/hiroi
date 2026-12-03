@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.text.TextPaint
 import android.widget.TextView
+import io.github.kvth.hiroi.OverlayView
 import kotlin.math.ceil
 
 /** How marked words look, as AnkiMark's "Style" and "Background strength". */
@@ -64,6 +65,13 @@ class MarkedTextView(context: Context) : TextView(context) {
             makeRoom()
         }
 
+    /** Words ([start] to [last] in the text), each underlined on its own, the next in the other colour */
+    var words: List<IntRange> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** Readings to draw over the text, in the room [furigana] leaves */
     var rubies: List<Ruby> = emptyList()
         set(value) {
@@ -78,6 +86,10 @@ class MarkedTextView(context: Context) : TextView(context) {
     private val rubyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val highlightFill = Paint().apply { color = 0x66FFB300 }
     private val highlightLine = Paint().apply { color = 0xFFFF8F00.toInt() }
+    private val wordLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2 * resources.displayMetrics.density
+    }
     private val rect = RectF()
     private val dp = resources.displayMetrics.density
 
@@ -96,7 +108,7 @@ class MarkedTextView(context: Context) : TextView(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (layout != null && (marks.isNotEmpty() || highlight != null || room > 0 && rubies.isNotEmpty())) {
+        if (layout != null && (marks.isNotEmpty() || highlight != null || words.isNotEmpty() || room > 0 && rubies.isNotEmpty())) {
             canvas.save()
             canvas.translate(totalPaddingLeft.toFloat(), totalPaddingTop.toFloat())
             for (mark in marks) forEachLine(mark.start, mark.end) { _, _ -> markStyle.draw(canvas, rect, mark.color, paint, dp) }
@@ -104,6 +116,12 @@ class MarkedTextView(context: Context) : TextView(context) {
                 forEachLine(start, end) { _, _ ->
                     canvas.drawRect(rect, highlightFill)
                     canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
+                }
+            }
+            for ((i, word) in words.withIndex()) {
+                wordLine.color = OverlayView.WORD_COLORS[i % OverlayView.WORD_COLORS.size]
+                forEachLine(word.first, word.last + 1) { _, _ ->
+                    canvas.drawLine(rect.left + 2 * dp, rect.bottom - dp, rect.right - 2 * dp, rect.bottom - dp, wordLine)
                 }
             }
             if (room > 0) drawRubies(canvas)

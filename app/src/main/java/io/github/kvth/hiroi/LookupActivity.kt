@@ -36,12 +36,16 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.CheckBox
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import io.github.kvth.hiroi.anki.YomitanNoteData
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.japanese.Japanese
+import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.marks.KnownWords
 import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.MarkStyle
@@ -77,6 +81,7 @@ class LookupActivity : Activity() {
     private lateinit var resultsList: LinearLayout
     private lateinit var textActions: List<View>
     private lateinit var marksButton: Button
+    private lateinit var furiganaButton: Button
     private lateinit var saveButton: Button
     private lateinit var compareButton: Button
     private lateinit var profileButton: Button
@@ -112,6 +117,11 @@ class LookupActivity : Activity() {
     private var captureGeneration = 0 // tells a scan's result from an older capture's
     private val marker: ExecutorService = Executors.newSingleThreadExecutor() // words from Anki to mark
     private var markGeneration = 0
+
+    /** Each box's text in words with their readings, as the dictionaries split it ([refreshReadings]) */
+    private val parsed = HashMap<String, List<List<Furigana.Segment>>>()
+    private var readingGeneration = 0
+    private var panelReadingsFor: String? = null // the panel text its furigana are for
     private var markStats: MarkStats? = null // null: nothing to mark (not synced, or off here)
     private var marksAvailable = false // synced at least once, so the Marks button has something to switch
     private val onKnownWordsChanged: () -> Unit = { refreshMarks() }
@@ -275,6 +285,7 @@ class LookupActivity : Activity() {
                 buttons.addView(this, LinearLayout.LayoutParams((40 * dp).toInt(), MATCH_PARENT))
             }
         marksButton = action(R.string.marks_button) { showMarksMenu() }
+        furiganaButton = action(R.string.furigana_button) { showFuriganaMenu() }
         saveButton = action(R.string.save_screen) { saveScreen() }
         compareButton = action(R.string.compare) { toggleCompare() }
         profileButton = action(R.string.profile_button) { showProfileMenu() }
@@ -780,6 +791,7 @@ class LookupActivity : Activity() {
      * reading first), then marks them on screen and in the panel.
      */
     private fun refreshMarks() {
+        refreshReadings()
         val generation = ++markGeneration
         val blocks = overlay.blocks
         val app = CaptureStore.sourcePackage
@@ -825,6 +837,135 @@ class LookupActivity : Activity() {
                 if (hasText) markPanel() else showHint()
             }
         }
+    }
+
+    /**
+     * The overlay's furigana and words underlined one by one, as *Furigana* says
+     * ([MarkSettings.furigana], [MarkSettings.splitWords]): each box with character positions
+     * split into words, one box after the other so a tap's lookup needn't wait for all, then
+     * the readings over their kanji, but those of the words you have in Anki (if only for the
+     * others) and where the page has its own (a web page's <ruby>).
+     */
+    private fun refreshReadings() {
+        val generation = ++readingGeneration
+        val settings = MarkSettings(this)
+        val mode = settings.furigana
+        val split = settings.splitWords
+        if (mode == MarkSettings.FURIGANA_OFF && !split) {
+            overlay.readings = emptyList()
+            overlay.words = emptyList()
+            return
+        }
+        val blocks = overlay.blocks.filter { it.characters != null && it.hasJapanese() }
+        val app = CaptureStore.sourcePackage
+        fun show() = marker.execute {
+            val matcher = if (mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
+            val readings = mutableListOf<OverlayView.Reading>()
+            val words = mutableListOf<OverlayView.Word>()
+            for (block in blocks) {
+                val segments = parsed[block.text] ?: continue
+                val known = matcher?.find(block.text).orEmpty().filter { it.entry.ruleId != MarkSettings.LOOKED_UP }.map { it.start until it.end }
+                val screen = ScreenWords.of(segments, known, block.textRubies())
+                val vertical = block.isVertical()
+                if (mode != MarkSettings.FURIGANA_OFF) {
+                    for (ruby in screen.rubies) block.lineRects(ruby.start, ruby.end).takeIf { it.isNotEmpty() }?.let { readings += OverlayView.Reading(it, ruby.reading, vertical) }
+                }
+                if (split) for (word in screen.words) block.lineRects(word.first, word.last + 1).takeIf { it.isNotEmpty() }?.let { words += OverlayView.Word(it, vertical) }
+            }
+            runOnUiThread {
+                if (generation != readingGeneration || isDestroyed) return@runOnUiThread
+                overlay.readings = readings
+                overlay.words = words
+            }
+        }
+        val texts = blocks.map { it.text }.distinct().filter { it !in parsed }
+        fun parseFrom(i: Int) {
+            if (generation != readingGeneration || isDestroyed) return
+            if (i == texts.size) return show()
+            lookup.parse(texts[i]) { words ->
+                parsed[texts[i]] = words
+                parseFrom(i + 1)
+            }
+        }
+        // The readings there are already, while the rest are found
+        if (texts.isNotEmpty() && texts.size < blocks.size) show()
+        parseFrom(0)
+    }
+
+    /** Furigana and words in the panel's text as in the overlay's, the page's own readings too */
+    private fun panelReadings() {
+        val text = textView.text.toString()
+        val settings = MarkSettings(this)
+        val mode = settings.furigana
+        val split = settings.splitWords
+        textView.furigana = hasText && mode != MarkSettings.FURIGANA_OFF
+        if (!hasText || text != panelReadingsFor) {
+            textView.rubies = emptyList()
+            textView.words = emptyList()
+            panelReadingsFor = null
+        }
+        if (!hasText || (mode == MarkSettings.FURIGANA_OFF && !split)) return
+        val given = shownBlock?.textRubies().orEmpty()
+        val app = CaptureStore.sourcePackage
+        lookup.parse(text) { segments ->
+            marker.execute {
+                val matcher = if (mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
+                val known = matcher?.find(text).orEmpty().filter { it.entry.ruleId != MarkSettings.LOOKED_UP }.map { it.start until it.end }
+                val screen = ScreenWords.of(segments, known, given)
+                runOnUiThread {
+                    if (isDestroyed || !hasText || textView.text.toString() != text) return@runOnUiThread
+                    // The page's own readings, which the panel doesn't show otherwise
+                    textView.rubies = if (mode == MarkSettings.FURIGANA_OFF) emptyList()
+                    else (given + screen.rubies).map { MarkedTextView.Ruby(it.start, it.end, it.reading) }
+                    textView.words = if (split) screen.words else emptyList()
+                    panelReadingsFor = text
+                }
+            }
+        }
+    }
+
+    /** *Furigana*: the mode ([MarkSettings.FURIGANA_MODES]) and *Split into words*, each applied right away */
+    private fun showFuriganaMenu() {
+        val settings = MarkSettings(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * dp).toInt()
+            setPadding(pad, (8 * dp).toInt(), pad, 0)
+        }
+        val labels = mapOf(
+            MarkSettings.FURIGANA_UNKNOWN to R.string.furigana_unknown,
+            MarkSettings.FURIGANA_ALL to R.string.furigana_all,
+            MarkSettings.FURIGANA_OFF to R.string.furigana_off,
+        )
+        val group = RadioGroup(this)
+        for ((mode, label) in labels) {
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                setText(label)
+                isChecked = settings.furigana == mode
+                setOnCheckedChangeListener { _, on ->
+                    if (!on) return@setOnCheckedChangeListener
+                    settings.furigana = mode
+                    refreshReadings()
+                    panelReadings()
+                }
+            })
+        }
+        content.addView(group)
+        content.addView(CheckBox(this).apply {
+            setText(R.string.furigana_split_words)
+            isChecked = settings.splitWords
+            setOnCheckedChangeListener { _, on ->
+                settings.splitWords = on
+                refreshReadings()
+                panelReadings()
+            }
+        })
+        AlertDialog.Builder(this)
+            .setTitle(R.string.furigana_button)
+            .setView(content)
+            .setPositiveButton(R.string.done, null)
+            .show()
     }
 
     /** Marks the words from Anki in the panel's text too, which also covers boxes without character positions. */
@@ -1060,11 +1201,14 @@ class LookupActivity : Activity() {
         // The hint has nothing to copy; it gets the switches for the marks instead.
         textActions.forEach { it.visibility = if (isText) View.VISIBLE else View.GONE }
         marksButton.visibility = if (!isText && marksAvailable) View.VISIBLE else View.GONE
+        furiganaButton.visibility = if (!isText) View.VISIBLE else View.GONE
         saveButton.visibility = if (!isText && CaptureStore.replay == null) View.VISIBLE else View.GONE
         compareButton.visibility = if (!isText && CaptureStore.replay != null) View.VISIBLE else View.GONE
         profileButton.visibility = if (!isText && sourceApp() != null) View.VISIBLE else View.GONE
         compareButton.setText(if (comparing) R.string.compare_off else R.string.compare)
         markPanel()
+        // After the word tapped is looked up, which is posted next: its lookup needn't wait for these
+        textView.post { textView.post { panelReadings() } }
         refreshTranslation()
         showPanelOrBadge()
         scroll.scrollTo(0, 0)

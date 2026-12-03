@@ -441,6 +441,15 @@ Like [AnkiMark](https://github.com/kvth/ankimark) does on web pages, Hiroi can m
 
 Matching works as in AnkiMark: fields are cleaned of HTML, furigana, cloze markers and `(する)`-style parts, lists like `食べる、喰べる` are split, and the longest known word at each position wins. Before a box is tapped, the round button in the corner shows how much of the screen's Japanese text is marked, in characters; tapping it shows the full hint, which also has how many different words that is, per rule, and how many words on screen are marked as looked up often (they don't count as marked). Boxes whose app doesn't report character positions are only marked in the panel.
 
+### Furigana and words on screen
+
+The overlay puts furigana over the kanji of the text on screen, and the panel over its text: by default over the words you don't have in Anki (all of them if marking is off or hasn't synced), so the screen stays readable. In the overlay, **Furigana** (in the full hint: tap the round button in the corner) switches between *Over the words not in Anki*, *Over all words* and *Off*, and **Split into words** underlines each word on its own, green and purple in turn, so where words start and end shows. Both are kept per profile and apply right away, to the screen and the panel.
+
+- The text is split into words as the dictionaries split it for `{sentence-furigana}` (the longest word at each place), a box after the other once the overlay opens, so a tap's lookup doesn't wait for all of them. The readings go over each word's kanji only (食 of 食べた), in dark ink with a light outline, so they read over any picture; over vertical text (manga) they go on its right, top to bottom.
+- Where the page has furigana of its own (a web page's `<ruby>`), it shows them already, and the overlay adds none; the panel shows the page's.
+- Only boxes that say where their characters are get them: with the accessibility service, and the lines OCR reads. With only the assistant there are none.
+- The readings are the dictionaries' guess for the word as it's split, so a word read more than one way (日, 何, 方) can get the wrong one; a reading covers part of the line above where lines are close together.
+
 ## Lookups
 
 Hiroi counts how often you look up each word, and the cards you add. A word counts once per screen, in its dictionary form (the first result: 食べなかった counts as 食べる). Looking it up again on the same screen doesn't count again, and neither do lookups from a definition or searches on the search page. Cards are those added with ＋ Anki, in the overlay and on the search page; overwriting a note doesn't count.

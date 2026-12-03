@@ -58,6 +58,19 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         get() = prefs.getString("field_script", null) ?: FORMS_SCRIPT
         set(value) = prefs.edit().putString("field_script", value).apply()
 
+    /**
+     * Furigana over the screen's text and the panel's: [FURIGANA_UNKNOWN] (the words you don't
+     * have in Anki, all of them if marking can't tell), [FURIGANA_ALL] or [FURIGANA_OFF]
+     */
+    var furigana: String
+        get() = prefs.getString("furigana", null)?.takeIf { it in FURIGANA_MODES } ?: FURIGANA_UNKNOWN
+        set(value) = prefs.edit().putString("furigana", value).apply()
+
+    /** Each word of the screen's text and the panel's underlined on its own, so where words start and end shows */
+    var splitWords: Boolean
+        get() = prefs.getBoolean("split_words", false)
+        set(value) = prefs.edit().putBoolean("split_words", value).apply()
+
     var style: String
         get() = prefs.getString("style", null)?.takeIf { it in STYLES } ?: "background"
         set(value) = prefs.edit().putString("style", value).apply()
@@ -178,6 +191,11 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
     )
 
     companion object {
+        const val FURIGANA_OFF = "off"
+        const val FURIGANA_UNKNOWN = "unknown"
+        const val FURIGANA_ALL = "all"
+        val FURIGANA_MODES = listOf(FURIGANA_OFF, FURIGANA_UNKNOWN, FURIGANA_ALL)
+
         val STYLES = listOf("background", "underline")
         val SYNC_MINUTES = listOf(1, 5, 15, 60, 0)
 

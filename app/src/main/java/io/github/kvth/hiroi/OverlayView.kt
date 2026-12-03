@@ -110,6 +110,27 @@ class OverlayView(
             invalidate()
         }
 
+    /**
+     * Furigana: [reading] over a word's kanji, which are [lines] (a rectangle per line); with
+     * [vertical] text, on their right, top to bottom.
+     */
+    class Reading(val lines: List<RectF>, val reading: String, val vertical: Boolean)
+
+    var readings: List<Reading> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** A word (a rectangle per line), underlined on its own: under it, or left of [vertical] text */
+    class Word(val lines: List<RectF>, val vertical: Boolean)
+
+    var words: List<Word> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** How marks look: a background of [opacity] percent, or an underline. */
     var markStyle = MarkStyle()
         set(value) {
@@ -139,6 +160,21 @@ class OverlayView(
     private val goneOutline = Paint(flaggedOutline).apply {
         color = GONE
         pathEffect = DashPathEffect(floatArrayOf(6 * dp, 4 * dp), 0f)
+    }
+    // Furigana in dark ink with a light outline, so they read over any picture or text under them
+    private val rubyInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF1A1A1A.toInt()
+        textAlign = Paint.Align.CENTER
+    }
+    private val rubyOutline = Paint(rubyInk).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 3 * dp
+        color = 0xF2FFFFFF.toInt()
+    }
+    private val wordLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 2 * dp
+        strokeCap = Paint.Cap.ROUND
     }
     private val highlightFill = Paint().apply { color = 0x66FFB300 }
     private val highlightLine = Paint().apply { color = 0xFFFF8F00.toInt() }
@@ -186,6 +222,8 @@ class OverlayView(
                 markStyle.draw(canvas, rect, mark.color, markPaint, dp)
             }
         }
+        for ((i, word) in words.withIndex()) drawWord(canvas, word, WORD_COLORS[i % WORD_COLORS.size])
+        for (reading in readings) drawReading(canvas, reading)
         region?.let {
             rect.set(it)
             rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
@@ -197,6 +235,65 @@ class OverlayView(
             rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
             canvas.drawRect(rect, highlightFill)
             canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
+        }
+    }
+
+    /** A word's line under it, a little shorter than it so the next word's starts apart; left of vertical text */
+    private fun drawWord(canvas: Canvas, word: Word, color: Int) {
+        wordLine.color = color
+        val inset = 2 * dp
+        for (line in word.lines) {
+            rect.set(line)
+            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            // Clear of the box's outline
+            if (word.vertical) canvas.drawLine(rect.left - 3 * dp, rect.top + inset, rect.left - 3 * dp, rect.bottom - inset, wordLine)
+            else canvas.drawLine(rect.left + inset, rect.bottom + 3 * dp, rect.right - inset, rect.bottom + 3 * dp, wordLine)
+        }
+    }
+
+    /**
+     * Furigana a [RUBY_SIZE] of the characters' size: centred over them, squeezed sideways if
+     * wider (up to a point); right of vertical text, a kana under the other. A word broken over
+     * lines gets a share of its reading on each, by how long its part there is.
+     */
+    private fun drawReading(canvas: Canvas, reading: Reading) {
+        val lengths = reading.lines.map { if (reading.vertical) it.height() else it.width() }
+        val total = lengths.sum().takeIf { it > 0f } ?: return
+        var shown = 0
+        var along = 0f
+        for ((i, line) in reading.lines.withIndex()) {
+            along += lengths[i]
+            val share = if (i == reading.lines.lastIndex) reading.reading.length else (reading.reading.length * along / total).toInt().coerceIn(shown, reading.reading.length)
+            val part = reading.reading.substring(shown, share)
+            shown = share
+            if (part.isEmpty()) continue
+            rect.set(line)
+            rect.offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            if (reading.vertical) {
+                val size = rect.width() * RUBY_SIZE
+                setRubySize(size, 1f)
+                val step = minOf(size, rect.height() / part.length)
+                val x = rect.right + size * 0.6f
+                for ((k, c) in part.withIndex()) {
+                    val y = rect.top + step * (k + 0.5f) - (rubyInk.ascent() + rubyInk.descent()) / 2
+                    canvas.drawText(c.toString(), x, y, rubyOutline)
+                    canvas.drawText(c.toString(), x, y, rubyInk)
+                }
+            } else {
+                setRubySize(rect.height() * RUBY_SIZE, 1f)
+                val width = rubyInk.measureText(part)
+                if (width > rect.width()) setRubySize(rubyInk.textSize, maxOf(MIN_RUBY_SCALE_X, rect.width() / width))
+                val y = rect.top - rubyInk.descent()
+                canvas.drawText(part, rect.centerX(), y, rubyOutline)
+                canvas.drawText(part, rect.centerX(), y, rubyInk)
+            }
+        }
+    }
+
+    private fun setRubySize(size: Float, scaleX: Float) {
+        for (paint in listOf(rubyInk, rubyOutline)) {
+            paint.textSize = size
+            paint.textScaleX = scaleX
         }
     }
 
@@ -336,6 +433,13 @@ class OverlayView(
     }
 
     companion object {
+        /** Furigana's size, of their characters' (as the panel's); squeezed at most to this much of their width */
+        const val RUBY_SIZE = 0.45f
+        const val MIN_RUBY_SCALE_X = 0.6f
+
+        /** Words underlined on their own, the next in the other colour: neither the boxes' blue nor the highlight's orange */
+        val WORD_COLORS = intArrayOf(0xF02E9E5B.toInt(), 0xF09C27B0.toInt())
+
         /** A replayed screen's boxes compared with when it was saved: gone, new, read differently */
         const val GONE = 0xFFE53935.toInt()
         const val ADDED = 0xFF43A047.toInt()

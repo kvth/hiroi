@@ -727,6 +727,11 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     <string name="share_app_help">What\'s sent to the app can put words around {text}, e.g. a prompt; {language} is the translation language.</string>
     <string name="hint_none">No Japanese text found.</string>
     <string name="save_screen">Save</string>
+    <string name="furigana_button">Furigana</string>
+    <string name="furigana_unknown">Over the words not in Anki</string>
+    <string name="furigana_all">Over all words</string>
+    <string name="furigana_off">Off</string>
+    <string name="furigana_split_words">Split into words: each underlined on its own</string>
     <string name="save_screen_waiting">Saving once the images are read…</string>
     <plurals name="save_screen_saved">
         <item quantity="one">Screen saved, %d box</item>

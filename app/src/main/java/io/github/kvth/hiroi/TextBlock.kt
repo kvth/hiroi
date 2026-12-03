@@ -72,6 +72,17 @@ fun regionText(blocks: List<TextBlock>, region: Rect): String {
         .joinToString("\n")
 }
 
+/**
+ * Whether the text runs down the screen (manga's): its first two characters with positions are
+ * one under the other; one alone, if its box is twice as tall as wide.
+ */
+fun TextBlock.isVertical(): Boolean {
+    val boxes = characters?.filterNotNull().orEmpty()
+    if (boxes.size < 2) return bounds.height() > bounds.width() * 2
+    val (a, b) = boxes
+    return kotlin.math.abs(b.centerY() - a.centerY()) > kotlin.math.abs(b.centerX() - a.centerX())
+}
+
 /** Only text with Japanese in it gets a box; the rest (English labels, numbers, icons) is noise here. */
 fun TextBlock.hasJapanese() = text.any(Japanese::isJapanese)
 

@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.12.0
+
+- The overlay shows furigana over the kanji of the text on screen, and the panel over its text: by default over the words you don't have in Anki (over all of them without Anki). **Furigana** in the overlay's full hint switches between that, *Over all words* and *Off*, per profile.
+- **Split into words** (in the same menu) underlines each word of the screen's text and the panel's on its own, green and purple in turn, so where words start and end shows.
+
 ## 1.11.1
 
 - Furigana on a web page, such as those of Jitendex's *See also* links on an Anki card, are no longer read as text of their own (dashed boxes of あな over 穴), and neither are furigana in pictures; a tap there looks up the word under them. A list's ○ is no longer read as る.
