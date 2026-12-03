@@ -43,7 +43,7 @@ object AnkiMarkers {
         listOf(
             "sentence-translation", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-glossary", "kanji-strokes", "kanji-tree", "conjugation-description", "conjugations", "text-block",
             "text-block-prefix", "text-block-suffix", "frequency-sort-rank", "screenshot-region", "screenshot-picture", "screenshot-box", "screenshot-picture-box", "playback-time", "local-time",
-            "hiroi-version",
+            "hiroi-version", "comment",
         ) + EXAMPLE_MARKERS + EXAMPLE_LIST_MARKERS
     }
 

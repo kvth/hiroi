@@ -23,6 +23,7 @@ import io.github.kvth.hiroi.dictionary.Wildcard
 import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
 import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.WordComments
 import org.json.JSONObject
 import java.net.URI
 import java.util.Base64
@@ -106,6 +107,9 @@ enum class LookupText {
     ANKI_ADD,
     /** Why (an argument) */
     ANKI_ADD_FAILED,
+    /** The word (an argument) */
+    COMMENT_TITLE,
+    COMMENT_HINT,
 }
 
 /**
@@ -170,6 +174,9 @@ interface LookupHost {
 
     /** Offers [items] under [title], and calls [onChosen] with the one chosen */
     fun choose(title: String, items: List<String>, onChosen: (Int) -> Unit)
+
+    /** Lets the user change [text] (several lines), with [hint] while it's empty, and calls [onDone] with it if they keep it */
+    fun editText(title: String, text: String, hint: String, onDone: (String) -> Unit)
 }
 
 /**
@@ -177,7 +184,8 @@ interface LookupHost {
  * its "＋ Anki" and "Open in Anki" buttons, 🔊 and lookups from definitions. The page is the
  * [host]'s: [handle] takes what the page sends ([ResultsHtml]'s hiroi() messages). Its methods
  * are called on the host's main thread. Lookups and cards added go into [history], whose counts
- * the results show.
+ * the results show. Each word's comment in [comments] shows under it, its ✎ edits it, and its
+ * card gets it as {comment}.
  */
 class LookupSession(
     private val host: LookupHost,
@@ -188,6 +196,7 @@ class LookupSession(
     private val wordAudio: WordAudio,
     colors: ResultsHtml.Colors,
     private val history: LookupHistory? = null,
+    private val comments: WordComments? = null,
     /** Finds the example sentences a result's "Examples" shows */
     private val exampleSentences: ExampleSentences = ExampleSentences(),
 ) {
@@ -322,7 +331,7 @@ class LookupSession(
                             val results = html.Page(
                                 result, AnkiStatus.ASKING.takeIf { anki.enabled }, styles, anki.cardFormat.complete, frequencies,
                                 dictionaries::findMedia, audioSettings.enabled, pageStyles::contains, tabs(), settings.pitchAccents(), dictionaries::findTags, anki.compactTags,
-                                lookups = { history?.stats(it) },
+                                lookups = { history?.stats(it) }, comments = comments?.let { it::get },
                             ).also { page = it }
                             val script = results.show(FIRST_PART)
                             Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap())
@@ -450,7 +459,8 @@ class LookupSession(
         host.runScript("popResults()")
         useLastTab()
         showRest(parent)
-        // Anki's answers that came while they weren't shown
+        // Anki's answers that came while they weren't shown, and comments changed since
+        showComments(parent)
         checkAnki(parent)
         checkDuplicates(parent)
         return true
@@ -491,6 +501,34 @@ class LookupSession(
             // A tab was chosen: the next results show in it too
             "selectTab" -> settings.lastTab = m.optString("tab")
             "back" -> back()
+            "comment" -> editComment(m.optInt("index", -1))
+        }
+    }
+
+    // ---- Comments ---------------------------------------------------------------------------
+
+    /** The words whose comments were changed (word and reading), for results shown again from the [stack], which have the old ones */
+    private val changedComments = HashSet<Pair<String, String>>()
+
+    /** Lets the user write or change result [index]'s comment; the results of the same word show it */
+    private fun editComment(index: Int) {
+        val comments = comments ?: return
+        val found = shown ?: return
+        val term = found.result.terms.getOrNull(index) ?: return
+        val old = comments.get(term.expression, term.reading).orEmpty()
+        host.editText(host.text(LookupText.COMMENT_TITLE, term.expression), old, host.text(LookupText.COMMENT_HINT)) { text ->
+            comments.set(term.expression, term.reading, text)
+            changedComments += term.expression to term.reading
+            if (shown === found) showComments(found)
+        }
+    }
+
+    /** The comments of [found]'s words whose comments changed, into the page */
+    private fun showComments(found: Lookup.Found) {
+        val comments = comments ?: return
+        for ((i, term) in found.result.terms.withIndex()) {
+            if (term.expression to term.reading !in changedComments) continue
+            host.runScript("setComment($i, ${JSONObject.quote(comments.get(term.expression, term.reading).orEmpty())})")
         }
     }
 
@@ -645,6 +683,7 @@ class LookupSession(
             parse = ::words,
             selection = host.selection(),
             marked = MarkedGlossary.term(found.result.terms[index], marks),
+            comment = comments?.get(term.expression, term.reading).orEmpty(),
             audio = found.audio[index],
             // The recordings played are kept, so the card needn't download them again
             downloadAudio = ::download,

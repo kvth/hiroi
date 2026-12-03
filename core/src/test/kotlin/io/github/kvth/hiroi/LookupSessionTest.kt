@@ -14,6 +14,7 @@ import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.settings.MemoryStore
 import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.WordComments
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -63,6 +64,14 @@ class LookupSessionTest {
         override fun audioSourceLabel(source: AudioSource) = source.type
         override fun choose(title: String, items: List<String>, onChosen: (Int) -> Unit) {}
 
+        /** What the text editor was opened with, and what it gives back ([edited]: null, nothing, as cancelled) */
+        var editing: Pair<String, String>? = null
+        var edited: String? = null
+        override fun editText(title: String, text: String, hint: String, onDone: (String) -> Unit) {
+            editing = title to text
+            edited?.let(onDone)
+        }
+
         /** Waits until a script the page got [matches] */
         fun await(matches: (String) -> Boolean) {
             val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
@@ -78,10 +87,11 @@ class LookupSessionTest {
     private val dictionaries by lazy { DictionaryDb(File(temp.root, "dictionaries"), File(temp.root, "dictionaries.json")) { null } }
     private val anki = AnkiSettings(MemoryStore())
     private val history by lazy { LookupHistory(File(temp.root, "lookups.tsv")) }
+    private val comments by lazy { WordComments(File(temp.root, "comments.json")) }
     private val session by lazy {
         LookupSession(
             host, dictionaries, settings, anki, AudioSettings(MemoryStore()), WordAudio(WordAudio::httpFetch),
-            ResultsHtml.Colors("#000", "#666", "#00f"), history,
+            ResultsHtml.Colors("#000", "#666", "#00f"), history, comments,
         )
     }
 
@@ -171,6 +181,57 @@ class LookupSessionTest {
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
         assertEquals(ScreenshotBox(5, 5, 105, 55, 500, 700), pictureBox)
+    }
+
+    @Test
+    fun aCommentWrittenShowsOnTheResultsAndTheNextLookupsAndGoesOnTheCard() {
+        import()
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.edited = "  ate it\nyesterday "
+        session.handle("""{"type": "comment", "index": 0}""")
+        assertEquals("COMMENT_TITLE 食べる" to "", host.editing)
+        assertEquals("ate it\nyesterday", comments.get("食べる", "たべる"))
+        assertTrue(host.scripts.toString(), host.scripts.contains("setComment(0, \"ate it\\nyesterday\")"))
+        // The next lookup shows it, and the editor starts from it
+        val found = lookUp("食べる") as Lookup.Found
+        assertTrue(found.script, "ate it\\nyesterday<\\/div>" in found.script)
+        session.show(found)
+        host.edited = null
+        session.handle("""{"type": "comment", "index": 0}""")
+        assertEquals("COMMENT_TITLE 食べる" to "ate it\nyesterday", host.editing)
+        assertEquals("cancelled, kept", "ate it\nyesterday", comments.get("食べる", "たべる"))
+        // The card gets it
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"), checkForDuplicates = false)
+        anki.cardFormat = format
+        val ankiConnect = AnkiConnect(null) { body ->
+            val result: Any = if (JSONObject(body).getString("action") == "addNote") 42 else JSONObject.NULL
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        var comment: String? = null
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ ->
+                comment = data.comment
+                RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray())
+            }, wordAudio = false)
+        }
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals("ate it\nyesterday", comment)
+    }
+
+    @Test
+    fun aCommentChangedInResultsFromADefinitionIsShownOnTheWayBack() {
+        import()
+        // 猫 looked up from a definition of 猫's results
+        session.show(lookUp("猫") as Lookup.Found)
+        session.handle("""{"type": "lookUpIn", "text": "猫を見る", "offset": 0}""")
+        host.await { it.startsWith("backBar(") }
+        host.edited = "cat"
+        session.handle("""{"type": "comment", "index": 0}""")
+        assertEquals("cat", comments.get("猫", "ねこ"))
+        host.scripts.clear()
+        assertTrue(session.back())
+        assertTrue(host.scripts.toString(), host.scripts.contains("setComment(0, \"cat\")"))
     }
 
     @Test

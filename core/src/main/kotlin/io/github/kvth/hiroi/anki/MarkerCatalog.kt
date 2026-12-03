@@ -54,6 +54,7 @@ object MarkerCatalog {
             has("marked", "selection", "selected", "chosen", "picked") -> listOf("marked-glossary", "marked-glossary-brief", "marked-glossary-no-dictionary", "popup-selection-text")
             has("glossary", "meaning", "definition") || n == "back" ->
                 listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary") + dictionaryGlossaries
+            has("comment", "note", "memo", "personal", "mnemonic") -> listOf("comment")
             has("misc", "info", "source", "document", "title") -> listOf("document-title", "url", "playback-time")
             has("tag") -> listOf("tags", "part-of-speech")
             has("conjugat", "inflect", "grammar") -> listOf("conjugation", "conjugations", "conjugation-description", "part-of-speech")
@@ -152,5 +153,6 @@ object MarkerCatalog {
         "playback-time" to (Group.OTHER to "Where the video was"),
         "local-time" to (Group.OTHER to "When the card was made"),
         "hiroi-version" to (Group.OTHER to "The version of Hiroi that made the card"),
+        "comment" to (Group.OTHER to "Your comment on the word (✎ in the results)"),
     )
 }

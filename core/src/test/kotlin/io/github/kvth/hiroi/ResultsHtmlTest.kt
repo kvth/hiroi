@@ -81,6 +81,21 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun showsAWordsCommentUnderItsHeaderWithAButtonToWriteOne() {
+        fun page(comments: ((String, String) -> String?)?) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
+            LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false, comments = comments,
+        )
+        assertFalse("no comments, no button", "comment" in page(null).substringAfter("<body>"))
+        val none = page { _, _ -> null }
+        assertTrue(none, "<button class=\"comment-edit\" aria-label=\"Comment\" onclick=\"hiroi({type: 'comment', index: 0})\">✎</button>" in none)
+        assertTrue(none, "<div class=\"comment\" id=\"comment0\" role=\"button\" onclick=\"hiroi({type: 'comment', index: 0})\" hidden></div>" in none)
+        val html = page { word, reading -> "<b>mine</b>\n2nd line".takeIf { word == "届く" && reading == "とどく" } }
+        assertTrue(html, "<div class=\"comment\" id=\"comment0\" role=\"button\" onclick=\"hiroi({type: 'comment', index: 0})\">&lt;b&gt;mine&lt;/b&gt;\n2nd line</div>" in html)
+        // Under the tags, before the definitions
+        assertTrue(html, html.indexOf("<div class=\"tags\">").let { it < 0 || it < html.indexOf("id=\"comment0\"") } && html.indexOf("id=\"comment0\"") < html.indexOf("<ol class=\"definitions\""))
+    }
+
+    @Test
     fun showsPitchAccentsInTheFormsChosen() {
         // A line per dictionary under the tags, by default the reading with its line and the position
         assertTrue(html, "<li class=\"pronunciation-group\"><span class=\"tag pitch\" data-details=\"NHK\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">NHK</span></span><ul class=\"pronunciation-list\">" in html)

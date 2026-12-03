@@ -12,6 +12,10 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.text.InputType
+import android.view.WindowManager
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.Toast
 import io.github.kvth.hiroi.anki.AnkiDroidApi
 import io.github.kvth.hiroi.anki.AnkiSettings
@@ -30,6 +34,7 @@ import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.Wildcard
 import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.WordComments
 import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.translation.Translations
 
@@ -68,6 +73,7 @@ class DictionaryLookup(
             css(themeColor(android.R.attr.colorBackground)),
         ),
         LookupHistory.get(activity),
+        WordComments.get(activity),
     )
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -199,6 +205,31 @@ class DictionaryLookup(
                 .setItems(items.toTypedArray()) { _, which -> onChosen(which) }
                 .show()
         }
+
+        override fun editText(title: String, text: String, hint: String, onDone: (String) -> Unit) {
+            val input = EditText(activity).apply {
+                setText(text)
+                setSelection(this.text.length)
+                this.hint = hint
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                minLines = 2
+                maxLines = 8
+            }
+            val pad = (20 * activity.resources.displayMetrics.density).toInt()
+            val dialog = AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setView(FrameLayout(activity).apply {
+                    setPadding(pad, 0, pad, 0)
+                    addView(input)
+                })
+                .setPositiveButton(android.R.string.ok) { _, _ -> onDone(input.text.toString()) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .create()
+            // The keyboard comes up with it, to write right away
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+            dialog.show()
+            input.requestFocus()
+        }
     }
 
     /** The clipboard's text, for {clipboard-text}; Hiroi is in the foreground, so it may read it. */
@@ -266,6 +297,8 @@ class DictionaryLookup(
             LookupText.ANKI_ADDED -> R.string.anki_added
             LookupText.ANKI_ADD -> R.string.anki_add
             LookupText.ANKI_ADD_FAILED -> R.string.anki_add_failed
+            LookupText.COMMENT_TITLE -> R.string.comment_title
+            LookupText.COMMENT_HINT -> R.string.comment_hint
         }
     }
 }

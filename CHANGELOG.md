@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.14.0
+
+- A word can have a comment: ✎ beside a result's buttons writes one, and it shows under the word, in a box, every time you look the word up (in the overlay and on the search page), until you change or empty it (tap it or ✎ again). New card marker `{comment}` puts it in a field; a field named like *Comment* or *Notes* gets it suggested. Comments are per word and reading, the same in every profile.
+
 ## 1.13.0
 
 - Example sentences show by themselves under a word's definitions once it's on screen, in place of the **Examples ▸** row: Immersion Kit's first one, with a thumbnail of its scene beside it (tap it to see it whole), and the others behind **More examples**. Without an Immersion Kit example, they're all behind **Examples (n)**.

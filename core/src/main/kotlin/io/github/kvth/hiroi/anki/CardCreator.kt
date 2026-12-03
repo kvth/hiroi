@@ -43,6 +43,8 @@ class CardData(
     val selection: String = "",
     /** The result with only the definitions marked in it, and only what's marked of them, for {marked-glossary}; null if none is ([MarkedGlossary]) */
     val marked: TermGroup? = null,
+    /** The comment written on the word in the results, for {comment}; empty without one */
+    val comment: String = "",
     /** The recording picked in the result's audio menu, for {audio}; else the sources' first */
     val audio: AudioInfo? = null,
     /** Downloads a recording for {audio}: the panel's, which keeps those it played; null for [WordAudio.download] */
@@ -220,6 +222,7 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "screenshot-picture-box" -> data.screenshotPictureBox?.css().orEmpty()
             "playback-time" -> markerHtml(data.playbackTime)
             "hiroi-version" -> markerHtml(data.hiroiVersion)
+            "comment" -> markerHtml(data.comment)
             in AnkiMarkers.EXAMPLE_LIST_MARKERS -> exampleList(data, marker.removeSuffix("-sentences"), errors)
             else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()
         }

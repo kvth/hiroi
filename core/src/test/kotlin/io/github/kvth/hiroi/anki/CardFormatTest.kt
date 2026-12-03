@@ -127,5 +127,7 @@ class CardFormatTest {
                 "{glossary}", "{pitch-accent-positions}", "{pitch-accent-categories}", "{frequency-harmonic-rank}", "", "{marked-glossary}"),
             CardFormat.guessTemplates(lapis).values.toList(),
         )
+        // Hiroi's comment on the word
+        assertEquals(listOf("{comment}", "{comment}", "{comment}", ""), CardFormat.guessTemplates(listOf("Comment", "My Comments", "Notes", "Footnote")).values.toList())
     }
 }

@@ -10,6 +10,8 @@ import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
+import io.github.kvth.hiroi.stats.WordComments
+import io.github.kvth.hiroi.stats.get
 
 /** Fields filled for a test word, as a card would get them but without media, to try out markers and templates. */
 object FieldPreview {
@@ -43,6 +45,8 @@ object FieldPreview {
             conjugationRows = anki.conjugationCardRows,
             // As if its first definition were marked, so {marked-glossary} shows something
             marked = MarkedGlossary.term(term, listOf(MarkedGlossary.Mark(0))),
+            // The word's comment, else one as an example, so {comment} shows something
+            comment = WordComments.get(context).get(term.expression, term.reading) ?: context.getString(R.string.comment_sample),
         )
         val format = CardFormat(deck = "Test", model = "Test", fields = fields)
         val note = YomitanRenderer(context, anki, format, templates).render(data, null, null)

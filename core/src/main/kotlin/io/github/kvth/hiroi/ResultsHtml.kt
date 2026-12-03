@@ -158,7 +158,11 @@ class ResultsHtml(
         tags: (dictionary: String, names: Collection<String>) -> List<TagInfo> = { _, _ -> emptyList() },
         compactTags: Boolean = false,
         lookups: (word: String) -> WordStats? = { null },
-    ): String = Page(result, anki, styles, cards, frequencies, media, audio, tabs = tabs, pitchAccents = pitchAccents, findTags = tags, compactTags = compactTags, lookups = lookups).first()
+        comments: ((word: String, reading: String) -> String?)? = null,
+    ): String = Page(
+        result, anki, styles, cards, frequencies, media, audio, tabs = tabs, pitchAccents = pitchAccents, findTags = tags, compactTags = compactTags, lookups = lookups,
+        comments = comments,
+    ).first()
 
     /**
      * An empty results page that stays loaded: [Page.show] shows each result in it, so a lookup
@@ -203,6 +207,8 @@ class ResultsHtml(
         private val compactTags: Boolean = false,
         /** How often a word was looked up ([LookupHistory]); words looked up more than once get a tag saying so */
         private val lookups: (word: String) -> WordStats? = { null },
+        /** Each word's comment ([io.github.kvth.hiroi.stats.WordComments]), shown under its header; null: no comments, nor a ✎ button to write one */
+        private val comments: ((word: String, reading: String) -> String?)? = null,
     ) {
         private val tabs = tabs?.takeIf { it.shown }
 
@@ -411,6 +417,13 @@ class ResultsHtml(
             append(ConjugationTable.html(tables, listOfNotNull(found?.text), card = false, pairs = ConjugationTable.pairs(term, tables))).append("</details>")
         }
 
+        /** Result [index]'s [comment], which a tap edits as ✎ does; hidden without one, until setComment() gives it one */
+        private fun StringBuilder.comment(index: Int, comment: String?) {
+            append("<div class=\"comment\" id=\"comment$index\" role=\"button\" onclick=\"hiroi({type: 'comment', index: $index})\"")
+            if (comment == null) append(" hidden")
+            append('>').append(Html.escape(comment.orEmpty())).append("</div>")
+        }
+
         /** Whether the results have an "Examples" row ([examplesRow]): if there are example sources */
         private val examplesShown by lazy { exampleSources().isNotEmpty() }
 
@@ -466,6 +479,7 @@ class ResultsHtml(
                 append("<button class=\"audio\" id=\"audio$index\" data-index=\"$index\" onclick=\"hiroi({type: 'playAudio', index: $index})\" ")
                 append("oncontextmenu=\"hiroi({type: 'audioMenu', index: $index}); return false;\">🔊</button>")
             }
+            if (comments != null) append("<button class=\"comment-edit\" aria-label=\"Comment\" onclick=\"hiroi({type: 'comment', index: $index})\">✎</button>")
             // Shown when the word has a note (or once one was added), like Yomitan's "view note" button.
             val hasNote = anki?.notes?.containsKey(term.expression) == true
             append("<button class=\"card\" id=\"open$index\" onclick=\"hiroi({type: 'openNote', index: $index})\"")
@@ -489,6 +503,7 @@ class ResultsHtml(
             }
             tags.frequencyTags(termFrequencies(term), frequencies)
             if (tags.isNotEmpty()) append("<div class=\"tags\">").append(tags).append("</div>")
+            comments?.let { comment(index, it(term.expression, term.reading)) }
             kanjiOf(index, term)
             pronunciations(term)
             append("<ol class=\"definitions\" id=\"definitions$index\">")
@@ -1269,6 +1284,8 @@ class ResultsHtml(
             append("function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; b.disabled = !enabled; } }")
             append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t) { t.className = 'tag anki'; t.firstChild.textContent = label; } ")
             append("var o = document.getElementById('open' + i); if (o) o.style.display = ''; }")
+            // A result's comment written or changed (empty: taken away)
+            append("function setComment(i, text) { var c = document.getElementById('comment' + i); if (c) { c.textContent = text; c.hidden = !text; } }")
             // Anki was asked (inAnki() marked the words it has): the other words' tags show, or none and why
             append("function ankiChecked(error) { document.querySelectorAll('.tag.asking').forEach(function (t) { if (error) t.remove(); else t.classList.remove('asking'); }); ")
             append("if (error) { var e = document.createElement('div'); e.className = 'error'; e.textContent = error; document.body.insertBefore(e, document.body.firstChild); } }")
@@ -1478,6 +1495,10 @@ class ResultsHtml(
         .card:disabled { opacity: 0.6; }
         .audio { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; font-size: 1.3em; line-height: 1;
             -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+        .comment-edit { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; color: ${colors.accent}; font-size: 1.2em; line-height: 1; }
+        .comment { margin: 4px 0 2px; padding: 4px 8px; border-left: 3px solid ${colors.accent}; border-radius: 2px; background: ${colors.accent}14;
+            white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9em; cursor: pointer; }
+        .comment[hidden] { display: none; }
         .audio.loading { opacity: 0.4; }
         .audio.none { opacity: 0.4; filter: grayscale(1); }
         .card.duplicate { border-style: dashed; }

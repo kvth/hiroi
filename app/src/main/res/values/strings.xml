@@ -497,6 +497,9 @@
     <string name="anki_open_notes">Open in Anki (%d)</string>
     <string name="anki_template_errors">Added, but some templates failed:\n%s</string>
     <string name="anki_add_failed">Couldn\'t add the card: %s</string>
+    <string name="comment_title">Comment on %s</string>
+    <string name="comment_sample">Your comment on the word</string>
+    <string name="comment_hint">Shown whenever you look the word up, and on its card as {comment}. Leave it empty to remove it.</string>
     <string name="search_title">Search dictionaries</string>
     <string name="search_short">Search</string>
     <string name="search_label">Hiroi search</string>
