@@ -31,6 +31,9 @@ class KanjiPageTest {
         val html = page.grid(sections, deck, rules, list = true)
         assertTrue(html, "<span class=\"word\" data-word=\"日本\" style=\"border-bottom-color: #28C85A\">日本</span>" in html)
         assertTrue(html, "<span class=\"common\" data-common=\"日\"></span>" in html)
+        // How many of yours, a tap showing them all; ⋯ for a row without any
+        assertTrue(html, "<button class=\"total\" aria-expanded=\"false\">2</button>" in html)
+        assertTrue(html, "<button class=\"total none\" aria-expanded=\"false\">⋯</button>" in html)
         // Common words, but yours
         val script = page.commonWords("日", listOf("日本" to "にほん", "毎日" to "まいにち"), deck)
         assertTrue(script, "毎日" in script && "data-word=\\\"日本\\\"" !in script)

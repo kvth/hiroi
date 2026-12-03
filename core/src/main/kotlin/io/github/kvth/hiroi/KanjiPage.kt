@@ -24,7 +24,8 @@ class KanjiPage(private val colors: ResultsHtml.Colors) {
      * The kanji in [sections], each section with how many of its kanji your words have, by
      * rule; as a grid (each kanji a cell, coloured, with the number of your words) or, as a
      * [list], a row per kanji with your words (the best known first) and then common words,
-     * which are asked for as the row comes into view ([commonWords] fills them).
+     * which are asked for as the row comes into view ([commonWords] fills them). A row shows
+     * one line of them, and how many of yours there are, which a tap shows them all with.
      */
     fun grid(sections: List<KanjiLevels.Section>, deck: DeckKanji?, rules: Rules, list: Boolean): String = page(GRID_SCRIPT) {
         append("<div class=\"bar\">")
@@ -73,12 +74,14 @@ class KanjiPage(private val colors: ResultsHtml.Colors) {
         append("<div class=\"row\"><button class=\"k\" lang=\"ja\" data-k=\"").append(Html.escape(kanji)).append('"')
         background(deck?.rule(kanji), rules)
         append('>').append(Html.escape(kanji)).append("</button><div class=\"words\" lang=\"ja\">")
-        for (word in words.take(ROW_WORDS)) {
+        for (word in words) {
             append("<span class=\"word\" data-word=\"").append(Html.escape(word.word)).append("\" style=\"border-bottom-color: ")
                 .append(css(rules.colors[word.rule])).append("\">").append(Html.escape(word.word)).append("</span> ")
         }
-        if (words.size > ROW_WORDS) append("<span class=\"more\">+").append(words.size - ROW_WORDS).append("</span> ")
-        append("<span class=\"common\" data-common=\"").append(Html.escape(kanji)).append("\"></span></div></div>")
+        append("<span class=\"common\" data-common=\"").append(Html.escape(kanji)).append("\"></span></div>")
+        // How many of yours there are, or ⋯ for a row without any whose common words don't fit
+        append("<button class=\"total").append(if (words.isEmpty()) " none" else "").append("\" aria-expanded=\"false\">")
+            .append(if (words.isEmpty()) "⋯" else words.size.toString()).append("</button></div>")
     }
 
     /**
@@ -175,10 +178,14 @@ class KanjiPage(private val colors: ResultsHtml.Colors) {
         .k small { position: absolute; right: 2px; bottom: 0; font-size: 0.4em; color: ${colors.secondary}; }
         .list .row { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid ${colors.secondary}26; }
         .list .k { flex: none; width: 2.2em; }
-        .words { line-height: 2; }
+        .words { flex: 1; min-width: 0; line-height: 2; max-height: 2em; overflow: hidden; }
+        .open .words { max-height: none; }
+        .total { flex: none; border: none; background: none; padding: 0 2px; font-size: 0.85em; line-height: 2.35; color: ${colors.secondary}; }
+        .clipped .total, .open .total { color: ${colors.accent}; font-weight: bold; }
+        .total.none { visibility: hidden; }
+        .clipped .total.none, .open .total.none { visibility: visible; }
         .word { border-bottom: 2px solid transparent; margin-right: 4px; white-space: nowrap; }
         .common-word { color: ${colors.secondary}; }
-        .more { color: ${colors.secondary}; font-size: 0.85em; }
         .radical-page { display: flex; flex-direction: column; height: 100vh; }
         .top { flex: none; padding-top: 10px; }
         #q { width: 100%; box-sizing: border-box; padding: 8px; font-size: 1em; border: 1px solid ${colors.secondary}66; border-radius: 6px; background: none; color: inherit; }
@@ -194,9 +201,6 @@ class KanjiPage(private val colors: ResultsHtml.Colors) {
     """.trimIndent()
 
     private companion object {
-        /** How many of your words a row of the list shows */
-        const val ROW_WORDS = 6
-
         /** How many kanji the radical search shows */
         const val MAX_FOUND = 300
 
@@ -211,19 +215,40 @@ class KanjiPage(private val colors: ResultsHtml.Colors) {
             });
         """.trimIndent()
 
-        /** The list's common words, asked for as each row comes into view */
+        /**
+         * The list's common words, asked for as each row comes into view; a row whose words
+         * don't fit on its line is marked clipped, and its count opens and closes it
+         */
         val GRID_SCRIPT = """
+            function fit(row) {
+              var words = row.querySelector('.words');
+              row.classList.add('seen');
+              row.classList.toggle('clipped', !row.classList.contains('open') && words.scrollHeight > words.clientHeight + 1);
+            }
             var asked = new IntersectionObserver(function (entries) {
               entries.forEach(function (entry) {
                 if (!entry.isIntersecting) return;
                 asked.unobserve(entry.target);
+                fit(entry.target.closest('.row'));
                 hiroi({type: 'common', kanji: entry.target.dataset.common});
               });
             }, {rootMargin: '200px'});
             document.querySelectorAll('[data-common]').forEach(function (e) { asked.observe(e); });
             function setCommon(kanji, html) {
-              document.querySelectorAll('[data-common]').forEach(function (e) { if (e.dataset.common === kanji) e.innerHTML = html; });
+              document.querySelectorAll('[data-common]').forEach(function (e) {
+                if (e.dataset.common !== kanji) return;
+                e.innerHTML = html;
+                fit(e.closest('.row'));
+              });
             }
+            document.addEventListener('click', function (e) {
+              var total = e.target.closest('.total');
+              if (!total) return;
+              var row = total.closest('.row');
+              total.setAttribute('aria-expanded', row.classList.toggle('open'));
+              fit(row);
+            });
+            window.addEventListener('resize', function () { document.querySelectorAll('.row.seen').forEach(fit); });
         """.trimIndent()
 
         val RADICALS_SCRIPT = """
