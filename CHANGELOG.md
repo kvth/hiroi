@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.21.0
+
+- Setup says whether the phone may stop Hiroi in the background, and **Run in the background** asks Android to let it. Many phones (realme, OPPO, OnePlus, Xiaomi, Samsung…) stop apps to save battery, and Android then switches Hiroi's accessibility service off. The accessibility button or shortcut then only turns it back on ("Hiroi on"), and it takes another press. The home screen warns about it while the phone may stop Hiroi, and Setup says so when the service was on and has been switched off. Setup also says what to change on realme, OPPO and OnePlus, whose own switches Hiroi can't read.
+
 ## 1.20.2
 
 - Words in text that an app fills with invisible characters can be looked up again: Spotify puts one between every two characters, so tapping お in お気に入り found only お. Hiroi leaves them out of the boxes, and out of what's searched on the search page.

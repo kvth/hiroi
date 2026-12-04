@@ -37,6 +37,8 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        // For Setup to tell, once it's off, that it was on: the phone stopping Hiroi switches it off
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_WAS_ON, true).apply()
         accessibilityButtonController.registerAccessibilityButtonCallback(buttonCallback)
         // In case Hiroi stopped while it had the keyboard hidden
         softKeyboardController.setShowMode(SHOW_MODE_AUTO)
@@ -247,5 +249,10 @@ class HiroiAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: HiroiAccessibilityService? = null
             private set
+
+        const val PREFS = "accessibility_service"
+
+        /** Whether the service has been on since Hiroi was installed */
+        const val KEY_WAS_ON = "was_on"
     }
 }

@@ -30,6 +30,16 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
 
+            <!-- Only once it was on and is off now -->
+            <TextView
+                android:id="@+id/accessibility_switched_off"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/accessibility_switched_off"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -53,6 +63,24 @@
                     android:layout_height="wrap_content"
                     android:text="@string/open_app_info" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/background_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/background_hint" />
+
+            <Button
+                android:id="@+id/allow_background"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/allow_background" />
 
             <TextView
                 style="@android:style/TextAppearance.DeviceDefault.Medium"

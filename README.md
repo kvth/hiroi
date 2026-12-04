@@ -45,6 +45,7 @@ Hiroi's home screen leads to what you use it for: **Search dictionaries** ([Sear
 1. Install the APK.
 2. Open Hiroi → *Accessibility settings* → turn on **Hiroi screen text**.
    On Android 13+ a sideloaded app's switch is greyed out at first. Open *App info*, tap ⋮ and choose **Allow restricted settings**, then try again.
+   Many phones (realme, OPPO, OnePlus, Xiaomi, Samsung, Huawei…) stop apps in the background to save battery, and Android then switches the stopped app's accessibility service off. The accessibility button or shortcut then doesn't open Hiroi: it only turns the service back on ("Hiroi on"), and it takes another press. Setup says whether Hiroi may run in the background, and **Run in the background** asks Android to let it. On realme, OPPO and OnePlus, also turn on *App info → Battery usage → Allow background activity*, and lock Hiroi in the recent apps (long-press its card). Those phones' own switches can't be read, only Android's. The home screen says so while the phone may stop Hiroi, and Setup says so when the service was on and has been switched off.
 3. Optional: *Digital assistant settings* → choose Hiroi, and enable *Use text from screen*.
 4. Optional: import a Yomitan dictionary zip under *Dictionaries*.
 5. Trigger it on any screen and tap a box. If you had text selected in the app, or were typing Japanese in a field, it opens right on that box instead, with the word the selection starts with, or the word the cursor is in, looked up (the character after the cursor, or before it at the end of what you typed). Then:

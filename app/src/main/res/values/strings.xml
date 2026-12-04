@@ -7,6 +7,13 @@
     <string name="setup_intro">Hiroi grabs the text on your screen so you can copy it or send it to your dictionary app, even where an app doesn\'t let you select text.</string>
     <string name="step_accessibility">1. Turn on the accessibility service</string>
     <string name="step_accessibility_hint">Sideloaded app? If the switch is greyed out, open App info, tap ⋮ and choose \"Allow restricted settings\" first.</string>
+    <string name="accessibility_switched_off">It was on and is off now. If you didn\'t turn it off, the phone stopped Hiroi in the background and Android switched it off with it: turn it on again, and let Hiroi run in the background (below).</string>
+    <string name="background_status_on">✓ may run in the background</string>
+    <string name="background_status_off">✗ the phone may stop it in the background</string>
+    <string name="background_hint">Many phones (realme, OPPO, OnePlus, Xiaomi, Samsung, Huawei…) stop apps in the background to save battery, and Android switches a stopped app\'s accessibility service off. Then the accessibility button or shortcut doesn\'t open Hiroi: it only turns the service back on (\"Hiroi on\"), and it takes another press. So let Hiroi run in the background. On realme, OPPO and OnePlus, also turn on App info → Battery usage → \"Allow background activity\", and lock Hiroi in the recent apps (long-press its card), so clearing them doesn\'t stop it. Hiroi only does something when you open it, so this costs next to no battery.</string>
+    <string name="allow_background">Run in the background</string>
+    <string name="home_background">Hiroi may be stopped</string>
+    <string name="home_background_summary">The phone may stop Hiroi in the background, which switches its accessibility service off: see Setup</string>
     <string name="step_assistant">2. Optional: make Hiroi your digital assistant app</string>
     <string name="step_assistant_hint">Then long-pressing the power button (or swiping up from a bottom corner) opens Hiroi. Enable \"Use text from screen\" in the same settings page.</string>
     <string name="step_usage">How to use</string>

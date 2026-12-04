@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
@@ -28,6 +29,7 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -144,6 +146,12 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.open_app_info).setOnClickListener {
             open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }
+        findViewById<Button>(R.id.allow_background).setOnClickListener {
+            val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+            // Android's question, if battery optimisation is what's on; else App info, where the phone's own switches are
+            if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) open(appInfo)
+            else open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", packageName, null)), appInfo)
         }
         findViewById<Button>(R.id.open_assistant).setOnClickListener {
             open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
@@ -597,6 +605,8 @@ class MainActivity : Activity() {
         fun row(page: Page, summary: String, title: String = getString(page.title)) = list.addView(pageRow(title, summary) { showPage(page, back = null) })
         val seen = seenVersion()
         if (seen < currentVersion) row(Page.CHANGELOG, getString(R.string.page_changelog_updated, seen.toString(), currentVersion.toString()))
+        // With the service on, a phone that may stop Hiroi would switch it off again
+        if (ready && !runsInBackground()) row(Page.SETUP, getString(R.string.home_background_summary), getString(R.string.home_background))
         if (!ready) {
             row(Page.DICTIONARIES, dictionariesSummary(), getString(R.string.step_dictionaries))
             row(Page.ANKI, getString(R.string.page_anki_summary), getString(R.string.step_anki))
@@ -1964,7 +1974,11 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         profile.resume()
-        setStatus(R.id.accessibility_status, accessibilityServiceEnabled())
+        val ready = accessibilityServiceEnabled()
+        setStatus(R.id.accessibility_status, ready)
+        val wasOn = getSharedPreferences(HiroiAccessibilityService.PREFS, MODE_PRIVATE).getBoolean(HiroiAccessibilityService.KEY_WAS_ON, false)
+        findViewById<View>(R.id.accessibility_switched_off).visibility = if (!ready && wasOn) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.background_status).setText(if (runsInBackground()) R.string.background_status_on else R.string.background_status_off)
         setStatus(R.id.assistant_status, getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT))
         showAnkiBackend()
         showNoteTypeStyles()
@@ -2979,6 +2993,14 @@ class MainActivity : Activity() {
         val component = ComponentName(this, HiroiAccessibilityService::class.java)
         return enabled.split(':').any { ComponentName.unflattenFromString(it) == component }
     }
+
+    /**
+     * Whether Android lets Hiroi run in the background: no battery optimisation for it, and not
+     * restricted. Phones' own savers (realme's "Allow background activity") can't be asked.
+     */
+    private fun runsInBackground(): Boolean =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName) &&
+            !getSystemService(ActivityManager::class.java).isBackgroundRestricted
 
     private fun setStatus(id: Int, enabled: Boolean) {
         findViewById<TextView>(id).setText(if (enabled) R.string.status_on else R.string.status_off)

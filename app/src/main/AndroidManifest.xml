@@ -4,6 +4,9 @@
     <!-- AnkiConnect: AnkiConnect Android on 127.0.0.1, or desktop Anki on the local network -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- To ask, from Setup, that the phone lets Hiroi run in the background: one it stops gets its accessibility service switched off -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- AnkiDroid's API for other apps, to use AnkiDroid on the phone directly (Anki settings) -->
     <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
 
