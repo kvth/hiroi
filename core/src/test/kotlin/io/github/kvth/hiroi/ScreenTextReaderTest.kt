@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.japanese.Japanese
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -268,6 +269,30 @@ class ScreenTextReaderTest {
         assertEquals(2, boxes[0].textOffset)
         assertEquals(characters, boxes[1].characters)
         assertEquals(Box(20, 320, 200, 380), boxes[2].bounds)
+    }
+
+    @Test
+    fun boxesLeaveOutCharactersThatShowNothing() {
+        // Spotify's: a word joiner between every two characters, a zero-width space between words
+        val spotify = "お\u2060気\u2060に\u2060入\u2060り\u2060の\u200B曲\u2060を"
+        val characters = spotify.indices.map { i -> if (Japanese.isInvisible(spotify[i])) BoxF(i * 10f, 0f, i * 10f, 10f) else BoxF(i * 10f, 0f, i * 10f + 20, 10f) }
+        val box = ScreenTextReader.boxes(listOf(ScreenBlock(spotify, Box(0, 0, 300, 10), characters, selection = 2..4, cursor = 3))).single()
+        assertEquals("お気に入りの曲を", box.text)
+        assertEquals(0, box.textOffset)
+        assertEquals(listOf(0, 2, 4, 6, 8, 10, 12, 14).map { characters[it] }, box.characters)
+        // From 気 to に, and the cursor before に: where they are in what's left
+        assertEquals(1..2, box.selection)
+        assertEquals(2, box.cursor)
+        // Furigana stays over its characters; a selection of only invisible ones goes, as do trimmed spaces before them
+        val ruby = ScreenTextReader.boxes(listOf(ScreenBlock(" \u200B今\u2060日\u2060は", Box(0, 0, 100, 10), rubies = listOf(Ruby(2, 5, "きょう")), selection = 1..1))).single()
+        assertEquals("今日は", ruby.text)
+        // In its source text, which has the trimmed space
+        assertEquals(1, ruby.textOffset)
+        assertEquals(listOf(Ruby(1, 3, "きょう")), ruby.rubies)
+        assertNull(ruby.selection)
+        // Text without any stays as it was
+        val plain = ScreenBlock("猫", Box(0, 0, 10, 10), listOf(BoxF(0f, 0f, 10f, 10f)), selection = 0..0)
+        assertEquals(plain, ScreenTextReader.boxes(listOf(plain)).single())
     }
 
     @Test

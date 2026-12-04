@@ -295,10 +295,10 @@ class SearchActivity : Activity() {
     /**
      * Searches the box's text (as kana, if typed in romaji), from its first Japanese character;
      * text in Latin letters that isn't romaji by meaning (eat, essen), and romaji that finds
-     * nothing too.
+     * nothing too. Without the characters that show nothing (Spotify's between every two).
      */
     private fun search() {
-        val typed = input.text.toString().trim()
+        val typed = Japanese.withoutInvisible(input.text.toString()).trim()
         val text = if (romaji && Romaji.hasRomaji(typed)) Romaji.toKana(typed) else typed
         queryView.text = text
         queryView.highlight = null

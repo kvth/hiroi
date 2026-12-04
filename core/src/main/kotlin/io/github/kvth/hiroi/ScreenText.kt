@@ -148,14 +148,46 @@ object ScreenTextReader {
     }
 
     /**
-     * The boxes the overlay shows of [raw]: trimmed, only those with Japanese text, one per text
-     * and place, and no containers that only repeat a box inside them.
+     * The boxes the overlay shows of [raw]: without invisible characters ([visible]), trimmed,
+     * only those with Japanese text, one per text and place, and no containers that only repeat
+     * a box inside them.
      */
     fun boxes(raw: List<ScreenBlock>): List<ScreenBlock> = raw
+        .map(::visible)
         .map { it.copy(text = it.text.trim(), textOffset = it.textOffset + it.text.length - it.text.trimStart().length) }
         .filter { it.hasJapanese() && !it.bounds.isEmpty }
         .let(::withoutDuplicates)
         .let(::withoutRepeats)
+
+    /**
+     * [block] without the characters that show nothing ([Japanese.isInvisible]), so a word can be
+     * looked up across them. What's left is its source text: its characters' positions,
+     * selection, cursor and furigana are where they were in that; a selection or furigana over
+     * nothing else goes.
+     */
+    internal fun visible(block: ScreenBlock): ScreenBlock {
+        val text = block.text
+        if (text.none(Japanese::isInvisible)) return block
+        val kept = text.indices.filterNot { Japanese.isInvisible(text[it]) }
+        // Where the character at [source] (or the cursor before it) is in what's left
+        fun at(source: Int): Int {
+            val i = source - block.textOffset
+            var n = 0
+            while (n < kept.size && kept[n] < i) n++
+            return n
+        }
+        // Those from [start] up to [end] (exclusive), if any, and all inside the text
+        fun range(start: Int, end: Int): IntRange? =
+            (at(start) until at(end)).takeIf { !it.isEmpty() && start >= block.textOffset && end <= block.textOffset + text.length }
+        return block.copy(
+            text = kept.joinToString("") { text[it].toString() },
+            characters = block.characters?.let { characters -> kept.map { characters.getOrNull(block.textOffset + it) } },
+            textOffset = 0,
+            selection = block.selection?.let { range(it.first, it.last + 1) },
+            cursor = block.cursor?.takeIf { it in block.textOffset..block.textOffset + text.length }?.let(::at),
+            rubies = block.rubies.mapNotNull { ruby -> range(ruby.start, ruby.end)?.let { ruby.copy(start = it.first, end = it.last + 1) } },
+        )
+    }
 
     /** Every character in the same place, which is no answer: Chrome's before it has loaded them. */
     fun placeholder(characters: List<BoxF?>?): Boolean =

@@ -22,4 +22,16 @@ object Japanese {
 
     /** Hiragana, katakana and half-width katakana only. */
     fun isKanaOnly(s: String): Boolean = s.isNotEmpty() && s.all { it in '぀'..'ヿ' || it in 'ｦ'..'ﾟ' }
+
+    /**
+     * A character that shows nothing and only tells where a line may break, or which way the
+     * text runs: Spotify puts a word joiner between every two characters and a zero-width space
+     * between words, which a lookup can't read across. Not the zero-width joiner, which emoji need.
+     */
+    fun isInvisible(c: Char): Boolean =
+        c == '­' || c == '​' || c == '‌' || c == '‎' || c == '‏' ||
+            c in '‪'..'‮' || c in '⁠'..'⁤' || c in '⁦'..'⁩' || c == '﻿'
+
+    /** [s] without its [isInvisible] characters */
+    fun withoutInvisible(s: String): String = if (s.none(::isInvisible)) s else s.filterNot(::isInvisible)
 }

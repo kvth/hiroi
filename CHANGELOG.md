@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.20.2
+
+- Words in text that an app fills with invisible characters can be looked up again: Spotify puts one between every two characters, so tapping お in お気に入り found only お. Hiroi leaves them out of the boxes, and out of what's searched on the search page.
+
 ## 1.20.1
 
 - In the overlay, tapping Sentence, Panel or All above the translation translates that text, as it was meant to. Before, it only did with automatic translation on.
