@@ -1247,7 +1247,8 @@ class MainActivity : Activity() {
         lateinit var fillIn: () -> Unit
         val refill = Runnable { fillIn() }
         val chipOutline = obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent)).run { getColor(0, 0).also { recycle() } }
-        val inputs = format.fields.map { (name, template) ->
+        // Listed A to Z to find them in a long note type; saved in the note type's order
+        val inputs = format.fields.entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.key }).associate { (name, template) ->
             form.addView(TextView(this).apply {
                 text = name
                 setTypeface(typeface, Typeface.BOLD)
@@ -1343,7 +1344,7 @@ class MainActivity : Activity() {
         }
         fillIn = {
             filling = true
-            val fields = inputs.associateTo(LinkedHashMap()) { (name, input) -> name to input.text.toString() }
+            val fields = format.fields.keys.associateWithTo(LinkedHashMap()) { inputs.getValue(it).text.toString() }
             val text = getString(R.string.templates_test_word_default)
             tryStatus.visibility = View.VISIBLE
             tryStatus.setText(R.string.looking_up)
@@ -1380,7 +1381,7 @@ class MainActivity : Activity() {
             .setView(ScrollView(this).apply { addView(form) })
             .setPositiveButton(R.string.save) { _, _ ->
                 anki.cardFormat = anki.cardFormat.copy(
-                    fields = inputs.associateTo(LinkedHashMap()) { (name, input) -> name to input.text.toString() },
+                    fields = format.fields.keys.associateWithTo(LinkedHashMap()) { inputs.getValue(it).text.toString() },
                     overwriteModes = if (!overwriting) anki.cardFormat.overwriteModes else
                         modes.mapValues { (_, spinner) -> CardFormat.OVERWRITE_MODES[spinner.selectedItemPosition] },
                 )

@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.23.0
+
+- *Anki → Cards → Fields…* lists the note type's fields in alphabetical order, so a field is easier to find in a note type with many. Cards still get them in the note type's own order.
+
 ## 1.22.0
 
 - A word's **More forms** under its conjugations has every form Akebi's conjugator shows that it didn't, and a few more: てよかった, てすみません, ちまう, てはならない, てもかまわない, はしない, がち, 方, に行く, に来る, やがる, まして, ましたら, たらどう, たことがある, なければいけない, の and こと, と, なら, から, そうだ, みたい, らしい, ことがある, が早いか, ともなく, 食べな and ばよかった, each with what it's for.
