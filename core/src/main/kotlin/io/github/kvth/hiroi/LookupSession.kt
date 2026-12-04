@@ -522,7 +522,7 @@ class LookupSession(
             "lookUpIn" -> lookUpIn(m.optString("text"), m.optInt("offset"))
             "lookUpKanji" -> lookUpKanji(m.optString("character"))
             "kanjiStrokes" -> showStrokes(m.optString("character"))
-            "examples" -> showExamples(m.optString("word"))
+            "examples" -> showExamples(m.optString("word"), m.optString("reading"))
             "playExample" -> playExample(m.optString("url"))
             "exampleImage" -> showExampleImage(m.optString("url"))
             // A tab was chosen: the next results show in it too
@@ -839,21 +839,21 @@ class LookupSession(
     private val exampleImages = lru<String>(20)
 
     /**
-     * Puts [word]'s example sentences in its results' "Examples" rows, which the page asked for
+     * Puts [word]'s example sentences (with it, or it as its [reading]) in its results' "Examples" rows, which the page asked for
      * as one was on screen: Immersion Kit's first, and the rest of each example source's, in the
      * order the cards take them, up to [OVERLAY_EXAMPLES] of each, one by one with "More
      * examples"; none if they have none or can't be reached.
      */
-    private fun showExamples(word: String) {
+    private fun showExamples(word: String, reading: String) {
         val sources = anki.exampleSources
-        val key = sources.joinToString(",") + "\n" + word
+        val key = sources.joinToString(",") + "\n" + word + "\n" + reading
         fun show(examples: String) = host.onMain { host.runScript("setExamples(${JSONObject.quote(word)}, ${JSONObject.quote(examples)})") }
         synchronized(examplesShown) { examplesShown[key] }?.let { show(it); return }
         if (!examplesAsked.add(key)) return
         exampleWorker.execute {
             try {
                 val results = sources.map { source ->
-                    source to runCatching { exampleSentences.findAll(source, word, OVERLAY_EXAMPLES).take(OVERLAY_EXAMPLES) }
+                    source to runCatching { exampleSentences.findAll(source, word, OVERLAY_EXAMPLES, reading.ifEmpty { null }).take(OVERLAY_EXAMPLES) }
                         .onFailure { host.log("Example sentences of $word from $source failed", it) }
                 }
                 results.forEach { (_, result) ->

@@ -96,7 +96,7 @@ class CardData(
 
     /** [source]'s examples of the word (its dictionary form), [examplesPerSource] at most: none if it has none, a failure if it couldn't be asked */
     fun examplesOf(source: String): Result<List<Example>> = synchronized(exampleCache) {
-        exampleCache.getOrPut(source) { runCatching { examples.findAll(source, term.expression, examplesPerSource).take(examplesPerSource) } }
+        exampleCache.getOrPut(source) { runCatching { examples.findAll(source, term.expression, examplesPerSource, term.reading).take(examplesPerSource) } }
     }
 
     /** [source]'s example of the word (its dictionary form): null if it has none, a failure if it couldn't be asked */

@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.23.1
+
+- Example sentences (in the results and on cards) all have the word: as it's written, inflected (食べた for 食べる) or in kana as its reading (あった for 有る). Tatoeba and Immersion Kit also send sentences with only some of its characters or parts somewhere in them, so ずに had examples such as 静かに or まずい; those are left out. Tatoeba is asked for the word's characters together, so it sends more that have it.
+- The word is in bold in an example also where it's inflected.
+
 ## 1.23.0
 
 - *Anki → Cards → Fields…* lists the note type's fields in alphabetical order, so a field is easier to find in a note type with many. Cards still get them in the note type's own order.

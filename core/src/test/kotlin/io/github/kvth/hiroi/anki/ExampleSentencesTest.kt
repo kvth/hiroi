@@ -39,11 +39,11 @@ class ExampleSentencesTest {
         assertEquals("hiroi_tatoeba_3699447", example.media)
 
         // Without a reusable recording anywhere: the shortest sentence, without audio; the word
-        // isn't bolded where it's inflected
+        // in bold as it's inflected
         val noAudio = ExampleSentences.tatoebaExample(tatoeba(tatoebaSentence(1, "何食べてるの？", "[何|なに][食|た]べてるの？", null)), "食べる")!!
         assertEquals("何食べてるの？", noAudio.sentence)
         assertNull(noAudio.audio)
-        assertNull(noAudio.word)
+        assertEquals("食べてる", noAudio.sentence.substring(noAudio.word!!))
         assertNull(ExampleSentences.tatoebaExample(tatoeba(), "食べる"))
     }
 
@@ -55,7 +55,8 @@ class ExampleSentencesTest {
     @Test
     fun asksTatoebaForShortSentencesWithTranslations() {
         val url = ExampleSentences.tatoebaUrl("食べる", withAudio = true)
-        assertTrue(url, url.startsWith("https://api.tatoeba.org/v1/sentences?lang=jpn&q=%E9%A3%9F%E3%81%B9%E3%82%8B&has_audio=yes&trans:lang=eng"))
+        // "食べ", the part its forms share
+        assertTrue(url, url.startsWith("https://api.tatoeba.org/v1/sentences?lang=jpn&q=%22%E9%A3%9F%E3%81%B9%22&has_audio=yes&trans:lang=eng"))
         assertTrue(url, "sort=words" in url && "include=audios%2Ctranscriptions" in url)
         assertTrue("has_audio" !in ExampleSentences.tatoebaUrl("食べる", withAudio = false))
     }
@@ -192,6 +193,55 @@ class ExampleSentencesTest {
     }
 
     @Test
+    fun asksTatoebaForTheWordsCharactersTogether() {
+        // Its search finds each character anywhere (ずに: 静かに): a phrase, the part a word's forms share
+        assertEquals("\"ずに\"", ExampleSentences.tatoebaQuery("ずに"))
+        assertEquals("\"日本語\"", ExampleSentences.tatoebaQuery("日本語"))
+        assertEquals("\"食べ\"", ExampleSentences.tatoebaQuery("食べる"))
+        assertEquals("\"高\"", ExampleSentences.tatoebaQuery("高い"))
+        assertEquals("\"勉強\"", ExampleSentences.tatoebaQuery("勉強する"))
+        // A kana word that inflects shares too little with its forms (あった): its characters, as before
+        assertEquals("ある", ExampleSentences.tatoebaQuery("ある"))
+        assertEquals("\"1\\/2\"", ExampleSentences.tatoebaQuery("1/2"))
+    }
+
+    @Test
+    fun leavesOutSentencesWithoutTheWord() {
+        // Tatoeba's search found ず and に apart, or in the reading (静[しず]かに); only one has ずに
+        val json = tatoeba(
+            tatoebaSentence(1, "静かに！", "", "CC BY 2.0 FR"),
+            tatoebaSentence(2, "技術はすごいのに見せ方がまずい。", "", "CC BY 2.0 FR"),
+            tatoebaSentence(3, "結果を期待せずに待ってた。", "", "CC BY 2.0 FR"),
+        )
+        val found = ExampleSentences.tatoebaExamples(json, "ずに")
+        assertEquals(listOf("hiroi_tatoeba_3"), found.map { it.media })
+        assertEquals("ずに", found.single().sentence.substring(found.single().word!!))
+        // Immersion Kit's finds ず (as ぬ, so ません's ん too) and に, each anywhere, and in a word of its own (あず|にゃん)
+        fun kit(id: Int, sentence: String, words: String, matches: String) = """{"id":"anime_a_$id","sentence":"$sentence",
+            "word_list":[${words.split(' ').joinToString(",") { "\"$it\"" }}],"matched_indexes":[$matches],
+            "sound":"https://immersionkit.s3.bhs.io.cloud.ovh.net/media/anime/A/media/$id.mp3","title":"a"}"""
+        val kitJson = """{"examples":[
+            ${kit(1, "あ　遅くにすみません", "あ 　 遅く に すみ ませ ん", """{"index":3,"length":1},{"index":6,"length":1}""")},
+            ${kit(2, "CADも持たずに", "CAD も 持た ず に", """{"index":3,"length":1},{"index":4,"length":1}""")},
+            ${kit(3, "お役に立てずすみません", "お 役 に 立て ず すみ ませ ん", """{"index":4,"length":1},{"index":2,"length":1}""")},
+            ${kit(4, "あずにゃん", "あず にゃん", """{"index":0,"length":2}""")}]}"""
+        val kitFound = ExampleSentences.immersionKitExamples(kitJson, "ずに")
+        assertEquals(listOf("CADも持たずに"), kitFound.map { it.sentence })
+        assertEquals("ずに", kitFound.single().sentence.substring(kitFound.single().word!!))
+    }
+
+    @Test
+    fun findsTheWordInflectedInTheOtherKanaOrAsItsReading() {
+        assertEquals("食べちゃった", "えっ…食べちゃったの？".substring(ExampleSentences.wordIn("えっ…食べちゃったの？", "食べる")!!))
+        assertEquals("ゴミ", "ゴミを出す".substring(ExampleSentences.wordIn("ゴミを出す", "ごみ")!!))
+        assertEquals("あった", "昔あった話".substring(ExampleSentences.wordIn("昔あった話", "有る", "ある")!!))
+        assertNull(ExampleSentences.wordIn("昔あった話", "有る"))
+        // A single kana is a word too, but not as a reading (木: き in きれい)
+        assertEquals(1..1, ExampleSentences.wordIn("猫は好き", "は"))
+        assertNull(ExampleSentences.wordIn("きれい", "木", "き"))
+    }
+
+    @Test
     fun turnsAnkisFuriganaIntoRubyAsAnkiDoes() {
         assertEquals("アイス<ruby><rb>食</rb><rt>た</rt></ruby>べる？", ExampleSentences.rubyHtml("アイス 食[た]べる？"))
         assertEquals("<ruby><rb>日本</rb><rt>にほん</rt></ruby>", ExampleSentences.rubyHtml("日本[にほん]"))
@@ -215,8 +265,8 @@ class ExampleSentencesTest {
                 "アイス<ruby><rb>食</rb><rt>た</rt></ruby>べる？<template class=\"hiroi-example-plain\">アイス<b>食べる</b>？</template></div>" +
                 "<div class=\"hiroi-example-translation\">Do you want some ice cream?</div><div class=\"hiroi-example-source\"><a href=\"https://tatoeba.org/sentences/show/3\">",
         ))
-        // Without furigana, the sentence as it is (食べる isn't in it as written, so nothing's in bold)
-        assertTrue(tatoebaBoxes, "<div class=\"hiroi-example-sentence\" lang=\"ja\">もう食べた？<template" in tatoebaBoxes)
+        // Without furigana, the sentence as it is, the word in bold as it's inflected
+        assertTrue(tatoebaBoxes, "<div class=\"hiroi-example-sentence\" lang=\"ja\">もう<b>食べた</b>？<template" in tatoebaBoxes)
         assertTrue("hiroi_tatoeba_5" !in tatoebaBoxes)
         // Each source's, in their order
         val all = filled["All"]!!
@@ -297,7 +347,8 @@ class ExampleSentencesTest {
             "sound":"https://immersionkit.s3.bhs.io.cloud.ovh.net/media/anime/Hunter%20x%20Hunter/media/a.mp3","title":"hunter_x_hunter"}]}"""
         val example = ExampleSentences.immersionKitExample(json, "損なう")!!
         assertEquals("損なった", example.sentence.substring(example.word!!))
-        val data = CardData(term, "", 0, 0, examples = examples(tatoeba(), json))
+        val sokonau = TermGroup("損なう", "そこなう", "損なう", emptyList(), emptyList(), emptyList())
+        val data = CardData(sokonau, "", 0, 0, examples = examples(tatoeba(), json))
         assertEquals("《２匹　仕留め<b>損なった</b>》", hiroiMarkers(mapOf("F" to "{immersion-kit-sentence}"), data).first["F"])
     }
 }

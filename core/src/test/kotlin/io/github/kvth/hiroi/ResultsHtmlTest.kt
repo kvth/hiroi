@@ -402,7 +402,7 @@ class ResultsHtmlTest {
         // An empty row under each result, if there are example sources, filled once it's on screen
         val html = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), exampleSources = { listOf("tatoeba", "immersion-kit") })
         val page = html.document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false)
-        assertTrue(page, "<div class=\"examples\" data-word=\"届く\"></div></div>" in page)
+        assertTrue(page, "<div class=\"examples\" data-word=\"届く\" data-reading=\"とどく\"></div></div>" in page)
         val none = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false)
         assertFalse("class=\"examples\"" in none)
 

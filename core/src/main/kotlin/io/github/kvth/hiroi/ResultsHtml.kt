@@ -431,11 +431,12 @@ class ResultsHtml(
 
         /**
          * An "Examples" row, empty until it's been on screen for a moment: then the page asks
-         * Hiroi for example sentences of [term]'s word (watchExamples), which come as [examples]
+         * Hiroi for example sentences of [term]'s word and reading (watchExamples), which come as [examples]
          * (setExamples). It stays empty, so unseen, if there are none.
          */
         private fun StringBuilder.examplesRow(term: TermGroup) {
-            append("<div class=\"examples\" data-word=\"").append(Html.escape(term.expression)).append("\"></div>")
+            append("<div class=\"examples\" data-word=\"").append(Html.escape(term.expression))
+                .append("\" data-reading=\"").append(Html.escape(term.reading)).append("\"></div>")
         }
 
         /**
@@ -1233,7 +1234,7 @@ class ResultsHtml(
               if (exampleWatch) exampleWatch.unobserve(d);
               if (!d.isConnected || d.asked) return;
               document.querySelectorAll('.examples').forEach(function (o) { if (o.dataset.word === d.dataset.word) o.asked = true; });
-              hiroi({type: 'examples', word: d.dataset.word});
+              hiroi({type: 'examples', word: d.dataset.word, reading: d.dataset.reading});
             }
             function setExamples(word, html) {
               document.querySelectorAll('.examples').forEach(function (d) {
