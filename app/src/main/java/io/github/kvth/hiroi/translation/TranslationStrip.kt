@@ -35,7 +35,7 @@ class TranslationStrip(private val activity: Activity, private val source: () ->
     private val textView = TextView(activity).apply {
         textSize = 16f
         setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
-        setOnClickListener { source()?.let { text -> if (text != shownFor || translation == null) translate(text, auto = false) } }
+        setOnClickListener { translate() }
         setOnLongClickListener { menu(); true }
     }
 
@@ -72,6 +72,11 @@ class TranslationStrip(private val activity: Activity, private val source: () ->
         translation = null
         show(activity.getString(R.string.translation_offer), secondary)
         if (TranslationSettings(activity).auto) main.postDelayed(autoTranslate, AUTO_DELAY_MS)
+    }
+
+    /** Translates what it's for now, as a tap on it does, unless that's translated already. */
+    fun translate() {
+        source()?.let { text -> if (text != shownFor || translation == null) translate(text, auto = false) }
     }
 
     /** Translates [text] with the services in their order; a tap may send it to the app first in the list. */

@@ -540,7 +540,7 @@ class LookupActivity : Activity() {
                 setOnClickListener {
                     translateScope = scope
                     refreshTranslation()
-                    translation.view.performClick()
+                    translation.translate()
                 }
             })
         }
