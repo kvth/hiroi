@@ -315,14 +315,19 @@ object ScreenTextReader {
      * Joins the [lines] of one element into a block, if they read on from each other: each line
      * within three quarters of a character of the next (the next column of a bubble, the next
      * row; mokuro sets a column in a smaller font where it's narrower), so paragraphs, a line
-     * apart, stay apart. Japanese lines without character positions stay as they are (others,
-     * such as a bubble's …, aren't asked for theirs).
+     * apart, stay apart. If none knows where its characters are, they stay as they are.
+     *
+     * Chrome may not have loaded where some pieces' characters are by the time the capture stops
+     * waiting (a Jitendex example sentence's もっと and べきです。 around its <ruby>, the first time
+     * it's on screen): those pieces still join, each with its characters spread over its box
+     * ([estimated]), so a word across pieces (果物) isn't cut.
      */
     private fun joinLines(lines: List<ScreenBlock>): List<ScreenBlock> {
         if (lines.size < 2) return lines
-        val characters = lines.flatMap { it.characters.orEmpty().filterNotNull() }
-        if (lines.any { it.characters == null && it.hasJapanese() } || characters.isEmpty()) return lines
-        val slack = characters.map { minOf(it.width, it.height) }.sorted()[characters.size / 2] * 3 / 4
+        val known = lines.flatMap { it.characters.orEmpty().filterNotNull() }
+        if (known.isEmpty()) return lines
+        val size = known.map { minOf(it.width, it.height) }.sorted()[known.size / 2]
+        val slack = size * 3 / 4
         val readsOn = lines.zipWithNext().all { (a, b) -> a.bounds.toBoxF().outset(slack).intersects(b.bounds.toBoxF()) }
         if (!readsOn) return lines
         val text = StringBuilder()
@@ -330,7 +335,8 @@ object ScreenTextReader {
         var selection: IntRange? = null
         val rubies = mutableListOf<Ruby>()
         var bounds = lines[0].bounds
-        for (line in lines) {
+        for (piece in lines) {
+            val line = if (piece.characters == null && piece.hasJapanese()) estimated(piece, size) else piece
             val first = line.text.first()
             // A space only between two words in Latin script, never inside Japanese
             if (text.isNotEmpty() && text.last().isLetterOrDigit() && first.isLetterOrDigit() &&
@@ -347,6 +353,35 @@ object ScreenTextReader {
             bounds = bounds.union(line.bounds)
         }
         return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection, rubies = rubies))
+    }
+
+    /**
+     * [line] with where its characters would be if it's one line ([size]: a character's, as the
+     * others' are): its box shared out along its length, a share for each full-width character
+     * (kana, kanji, 。, Ｃ), half one for others (Latin letters, digits, ｶﾅ), a quarter for a space.
+     * A line that wraps (its box two lines high) keeps not knowing, as it's unknown where it breaks.
+     */
+    internal fun estimated(line: ScreenBlock, size: Float): ScreenBlock {
+        val box = line.bounds.toBoxF()
+        if (minOf(box.width, box.height) >= size * 2) return line
+        val shares = line.text.map {
+            when {
+                it in '\u3000'..'\u30FF' || it in '\uFF01'..'\uFF60' || (Japanese.isJapanese(it) && it !in 'ｦ'..'ﾟ') -> 1f
+                it.isWhitespace() -> 0.25f
+                else -> 0.5f
+            }
+        }
+        val total = shares.sum().takeIf { it > 0 } ?: return line
+        // A column at least two characters long; a short piece is taken as a row's
+        val vertical = box.height >= size * 2
+        val length = if (vertical) box.height else box.width
+        var at = 0f
+        val characters = shares.map { share ->
+            val from = at
+            at += length * share / total
+            if (vertical) BoxF(box.left, box.top + from, box.right, box.top + at) else BoxF(box.left + from, box.top, box.left + at, box.bottom)
+        }
+        return line.copy(characters = characters)
     }
 
     /**

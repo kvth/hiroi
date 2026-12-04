@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.23.2
+
+- A web page's sentence with furigana is one box again when the page hasn't yet said where some of its characters are, as when a Jitendex example sentence is on screen for the first time: it came as a box for each piece between its furigana, so a word across two (果物 in もっと果物を…) was cut.
+
 ## 1.23.1
 
 - Example sentences (in the results and on cards) all have the word: as it's written, inflected (食べた for 食べる) or in kana as its reading (あった for 有る). Tatoeba and Immersion Kit also send sentences with only some of its characters or parts somewhere in them, so ずに had examples such as 静かに or まずい; those are left out. Tatoeba is asked for the word's characters together, so it sends more that have it.

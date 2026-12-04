@@ -120,6 +120,32 @@ class ScreenTextReaderTest {
     }
 
     @Test
+    fun joinsPiecesWhoseCharactersChromeHadntLoaded() {
+        // A Jitendex example: もっと<ruby>果</ruby><ruby>物</ruby>を食べるべきです。, Chrome too slow with two pieces' positions
+        fun unknown(text: String, left: Int, top: Int) = row(text, left, top).copy(characters = null)
+        val sentence = RawNode("android.view.View", children = listOf(unknown("もっと", 0, 100), ruby("果", 210, 100), ruby("物", 280, 100), row("を", 350, 100), unknown("食べるべきです。", 420, 100)))
+        val block = read(app(page(sentence))).blocks.single()
+        assertEquals("もっと果物を食べるべきです。", block.text)
+        assertEquals(BoxF(70f, 100f, 140f, 170f), block.characters!![1])
+        assertEquals(BoxF(280f, 100f, 350f, 170f), block.characters!![4])
+        assertEquals(BoxF(490f, 100f, 560f, 170f), block.characters!![7])
+        // One that wraps onto the next line: where it breaks is unknown
+        val wrapped = RawNode("android.view.View", children = listOf(ruby("決心", 560, 100), unknown("をした。", 0, 100).copy(box = Box(0, 100, 720, 240))))
+        val joined = read(app(page(wrapped))).blocks.single()
+        assertEquals("決心をした。", joined.text)
+        assertEquals(listOf(null, null, null, null), joined.characters!!.drop(2))
+    }
+
+    @Test
+    fun estimatesWhereALinesCharactersAreFromItsBox() {
+        // Half a share for a Latin letter, a quarter for a space
+        val row = ScreenTextReader.estimated(ScreenBlock("あa b", Box(0, 0, 225, 50)), 50f)
+        assertEquals(listOf(BoxF(0f, 0f, 100f, 50f), BoxF(100f, 0f, 150f, 50f), BoxF(150f, 0f, 175f, 50f), BoxF(175f, 0f, 225f, 50f)), row.characters)
+        // A column
+        assertEquals(BoxF(0f, 50f, 50f, 100f), ScreenTextReader.estimated(ScreenBlock("縦書き", Box(0, 0, 50, 150)), 50f).characters!![1])
+    }
+
+    @Test
     fun keepsLinesApartThatDontReadOn() {
         // A paragraph further away than three quarters of a character
         val apart = RawNode("android.view.View", box = Box(0, 100, 240, 260), children = listOf(column("無防備に", 200, 100), column("近づいて", 0, 100)))
