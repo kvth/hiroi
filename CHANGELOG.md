@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.19.1
+
+- Adding a card for a word with no example sentences no longer warns about it: the example fields are just left empty. A source that fails (doesn't answer) still says so.
+
 ## 1.19.0
 
 - Pinching the overlay with two fingers zooms in on the screen Hiroi shows, boxes and all, and two fingers move it about while it's zoomed in; tap words in it as usual. Before, a pinch was taken for a two-finger drag: it scrolled the app below and the screen was captured and read again. Now the app isn't touched and nothing is read again.

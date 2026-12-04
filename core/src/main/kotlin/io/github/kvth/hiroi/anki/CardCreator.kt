@@ -233,8 +233,8 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
 
 /**
  * An example sentence's field ([part]: "sentence", "furigana", "translation", "audio", "image" or
- * "source") from [source]'s example, or for "example" the first one the sources have. Why
- * there's none goes to [errors], once for each source.
+ * "source") from [source]'s example, or for "example" the first one the sources have. A source
+ * that failed goes to [errors], once for each source; none found is no error, the field is just empty.
  */
 private fun exampleField(data: CardData, source: String, part: String, errors: MutableSet<String>): String {
     val name = "$source-sentence"
@@ -242,11 +242,7 @@ private fun exampleField(data: CardData, source: String, part: String, errors: M
     val example = result.getOrElse {
         errors += "$name: ${it.message ?: it.javaClass.simpleName}"
         return ""
-    } ?: run {
-        val where = if (source == "example") data.exampleSources.joinToString(", ") { ExampleSentences.label(it) } else ExampleSentences.label(source)
-        errors += "$name: no example of ${data.term.expression}" + if (where.isEmpty()) " (no example sources)" else " in $where"
-        return ""
-    }
+    } ?: return ""
     val media = { kind: String -> exampleMedia(data, example, kind, "$name-$kind", errors) }
     return when (part) {
         // The word in bold, as {cloze-body} would be
@@ -283,7 +279,7 @@ private fun exampleMedia(data: CardData, example: Example, kind: String, name: S
  * order), [CardData.examplesPerSource] of each at most, as boxes laid out as Hiroi's note types
  * lay out one example: its picture, the sentence (with furigana where there's some, the word in
  * bold in a template for a script to mark it, and its audio), the translation and where it's
- * from. Why there are none goes to [errors].
+ * from. A source that failed goes to [errors]; none found is no error.
  */
 private fun exampleList(data: CardData, source: String, errors: MutableSet<String>): String {
     val name = "$source-sentences"
@@ -294,11 +290,7 @@ private fun exampleList(data: CardData, source: String, errors: MutableSet<Strin
             emptyList()
         }
     }
-    if (examples.isEmpty()) {
-        val where = sources.joinToString(", ") { ExampleSentences.label(it) }
-        errors += "$name: no example of ${data.term.expression}" + if (where.isEmpty()) " (no example sources)" else " in $where"
-        return ""
-    }
+    if (examples.isEmpty()) return ""
     return examples.joinToString("") { example ->
         buildString {
             append("<div class=\"hiroi-example\" data-source=\"").append(example.source).append("\">")

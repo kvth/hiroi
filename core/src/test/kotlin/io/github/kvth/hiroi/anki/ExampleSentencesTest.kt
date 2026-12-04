@@ -131,13 +131,14 @@ class ExampleSentencesTest {
     }
 
     @Test
-    fun saysWhyThereIsNoExample() {
+    fun saysWhyAnExampleSourceFailed() {
         val asked = mutableListOf<String>()
         val data = CardData(term, "", 0, 0, examples = examples(tatoeba(), null, asked))
         val (filled, error) = hiroiMarkers(mapOf("A" to "[{tatoeba-sentence}]", "B" to "[{tatoeba-sentence-translation}]", "C" to "[{immersion-kit-sentence}]"), data)
         assertEquals(mapOf("A" to "[]", "B" to "[]", "C" to "[]"), filled)
         // Once for each source; Tatoeba asked for a sentence with a recording, then one with a recording but no translation, then one without
-        assertEquals("tatoeba-sentence: no example of 食べる in Tatoeba\nimmersion-kit-sentence: Immersion Kit didn't answer", error)
+        // None found is no error (no warning after adding the card); a source that didn't answer is
+        assertEquals("immersion-kit-sentence: Immersion Kit didn't answer", error)
         assertEquals(4, asked.size)
     }
 
@@ -223,10 +224,10 @@ class ExampleSentencesTest {
         // One of each, if the settings say so
         val one = CardData(term, "", 0, 0, examples = examples(tatoebaAnswer, immersionKit), examplesPerSource = 1)
         assertEquals(1, Regex("hiroi-example\" ").findAll(hiroiMarkers(mapOf("T" to "{tatoeba-sentences}"), one).first["T"]!!).count())
-        // None: empty, and why
+        // None: empty, and no error
         val none = hiroiMarkers(mapOf("T" to "{tatoeba-sentences}"), CardData(term, "", 0, 0, examples = examples(tatoeba(), null)))
         assertEquals("", none.first["T"])
-        assertEquals("tatoeba-sentences: no example of 食べる in Tatoeba", none.second)
+        assertEquals(null, none.second)
     }
 
     @Test
