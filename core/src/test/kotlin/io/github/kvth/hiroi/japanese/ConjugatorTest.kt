@@ -182,10 +182,30 @@ class ConjugatorTest {
     fun hasMoreFormsFolded() {
         val more = table("読む", "よむ", "v5").more.associate { it.name to (it.affirmative + it.negative).joinToString("・") { f -> f.text } }
         assertEquals("読んでいる・読んでいない", more["Progressive (ている)"])
-        assertEquals("読んでしまう・読んじゃう", more["Completed (てしまう)"])
+        assertEquals("読んでしまう・読んじゃう・読んじまう", more["Completed (てしまう)"])
         assertEquals("読んでおく・読んどく", more["In advance (ておく)"])
-        assertEquals("読んではいけない・読んじゃだめ", more["Mustn't (てはいけない)"])
-        assertEquals("読まなければならない・読まなきゃ・読まなくちゃ", more["Must (なければならない)"])
+        assertEquals("読んではいけない・読んではならない・読んではだめ・読んじゃだめ", more["Mustn't (てはいけない)"])
+        assertEquals("読まなければならない・読まなければいけない・読まなくてはならない・読まなくてはいけない・読まなきゃ・読まなくちゃ", more["Must (なければならない)"])
+        assertEquals("読んでもいい・読んでもかまわない・読まなくてもいい・読まなくていい", more["May (てもいい)"])
+        // Akebi's forms besides: the ます-stem's, the plain form's, regrets and suggestions
+        assertEquals("読みはしない・読みやしない", more["Won't at all (はしない)"])
+        assertEquals("読みがち", more["Tends to (がち)"])
+        assertEquals("読み方", more["Way of (方)"])
+        assertEquals("読みに行く", more["Go to (に行く)"])
+        assertEquals("読みやがる", more["Rude (やがる)"])
+        assertEquals("読みまして", more["Polite て-form (まして)"])
+        assertEquals("読みましたら・読みますれば", more["Polite conditional (ましたら)"])
+        assertEquals("読むの・読むこと・読まないの・読まないこと", more["Nominalized (の・こと)"])
+        assertEquals("読むと・読まないと", more["When (と)"])
+        assertEquals("読むそうだ・読まないそうだ", more["I hear (そうだ)"])
+        assertEquals("読むらしい・読まないらしい", more["Apparently (らしい)"])
+        assertEquals("読むことがある・読まないことがある", more["Sometimes (ことがある)"])
+        assertEquals("読むが早いか", more["As soon as (が早いか)"])
+        assertEquals("読んだことがある・読んだことがない", more["Have done (たことがある)"])
+        assertEquals("読んだらどう・読んではどう", more["How about (たらどう)"])
+        assertEquals("読んでよかった・読まなくてよかった", more["Glad (てよかった)"])
+        assertEquals("読めばよかった・読まなければよかった", more["Should have (ばよかった)"])
+        assertEquals("読みな", more["Command, casual (な)"])
         assertEquals("読みやすい", more["Easy to (やすい)"])
         assertEquals("読ます", more["Causative, short"])
         // Only ichidan verbs and 来る have it
@@ -316,12 +336,15 @@ class ConjugatorTest {
     }
 
     private companion object {
-        /** The more forms that are two words, which Yomitan has no rules for */
+        /** The more forms that are two words or a word and a particle, which Yomitan has no rules for */
         val TWO_WORDS = setOf(
             "Try (てみる)", "After (てから)", "Ask someone to (てほしい)", "May (てもいい)", "Mustn't (てはいけない)", "Must (なければならない)",
             "Without (ずに)", "While (ながら)", "Easy to (やすい)", "Hard to (にくい)", "Become (なる)", "Make (する)", "Even if (ても)",
             "For someone (てあげる)", "For me (てくれる)", "Get it done (てもらう)", "Going on (ていく)", "Coming (てくる)", "Just did (たばかり)",
             "Had better (たほうがいい)", "Can (ことができる)", "Decide to (ことにする)", "It's decided (ことになる)", "Before (前に)", "Should (べき)",
+            "Glad (てよかった)", "Sorry for (てすみません)", "Won't at all (はしない)", "Tends to (がち)", "Way of (方)", "Go to (に行く)", "Come to (に来る)",
+            "How about (たらどう)", "Have done (たことがある)", "Nominalized (の・こと)", "When (と)", "If it's so (なら)", "Because (から)", "I hear (そうだ)",
+            "Seems like (みたい)", "Apparently (らしい)", "Sometimes (ことがある)", "As soon as (が早いか)", "Without meaning to (ともなく)", "Should have (ばよかった)",
         )
     }
 }

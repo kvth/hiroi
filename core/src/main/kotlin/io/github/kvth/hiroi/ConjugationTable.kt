@@ -16,7 +16,8 @@ import io.github.kvth.hiroi.japanese.VerbPairs
  * them, a verb's intransitive or transitive partner ([VerbPairs]). What's made by a rule that
  * doesn't hold for every word (the pairs, お〜になる) says it's guessed. In the results, a row's name
  * says what the form is for when tapped, and the forms made with them (ている, てしまう…) are
- * folded under the table by what they're made from, open if the one looked up is among them. On
+ * folded under the table, each group of what they're made from folded too, with how many it has
+ * and the first few endings; what has the one looked up is open. On
  * a card it has only the rows chosen for cards ([CARD_ROWS]), its look inline (the polite forms
  * and the row names fainter), in the card's colours, the descriptions as the names' tooltips;
  * the results page's CSS styles it by its classes instead.
@@ -96,12 +97,35 @@ object ConjugationTable {
             }
             table(conjugations.rows, match, card, kind = conjugations.kind)
             if (!card && conjugations.more.isNotEmpty()) {
-                val open = conjugations.more.any { row -> row.forms.any(match) }
-                append("<details class=\"conjugation-more\"").append(if (open) " open" else "").append("><summary>More forms</summary>")
-                table(conjugations.more, match, card = false, kind = null)
+                fun open(rows: List<Conjugations.Row>) = if (rows.any { row -> row.forms.any(match) }) " open" else ""
+                append("<details class=\"conjugation-more\"").append(open(conjugations.more)).append("><summary>More forms ")
+                count(conjugations.more.size)
+                append("</summary>")
+                val groups = conjugations.more.groupBy { it.group }
+                if (groups.size == 1) table(conjugations.more, match, card = false, kind = null)
+                else for ((group, rows) in groups) {
+                    append("<details class=\"form-group\"").append(open(rows)).append("><summary>").append(Html.escape(group)).append(' ')
+                    count(rows.size)
+                    val endings = rows.mapNotNull { ENDING.find(it.name)?.groupValues?.get(1) }
+                    if (endings.isNotEmpty()) {
+                        append(" <span class=\"form-endings\" lang=\"ja\">").append(Html.escape(endings.take(3).joinToString("・")))
+                        if (endings.size > 3) append("…")
+                        append("</span>")
+                    }
+                    append("</summary>")
+                    table(rows, match, card = false, kind = null)
+                    append("</details>")
+                }
                 append("</details>")
             }
         }
+    }
+
+    /** A row name's ending, for its group's summary: ている in "Progressive (ている)" */
+    private val ENDING = Regex("\\(([^)]*)\\)")
+
+    private fun StringBuilder.count(n: Int) {
+        append("<span class=\"form-count\">").append(n).append("</span>")
     }
 
     /** Groups of rows for [cardKey] besides [Conjugations.group]'s: the more forms */
@@ -202,14 +226,7 @@ object ConjugationTable {
         if (card) append(" style=\"border-collapse: collapse;\"")
         append('>')
         if (kind != null) append("<tr><th").append(nameStyle).append("></th><th").append(nameStyle).append(">Affirmative</th><th").append(nameStyle).append(">Negative</th></tr>")
-        // The more forms under what they're made from, if there's more than one of those
-        val headed = kind == null && rows.map { it.group }.distinct().size > 1
-        var group: String? = null
         for (row in rows) {
-            if (headed && row.group != group) {
-                group = row.group
-                append("<tr class=\"form-group\"><th colspan=\"3\">").append(Html.escape(row.group)).append("</th></tr>")
-            }
             append("<tr><th").append(nameStyle)
             if (card && row.description.isNotEmpty()) append(" title=\"").append(Html.escape(row.description)).append('"')
             append('>')

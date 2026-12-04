@@ -183,7 +183,7 @@ class ResultsHtmlTest {
         assertTrue(sectioned, matching in 0 until toggle && toggle < rest)
         // Inside the result, which closes after it (and its conjugations)
         assertTrue(sectioned, sectioned.indexOf("</ol><details class=\"conjugations\"", rest) > rest)
-        assertTrue(sectioned, sectioned.indexOf("</table></details></details></div></div></div>", rest) > rest)
+        assertTrue(sectioned, sectioned.indexOf("</table></details></details></details></div></div></div>", rest) > rest)
         // The tile's gloss is from what was found
         assertTrue(sectioned, "<div class=\"tile-gloss\">to arrive; to reach</div>" in sectioned)
         // Its styles are on the page
@@ -360,9 +360,11 @@ class ResultsHtmlTest {
         assertTrue(html, "<span class=\"form-name\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"formInfo(this)\">Potential</span>" in html)
         assertTrue(html, "<tr class=\"form-info\" hidden><td colspan=\"3\">&quot;Can&quot;: 食べられる" in html)
         // The more forms folded, closed if the form looked up isn't among them
-        // ...under what they're made from
-        assertTrue(html, "<details class=\"conjugation-more\"><summary>More forms</summary><table class=\"conjugation-table\"><tr class=\"form-group\"><th colspan=\"3\">て-form</th></tr><tr><th><span class=\"form-name\"" in html)
-        assertTrue(html, "<tr class=\"form-group\"><th colspan=\"3\">Negative</th></tr>" in html)
+        // ...each group of what they're made from folded too, with how many and its first endings
+        assertTrue(html, Regex("<details class=\"conjugation-more\"><summary>More forms <span class=\"form-count\">\\d+</span></summary>" +
+            "<details class=\"form-group\"><summary>て-form <span class=\"form-count\">\\d+</span> <span class=\"form-endings\" lang=\"ja\">ている・てる・てしまう…</span></summary>" +
+            "<table class=\"conjugation-table\"><tr><th><span class=\"form-name\"").containsMatchIn(html))
+        assertTrue(html, "<details class=\"form-group\"><summary>Negative <span class=\"form-count\">" in html)
         assertTrue(html, "<div class=\"plain\">届いている</div>" in html)
         assertTrue(html, "<div class=\"plain\">届いた</div>" in html)
         assertTrue(html, "<div class=\"polite\">届きませんでした</div>" in html)
@@ -375,6 +377,9 @@ class ResultsHtmlTest {
         val progressive = page(term.copy(source = "届いている", transformed = "届いている", inflections = listOf("-て", "-いる")))
         assertTrue(progressive, "<span class=\"form-looked-up\">Progressive (ている)</span>" in progressive)
         assertTrue(progressive, "<details class=\"conjugation-more\" open>" in progressive)
+        // ...and its group, but not the others
+        assertTrue(progressive, "<details class=\"form-group\" open><summary>て-form " in progressive)
+        assertTrue(progressive, "<details class=\"form-group\"><summary>ます-stem " in progressive)
         // A form of one in the tables: that one, with the rest of the steps
         val chatta = page(term.copy(source = "届いちゃった", transformed = "届いちゃった", inflections = listOf("-ちゃう", "-た")))
         assertTrue(chatta, "<span class=\"form-looked-up\">Completed (てしまう) + -た</span>" in chatta)

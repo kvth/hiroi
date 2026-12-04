@@ -1492,10 +1492,14 @@ class ResultsHtml(
         .conjugations .guessed { color: ${colors.secondary}; font-size: 0.85em; font-style: italic; }
         .verb-pair .pair-word { color: ${colors.accent}; font-size: 1.1em; cursor: pointer; }
         .conjugation-more { margin-top: 6px; }
-        .conjugation-table tr.form-group > th { max-width: none; padding-top: 10px; color: ${colors.accent}; font-size: 0.8em; }
-        .conjugation-more > summary { cursor: pointer; list-style: none; color: ${colors.secondary}; font-size: 0.85em; }
-        .conjugation-more > summary::after { content: " ▸"; color: ${colors.accent}; }
-        .conjugation-more[open] > summary::after { content: " ▾"; }
+        .conjugation-more > summary, .conjugation-more .form-group > summary { cursor: pointer; list-style: none; color: ${colors.secondary}; font-size: 0.85em; }
+        .conjugation-more > summary::after, .conjugation-more .form-group > summary::after { content: " ▸"; color: ${colors.accent}; }
+        .conjugation-more[open] > summary::after, .conjugation-more .form-group[open] > summary::after { content: " ▾"; }
+        .conjugation-more .form-group { margin: 2px 0 0 10px; }
+        .conjugation-more .form-group > summary { padding: 4px 0; color: ${colors.accent}; }
+        .conjugation-more .form-group[open] { padding-bottom: 4px; }
+        .conjugation-more .form-count { padding: 0 5px; border-radius: 8px; background: ${colors.secondary}1F; color: ${colors.secondary}; font-size: 0.85em; }
+        .conjugation-more .form-endings { margin-left: 4px; color: ${colors.secondary}; }
         .examples { font-size: 0.9em; }
         .examples:not(:empty) { margin-top: 8px; }
         .example { display: flow-root; margin-top: 4px; padding: 5px 8px; border-radius: 6px; background: ${colors.secondary}14; }

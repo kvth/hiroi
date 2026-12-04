@@ -105,19 +105,19 @@ The data is [KanjiVG](https://kanjivg.tagaini.net)'s main release (`core/src/mai
 - The row's summary says which form was looked up (*godan verb · Past, negative*), or which one in the tables it's a form of and the steps from there, as Yomitan names them (壊れちゃった: *Completed (てしまう) + -た*, with 壊れちゃう in bold); opening it scrolls to it.
 - Tap a form's name (Potential, Causative-passive…) for what it's for, with an example; tap again to hide it.
 - Verbs have an **Honorific** and a **Humble** row (尊敬語 and 謙譲語), with their polite forms: the verb's own words where it has them (食べる and 飲む: 召し上がる, いただく; 行く: いらっしゃる, おいでになる, 参る, 伺う; 言う, 見る, 知る, 会う, 聞く… about twenty verbs), else 〜なさる and 〜いたす for する verbs, else the regular お〜になる and お〜する (the humble one only for transitive verbs), marked *(guessed)*: not every verb uses them. What happens rather than what people do gets none: the intransitive verb of a pair (壊れる, 開く, 始まる), but for some that people do (帰る, 乗る, 座る…). Verbs whose ます-stem is one kana (出る, 似る) and honorific verbs themselves get none either.
-- **More forms ▸** under the table has the forms made with them, under what they're made from:
-  - *て-form*: ている and てる, てある (transitive verbs only: 窓が開けてある), てしまう and ちゃう, ておく and とく, てみる, てあげる, てくれる, てもらう, ていく, てくる, てから, ても, てほしい, てもいい, てはいけない and ちゃだめ;
-  - *ます-stem*: ながら, そう, やすい, にくい, すぎる, たがる;
-  - *た-form*: たり, たばかり, たほうがいい;
-  - *Negative*: なければならない, なきゃ and なくちゃ, ずに, ず and ぬ, ん, なかろう;
-  - *Dictionary form*: ことができる, ことにする, ことになる, 前に, べき (する: すべき too), まい;
-  - *Commands*: なさい, and よ (食べよ, 勉強せよ) for ichidan verbs and する, whose written imperative isn't the spoken one;
-  - *Other*: the potential without ら (食べれる) for ichidan verbs and 来る, the short causative (書かす).
+- **More forms ▸** under the table has the forms made with them (every one Akebi's conjugator lists, and a few more), folded by what they're made from; each group says how many it has and its first endings (*て-form 17 ている・てる・てしまう…*), and opens on a tap:
+  - *て-form*: ている and てる, てある (transitive verbs only: 窓が開けてある), てしまう, ちゃう and ちまう, ておく and とく, てみる, てあげる, てくれる, てもらう, ていく, てくる, てから, ても, てほしい, てもいい and てもかまわない (なくてもいい, なくていい), てはいけない, てはならない, てはだめ and ちゃだめ, てよかった, てすみません;
+  - *ます-stem*: ながら, そう, やすい, にくい, すぎる, たがる, はしない and やしない, がち, 方, に行く, に来る, やがる, まして, ましたら and ますれば;
+  - *た-form*: たり, たばかり, たほうがいい, たらどう and てはどう, たことがある;
+  - *Negative*: なければならない, なければいけない, なくてはならない, なくてはいけない, なきゃ and なくちゃ, ずに, ず and ぬ, ん, なかろう;
+  - *Dictionary form*: の and こと, と, なら, から and ので, そうだ (hearsay), みたい, らしい, ことができる, ことがある, ことにする, ことになる, 前に, べき (する: すべき too), まい, が早いか, ともなく;
+  - *Commands*: なさい, な (食べな), and よ (食べよ, 勉強せよ) for ichidan verbs and する, whose written imperative isn't the spoken one;
+  - *Other*: ばよかった and なければよかった, the potential without ら (食べれる) for ichidan verbs and 来る, the short causative (書かす).
 
-  For adjectives: すぎる, なる, する and ても (でも). It opens by itself when the form looked up is one of them (食べている).
+  For adjectives: すぎる, なる, する and ても (でも), not grouped. It opens by itself when the form looked up is one of them (食べている), and so does that one's group.
 - A verb that has an intransitive or transitive partner says so above the table (開ける: *Transitive (takes an object) · intransitive: 開く*); tap the partner to look it up. It says *(guessed)*, as the pairs are found by a rule, not listed by the dictionary: the 816 pairs (`core/src/main/resources/.../verb-pairs.txt`, made by `scripts/make-verb-pairs.py`) come from Jitendex: JMdict doesn't link such verbs, but says whether each sense is transitive. Two verbs make a pair if they're written with the same kanji read the same, one's first sense is intransitive and the other's transitive, and their okurigana differ as such pairs do (上がる/上げる, 開く/開ける, 焼ける/焼く, 落ちる/落とす, 溶ける/溶かす, 乾く/乾かす, 壊れる/壊す, 通る/通す…). Potentials and passives JMdict lists as words (頂ける, 飲まれる, 眠れる) are left out; a few pairs whose kanji is read differently (出る/出す, 消える/消す, 入る/入れる, 聞こえる/聞く) are added by hand.
 
-Every form, except those Yomitan has no rules for (-ないで, -な, -です, -ください, the more forms of two words such as てみる, and the honorific and humble words), deinflects back to the word with Yomitan's rules, which the tests check; for all of Jitendex's verbs and adjectives they do, but for honorific compounds (ご覧なさいます) and 愛する's kind, which Yomitan doesn't take back.
+Every form, except those Yomitan has no rules for (-ないで, -な, -です, -ください, the more forms of two words or with a particle such as てみる or ことがある, and the honorific and humble words), deinflects back to the word with Yomitan's rules, which the tests check; for all of Jitendex's verbs and adjectives they do, but for honorific compounds (ご覧なさいます) and 愛する's kind, which Yomitan doesn't take back.
 
 **Tabs** above the results show them in parts, once there's more than one:
 - **All**, as usual, then one tab per language of the dictionaries' definitions: **国語** for Japanese–Japanese dictionaries, **EN**, **DE** and so on for the others. A dictionary that doesn't say its language goes by its definitions: Japanese ones in 国語, ones in Latin letters in EN.
