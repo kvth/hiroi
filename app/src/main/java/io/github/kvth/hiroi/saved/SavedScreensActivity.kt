@@ -22,6 +22,8 @@ import android.widget.Toast
 import io.github.kvth.hiroi.CaptureStore
 import io.github.kvth.hiroi.LookupActivity
 import io.github.kvth.hiroi.R
+import io.github.kvth.hiroi.share.FileTransfer
+import java.io.OutputStream
 import java.util.concurrent.Executors
 
 /**
@@ -260,23 +262,36 @@ class SavedScreensActivity : Activity() {
         }
     }
 
+    /** The ticked screens saved to a file, or sent to an app */
     private fun pickExport() {
         exporting = screens.filter { it in ticked }
         if (exporting.isEmpty()) return
-        val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/zip")
-            .putExtra(Intent.EXTRA_TITLE, saved.exportName(exporting))
-        @Suppress("DEPRECATION")
-        startActivityForResult(create, REQUEST_EXPORT)
+        val name = saved.exportName(exporting)
+        FileTransfer.askSaveOrSend(
+            this, exportButton.text,
+            save = {
+                @Suppress("DEPRECATION")
+                startActivityForResult(FileTransfer.saveIntent(name), REQUEST_EXPORT)
+            },
+            send = {
+                val file = FileTransfer.sendFile(this, name)
+                export({ file.outputStream() }) { FileTransfer.send(this, file) }
+            },
+        )
     }
 
-    private fun export(uri: Uri) {
+    /** The screens being exported written to what [open] opens; [done] after, if it went well. */
+    private fun export(open: () -> OutputStream, done: () -> Unit = {}) {
         val files = exporting.map { it.file }
         worker.execute {
-            val result = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { saved.export(files, it) } }
+            val result = runCatching { open().use { saved.export(files, it) } }
             runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
                 result.fold(
-                    { Toast.makeText(this, resources.getQuantityString(R.plurals.saved_screens_exported, files.size, files.size), Toast.LENGTH_SHORT).show() },
+                    {
+                        Toast.makeText(this, resources.getQuantityString(R.plurals.saved_screens_exported, files.size, files.size), Toast.LENGTH_SHORT).show()
+                        done()
+                    },
                     { error -> failed(R.string.saved_screens_export_failed, error) },
                 )
             }
@@ -284,10 +299,8 @@ class SavedScreensActivity : Activity() {
     }
 
     private fun pickImport() {
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         @Suppress("DEPRECATION")
-        startActivityForResult(pick, REQUEST_IMPORT)
+        startActivityForResult(FileTransfer.openIntent(multiple = true), REQUEST_IMPORT)
     }
 
     /** Each of [uris] imported on its own, so one that isn't a saved screen doesn't stop the rest. */
@@ -341,7 +354,7 @@ class SavedScreensActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         when (requestCode) {
-            REQUEST_EXPORT -> data.data?.let(::export)
+            REQUEST_EXPORT -> data.data?.let { uri -> export({ contentResolver.openOutputStream(uri, "wt")!! }) }
             REQUEST_IMPORT -> {
                 val clip = data.clipData
                 val uris = if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri } else listOfNotNull(data.data)

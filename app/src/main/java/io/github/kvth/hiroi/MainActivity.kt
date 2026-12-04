@@ -110,6 +110,7 @@ import io.github.kvth.hiroi.settings.SettingsFile
 import io.github.kvth.hiroi.settings.copy
 import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.settings.remove
+import io.github.kvth.hiroi.share.FileTransfer
 import io.github.kvth.hiroi.share.ShareTargets
 import io.github.kvth.hiroi.translation.OnDeviceTranslation
 import io.github.kvth.hiroi.translation.TargetLanguage
@@ -117,6 +118,7 @@ import io.github.kvth.hiroi.translation.TranslationServices
 import io.github.kvth.hiroi.translation.TranslationSettings
 import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.Executors
 
 /**
@@ -147,15 +149,13 @@ class MainActivity : Activity() {
             open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
         }
         findViewById<Button>(R.id.import_dictionary).setOnClickListener {
-            // Files apps disagree on the zip MIME type, so accept anything and let the import check it.
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            // Of any type: apps disagree on the zip one, so the import checks it.
             @Suppress("DEPRECATION")
-            startActivityForResult(pick, REQUEST_IMPORT)
+            startActivityForResult(FileTransfer.openIntent(), REQUEST_IMPORT)
         }
         findViewById<Button>(R.id.cards_import).setOnClickListener {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             @Suppress("DEPRECATION")
-            startActivityForResult(pick, REQUEST_YOMITAN_SETTINGS)
+            startActivityForResult(FileTransfer.openIntent(), REQUEST_YOMITAN_SETTINGS)
         }
         findViewById<Button>(R.id.sort_dictionary).setOnClickListener { chooseSortDictionary() }
         findViewById<Button>(R.id.sort_order).setOnClickListener {
@@ -195,16 +195,22 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> DictionarySettings(this@MainActivity).weeklyUpdateCheck = checked }
         }
         findViewById<Button>(R.id.export_collection).setOnClickListener {
-            val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/zip")
-                .putExtra(Intent.EXTRA_TITLE, "hiroi-dictionaries-${java.time.LocalDate.now()}.zip")
-            @Suppress("DEPRECATION")
-            startActivityForResult(create, REQUEST_EXPORT_COLLECTION)
+            val name = "hiroi-dictionaries-${java.time.LocalDate.now()}.zip"
+            FileTransfer.askSaveOrSend(
+                this, getString(R.string.export_collection),
+                save = {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(FileTransfer.saveIntent(name), REQUEST_EXPORT_COLLECTION)
+                },
+                send = {
+                    val file = FileTransfer.sendFile(this, name)
+                    exportCollection({ file.outputStream() }) { runOnUiThread { FileTransfer.send(this, file) } }
+                },
+            )
         }
         findViewById<Button>(R.id.import_collection).setOnClickListener {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             @Suppress("DEPRECATION")
-            startActivityForResult(pick, REQUEST_IMPORT_COLLECTION)
+            startActivityForResult(FileTransfer.openIntent(), REQUEST_IMPORT_COLLECTION)
         }
         setUpAudio()
         setUpTranslation()
@@ -217,9 +223,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.add_profile).setOnClickListener { askAddProfile() }
         findViewById<Button>(R.id.export_settings).setOnClickListener { askExportSettings() }
         findViewById<Button>(R.id.import_settings).setOnClickListener {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             @Suppress("DEPRECATION")
-            startActivityForResult(pick, REQUEST_IMPORT_SETTINGS)
+            startActivityForResult(FileTransfer.openIntent(), REQUEST_IMPORT_SETTINGS)
         }
         findViewById<Button>(R.id.import_example).setOnClickListener {
             importDictionary { assets.open(EXAMPLE_ASSET) }
@@ -1631,9 +1636,9 @@ class MainActivity : Activity() {
             importDictionary(sizeOf(uri)) { contentResolver.openInputStream(uri)!! }
         }
         if (requestCode == REQUEST_YOMITAN_SETTINGS && resultCode == RESULT_OK && uri != null) importYomitanSettings(uri)
-        if (requestCode == REQUEST_EXPORT_COLLECTION && resultCode == RESULT_OK && uri != null) exportCollection(uri)
+        if (requestCode == REQUEST_EXPORT_COLLECTION && resultCode == RESULT_OK && uri != null) exportCollection({ contentResolver.openOutputStream(uri, "wt")!! })
         if (requestCode == REQUEST_IMPORT_COLLECTION && resultCode == RESULT_OK && uri != null) importCollection(uri)
-        if (requestCode == REQUEST_EXPORT_SETTINGS && resultCode == RESULT_OK && uri != null) exportSettings(uri)
+        if (requestCode == REQUEST_EXPORT_SETTINGS && resultCode == RESULT_OK && uri != null) exportSettings { contentResolver.openOutputStream(uri, "wt")!! }
         if (requestCode == REQUEST_IMPORT_SETTINGS && resultCode == RESULT_OK && uri != null) importSettings(uri)
         if (requestCode == REQUEST_LOCAL_AUDIO && resultCode == RESULT_OK && uri != null) importLocalAudio(uri)
     }
@@ -1772,8 +1777,9 @@ class MainActivity : Activity() {
     /** Whether the settings file being exported gets the API keys (asked before picking the file) */
     private var exportKeys = false
 
-    /** Asks whether the API keys go in the settings file, then where to save it. */
+    /** Asks whether the API keys go in the settings file, and whether it is saved or sent to an app. */
     private fun askExportSettings() {
+        val name = "hiroi-settings-${java.time.LocalDate.now()}.json"
         val pad = (20 * resources.displayMetrics.density).toInt()
         val keys = CheckBox(this).apply { setText(R.string.settings_export_keys) }
         val form = LinearLayout(this).apply {
@@ -1785,27 +1791,32 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.settings_export)
             .setView(form)
-            .setPositiveButton(R.string.settings_export) { _, _ ->
+            .setPositiveButton(R.string.file_save_short) { _, _ ->
                 exportKeys = keys.isChecked
-                val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/json")
-                    .putExtra(Intent.EXTRA_TITLE, "hiroi-settings-${java.time.LocalDate.now()}.json")
                 @Suppress("DEPRECATION")
-                startActivityForResult(create, REQUEST_EXPORT_SETTINGS)
+                startActivityForResult(FileTransfer.saveIntent(name), REQUEST_EXPORT_SETTINGS)
+            }
+            .setNeutralButton(R.string.file_send_short) { _, _ ->
+                exportKeys = keys.isChecked
+                val file = FileTransfer.sendFile(this, name)
+                if (exportSettings { file.outputStream() }) FileTransfer.send(this, file)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun exportSettings(uri: Uri) {
-        val message = runCatching {
-            contentResolver.openOutputStream(uri, "wt")!!.use { SettingsFile.export(this, it, exportKeys) }
-            getString(if (exportKeys) R.string.settings_exported_keys else R.string.settings_exported)
-        }.getOrElse {
-            Log.w(TAG, "Settings export failed", it)
-            getString(R.string.settings_failed, it.message ?: it.javaClass.simpleName)
-        }
+    /** The settings written to what [open] opens; whether that went well (it says how it went). */
+    private fun exportSettings(open: () -> OutputStream): Boolean {
+        val result = runCatching { open().use { SettingsFile.export(this, it, exportKeys) } }
+        val message = result.fold(
+            { getString(if (exportKeys) R.string.settings_exported_keys else R.string.settings_exported) },
+            {
+                Log.w(TAG, "Settings export failed", it)
+                getString(R.string.settings_failed, it.message ?: it.javaClass.simpleName)
+            },
+        )
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        return result.isSuccess
     }
 
     /** Reads a settings file, asks before replacing the settings, then shows them. */
@@ -1917,11 +1928,15 @@ class MainActivity : Activity() {
 
     private fun fileSize(bytes: Long): String = android.text.format.Formatter.formatShortFileSize(this, bytes)
 
-    /** All dictionaries as one file (their own files, zipped), for Hiroi on another phone or a copy to keep. */
-    private fun exportCollection(uri: Uri) = dictionaryWork(R.string.collection_exporting) { progress ->
-        val count = contentResolver.openOutputStream(uri, "wt")!!.use { out ->
+    /**
+     * All dictionaries as one file (their own files, zipped), for Hiroi on another phone or a copy
+     * to keep, written to what [open] opens; [then], on the worker, once it's written.
+     */
+    private fun exportCollection(open: () -> OutputStream, then: () -> Unit = {}) = dictionaryWork(R.string.collection_exporting) { progress ->
+        val count = open().use { out ->
             dictionaries.exportCollection(out) { done, total -> progress(DictionaryDb.Progress(getString(R.string.collection_export_progress, done, total), done, total)) }
         }
+        then()
         getString(R.string.collection_exported, count)
     }
 
@@ -2462,8 +2477,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.audio_sources).setOnClickListener { AudioSources.edit(this, audio) { showAudioSources() } }
         showLocalAudio()
         findViewById<Button>(R.id.local_audio_choose).setOnClickListener {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            startActivityForResult(pick, REQUEST_LOCAL_AUDIO)
+            startActivityForResult(FileTransfer.openIntent(), REQUEST_LOCAL_AUDIO)
         }
         findViewById<Button>(R.id.local_audio_order).setOnClickListener { orderLocalAudio() }
         findViewById<Button>(R.id.local_audio_remove).setOnClickListener { removeLocalAudio() }

@@ -30,6 +30,8 @@ import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.AppPicker
 import io.github.kvth.hiroi.settings.Profiles
+import io.github.kvth.hiroi.share.FileTransfer
+import java.io.OutputStream
 import java.time.LocalDate
 import java.util.concurrent.Executors
 
@@ -289,16 +291,22 @@ class MarksActivity : Activity() {
         hint(R.string.marks_backup_hint)
         row(
             button(R.string.marks_export) {
-                val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/json")
-                    .putExtra(Intent.EXTRA_TITLE, "hiroi-marks-${LocalDate.now()}.json")
-                @Suppress("DEPRECATION")
-                startActivityForResult(create, REQUEST_EXPORT)
+                val name = "hiroi-marks-${LocalDate.now()}.json"
+                FileTransfer.askSaveOrSend(
+                    this, getString(R.string.marks_export),
+                    save = {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(FileTransfer.saveIntent(name), REQUEST_EXPORT)
+                    },
+                    send = {
+                        val file = FileTransfer.sendFile(this, name)
+                        if (backup { exportTo(file.outputStream()) }) FileTransfer.send(this, file)
+                    },
+                )
             },
             button(R.string.marks_import) {
-                val open = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 @Suppress("DEPRECATION")
-                startActivityForResult(open, REQUEST_IMPORT)
+                startActivityForResult(FileTransfer.openIntent(), REQUEST_IMPORT)
             },
         )
         showStatus()
@@ -590,13 +598,9 @@ class MarksActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
-        try {
+        backup {
             when (requestCode) {
-                REQUEST_EXPORT -> {
-                    val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "dev"
-                    contentResolver.openOutputStream(uri, "wt")!!.use { it.write((settings.export(version).toString(2) + "\n").toByteArray()) }
-                    showMessage(getString(R.string.marks_exported))
-                }
+                REQUEST_EXPORT -> exportTo(contentResolver.openOutputStream(uri, "wt")!!)
                 REQUEST_IMPORT -> {
                     val parsed = MarkSettings.parseImport(contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() })
                     settings.apply(parsed)
@@ -608,10 +612,24 @@ class MarksActivity : Activity() {
                     showMessage(getString(R.string.marks_imported, rules) + warning)
                 }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Backup failed", e)
-            showMessage(getString(R.string.marks_backup_failed, e.message ?: e.javaClass.simpleName), error = true)
         }
+    }
+
+    /** [work] done, saying so if it failed; whether it went well. */
+    private fun backup(work: () -> Unit): Boolean = try {
+        work()
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Backup failed", e)
+        showMessage(getString(R.string.marks_backup_failed, e.message ?: e.javaClass.simpleName), error = true)
+        false
+    }
+
+    /** These settings written to [out], which is closed after. */
+    private fun exportTo(out: OutputStream) {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "dev"
+        out.use { it.write((settings.export(version).toString(2) + "\n").toByteArray()) }
+        showMessage(getString(R.string.marks_exported))
     }
 
     // ---- Helpers ------------------------------------------------------------------

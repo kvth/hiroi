@@ -58,6 +58,13 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- Lends the app a file is sent to (an export sent from the share sheet) that file -->
+        <provider
+            android:name=".share.SentFileProvider"
+            android:authorities="${applicationId}.sent"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

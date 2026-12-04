@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.20.0
+
+- Exporting (saved screens, the dictionary collection, settings, the marks' settings) asks whether to save it to a file or send it to an app: sending opens the share sheet, where file managers such as Solid Explorer or MiXplorer, Drive or a chat take the file. Android's own Save dialog can't show other apps.
+- Importing a file opens the picker that also lists other apps, so it can come from a file manager or any app that hands out files, not only from the phone's storage and Drive.
+
 ## 1.19.1
 
 - Adding a card for a word with no example sentences no longer warns about it: the example fields are just left empty. A source that fails (doesn't answer) still says so.

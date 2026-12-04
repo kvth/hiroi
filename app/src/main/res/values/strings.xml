@@ -14,6 +14,11 @@
     <string name="step_dictionaries_hint">Import Yomitan dictionaries (.zip), the same files desktop Yomitan uses: e.g. Jitendex or JMdict for definitions, JPDB for frequency, Kanjium for pitch accent, KANJIDIC for kanji. Dictionaries higher up in the list are shown first; ▲▼ change the order. Untick a dictionary to turn it off without removing it.</string>
     <string name="import_dictionary">Import dictionary (.zip)</string>
     <string name="export_collection">Export collection</string>
+    <string name="file_save">Save to a file…</string>
+    <string name="file_send">Send to an app…</string>
+    <!-- The same, short enough for a dialog's buttons -->
+    <string name="file_save_short">Save…</string>
+    <string name="file_send_short">Send…</string>
     <string name="import_collection">Import collection</string>
     <string name="collection_hint">A collection is all dictionaries in one file, ready to use: importing one onto another phone (or this one again) takes no parsing, so it\'s much faster than importing each dictionary. It adds the dictionaries that aren\'t here yet, after these, on or off as they were. ▲▼ set the order: dictionaries higher up come first in the results, as in Yomitan.</string>
     <string name="collection_exporting">Exporting…</string>
