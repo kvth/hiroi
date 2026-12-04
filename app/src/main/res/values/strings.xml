@@ -15,7 +15,7 @@
     <string name="home_background">Hiroi may be stopped</string>
     <string name="home_background_summary">The phone may stop Hiroi in the background, which switches its accessibility service off: see Setup</string>
     <string name="step_assistant">2. Optional: make Hiroi your digital assistant app</string>
-    <string name="step_assistant_hint">Then long-pressing the power button (or swiping up from a bottom corner) opens Hiroi. Enable \"Use text from screen\" in the same settings page.</string>
+    <string name="step_assistant_hint">Then long-pressing the power button (or swiping up from a bottom corner) opens Hiroi. Enable \"Use text from screen\" in the same settings page. If long-pressing power still opens the power menu (or another assistant), set it to the digital assistant in the power button\'s settings: on Pixel System → Gestures → Press &amp; hold power button, on Samsung Advanced features → Side button, on realme, OPPO and OnePlus Additional settings → Power button.</string>
     <string name="step_usage">How to use</string>
     <string name="step_dictionaries">3. Dictionaries</string>
     <string name="step_dictionaries_hint">Import Yomitan dictionaries (.zip), the same files desktop Yomitan uses: e.g. Jitendex or JMdict for definitions, JPDB for frequency, Kanjium for pitch accent, KANJIDIC for kanji. Dictionaries higher up in the list are shown first; ▲▼ change the order. Untick a dictionary to turn it off without removing it.</string>
@@ -668,6 +668,7 @@
     <string name="open_accessibility">Accessibility settings</string>
     <string name="open_app_info">App info</string>
     <string name="open_assistant">Digital assistant settings</string>
+    <string name="open_power_button">Power button</string>
     <string name="status_on">✓ enabled</string>
     <string name="status_off">✗ not enabled</string>
     <string name="settings_title">Settings</string>

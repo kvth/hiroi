@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.24.0
+
+- Setup has a **Power button** button next to *Digital assistant settings*: it opens the setting for what long-pressing the power button does (on Pixel and other phones with Android's own Settings), so it can open Hiroi instead of the power menu. The hint says where that setting is on Samsung, realme, OPPO and OnePlus.
+
 ## 1.23.2
 
 - A web page's sentence with furigana is one box again when the page hasn't yet said where some of its characters are, as when a Jitendex example sentence is on screen for the first time: it came as a box for each piece between its furigana, so a word across two (果物 in もっと果物を…) was cut.

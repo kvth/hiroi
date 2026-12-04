@@ -100,11 +100,23 @@
                 android:layout_marginTop="4dp"
                 android:text="@string/step_assistant_hint" />
 
-            <Button
-                android:id="@+id/open_assistant"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/open_assistant" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <Button
+                    android:id="@+id/open_assistant"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/open_assistant" />
+
+                <Button
+                    android:id="@+id/open_power_button"
+                    style="@android:style/Widget.DeviceDefault.Button.Borderless"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/open_power_button" />
+            </LinearLayout>
 
             <CheckBox
                 android:id="@+id/freeze_screen"

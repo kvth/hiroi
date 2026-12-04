@@ -156,6 +156,10 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.open_assistant).setOnClickListener {
             open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
         }
+        findViewById<Button>(R.id.open_power_button).setOnClickListener {
+            // AOSP's and Pixel's "Press & hold power button" (no public constant); elsewhere the phone's Settings
+            open(Intent("android.settings.ACTION_POWER_MENU_SETTINGS"), Intent(Settings.ACTION_SETTINGS))
+        }
         findViewById<Button>(R.id.import_dictionary).setOnClickListener {
             // Of any type: apps disagree on the zip one, so the import checks it.
             @Suppress("DEPRECATION")
@@ -3058,6 +3062,8 @@ class MainActivity : Activity() {
                 startActivity(intent)
                 return
             } catch (_: ActivityNotFoundException) {
+            } catch (_: SecurityException) {
+                // A phone's Settings page that isn't exported
             }
         }
     }
