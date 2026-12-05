@@ -649,7 +649,8 @@ class ResultsHtml(
 
     /**
      * [headword] of result [index] with furigana, each of its kanji that has a card ([kanji], as
-     * [cardKanji] has them) a button that opens or closes that card under the tags ([kanjiOf]).
+     * [cardKanji] has them) a button that opens that card under the tags ([kanjiOf]) in place of
+     * the one open, or closes it.
      */
     private fun headwordHtml(index: Int, headword: Headword, kanji: List<String>): String =
         Furigana.distribute(headword.expression, headword.reading).joinToString("") { segment ->
@@ -671,7 +672,7 @@ class ResultsHtml(
         }
 
     /**
-     * The kanji of [term]'s word ([cardKanji]), each under its tags once it's tapped in the headword ([headwordHtml]):
+     * The kanji of [term]'s word ([cardKanji]), one at a time under its tags once it's tapped in the headword ([headwordHtml]):
      * what its kanji dictionaries say of each, as one ([kanjiCombined]) or each on its own
      * ([kanjiDictionary]), the frequency dictionaries' ranks, and its parts
      */
@@ -1467,9 +1468,11 @@ class ResultsHtml(
             append("if (Math.abs(e.touches[0].clientX - b.from[0]) > 16 || Math.abs(e.touches[0].clientY - b.from[1]) > 16) { clearTimeout(b.timer); b.timer = null; } });")
             append("document.addEventListener('touchend', function (e) { var b = cardButton(e); if (!b) return; ")
             append("e.preventDefault(); if (b.timer) { clearTimeout(b.timer); b.timer = null; b.click(); } }, {passive: false});")
-            // A kanji of a headword opens its card, or closes it (every place the word has it says so); not the tile it's in
-            append("function toggleKanji(b, e) { e.stopPropagation(); var id = b.getAttribute('aria-controls'), k = document.getElementById(id); k.hidden = !k.hidden; ")
-            append("document.querySelectorAll('[aria-controls=\"' + id + '\"]').forEach(function (l) { l.setAttribute('aria-expanded', !k.hidden); }); }")
+            // A kanji of a headword opens its card in place of the word's other kanji's, or closes it
+            // (every place the word has them says so); not the tile it's in
+            append("function toggleKanji(b, e) { e.stopPropagation(); var k = document.getElementById(b.getAttribute('aria-controls')), open = k.hidden; ")
+            append("k.parentNode.querySelectorAll('.kanji-card').forEach(function (c) { c.hidden = !(open && c === k); ")
+            append("document.querySelectorAll('[aria-controls=\"' + c.id + '\"]').forEach(function (l) { l.setAttribute('aria-expanded', !c.hidden); }); }); }")
             // A tile opens into its result (and closes when its headword is tapped)
             append("function openTile(i) { var t = document.getElementById('tile' + i); t.classList.add('open'); collapsibleSoon(); t.scrollIntoView({block: 'nearest'}); }")
             append("document.addEventListener('click', function (e) { var h = e.target.closest && e.target.closest('.tile.open .headword'); ")
