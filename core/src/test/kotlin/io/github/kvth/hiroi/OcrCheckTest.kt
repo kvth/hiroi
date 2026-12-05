@@ -5,7 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
+import java.io.File
+import java.util.zip.ZipFile
 
 class OcrCheckTest {
     /** A line OCR read, a character [size] square each from [left], [top] */
@@ -61,6 +64,40 @@ class OcrCheckTest {
         assertSame(follow, result.boxes[0])
         assertSame(english, result.boxes[1])
         assertNull(OcrCheck.check(listOf(ScreenBlock("見えない", Box(0, 0, 100, 40))), emptyList()).boxes.single())
+    }
+
+    /**
+     * GitJournal's note (a Flutter app), saved in test resources' captures/: one field with the
+     * whole note as its text, hundreds of lines, scrolled to its top, which doesn't say where its
+     * characters are. OCR reads the dozen lines on screen, 轟く as 購く.
+     */
+    @Test
+    fun keepsThePartOfAScrolledFieldOcrRead() {
+        val file = File(javaClass.getResource("/captures/2026-12-05_12-08-01_dev-GitJournal.hiroi.zip")!!.toURI())
+        val tree = ZipFile(file).use { zip -> zip.getInputStream(zip.getEntry("tree.json")).use { JSONObject(String(it.readBytes())) } }
+        val note = ScreenTextReader.boxes(ScreenTextReader.read(ScreenJson.tree(tree)).blocks).single { it.text.startsWith("software developer kanji") }
+        val lines = listOf(
+            line("software developer kanji", 48, 490, 22), line("扶養料", 21, 774, 62), line("無かろう", 51, 965, 47), line("ずに", 48, 1140, 51),
+            line("ひじき", 53, 1325, 45), line("甚く", 49, 1505, 47), line("一体どの", 50, 1685, 47), line("See also構わない", 50, 1865, 47),
+            line("no problem; it doesn't matter", 48, 1925, 24), line("購く", 48, 2047, 47),
+        )
+        val result = OcrCheck.check(listOf(note), lines)
+        val shown = result.boxes.single()!!
+        assertEquals(note.text.substring(0, note.text.indexOf("轟く") + 2), shown.text)
+        assertEquals(note.textOffset, shown.textOffset)
+        assertEquals(lines.map { it.bounds }.reduce(Box::union), shown.bounds)
+        // The note's characters where OCR read them, the one it misread too
+        assertEquals(lines.last().characters!![0], shown.characters!![shown.textOffset + shown.text.indexOf('轟')])
+        assertEquals(lines[1].characters!![2], shown.characters!![shown.textOffset + shown.text.indexOf('料')])
+        assertEquals(lines.indices.toSet(), result.used)
+    }
+
+    @Test
+    fun aShortLineFoundInALongTextIsntItsPart() {
+        val reel = ScreenBlock("shengongfutiのリール動画です。ダブルタップで再生または一時停止します。", Box(0, 639, 1080, 1382))
+        val result = OcrCheck.check(listOf(reel), listOf(line("リール動画", 300, 900)))
+        assertNull(result.boxes.single())
+        assertEquals(emptySet<Int>(), result.used)
     }
 
     /**

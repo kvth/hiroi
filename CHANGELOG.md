@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.2.1
+
+- A note open in an app that keeps its whole text in one field, such as GitJournal, is read as the app's text again instead of with OCR. OCR is still used to find which part of the note is on screen and where, but the words are the app's, so a character OCR misreads (轟く as 購く) is looked up as it's written.
+
 ## 2.2.0
 
 - Long-pressing ＋ Anki has **Add with just the word** under the sentence: it adds the card right away with the word alone as its sentence, for a word whose sentence you don't want on the card.

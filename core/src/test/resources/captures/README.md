@@ -1,6 +1,6 @@
 # Saved screens for tests
 
-Screens saved in Hiroi (the overlay's *Save*, then *Saved screens → Export*) go here as they are, `….hiroi.zip`. `SavedScreenFixturesTest` reads each one's `tree.json` as Hiroi reads screens now and checks that the app's boxes, where the text is from and the areas left out are still what it saved. Only screens with a `tree.json` work: those captured with the accessibility service, not with the assistant.
+Screens saved in Hiroi (the overlay's *Save*, then *Saved screens → Export*) go here as they are, `….hiroi.zip`. `SavedScreenFixturesTest` reads each one's `tree.json` as Hiroi reads screens now and checks that the app's boxes, where the text is from and the areas left out are still what it saved. Boxes that don't say where their characters are were checked by OCR before they were saved, and are only checked to have been kept as OCR placed them, cut to the part on screen, or left out. Only screens with a `tree.json` work: those captured with the accessibility service, not with the assistant.
 
 `SavedScreenOcrTest` in the app runs OCR on each one's screenshot and checks that it reads the lines it saved, in the same places (`scripts/emulator.sh ocr-test`, on the emulator; ML Kit doesn't run on the JVM). Only screens whose OCR was done when they were saved count.
 

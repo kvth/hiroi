@@ -65,12 +65,20 @@ class SavedScreenFixturesTest {
         return file
     }
 
-    /** The app's boxes (OCR's aside), where the text is from and the areas left out, as [file]'s tree reads now, are what it saved. */
+    /**
+     * The app's boxes (OCR's aside), where the text is from and the areas left out, as [file]'s
+     * tree reads now, are what it saved; those OCR checked, as it may have.
+     */
     private fun check(file: File) = ZipFile(file).use { zip ->
         fun json(name: String) = zip.getInputStream(zip.getEntry(name) ?: throw AssertionError("${file.name} has no $name")).use { String(it.readBytes()) }
         val text = ScreenTextReader.read(ScreenJson.tree(JSONObject(json("tree.json"))))
-        val saved = ScreenJson.blocks(JSONArray(json("blocks.json"))).filterNot { it.ocr }
-        val now = ScreenTextReader.boxes(text.blocks)
+        val all = ScreenJson.blocks(JSONArray(json("blocks.json"))).filterNot { it.ocr }
+        val read = ScreenTextReader.boxes(text.blocks)
+        // The app's boxes that don't say where their characters are were checked by OCR when the
+        // screen was saved (OcrCheck): kept where it read them, as the part of them it read, or not at all
+        val checked = read.filter { it.characters == null && it !in all }
+        val saved = all.filterNot { box -> box !in read && checked.any { box.text in it.text && box.bounds.intersects(it.bounds) } }
+        val now = read - checked.toSet()
         // The texts first, which say more when they differ than whole boxes do
         assertEquals("${file.name}: the boxes' texts", saved.map { it.text }, now.map { it.text })
         assertEquals("${file.name}: the boxes", saved, now)
