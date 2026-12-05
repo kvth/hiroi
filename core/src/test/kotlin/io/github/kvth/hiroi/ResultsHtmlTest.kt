@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi
 
 import io.github.kvth.hiroi.anki.Example
+import io.github.kvth.hiroi.anki.ExampleCorpus
 import io.github.kvth.hiroi.anki.Pronunciations
 import io.github.kvth.hiroi.dictionary.DictionarySummary
 import io.github.kvth.hiroi.dictionary.Headword
@@ -161,6 +162,23 @@ class ResultsHtmlTest {
         assertTrue(sectioned, "<div class=\"tile-reading\" lang=\"ja\">とどく</div><div class=\"tile-word\" lang=\"ja\">届く</div>" in sectioned)
         assertTrue(sectioned, "<div class=\"tile-gloss\">5-dan; to reach</div></div><div class=\"tile-full\"><div class=\"entry\">" in sectioned)
         assertFalse("a lookup without sections isn't in tiles", "class=\"tile" in html)
+    }
+
+    @Test
+    fun completionsAreTilesAboveTheResults() {
+        // The result first in the terms, the completion after it, shown first as a tile
+        val completion = term.copy(expression = "届け物", reading = "とどけもの")
+        val result = LookupResult(0, 2, listOf(term, completion), emptyList(), listOf(ResultSection(1, "Starting with 届", count = 1), ResultSection(0, "", count = 1, tiles = false)))
+        val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(result, null, emptyMap(), cards = false)
+        val heading = page.indexOf("<div class=\"section\">Starting with 届</div><div class=\"tiles\"><div class=\"tile common\" id=\"tile1\">")
+        val tileWord = page.indexOf("<div class=\"tile-word\" lang=\"ja\">届け物</div>")
+        val entries = Regex("<div class=\"entry\">").findAll(page).map { it.range.first }.toList()
+        assertTrue(page, heading >= 0 && heading < tileWord)
+        // Then the result, as usual: not a tile, without a heading of its own
+        assertEquals(2, entries.size)
+        assertTrue(page, entries[0] in tileWord until entries[1])
+        assertFalse(page, "id=\"tile0\"" in page)
+        assertEquals(1, Regex("class=\"section\"").findAll(page).count())
     }
 
     @Test
@@ -416,9 +434,9 @@ class ResultsHtmlTest {
             "tatoeba" to Result.success(listOf(tatoeba(1, furigana = " 手紙[てがみ]が 届[とど]く。", audio = "https://api.tatoeba.org/v1/audios/7/file"), tatoeba(2))),
             "immersion-kit" to Result.failure(IllegalStateException("Immersion Kit didn't answer")),
         ))
-        // Without Immersion Kit's, all hidden behind a button, each with its furigana, translation, recording and credit (without its link)
+        // Without Immersion Kit's, all hidden behind a button, each with its furigana (the word in bold), translation, recording and credit (without its link)
         assertTrue(tatoebaOnly, tatoebaOnly.startsWith(
-            "<div class=\"example\" hidden><div class=\"example-sentence\" lang=\"ja\"><ruby><rb>手紙</rb><rt>てがみ</rt></ruby>が<ruby><rb>届</rb><rt>とど</rt></ruby>く。" +
+            "<div class=\"example\" hidden><div class=\"example-sentence\" lang=\"ja\"><ruby><rb>手紙</rb><rt>てがみ</rt></ruby>が<b><ruby><rb>届</rb><rt>とど</rt></ruby>く</b>。" +
                 " <button class=\"example-audio\" data-url=\"https://api.tatoeba.org/v1/audios/7/file\" onclick=\"hiroi({type: 'playExample', url: this.dataset.url})\">🔊</button></div>" +
                 "<div class=\"example-translation\">The letter arrives.</div><div class=\"example-credit\">Tatoeba #1 (CC BY 2.0 FR)</div></div>",
         ))
@@ -442,6 +460,40 @@ class ResultsHtmlTest {
 
         // Nothing at all when no source has one
         assertEquals("", html.examples(listOf("tatoeba" to Result.success(emptyList()), "immersion-kit" to Result.failure(IllegalStateException()))))
+    }
+
+    @Test
+    fun showsThePhonesExamplesInGroupsByTheParticleAfterOrBeforeTheWord() {
+        val html = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), exampleSources = { listOf("tatoeba") })
+        fun example(n: Int) = Example("tatoeba", "時間は十分だ。", 3..4, "", "Time is enough.", null, null, "Tatoeba #$n", "hiroi_tatoeba_$n")
+        val after = ResultsHtml.CorpusSide(
+            false,
+            listOf(ExampleCorpus.Group("だ", 3), ExampleCorpus.Group(null, 1)),
+            mapOf("だ" to listOf(example(1), example(2)), null to listOf(example(3))),
+        )
+        val before = ResultsHtml.CorpusSide(true, listOf(ExampleCorpus.Group("は", 4)), mapOf("は" to listOf(example(1))))
+        val corpus = html.corpusExamples(listOf(after, before))
+        // Closed at first, behind a button saying how many there are
+        assertTrue(corpus, corpus.startsWith(
+            "<div class=\"example-corpus\"><button class=\"example-more example-open\" aria-expanded=\"false\" onclick=\"toggleCorpus(this)\">Tatoeba: 4 sentences</button>" +
+                "<div class=\"example-sides\" hidden><div class=\"example-switch\" role=\"tablist\">" +
+                "<button role=\"tab\" aria-selected=\"true\" data-side=\"after\" onclick=\"switchExampleSide(this)\">Particle after</button>" +
+                "<button role=\"tab\" aria-selected=\"false\" data-side=\"before\" onclick=\"switchExampleSide(this)\">Particle before</button></div>" +
+                "<div class=\"example-groups\" data-side=\"after\"><div class=\"example-group\" data-particle=\"だ\">" +
+                "<div class=\"example-group-label\"><span lang=\"ja\">〜だ</span> <span class=\"example-share\">3 · 75.0%</span></div>" +
+                "<div class=\"example\"><div class=\"example-sentence\" lang=\"ja\">時間は<b>十分</b>だ。</div>",
+        ))
+        // The rest of a group behind More, the others last; the groups by the particle before hidden until switched to
+        assertTrue(corpus, "<button class=\"example-more\" onclick=\"moreGroupExamples(this)\">More (1)</button></div>" in corpus)
+        assertTrue(corpus, "<div class=\"example-group\" data-particle=\"\"><div class=\"example-group-label\">Other <span class=\"example-share\">1 · 25.0%</span>" in corpus)
+        assertTrue(corpus, "<div class=\"example-groups\" data-side=\"before\" hidden><div class=\"example-group\" data-particle=\"は\">" +
+            "<div class=\"example-group-label\"><span lang=\"ja\">は〜</span> <span class=\"example-share\">4 · 100.0%</span></div>" in corpus)
+        assertEquals("", html.corpusExamples(listOf(ResultsHtml.CorpusSide(false, emptyList(), emptyMap()))))
+
+        // After the examples of the sources asked online, if any
+        val row = html.examples(listOf("immersion-kit" to Result.success(emptyList())), corpus)
+        assertEquals(corpus, row)
+        assertTrue(html.examplePage(listOf(example(4))).startsWith("<div class=\"example\"><div class=\"example-sentence\" lang=\"ja\">時間は<b>十分</b>だ。"))
     }
 
     @Test

@@ -95,6 +95,13 @@ class CardCreatorTest {
     private fun query() = requests.last { it.getString("action") == "findNotes" }.getJSONObject("params").getString("query")
 
     @Test
+    fun aWordLinkHasTheWordAndItsReading() {
+        assertEquals("hiroi://word?term=%E9%A3%9F%E3%81%B9%E3%82%8B&reading=%E3%81%9F%E3%81%B9%E3%82%8B", wordLink("食べる", "たべる"))
+        assertEquals("hiroi://word?term=%E3%81%99%E3%82%8B", wordLink("する", "する"))
+        assertEquals("hiroi://word?term=a%20b", wordLink("a b", ""))
+    }
+
+    @Test
     fun findsTheNotesEachTermWouldDuplicate() {
         assertEquals(listOf(listOf(7L), emptyList()), creator().duplicates(listOf(term("食べる"), term("届く"))))
         // One canAddNotes for all, with the headword in the first field as Yomitan checks it,
@@ -322,7 +329,7 @@ class CardCreatorTest {
         )
         val fields = mapOf(
             "Before" to "{text-block-prefix}", "After" to "{text-block-suffix}", "Added" to "{local-time}", "At" to "{playback-time}", "By" to "{hiroi-version}",
-            "Comment" to "{comment}",
+            "Comment" to "{comment}", "Link" to "{word-link}",
         )
         val filled = hiroiMarkers(fields, data).first
         assertEquals("昨日、ラーメンを<br>", filled["Before"])
@@ -331,6 +338,8 @@ class CardCreatorTest {
         assertEquals("12:34", filled["At"])
         assertEquals("0.1.0 (7e3b759)", filled["By"])
         assertEquals("&lt;i&gt;ate&lt;/i&gt; &#123;it}<br>today", filled["Comment"])
+        // A link to the word, as HTML for an href
+        assertEquals(wordLink(data.term.expression, data.term.reading).replace("&", "&amp;"), filled["Link"])
         assertEquals("", hiroiMarkers(fields, CardData(term("食べる"), text, start, start + 2)).first["Comment"])
         assertEquals("", hiroiMarkers(fields, CardData(term("食べる"), text, start, start + 2)).first["At"])
     }

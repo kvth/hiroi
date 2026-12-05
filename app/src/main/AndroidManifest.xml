@@ -109,6 +109,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="hiroi" android:host="search" />
             </intent-filter>
+            <!-- A link to one word, hiroi://word?term=食べる&reading=たべる (an Anki card's {word-link}) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hiroi" android:host="word" />
+            </intent-filter>
         </activity>
 
         <!-- The kanji by JLPT level, by radicals, written by hand -->

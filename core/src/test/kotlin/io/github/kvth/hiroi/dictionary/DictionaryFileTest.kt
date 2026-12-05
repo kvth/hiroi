@@ -139,6 +139,30 @@ class DictionaryFileTest {
     }
 
     @Test
+    fun wildcardSearchLooksAtTheKeysItCan() {
+        val file = write({
+            terms(listOf(term("食べる", "たべる", "[]"), term("食べ物", "たべもの", "[]"), term("食", "しょく", "[]"), term("調べる", "しらべる", "[]"), term("𠮟る", "しかる", "[]")))
+        })
+        DictionaryFile.open(file).use { d ->
+            fun find(query: String, limit: Int = 10) = d.findTermsMatching(Wildcard.parse(query)!!, limit, "Test", 0).map { it.first.expression to it.second }
+            // By the text it starts with
+            assertEquals(listOf("食べる" to 3, "食べ物" to 3), find("食?*"))
+            assertEquals(listOf("食べ物" to 3), find("食?物"))
+            // Neither end: all keys, by expression or reading
+            assertEquals(listOf("食べる" to 3, "調べる" to 3), find("*べる*"))
+            assertEquals(listOf("食べ物" to 4), find("*べも*"))
+            assertEquals(listOf("食べる" to 3), find("*べ*", limit = 1))
+            assertEquals(listOf("𠮟る" to 2), find("*𠮟*"))
+            // The end only once suffix search's keys are made
+            assertEquals(emptyList<Pair<String, Int>>(), find("?べる"))
+            d.buildReverseKeys()
+            assertEquals(listOf("食べる" to 3, "調べる" to 3), find("?べる"))
+            assertEquals(listOf("調べる" to 4), find("??べる"))
+            assertEquals(listOf("𠮟る" to 2), find("?る"))
+        }
+    }
+
+    @Test
     fun keysSortInCodePointOrder() {
         // 𠮟 (U+20B9F) is a surrogate pair, which UTF-16 sorts before ｱ (U+FF71); code points after.
         val file = write({ terms(listOf(term("𠮟る", "しかる", "[]"), term("ｱ", "ｱ", "[]"), term("", "", "[]"))) })

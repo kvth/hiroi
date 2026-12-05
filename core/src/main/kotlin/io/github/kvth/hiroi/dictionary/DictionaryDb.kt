@@ -326,6 +326,19 @@ class DictionaryDb(
             .sortedBy { it.expression.length }
     }
 
+    /** A pattern without text at its start but with some at its end looks at suffix search's keys, made on its first use */
+    override fun findTermsMatching(wildcard: Wildcard, limit: Int): List<TermEntry> {
+        if (wildcard.literal.isEmpty()) return emptyList()
+        val entries = searchable().filter { it.info.terms > 0 }
+        if (needsSuffixKeys(wildcard)) synchronized(writing) { for (entry in entries) file(entry).buildReverseKeys() }
+        return each(entries) { e, f -> f.findTermsMatching(wildcard, limit, e.info.title, e.position) }
+            .sortedBy { it.second }.take(limit).map { it.first }
+            .sortedBy { it.expression.length }
+    }
+
+    /** Whether [wildcard] is searched by suffix search's keys */
+    fun needsSuffixKeys(wildcard: Wildcard): Boolean = wildcard.prefix.isEmpty() && wildcard.suffix.isNotEmpty()
+
     override fun findKeys(affix: String, suffix: Boolean, limit: Int, accepts: (String) -> Boolean): List<String> {
         if (affix.isEmpty()) return emptyList()
         return each(searchable().filter { it.info.terms > 0 }) { _, f -> f.findKeys(affix, suffix, limit, accepts) }.distinct()

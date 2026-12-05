@@ -15,6 +15,7 @@ import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
+import java.net.URLEncoder
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -223,6 +224,7 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "playback-time" -> markerHtml(data.playbackTime)
             "hiroi-version" -> markerHtml(data.hiroiVersion)
             "comment" -> markerHtml(data.comment)
+            "word-link" -> Html.escape(wordLink(data.term.expression, data.term.reading))
             in AnkiMarkers.EXAMPLE_LIST_MARKERS -> exampleList(data, marker.removeSuffix("-sentences"), errors)
             else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()
         }
@@ -254,6 +256,15 @@ private fun exampleField(data: CardData, source: String, part: String, errors: M
         "source" -> example.credit.replace("{", "&#123;")
         else -> ""
     }
+}
+
+/**
+ * {word-link}: hiroi://word?term=…&reading=…, which opens the search page on just that word
+ * (Hiroi's manifest has it), as Akebi's akebi://word links do.
+ */
+fun wordLink(expression: String, reading: String): String {
+    fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+    return "hiroi://word?term=" + encode(expression) + (if (reading.isEmpty() || reading == expression) "" else "&reading=" + encode(reading))
 }
 
 /** {local-time}: the date and the time to the minute, as the phone's clock has them */

@@ -28,6 +28,9 @@ class TranslatorTest {
         override fun findTermsByAffix(affix: String, suffix: Boolean, limit: Int) =
             terms.filter { t -> listOf(t.expression, t.reading).any { if (suffix) it.endsWith(affix) else it.startsWith(affix) } }
                 .sortedBy { it.expression.length }.take(limit)
+
+        override fun findTermsMatching(wildcard: Wildcard, limit: Int) =
+            terms.filter { t -> wildcard.matches(t.expression) || wildcard.matches(t.reading) }.sortedBy { it.expression.length }.take(limit)
     }
     private val translator = Translator(store)
 
@@ -269,13 +272,106 @@ class TranslatorTest {
     }
 
     @Test
-    fun wildcardIsAnAsteriskAtEitherEnd() {
-        assertEquals(Wildcard("食べ", suffix = false, start = 0), Wildcard.parse("食べ*"))
-        assertEquals(Wildcard("べる", suffix = true, start = 1), Wildcard.parse("＊べる"))
-        assertEquals(Wildcard("べ", suffix = true, start = 2), Wildcard.parse("**べ*"))
-        assertEquals(Wildcard("", suffix = true, start = 1), Wildcard.parse("*"))
+    fun aSearchShowsTheWordsItsTextIsTheStartOfFirst() {
+        // 食べ: 食べる (its stem, the result) and, starting with it, 食べ物
+        val result = translator.lookUpCompleting("食べ", 0) { "Starting with $it" }!!
+        assertEquals(listOf("食べる", "食べ物"), result.terms.map { it.expression })
+        assertEquals(
+            listOf(ResultSection(1, "Starting with 食べ", count = 1), ResultSection(0, "", count = 1, tiles = false)),
+            result.sections,
+        )
+        // A word with nothing more found: no sections
+        assertTrue(translator.lookUpCompleting("食べ物", 0) { it }!!.sections.isEmpty())
+        // One kanji is enough, one kana isn't; a sentence is no word's start
+        val kanji = translator.lookUpCompleting("書", 0) { it }!!
+        assertEquals(listOf("書", "書く"), kanji.terms.map { it.expression })
+        assertEquals(2, kanji.sections.size)
+        assertTrue(translator.lookUpCompleting("ね", 0) { it }?.sections.isNullOrEmpty())
+        assertTrue(translator.lookUpCompleting("猫は食べ物を食べるか", 0) { it }!!.sections.isEmpty())
+        // The start of a word that isn't one yet: what it finds, and the word
+        val start = translator.lookUpCompleting("たべも", 0) { it }!!
+        assertEquals(listOf("食べる", "食べ物"), start.terms.map { it.expression })
+        assertEquals(listOf(ResultSection(1, "たべも", count = 1), ResultSection(0, "", count = 1, tiles = false)), start.sections)
+    }
+
+    @Test
+    fun theCommonestCompletionsComeFirst() {
+        // Without a frequency list, by score (★), then by how much a word's definitions say, then the shortest; with one, by its ranks
+        val store = object : DictionaryStore by store {
+            val terms = listOf(
+                term("十", "じゅう", ""), term("十字架", "じゅうじか", "", 200), term("十年", "じゅうねん", "", 0),
+                term("十一", "じゅういち", "", 200), term("十分", "じゅうぶん", "", 200).copy(glossary = """["enough", "sufficient", "plenty"]"""),
+            )
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms }
+            override fun findTermsByAffix(affix: String, suffix: Boolean, limit: Int) = terms.filter { it.expression.startsWith(affix) }
+            override fun findTermMeta(expressions: Collection<String>) =
+                listOf(TermMeta("十年", "freq", "[50]", "Freq", 2), TermMeta("十字架", "freq", "[9000]", "Freq", 2)).filter { it.expression in expressions }
+        }
+        fun completions(translator: Translator) = translator.lookUpCompleting("十", 0) { it }!!.let { r -> r.terms.drop(r.sections.last().count).map { it.expression } }
+        // 十分 says more than 十一, both ★
+        assertEquals(listOf("十分", "十字架", "十一", "十年"), completions(Translator(store)))
+        assertEquals(listOf("十年", "十字架", "十分", "十一"), completions(Translator(store, { FrequencySort("Freq", ascending = true) })))
+    }
+
+    @Test
+    fun aLinkToAWordFindsJustThatWord() {
+        assertEquals(listOf("猫"), translator.lookUpWord("猫", "ねこ")!!.terms.map { it.expression })
+        assertEquals(listOf("食べる"), translator.lookUpWord("食べる", null)!!.terms.map { it.expression })
+        // A word no dictionary has any more: what a lookup of it finds
+        assertEquals(listOf("書く", "書"), translator.lookUpWord("書く", "しょく")!!.terms.map { it.expression })
+    }
+
+    @Test
+    fun wildcardsStandForAnyCharactersOrOne() {
+        fun matches(query: String, vararg texts: String) = texts.map { Wildcard.parse(query)!!.matches(it) }
+        // * any number, ? exactly one, in either width
+        assertEquals(listOf(true, true, false), matches("食べ*", "食べ", "食べ物", "食う"))
+        assertEquals(listOf(true, false), matches("＊べる", "食べる", "食べた"))
+        assertEquals(listOf(true, true, false), matches("*感謝*", "感謝", "大感謝祭", "感激"))
+        assertEquals(listOf(true, true, false, false), matches("食?る", "食べる", "食える", "食る", "食べさせる"))
+        assertEquals(listOf(false, true), matches("食？", "食", "食う"))
+        // ** one or more, *** two or more
+        assertEquals(listOf(false, true, true), matches("食**", "食", "食う", "食べる"))
+        assertEquals(listOf(false, true), matches("食***", "食う", "食べる"))
+        // A character beyond 16 bits is one
+        assertEquals(listOf(true), matches("?る", "𠮟る"))
         assertNull(Wildcard.parse("食べる"))
-        assertNull(Wildcard.parse("食*べる"))
+    }
+
+    @Test
+    fun aWildcardSearchSpansItsLongestText() {
+        val wildcard = Wildcard.parse("?べ*物")!!
+        assertEquals("", wildcard.prefix)
+        assertEquals("物", wildcard.suffix)
+        assertEquals("べ", wildcard.literal)
+        assertEquals(1, wildcard.start)
+        assertTrue(Wildcard.parse("食べ*")!!.prefixOnly)
+        assertTrue(Wildcard.parse("*べる")!!.suffixOnly)
+        assertEquals(false, Wildcard.parse("*べ*")!!.suffixOnly)
+        assertEquals("", Wildcard.parse("*")!!.literal)
+    }
+
+    @Test
+    fun questionMarksAreNoWildcardsInTextFromAnotherApp() {
+        assertNull(Wildcard.parse("本当？", questionMarks = false))
+        assertEquals("本当*", Wildcard.parse("本当*", questionMarks = false)?.query)
+        assertEquals(false, Wildcard.parse("本当*？", questionMarks = false)!!.matches("本当です"))
+    }
+
+    @Test
+    fun wildcardSearchFindsWordsWithTheTextAnywhere() {
+        // 勉強 by its reading, べんきょう
+        val result = translator.lookUpWildcard(Wildcard.parse("*べ*")!!)
+        assertEquals(setOf("食べる", "食べ物", "勉強"), result.terms.mapTo(HashSet()) { it.expression })
+        // The shortest match first: べんきょう is longer than 食べる and 食べ物
+        assertEquals("勉強", result.terms.last().expression)
+        assertTrue(result.terms.all { it.source == "べ" })
+        assertEquals(0 to 1, result.start to result.end)
+        // One character for each ?, by reading too
+        assertEquals(setOf("猫", "ネコ"), translator.lookUpWildcard(Wildcard.parse("ね?")!!).terms.mapTo(HashSet()) { it.expression })
+        assertEquals(listOf("書く"), translator.lookUpWildcard(Wildcard.parse("?く")!!).terms.map { it.expression })
+        // At either end only, as before
+        assertEquals(setOf("食べる", "食べ物"), translator.lookUpWildcard(Wildcard.parse("食べ＊")!!).terms.mapTo(HashSet()) { it.expression })
     }
 
     @Test

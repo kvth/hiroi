@@ -56,6 +56,13 @@ interface DictionaryStore {
     fun findKeys(affix: String, suffix: Boolean, limit: Int, accepts: (String) -> Boolean): List<String> = emptyList()
 
     /**
+     * Up to [limit] entries of the dictionaries turned on whose expression or reading
+     * [wildcard] matches ([Wildcard.matches]); the shortest first. Without text at the start
+     * or the end of the pattern, every key is looked at.
+     */
+    fun findTermsMatching(wildcard: Wildcard, limit: Int): List<TermEntry> = emptyList()
+
+    /**
      * Up to [limit] entries of the dictionaries turned on whose definitions have the words of
      * [query] ([Meanings.words]), the last as the start of a word too; each with how well it fits,
      * lower fitting better. Only dictionaries with definitions in Latin letters have them.
@@ -70,18 +77,79 @@ interface DictionaryStore {
 }
 
 /**
- * A wildcard search, as on Yomitan's search page: `食べ*` finds the words starting with 食べ,
- * `*べる` ([suffix]) those ending in べる, without deinflecting. Either asterisk works (* or ＊);
- * with both, as in Yomitan, it's a suffix search. [start] is where [affix] begins in the query.
+ * A wildcard search, as Akebi's: * (or ＊) stands for any number of characters, a run of n of
+ * them for at least n - 1 (** for one or more), and ? (or ？) for exactly one, anywhere in
+ * [query]: 食べ* finds the words starting with 食べ, *べる those ending in べる, *感謝* those
+ * with 感謝 in them, 食?る 食べる and 食える, without deinflecting. Without [questionMarks] (text
+ * from another app, which can be a question: 本当？), only asterisks are wildcards.
  */
-data class Wildcard(val affix: String, val suffix: Boolean, val start: Int) {
+data class Wildcard(val query: String, val questionMarks: Boolean = true) {
+    private sealed interface Part
+    private data class Text(val text: String) : Part
+    /** Any characters, at least [min] */
+    private data class Any(val min: Int) : Part
+    private data object One : Part
+
+    private val parts: List<Part> = buildList {
+        var i = 0
+        while (i < query.length) {
+            val c = query[i]
+            when {
+                isStar(c) -> {
+                    var n = 0
+                    while (i < query.length && isStar(query[i])) { n++; i++ }
+                    add(Any(n - 1))
+                }
+                isQuestion(c) -> { add(One); i++ }
+                else -> {
+                    val start = i
+                    while (i < query.length && !isStar(query[i]) && !isQuestion(query[i])) i++
+                    add(Text(query.substring(start, i)))
+                }
+            }
+        }
+    }
+
+    private fun isQuestion(c: Char) = questionMarks && (c == '?' || c == '？')
+
+    /** The text before the first wildcard, which a word has to start with; empty if the query starts with one */
+    val prefix: String get() = (parts.firstOrNull() as? Text)?.text.orEmpty()
+
+    /** The text after the last wildcard, which a word has to end with; empty if the query ends with one */
+    val suffix: String get() = (parts.lastOrNull() as? Text)?.text.orEmpty()
+
+    /** The longest text without wildcards (the first of them), which the result spans; empty if there's none */
+    val literal: String get() = parts.filterIsInstance<Text>().maxByOrNull { it.text.length }?.text.orEmpty()
+
+    /** Where [literal] starts in [query] */
+    val start: Int get() = if (literal.isEmpty()) 0 else query.indexOf(literal)
+
+    /** Words starting with [prefix] and nothing more asked for: Yomitan's own wildcard search, the dictionaries' keys in order */
+    val prefixOnly: Boolean get() = parts.size == 2 && parts[0] is Text && parts[1] == Any(0)
+
+    /** Words ending with [suffix] and nothing more asked for */
+    val suffixOnly: Boolean get() = parts.size == 2 && parts[0] == Any(0) && parts[1] is Text
+
+    private val regex: Regex by lazy {
+        // A character is one code point: 𠮟 is two chars
+        val char = "(?:[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|.)"
+        Regex(parts.joinToString("") { part ->
+            when (part) {
+                is Text -> Regex.escape(part.text)
+                is Any -> "$char{${part.min},}"
+                One -> char
+            }
+        }, RegexOption.DOT_MATCHES_ALL)
+    }
+
+    /** Whether [text] (a word or its reading) is what [query] asks for */
+    fun matches(text: String): Boolean = regex.matches(text)
+
     companion object {
-        /** The wildcard search [query] asks for; null if it has no asterisk at either end. */
-        fun parse(query: String): Wildcard? {
-            val lead = query.takeWhile(::isStar).length
-            val trail = query.drop(lead).takeLastWhile(::isStar).length
-            if (lead == 0 && trail == 0) return null
-            return Wildcard(query.substring(lead, query.length - trail), lead > 0, lead)
+        /** The wildcard search [query] asks for; null if it has no wildcard (or, without [questionMarks], no asterisk). */
+        fun parse(query: String, questionMarks: Boolean = true): Wildcard? {
+            val wildcard = Wildcard(query, questionMarks)
+            return wildcard.takeIf { it.parts.any { p -> p !is Text } }
         }
 
         private fun isStar(c: Char) = c == '*' || c == '＊'
@@ -166,8 +234,12 @@ data class LookupResult(
     val sections: List<ResultSection> = emptyList(),
 )
 
-/** A heading ([title]) over [terms][LookupResult.terms] from [first] on; [words]: what its definitions were searched for, if they were */
-data class ResultSection(val first: Int, val title: String, val words: List<String> = emptyList())
+/**
+ * A heading ([title], none if empty) over [terms][LookupResult.terms] from [first] on, [count] of them (-1: up to the next
+ * section's, or the end); [words]: what its definitions were searched for, if they were. Shown as small [tiles] that open
+ * into the whole result, or else as results are (only the last section can be).
+ */
+data class ResultSection(val first: Int, val title: String, val words: List<String> = emptyList(), val count: Int = -1, val tiles: Boolean = true)
 
 /**
  * Yomitan-style lookup: the longest dictionary word, as written or deinflected, starting at a
@@ -426,6 +498,62 @@ class Translator(
     }
 
     /**
+     * [expression] read [reading] (any reading if null) alone, as a link to one word asks for: a
+     * lookup of it, without the other words it finds (other readings, shorter words); all of
+     * them if none is that word (a link to a word the dictionaries have no more).
+     */
+    fun lookUpWord(expression: String, reading: String?): LookupResult? {
+        val found = lookUp(expression, 0) ?: return null
+        val wanted = reading?.let(Japanese::toHiragana)
+        val exact = found.terms.filter { term ->
+            term.headwords.any { it.expression == expression && (wanted == null || Japanese.toHiragana(it.reading) == wanted) }
+        }
+        return if (exact.isEmpty()) found else found.copy(terms = exact)
+    }
+
+    /**
+     * A lookup of [text] from [start] for the search page, as Akebi's search: if the text from
+     * there is a short word or the start of one ([completes]), the words it's the start of come
+     * first as tiles under [title] (up to [MAX_COMPLETIONS] of them, the commonest first, without
+     * the results' own: by the frequency list results are sorted by, else by the dictionaries'
+     * scores and how much they say), then the results as usual. The results are first in the result's
+     * terms, so what takes the first result (the history, auto-played audio) takes theirs.
+     */
+    fun lookUpCompleting(text: String, start: Int, title: (String) -> String): LookupResult? {
+        val found = lookUp(text, start)
+        val typed = text.substring(start)
+        if (!completes(typed)) return found
+        val shown = found?.terms.orEmpty().mapTo(HashSet()) { it.expression to it.reading }
+        // The commonest by the frequency list results are sorted by, else by the dictionaries' scores (★), then the
+        // one with the most to say (十分 before 十一, both ★ in JMdict), then the shortest
+        val sort = frequencySort()
+        val completions = lookUpWildcard(typed, suffix = false).terms
+            .filter { (it.expression to it.reading) !in shown && it.expression != typed && it.reading != typed }
+            .sortedWith(
+                compareBy<TermGroup> { frequencyOrder(it, sort) }.thenByDescending { t -> t.entries.maxOf { it.score } }
+                    .thenByDescending { t -> t.entries.sumOf { it.glossary.length } }.thenBy { it.expression.length },
+            )
+            .take(MAX_COMPLETIONS)
+        if (completions.isEmpty()) return found
+        val base = found ?: LookupResult(start, text.length, emptyList(), emptyList())
+        return base.copy(
+            terms = base.terms + completions,
+            sections = listOf(
+                ResultSection(base.terms.size, title(typed), count = completions.size),
+                ResultSection(0, "", count = base.terms.size, tiles = false),
+            ),
+        )
+    }
+
+    /**
+     * Whether [typed] is what a word may be the start of: kanji and kana, not too long (a
+     * sentence is no word's start), and more than one kana (too many words start with one).
+     */
+    private fun completes(typed: String): Boolean =
+        typed.length in 1..MAX_COMPLETED && typed.all { Japanese.isKanji(it) || Japanese.isKanaOnly(it.toString()) } &&
+            (typed.length > 1 || Japanese.isKanji(typed[0]))
+
+    /**
      * Whether the first of [terms] is a common word, as the frequency dictionary results are
      * sorted by ranks it ([COMMON_RANK]); without one (or with occurrence counts) it counts as one.
      */
@@ -473,7 +601,8 @@ class Translator(
 
     /**
      * A wildcard search ([Wildcard]): the words starting with [affix], or ending with it if
-     * [suffix], as written (not deinflected), sorted as other results. The result spans [affix].
+     * [suffix], as written (not deinflected), the shortest first, then sorted as other results.
+     * The result spans [affix].
      */
     fun lookUpWildcard(affix: String, suffix: Boolean): LookupResult {
         fun matches(form: String) = if (suffix) form.endsWith(affix) else form.startsWith(affix)
@@ -483,8 +612,27 @@ class Translator(
             val form = if (matches(entry.expression)) entry.expression else entry.reading
             matched[entry] = candidates.getOrPut(form) { Candidate(form, affix, 0, emptyList()) }
         }
-        val terms = results(matched, candidates.values.withIndex().associate { (i, c) -> c to i })
+        val terms = results(matched, candidates.values.withIndex().associate { (i, c) -> c to i }, shortestFirst = true)
         return LookupResult(0, affix.length, terms, emptyList())
+    }
+
+    /**
+     * A wildcard search ([Wildcard]): the words, or their readings, the pattern matches, as
+     * written (not deinflected), the shortest first, then sorted as other results. The result
+     * spans the pattern's [Wildcard.literal], which the results' source is.
+     */
+    fun lookUpWildcard(wildcard: Wildcard): LookupResult {
+        if (wildcard.prefixOnly) return lookUpWildcard(wildcard.prefix, suffix = false)
+        if (wildcard.suffixOnly) return lookUpWildcard(wildcard.suffix, suffix = true)
+        val literal = wildcard.literal
+        val matched = LinkedHashMap<TermEntry, Candidate>()
+        val candidates = LinkedHashMap<String, Candidate>()
+        for (entry in store.findTermsMatching(wildcard, MAX_WILDCARD_ENTRIES)) {
+            val form = if (wildcard.matches(entry.expression)) entry.expression else entry.reading
+            matched[entry] = candidates.getOrPut(form) { Candidate(form, literal, 0, emptyList()) }
+        }
+        val terms = results(matched, candidates.values.withIndex().associate { (i, c) -> c to i }, shortestFirst = true)
+        return LookupResult(0, literal.length, terms, emptyList())
     }
 
     /**
@@ -506,7 +654,13 @@ class Translator(
      * candidates' order, best first. [definitions]: with their glossaries; [more]: with their
      * headwords' other entries too ([TermGroup.more]).
      */
-    private fun results(found: Map<TermEntry, Candidate>, rank: Map<Candidate, Int>, definitions: Boolean = true, more: Boolean = false): List<TermGroup> {
+    private fun results(
+        found: Map<TermEntry, Candidate>,
+        rank: Map<Candidate, Int>,
+        definitions: Boolean = true,
+        more: Boolean = false,
+        shortestFirst: Boolean = false,
+    ): List<TermGroup> {
         val matched = withoutNames(withoutForms(found))
         val groups = group(matched.keys, grouping())
         val expressions = groups.flatMapTo(HashSet()) { entries -> entries.map { it.expression } }
@@ -534,8 +688,8 @@ class Translator(
             )
             // Found by meaning, any spelling is as good (食べる and 喰べる)
             val exact = candidate.fit > 0 || candidate.form == first.expression
-            Sortable(term, candidate.steps, exact, frequencyOrder(term, sort), agreed(entries, matched, candidate.fit))
-        }.sortedWith(ORDER)
+            Sortable(term, candidate.steps, exact, frequencyOrder(term, sort), agreed(entries, matched, candidate.fit), candidate.form.codePointCount(0, candidate.form.length))
+        }.sortedWith(if (shortestFirst) SHORTEST_FIRST else ORDER)
         val shown = spellingsAfterWords(sorted.map { it.term }).take(options().maxResults)
         if (!definitions) return shown
         val others = if (more) otherEntries(shown) else emptyList()
@@ -682,7 +836,7 @@ class Translator(
     }
 
     /** A result with what it's sorted by besides itself; [exact]: the headword is spelled as it was matched. */
-    private class Sortable(val term: TermGroup, val steps: Int, val exact: Boolean, val frequencyOrder: Long, val fit: Int = 0)
+    private class Sortable(val term: TermGroup, val steps: Int, val exact: Boolean, val frequencyOrder: Long, val fit: Int = 0, val length: Int = 0)
 
     /**
      * The term's place by the sorting frequency dictionary, as Yomitan computes it: its lowest
@@ -702,6 +856,10 @@ class Translator(
     private companion object {
         /** The entries a wildcard search sorts its results from, the shortest that match */
         const val MAX_WILDCARD_ENTRIES = 500
+
+        /** The words a search's text may be the start of that it shows ([lookUpCompleting]), and the longest text that has them */
+        const val MAX_COMPLETIONS = 6
+        const val MAX_COMPLETED = 8
 
         /** The keys searched for a censored or mixed spelling's words, in each dictionary */
         const val MAX_KEYS = 200
@@ -734,6 +892,9 @@ class Translator(
         const val AGREEING_FIT = 1 shl 4
         const val AGREEING_WORTH = 1 shl 4
         const val MOST_AGREEING = 3
+
+        /** A wildcard search's order: the words (or readings) matched shortest first, then as [ORDER] */
+        val SHORTEST_FIRST: Comparator<Sortable> by lazy { compareBy<Sortable> { it.length }.then(ORDER) }
 
         /** Yomitan's order (translator.js, _sortTermDictionaryEntries). */
         val ORDER: Comparator<Sortable> = compareByDescending<Sortable> { it.term.source.length }

@@ -3,6 +3,8 @@ package io.github.kvth.hiroi
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -51,7 +53,10 @@ import java.util.concurrent.Executors
  * first Japanese character, as it is typed. The text is shown below the search box too, with
  * furigana over its words as Yomitan's scanning parser finds them, where tapping a character
  * looks up the word starting there. Selected text from other apps can be sent here ("Hiroi search" in the selection menu). While
- * nothing is typed, it lists the searches made before.
+ * nothing is typed, it lists the searches made before. As in Akebi: a word typed comes with the
+ * words it's the start of; wildcards (* and ?) find words with text anywhere in them; a link
+ * (hiroi://word) opens one word; and new text on the clipboard is searched when the page comes
+ * to the front, with Undo.
  */
 class SearchActivity : Activity() {
 
@@ -63,6 +68,8 @@ class SearchActivity : Activity() {
     private lateinit var hint: ScrollView
     private lateinit var historyList: LinearLayout
     private lateinit var translation: TranslationStrip
+    private lateinit var containing: Button
+    private lateinit var pasted: LinearLayout
 
     private val main = Handler(Looper.getMainLooper())
     private val marker = Executors.newSingleThreadExecutor()
@@ -96,6 +103,33 @@ class SearchActivity : Activity() {
     /** The profile in use when the search was opened (the overlay's, the settings pages'), for as long as it's open */
     private lateinit var profile: ActiveProfile.Use
 
+    /** New text on the clipboard is searched when the page comes to the front ([pasteClipboard]) */
+    private var autoPaste: Boolean
+        get() = prefs.getBoolean("search_auto_paste", true)
+        set(value) = prefs.edit().putBoolean("search_auto_paste", value).apply()
+
+    /**
+     * Whether the box has text handed over (by another app, a link, the clipboard) rather than
+     * typed: its question marks are no wildcards then (本当？). Typing in it makes it typed.
+     */
+    private var handed = false
+
+    /** While Hiroi puts text in the box itself, which isn't typing */
+    private var settingText = false
+
+    /** The word a link asked for (hiroi://word), with its reading, while the box has it */
+    private var linked: Pair<String, String>? = null
+
+    /** The text the page came with (another app's, a link's), which the clipboard doesn't replace on that visit */
+    private var cameWithText = false
+
+    /** When the page came to the front last: text copied since was copied here, so it's not searched */
+    private var resumedAt = 0L
+
+    /** What the box had before the clipboard's text, for Undo */
+    private var beforePaste: String? = null
+    private val hidePasted = Runnable { pasted.visibility = View.GONE }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,6 +159,7 @@ class SearchActivity : Activity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
+                    if (!settingText) handed = false
                     // Search as you type, once typing pauses (and the IME has committed its conversion).
                     rememberNow = false
                     main.removeCallbacks(searchSoon)
@@ -161,11 +196,60 @@ class SearchActivity : Activity() {
                 search()
             }
         }
+        val pasteToggle = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "📋"
+            minWidth = 0
+            minimumWidth = 0
+            fun showState() {
+                alpha = if (autoPaste) 1f else 0.4f
+                contentDescription = getString(if (autoPaste) R.string.search_auto_paste_on else R.string.search_auto_paste_off)
+                tooltipText = contentDescription
+            }
+            showState()
+            setOnClickListener {
+                autoPaste = !autoPaste
+                showState()
+                Toast.makeText(this@SearchActivity, contentDescription, Toast.LENGTH_SHORT).show()
+            }
+        }
         val searchRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(romajiToggle)
+            addView(pasteToggle)
             addView(clear)
+        }
+
+        // "Pasted from the clipboard", with Undo, for a while after the clipboard's text was searched
+        pasted = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            addView(TextView(this@SearchActivity).apply {
+                setText(R.string.search_pasted)
+                textSize = 14f
+                alpha = 0.7f
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(Button(this@SearchActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.search_pasted_undo)
+                isAllCaps = false
+                setOnClickListener { undoPaste() }
+            })
+        }
+
+        // Words with the text searched in them, not only at their start (*十分*), as Akebi's "Find containing"
+        containing = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            isAllCaps = false
+            minHeight = 0
+            minimumHeight = 0
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 0)
+            visibility = View.GONE
+            setOnClickListener {
+                (tag as? String)?.let { word ->
+                    hideKeyboard()
+                    searchFor("*$word*")
+                }
+            }
         }
 
         queryView = MarkedTextView(this).apply {
@@ -219,7 +303,9 @@ class SearchActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
             addView(searchRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(pasted, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(queryScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(containing, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(translation.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(message, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(FrameLayout(this@SearchActivity).apply {
@@ -251,6 +337,18 @@ class SearchActivity : Activity() {
     override fun onResume() {
         super.onResume()
         profile.resume()
+        resumedAt = System.currentTimeMillis()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android lets an app read the clipboard only while it has the focus
+        if (hasFocus) pasteClipboard()
+    }
+
+    override fun onPause() {
+        cameWithText = false
+        super.onPause()
     }
 
     override fun onStop() {
@@ -263,6 +361,7 @@ class SearchActivity : Activity() {
     override fun onDestroy() {
         main.removeCallbacks(searchSoon)
         main.removeCallbacks(rememberSoon)
+        main.removeCallbacks(hidePasted)
         marker.shutdownNow()
         lookup.close()
         profile.release()
@@ -270,26 +369,88 @@ class SearchActivity : Activity() {
         super.onDestroy()
     }
 
-    /** Text selected in another app (PROCESS_TEXT), linked to (hiroi://search?q=…) or handed over by Hiroi itself (EXTRA_QUERY). */
+    /**
+     * Text selected in another app (PROCESS_TEXT), linked to (hiroi://search?q=…, or one word:
+     * hiroi://word?term=…&reading=…) or handed over by Hiroi itself (EXTRA_QUERY).
+     */
     private fun takeText(intent: Intent) {
+        val link = intent.data?.takeIf { it.scheme == "hiroi" }
+        val word = link?.takeIf { it.host == "word" }?.getQueryParameter("term")?.trim()?.takeIf { it.isNotEmpty() }
         val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) ?: intent.getStringExtra(EXTRA_QUERY)
-            ?: intent.data?.takeIf { it.scheme == "hiroi" }?.getQueryParameter("q")
+            ?: link?.getQueryParameter("q") ?: word
         source = referrer?.host?.takeIf { it != packageName }?.let(::appLabel).orEmpty()
         if (text.isNullOrBlank()) {
             input.requestFocus()
             window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
             return
         }
-        searchFor(text.toString().trim())
+        cameWithText = true
+        linked = word?.let { it to link?.getQueryParameter("reading").orEmpty().trim() }
+        searchFor(text.toString().trim(), handed = true)
     }
 
-    /** Puts [text] in the search box and searches it, kept in the history once it finds something */
-    private fun searchFor(text: String) {
+    /**
+     * Puts [text] in the search box and searches it, kept in the history once it finds something;
+     * [handed]: it's not typed ([handed]).
+     */
+    private fun searchFor(text: String, handed: Boolean = false) {
+        settingText = true
         input.setText(text)
         input.setSelection(input.text.length)
+        settingText = false
+        this.handed = handed
         main.removeCallbacks(searchSoon)
         rememberNow = true
         search()
+    }
+
+    /**
+     * Searches what was copied since the page last looked, if it's Japanese (and not marked as
+     * sensitive, as passwords are) and it's on ([autoPaste]): not when the page came with text
+     * of its own, nor what was copied on the page itself. "Pasted from the clipboard" says so for
+     * a while, with Undo.
+     */
+    private fun pasteClipboard() {
+        if (!autoPaste || cameWithText) return
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        val description = clipboard.primaryClipDescription ?: return
+        val seen = prefs.getLong("search_paste_seen", -1L)
+        val time = description.timestamp
+        if (time <= seen) return
+        prefs.edit().putLong("search_paste_seen", time).apply()
+        // The first time, only something just copied; never something copied here
+        if (seen < 0 && System.currentTimeMillis() - time > FIRST_PASTE_MS || time > resumedAt) return
+        if (!description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) && !description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) return
+        if (android.os.Build.VERSION.SDK_INT >= 33 && description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true) return
+        val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: return
+        if (text.isEmpty() || text.length > MAX_PASTED || text.none(Japanese::isJapanese) || text == input.text.toString().trim()) return
+        beforePaste = input.text.toString()
+        linked = null
+        searchFor(text, handed = true)
+        hideKeyboard()
+        pasted.visibility = View.VISIBLE
+        main.removeCallbacks(hidePasted)
+        main.postDelayed(hidePasted, PASTED_SHOWN_MS)
+    }
+
+    /** Puts back what the box had before the clipboard's text, and forgets that search */
+    private fun undoPaste() {
+        val before = beforePaste ?: return
+        beforePaste = null
+        main.removeCallbacks(hidePasted)
+        pasted.visibility = View.GONE
+        val text = input.text.toString().trim()
+        forgetPending()
+        history.remove(text)
+        if (remembered == text) remembered = null
+        if (before.isEmpty()) {
+            settingText = true
+            input.setText("")
+            settingText = false
+            handed = false
+        } else {
+            searchFor(before)
+        }
     }
 
     /**
@@ -309,14 +470,16 @@ class SearchActivity : Activity() {
         // The search shown before is kept, unless this is it typed on or back
         pending?.let { if (text.isEmpty() || !(text.startsWith(it.query) || it.query.startsWith(text))) remember(it) else forgetPending() }
         val first = text.indexOfFirst(Japanese::isJapanese)
-        val wildcard = Wildcard.parse(text)
+        val wildcard = Wildcard.parse(text, questionMarks = !handed)
+        if (linked?.first != text) linked = null
+        containing.visibility = View.GONE
         when {
             text.isEmpty() -> {
                 lookup.cancel()
                 rememberNow = false
                 show(Shown.Hint)
             }
-            wildcard != null && wildcard.affix.isEmpty() -> {
+            wildcard != null && wildcard.literal.isEmpty() -> {
                 lookup.cancel()
                 rememberNow = false
                 show(Shown.Message, getString(R.string.search_wildcard_empty))
@@ -330,11 +493,17 @@ class SearchActivity : Activity() {
                 rememberNow = false
                 show(Shown.Message, getString(R.string.search_not_japanese))
             }
+            linked != null -> {
+                val (word, reading) = linked!!
+                show(Shown.Message, getString(R.string.looking_up))
+                lookup.lookUpWord(word, reading) { showOutcome(text, it, 0) }
+                showFurigana(text)
+            }
             else -> {
                 // From the Latin letters right before it (Tシャツ, ＣＤを), or from it if they're no word with it
                 var start = first
                 while (start > 0 && TextVariants.isLatin(text[start - 1])) start--
-                lookUpAt(start, fallback = first)
+                lookUpAt(start, fallback = first, complete = true)
                 showFurigana(text)
             }
         }
@@ -342,13 +511,32 @@ class SearchActivity : Activity() {
         markQuery(text)
     }
 
-    /** Looks up the word at [offset], or at [fallback] if there's none there */
-    private fun lookUpAt(offset: Int, fallback: Int = offset) {
+    /**
+     * Looks up the word at [offset], or at [fallback] if there's none there; [complete]: with the
+     * words the text from there may be the start of first ([DictionaryLookup.lookUpCompleting]).
+     */
+    private fun lookUpAt(offset: Int, fallback: Int = offset, complete: Boolean = false) {
         val text = queryView.text.toString()
         show(Shown.Message, getString(R.string.looking_up))
-        lookup.lookUp(text, offset) {
-            if (it !is Lookup.Found && fallback != offset) lookUpAt(fallback) else showOutcome(text, it, 0)
+        val onResult = { outcome: Lookup ->
+            if (outcome !is Lookup.Found && fallback != offset) lookUpAt(fallback, complete = complete) else showOutcome(text, outcome, 0)
         }
+        if (complete) lookup.lookUpCompleting(text, offset) { outcome ->
+            onResult(outcome)
+            if (outcome is Lookup.Found && queryView.text.toString() == text) {
+                showContaining(text.substring(outcome.result.start, outcome.result.end.coerceAtMost(text.length)))
+            }
+        } else {
+            lookup.lookUp(text, offset, onResult = onResult)
+        }
+    }
+
+    /** "Words containing …" for [word], the word found in what was typed (kana and kanji, not too long), which searches *[word]* */
+    private fun showContaining(word: String) {
+        if (word.length !in 1..MAX_CONTAINING || !word.all { Japanese.isKanji(it) || Japanese.isKanaOnly(it.toString()) }) return
+        containing.tag = word
+        containing.text = getString(R.string.search_containing, word)
+        containing.visibility = View.VISIBLE
     }
 
     /**
@@ -361,7 +549,7 @@ class SearchActivity : Activity() {
         lookup.lookUpLatin(query, kana, correctRomaji = romaji) { showOutcome(query, it, 0) }
     }
 
-    /** Words starting or ending with the text around the asterisk, which is highlighted. */
+    /** Words the wildcards match ([Wildcard]); the longest text without them is highlighted. */
     private fun lookUpWildcard(wildcard: Wildcard) {
         val text = queryView.text.toString()
         show(Shown.Message, getString(R.string.looking_up))
@@ -545,6 +733,18 @@ class SearchActivity : Activity() {
 
         /** How long a search's results show before it's kept in the history, unless it's asked for outright */
         private const val REMEMBER_DELAY_MS = 2000L
+
+        /** Clipboard text longer than this is no search */
+        private const val MAX_PASTED = 300
+
+        /** How long "Pasted from the clipboard" and its Undo show */
+        private const val PASTED_SHOWN_MS = 15_000L
+
+        /** The first time, the clipboard is searched only if its text was copied this recently */
+        private const val FIRST_PASTE_MS = 10 * 60 * 1000L
+
+        /** The longest word "Words containing" is offered for */
+        private const val MAX_CONTAINING = 8
         const val EXTRA_QUERY = "io.github.kvth.hiroi.QUERY"
 
         fun intent(context: Context, query: String? = null): Intent =

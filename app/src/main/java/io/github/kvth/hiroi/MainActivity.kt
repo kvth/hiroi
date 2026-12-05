@@ -76,6 +76,7 @@ import io.github.kvth.hiroi.anki.MarkerPicker
 import io.github.kvth.hiroi.anki.MarkerSamples
 import io.github.kvth.hiroi.anki.CardFormat
 import io.github.kvth.hiroi.anki.ExampleSentences
+import io.github.kvth.hiroi.anki.OfflineExamples
 import io.github.kvth.hiroi.anki.NoteTypeStyles
 import io.github.kvth.hiroi.anki.AnkiMarkers
 import io.github.kvth.hiroi.anki.AnkiTemplates
@@ -818,6 +819,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         profile.release()
+        OfflineExamples.removeListener(showOfflineExamples)
         super.onDestroy()
     }
 
@@ -1071,6 +1073,13 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.cards_example_sources).setOnClickListener { editExampleSources() }
         showExampleSources()
+        findViewById<CheckBox>(R.id.cards_examples_offline).apply {
+            isChecked = OfflineExamples.enabled(this@MainActivity)
+            setOnCheckedChangeListener { _, checked -> OfflineExamples.setEnabled(this@MainActivity, checked) }
+        }
+        findViewById<Button>(R.id.cards_examples_offline_download).setOnClickListener { OfflineExamples.download(this) }
+        OfflineExamples.addListener(showOfflineExamples)
+        showOfflineExamples(OfflineExamples.status(this))
         findViewById<Button>(R.id.cards_conjugation_rows).apply {
             text = getString(R.string.cards_conjugation_rows, anki.conjugationCardRows.count { key -> ConjugationTable.CARD_ROWS.any { it.first == key } })
             setOnClickListener { editConjugationRows(this) }
@@ -1110,6 +1119,29 @@ class MainActivity : Activity() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    /** What the phone has of Tatoeba's sentences, or how far their download is, and the button to download them now */
+    private val showOfflineExamples: (OfflineExamples.Status) -> Unit = { status ->
+        val on = OfflineExamples.enabled(this)
+        findViewById<TextView>(R.id.cards_examples_offline_status).apply {
+            visibility = if (on) View.VISIBLE else View.GONE
+            text = when {
+                status.working -> getString(R.string.cards_examples_offline_working, (status.progress * 100).toInt())
+                status.error != null -> getString(R.string.cards_examples_offline_failed, status.error)
+                status.sentences > 0 -> getString(
+                    R.string.cards_examples_offline_has,
+                    java.text.NumberFormat.getIntegerInstance().format(status.sentences),
+                    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(status.updated)),
+                    fileSize(status.size),
+                )
+                else -> getString(R.string.cards_examples_offline_none)
+            }
+        }
+        findViewById<Button>(R.id.cards_examples_offline_download).apply {
+            visibility = if (on && !status.working) View.VISIBLE else View.GONE
+            setText(if (status.sentences > 0) R.string.cards_examples_offline_update else R.string.cards_examples_offline_download)
+        }
     }
 
     private fun showExampleSources() {
@@ -1979,6 +2011,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         profile.resume()
+        OfflineExamples.start(this)
         val ready = accessibilityServiceEnabled()
         setStatus(R.id.accessibility_status, ready)
         val wasOn = getSharedPreferences(HiroiAccessibilityService.PREFS, MODE_PRIVATE).getBoolean(HiroiAccessibilityService.KEY_WAS_ON, false)

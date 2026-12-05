@@ -9,6 +9,15 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 1.25.0
+
+- **Tatoeba's sentences on the phone**: about 148,000 sentences with an English translation and furigana (the Tanaka Corpus, which the EDRDG keeps up to date from Tatoeba), downloaded once over Wi-Fi (14 MB, 28 MB on the phone) and again once a month; on by default, under *Anki → Cards*. Tatoeba's examples then come right away and offline, in the results and on cards, without asking its website (only a recording is still downloaded); its website is asked only for a word the phone has none of.
+- A result's **Examples** has a *Tatoeba: 370 sentences* button for all of them, in groups by the particle right after the word (〜な 25.4%, 〜に 22.7% for 十分), or switched, before it (は〜, が〜, as Akebi groups them), each group's first two shown and *More* for ten more at a time. The word is in bold in the sentences with furigana too.
+- The search page shows the words a typed word is the start of first, as tiles: 十 has 十分, 十年… above 十's own results. *Words containing 十分 ›* under the text searches *十分*.
+- More wildcards on the search page: `*` anywhere (`*感謝*` has 感謝 in it), `**` for at least one character, `?` for exactly one (`食?る`: 食べる, 食える). In text from another app or the clipboard, `?` stays a question mark.
+- New Japanese text on the clipboard is searched when the search page comes to the front, with *Undo*; 📋 beside the search box turns that off.
+- A link opens one word: `hiroi://word?term=十分&reading=じゅうぶん` shows just that word's results. New card marker `{word-link}` is that link to the card's word.
+
 ## 1.24.0
 
 - Setup has a **Power button** button next to *Digital assistant settings*: it opens the setting for what long-pressing the power button does (on Pixel and other phones with Android's own Settings), so it can open Hiroi instead of the power menu. The hint says where that setting is on Samsung, realme, OPPO and OnePlus.

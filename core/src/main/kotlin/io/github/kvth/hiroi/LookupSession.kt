@@ -4,6 +4,7 @@ import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
 import io.github.kvth.hiroi.anki.CardData
 import io.github.kvth.hiroi.anki.DuplicateNoteException
+import io.github.kvth.hiroi.anki.ExampleCorpus
 import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.MarkedGlossary
@@ -72,6 +73,8 @@ enum class LookupText {
     SECTION_MEANING,
     /** What was meant, perhaps (an argument) */
     SECTION_DID_YOU_MEAN,
+    /** The text the words start with (an argument) */
+    SECTION_COMPLETIONS,
     NO_MATCH,
     SEARCH_MEANING_UNAVAILABLE,
     NO_DICTIONARIES,
@@ -266,14 +269,28 @@ class LookupSession(
     }
 
     /**
-     * A wildcard search ([Wildcard]), as [lookUp]; the result spans its affix, which is the
-     * text of [Lookup.Found]. The first suffix search says first that it prepares for that, which
-     * takes a while once on big dictionaries.
+     * The search page's lookup of the word at [offset] in [text], as [lookUp]: with the words the
+     * text from there may be the start of first, as tiles ([Translator.lookUpCompleting]).
+     */
+    fun lookUpCompleting(text: String, offset: Int, onResult: (Lookup) -> Unit) =
+        find("at $offset", text, onResult) { translator.lookUpCompleting(text, offset) { host.text(LookupText.SECTION_COMPLETIONS, it) } }
+
+    /**
+     * The word [expression] read [reading] (any reading if empty), as a link to it asks for
+     * (hiroi://word): its results without the other words a lookup of it finds ([Translator.lookUpWord]).
+     */
+    fun lookUpWord(expression: String, reading: String, onResult: (Lookup) -> Unit) =
+        find("for $expression", expression, onResult) { translator.lookUpWord(expression, reading.ifEmpty { null }) }
+
+    /**
+     * A wildcard search ([Wildcard]), as [lookUp]; the result spans its longest text, which is
+     * the text of [Lookup.Found]. The first suffix search says first that it prepares for that,
+     * which takes a while once on big dictionaries.
      */
     fun lookUpWildcard(wildcard: Wildcard, onResult: (Lookup) -> Unit) =
-        find("for $wildcard", wildcard.affix, onResult) { post ->
-            if (wildcard.suffix && !dictionaries.suffixSearchReady()) post(Lookup.Message(host.text(LookupText.SEARCH_PREPARING_SUFFIX)))
-            translator.lookUpWildcard(wildcard.affix, wildcard.suffix)
+        find("for ${wildcard.query}", wildcard.literal, onResult) { post ->
+            if (dictionaries.needsSuffixKeys(wildcard) && !dictionaries.suffixSearchReady()) post(Lookup.Message(host.text(LookupText.SEARCH_PREPARING_SUFFIX)))
+            translator.lookUpWildcard(wildcard)
         }
 
     /**
@@ -523,6 +540,7 @@ class LookupSession(
             "lookUpKanji" -> lookUpKanji(m.optString("character"))
             "kanjiStrokes" -> showStrokes(m.optString("character"))
             "examples" -> showExamples(m.optString("word"), m.optString("reading"))
+            "examplePage" -> showExamplePage(m.optString("word"), m.optString("reading"), m.optString("particle").ifEmpty { null }, m.optBoolean("before"), m.optInt("from"))
             "playExample" -> playExample(m.optString("url"))
             "exampleImage" -> showExampleImage(m.optString("url"))
             // A tab was chosen: the next results show in it too
@@ -842,17 +860,34 @@ class LookupSession(
      * Puts [word]'s example sentences (with it, or it as its [reading]) in its results' "Examples" rows, which the page asked for
      * as one was on screen: Immersion Kit's first, and the rest of each example source's, in the
      * order the cards take them, up to [OVERLAY_EXAMPLES] of each, one by one with "More
-     * examples"; none if they have none or can't be reached.
+     * examples"; none if they have none or can't be reached. Tatoeba's, if the phone has its
+     * sentences ([ExampleCorpus]), are all of them, in groups by the particle right after the
+     * word, or switched, before it.
      */
     private fun showExamples(word: String, reading: String) {
+        val corpus = ExampleCorpus.installed?.takeIf { ExampleSentences.TATOEBA in anki.exampleSources }
         val sources = anki.exampleSources
-        val key = sources.joinToString(",") + "\n" + word + "\n" + reading
+        val key = sources.joinToString(",") + "\n" + word + "\n" + reading + "\n" + (corpus != null)
         fun show(examples: String) = host.onMain { host.runScript("setExamples(${JSONObject.quote(word)}, ${JSONObject.quote(examples)})") }
         synchronized(examplesShown) { examplesShown[key] }?.let { show(it); return }
         if (!examplesAsked.add(key)) return
         exampleWorker.execute {
             try {
-                val results = sources.map { source ->
+                val r = reading.ifEmpty { null }
+                val sides = corpus?.let { c ->
+                    runCatching {
+                        listOf(false, true).map { before ->
+                            val groups = c.groups(word, r, before)
+                            ResultsHtml.CorpusSide(before, groups, groups.associate { g ->
+                                g.particle to c.page(word, r, g.particle, 0, FIRST_IN_GROUP, before).onEach { e -> e.audio?.let(exampleAudio::add) }
+                            })
+                        }
+                    }.onFailure { host.log("Example sentences of $word on the phone failed", it) }.getOrNull()
+                }.orEmpty()
+                val groups = sides.firstOrNull()?.groups.orEmpty()
+                val corpusHtml = if (groups.isEmpty()) "" else html.corpusExamples(sides)
+                // Tatoeba's website only for a word the phone has no sentences of
+                val results = sources.filter { it != ExampleSentences.TATOEBA || groups.isEmpty() }.map { source ->
                     source to runCatching { exampleSentences.findAll(source, word, OVERLAY_EXAMPLES, reading.ifEmpty { null }).take(OVERLAY_EXAMPLES) }
                         .onFailure { host.log("Example sentences of $word from $source failed", it) }
                 }
@@ -862,12 +897,35 @@ class LookupSession(
                         example.image?.let(exampleImageUrls::add)
                     }
                 }
-                val examples = html.examples(results)
+                val examples = html.examples(results, corpusHtml)
                 // Not kept if a source couldn't be reached: it may answer next time
                 if (results.all { it.second.isSuccess }) synchronized(examplesShown) { examplesShown[key] = examples }
                 show(examples)
             } finally {
                 examplesAsked.remove(key)
+            }
+        }
+    }
+
+    /**
+     * The next [PAGE_IN_GROUP] examples of [word] (read [reading]) on the phone with [particle]
+     * right after it (or [before] it; null: none), from the [from]th, into its groups on the page (addExamples).
+     */
+    private fun showExamplePage(word: String, reading: String, particle: String?, before: Boolean, from: Int) {
+        val corpus = ExampleCorpus.installed ?: return
+        exampleWorker.execute {
+            val r = reading.ifEmpty { null }
+            val examples = runCatching { corpus.page(word, r, particle, from, PAGE_IN_GROUP, before) }
+                .onFailure { host.log("Example sentences of $word on the phone failed", it) }.getOrDefault(emptyList())
+            examples.forEach { e -> e.audio?.let(exampleAudio::add) }
+            val left = (corpus.groups(word, r, before).firstOrNull { it.particle == particle }?.count ?: 0) - from - examples.size
+            val page = html.examplePage(examples)
+            val side = if (before) "before" else "after"
+            host.onMain {
+                host.runScript(
+                    "addExamples(${JSONObject.quote(word)}, ${JSONObject.quote(reading)}, '$side', ${JSONObject.quote(particle.orEmpty())}, $from, " +
+                        "${JSONObject.quote(page)}, ${left.coerceAtLeast(0)})",
+                )
             }
         }
     }
@@ -913,6 +971,10 @@ class LookupSession(
 
         /** How many examples of each source a result's "Examples" has to show, one by one */
         const val OVERLAY_EXAMPLES = 10
+
+        /** How many of each group of the phone's examples a result shows at first, and adds with each "More" */
+        const val FIRST_IN_GROUP = 2
+        const val PAGE_IN_GROUP = 10
 
         /** A map that keeps its last [max] entries, the least recently used going first */
         fun <V> lru(max: Int) = object : LinkedHashMap<String, V>(16, 0.75f, true) {

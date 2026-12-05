@@ -32,8 +32,13 @@ data class Example(
  * under CC licenses) and Immersion Kit's (lines from anime, dramas and games, with their audio
  * and a screenshot). Only sentences that have the word ([wordIn]): both also send ones with only
  * some of its parts, anywhere. [fetch] gets a URL's bytes, null if it fails; tests replace it.
+ * Tatoeba's come from the sentences on the phone ([corpus]), if it has them, without asking its
+ * website, which is only asked for a word they have no example of.
  */
-class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::httpFetch) {
+class ExampleSentences(
+    private val corpus: () -> ExampleCorpus? = { ExampleCorpus.installed },
+    private val fetch: (String) -> ByteArray? = WordAudio::httpFetch,
+) {
 
     /** [source]'s example of [word] (its dictionary form, read [reading]); null if it has none. Throws if [source] can't be asked. */
     fun find(source: String, word: String, reading: String? = null): Example? = findAll(source, word, 1, reading).firstOrNull()
@@ -50,7 +55,7 @@ class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::ht
      * recording.
      */
     fun findAll(source: String, word: String, count: Int, reading: String? = null): List<Example> = when (source) {
-        TATOEBA -> {
+        TATOEBA -> corpus()?.let { c -> runCatching { c.best(word, reading, count) }.getOrNull()?.takeIf { it.isNotEmpty() } } ?: run {
             val found = ArrayList<Example>()
             fun add(examples: List<Example>) { found += examples.filter { e -> found.none { it.media == e.media } } }
             fun recorded() = found.count { it.audio != null }
@@ -176,6 +181,55 @@ class ExampleSentences(private val fetch: (String) -> ByteArray? = WordAudio::ht
          */
         fun rubyHtml(anki: String): String =
             Regex(""" ?([^ >]+?)\[(.+?)]""").replace(anki) { m -> "<ruby><rb>${m.groupValues[1]}</rb><rt>${m.groupValues[2]}</rt></ruby>" }
+
+        /**
+         * [example]'s furigana as ruby ([rubyHtml]) with the word in bold, if its furigana are
+         * those of its sentence; else the sentence with the word in bold. Not yet HTML.
+         */
+        fun sentenceHtml(example: Example): String {
+            val word = example.word
+            val furigana = example.furigana
+            if (furigana.isNotEmpty()) {
+                // The furigana's text, each run of characters with its reading or none
+                val parts = ArrayList<Pair<String, String?>>()
+                var at = 0
+                for (m in RUBY.findAll(furigana)) {
+                    if (m.range.first > at) parts += furigana.substring(at, m.range.first) to null
+                    parts += m.groupValues[1] to m.groupValues[2]
+                    at = m.range.last + 1
+                }
+                if (at < furigana.length) parts += furigana.substring(at) to null
+                if (parts.joinToString("") { it.first } == example.sentence) return buildString {
+                    var position = 0
+                    var bold = false
+                    for ((text, reading) in parts) {
+                        val end = position + text.length
+                        // A run with furigana is bold as a whole; one without, by its characters
+                        val pieces = if (reading != null || word == null) listOf(position until end)
+                        else listOf(position until minOf(maxOf(word.first, position), end), maxOf(word.first, position) until minOf(word.last + 1, end), minOf(maxOf(word.last + 1, position), end) until end)
+                        for (piece in pieces) {
+                            if (piece.isEmpty()) continue
+                            val inWord = word != null && piece.first <= word.last && piece.last >= word.first
+                            if (inWord != bold) {
+                                append(if (inWord) "<b>" else "</b>")
+                                bold = inWord
+                            }
+                            val pieceText = example.sentence.substring(piece)
+                            if (reading == null) append(Html.escape(pieceText))
+                            else append("<ruby><rb>").append(Html.escape(pieceText)).append("</rb><rt>").append(Html.escape(reading)).append("</rt></ruby>")
+                        }
+                        position = end
+                    }
+                    if (bold) append("</b>")
+                }
+            }
+            if (word == null) return Html.escape(example.sentence)
+            return Html.escape(example.sentence.substring(0, word.first)) + "<b>" + Html.escape(example.sentence.substring(word)) + "</b>" +
+                Html.escape(example.sentence.substring(word.last + 1))
+        }
+
+        /** A run of characters with its furigana in Anki's format ( 食[た]べる) */
+        private val RUBY = Regex(""" ?([^ \[\]]+?)\[([^\]]+)]""")
 
         /** Tatoeba's furigana ([食|た]べる, [日本|に|ほん]) in Anki's format ( 食[た]べる,  日本[にほん]) */
         fun ankiFurigana(tatoeba: String): String =

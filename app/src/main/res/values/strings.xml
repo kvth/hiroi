@@ -461,7 +461,15 @@
     <string name="cards_conjugation_rows_title">Conjugations on cards</string>
     <string name="cards_conjugation_rows_default">Default</string>
     <string name="cards_conjugation_rows_hint">{conjugations} puts a verb\'s or adjective\'s conjugation table in a field, with only these rows of the results\' Conjugations. By default the forms where the word changes: present, past, て-form, volitional and potential, a verb\'s own honorific and humble words (召し上がる) and its intransitive or transitive pair; い-adjectives\' present, past, て-form and adverb; な-adjectives none.</string>
-    <string name="cards_example_sources_hint">Fields can have an example sentence with the word, with its furigana, translation, audio and where it\'s from: {tatoeba-sentence}… from Tatoeba, {immersion-kit-sentence}… from Immersion Kit (with a screenshot), and {example-sentence}… from the first of these sources that has one. {tatoeba-sentences}, {immersion-kit-sentences} and {example-sentences} (each source in this order) put several in one field, each with all it has, as many of each source as set above. They\'re only asked for when a field has them. In the results, a word\'s Examples shows these sources\' examples one by one.</string>
+    <string name="cards_example_sources_hint">Fields can have an example sentence with the word, with its furigana, translation, audio and where it\'s from: {tatoeba-sentence}… from Tatoeba, {immersion-kit-sentence}… from Immersion Kit (with a screenshot), and {example-sentence}… from the first of these sources that has one. {tatoeba-sentences}, {immersion-kit-sentences} and {example-sentences} (each source in this order) put several in one field, each with all it has, as many of each source as set above. They\'re only asked for when a field has them. In the results, a word\'s Examples shows these sources\' examples one by one; Tatoeba\'s, if they\'re on the phone, all of them, in groups by the particle after or before the word.</string>
+    <string name="cards_examples_offline">Keep Tatoeba\'s sentences on the phone</string>
+    <string name="cards_examples_offline_hint">About 148,000 sentences with an English translation (the Tanaka Corpus, which the EDRDG keeps up to date from Tatoeba), with their furigana. Tatoeba\'s examples then come from the phone, without its website: right away and offline, in the results and on cards (only a recording is still downloaded). It\'s a 14 MB download, 28 MB on the phone, made over Wi-Fi by itself and again once a month.</string>
+    <string name="cards_examples_offline_none">Not on the phone yet: it\'s downloaded over Wi-Fi.</string>
+    <string name="cards_examples_offline_has">%1$s sentences, from %2$s (%3$s)</string>
+    <string name="cards_examples_offline_working">Downloading and making them: %1$d%%</string>
+    <string name="cards_examples_offline_failed">The download failed: %1$s</string>
+    <string name="cards_examples_offline_download">Download now</string>
+    <string name="cards_examples_offline_update">Update now</string>
     <string name="example_sources_title">Example sentences for {example-sentence}</string>
     <string name="example_sources_add">Add %1$s</string>
     <string name="dedup_option">Dictionary styles once in the note type, not in every card</string>
@@ -517,13 +525,19 @@
     <string name="search_label">Hiroi search</string>
     <string name="search_hint">Search dictionaries</string>
     <string name="search_clear">Clear</string>
-    <string name="search_intro">Type or paste Japanese: a word, as written or conjugated (食べさせられた), or a whole sentence. Romaji works too (taberu, TEREBI for katakana) while a→あ is on. Results are for the text from its first character; tap another character in the text above to look up the word starting there.\n\nEnglish or German finds the words whose definitions have it (eat, essen), in the dictionaries with definitions in it; with a→あ on, what reads as romaji in full shows its Japanese words first. If nothing is found, what\'s one letter away is: wter finds water, tbaeru 食べる.\n\nAn asterisk searches for words starting or ending with the text, as written: 食べ* finds 食べる, 食べ物, …, and *べる finds 食べる, 調べる, …\n\nFor a kanji you can\'t read, Write a kanji on the home screen finds it by writing it by hand.\n\nYou can also select text in any app and choose \"Hiroi search\" in the selection menu.</string>
+    <string name="search_intro">Type or paste Japanese: a word, as written or conjugated (食べさせられた), or a whole sentence. Romaji works too (taberu, TEREBI for katakana) while a→あ is on. Results are for the text from its first character; tap another character in the text above to look up the word starting there.\n\nEnglish or German finds the words whose definitions have it (eat, essen), in the dictionaries with definitions in it; with a→あ on, what reads as romaji in full shows its Japanese words first. If nothing is found, what\'s one letter away is: wter finds water, tbaeru 食べる.\n\nA word comes with the words it\'s the start of first (十: 十分, 十年…).\n\nWildcards find words as written: * stands for any characters, ** for at least one, ? for exactly one. 食べ* finds 食べる, 食べ物, …; *べる finds 食べる, 調べる, …; *感謝* the words with 感謝 in them; 食?る 食べる and 食える. In text from another app or the clipboard, a ? is a question mark.\n\nNew Japanese text on the clipboard is searched when this page comes to the front, with Undo; 📋 turns that off.\n\nFor a kanji you can\'t read, Write a kanji on the home screen finds it by writing it by hand.\n\nYou can also select text in any app and choose \"Hiroi search\" in the selection menu.</string>
     <string name="search_not_japanese">Type Japanese text to search for.</string>
     <string name="section_japanese">Japanese: %1$s</string>
     <string name="section_meaning">Meaning</string>
     <string name="section_did_you_mean">Did you mean %1$s?</string>
     <string name="search_meaning_unavailable">None of the dictionaries turned on can be searched in English or German. Dictionaries with English or German definitions imported before Hiroi could search them by meaning need importing again.</string>
-    <string name="search_wildcard_empty">Type text before the * to find words starting with it, or after it for words ending with it.</string>
+    <string name="search_wildcard_empty">Type some text with the wildcards: 食べ* starts with 食べ, *べる ends with べる, *感謝* has 感謝 in it, 食?る has one character between.</string>
+    <string name="section_completions">Starting with %1$s</string>
+    <string name="search_containing">Words containing %1$s ›</string>
+    <string name="search_auto_paste_on">New text on the clipboard is searched</string>
+    <string name="search_auto_paste_off">The clipboard isn\'t searched</string>
+    <string name="search_pasted">Searched the clipboard\'s text</string>
+    <string name="search_pasted_undo">Undo</string>
     <string name="search_preparing_suffix">Preparing suffix search, once: this takes a while with big dictionaries…</string>
     <string name="search_romaji_on">Romaji is searched as kana</string>
     <string name="search_romaji_off">Romaji stays as typed</string>
@@ -711,6 +725,7 @@
 Copyright © 2026 Kevin Thomas. Hiroi is free software under the GNU General Public License, version 3 or later.<br><br>
 From <a href="https://github.com/yomidevs/yomitan">Yomitan</a> (GPL-3.0-or-later, © 2023–2026 Yomitan Authors, 2020–2022 Yomichan Authors): the deinflection rules and the Anki note building, with <a href="https://github.com/yomidevs/yomitan-handlebars">yomitan-handlebars</a> and <a href="https://handlebarsjs.com">Handlebars</a> (MIT) and <a href="https://github.com/WebReflection/linkedom">linkedom</a> (ISC), and the fallback sounds; the bloop is by <a href="https://pixabay.com/sound-effects/error-8-206492/">UNIVERSFIELD</a> (Pixabay Content License).<br><br>
 The icon is 拾 from <a href="https://github.com/notofonts/noto-cjk">Noto Sans CJK JP</a> (SIL Open Font License). The kanji parts come from <a href="https://github.com/cjkvi/cjkvi-ids">cjkvi-ids</a>, based on the <a href="https://www.chise.org/ids/">CHISE IDS Database</a> (GPL-2.0-or-later). The example dictionary has entries from <a href="https://jitendex.org">Jitendex</a> (CC BY-SA 4.0, by Stephen Kraus, based on JMdict by the Electronic Dictionaries Research Group).<br><br>
+The example sentences on the phone are the <a href="https://www.edrdg.org/wiki/index.php/Tanaka_Corpus">Tanaka Corpus</a> as the EDRDG distributes it, from <a href="https://tatoeba.org">Tatoeba</a> (CC BY 2.0 FR), with Tatoeba\'s furigana.<br><br>
 The OCR and the on-device translation are Google\'s ML Kit, which is closed source (Google APIs Terms of Service).]]></string>
     <string name="page_usage">How to use</string>
     <string name="page_usage_summary">Example sentences to try Hiroi on</string>

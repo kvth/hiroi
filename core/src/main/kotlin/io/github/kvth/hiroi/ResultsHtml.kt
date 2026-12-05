@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi
 
 import io.github.kvth.hiroi.anki.Example
+import io.github.kvth.hiroi.anki.ExampleCorpus
 import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.Html
@@ -26,6 +27,7 @@ import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /** The looked-up words' notes in the chosen Anki deck, by word; [error] if Anki couldn't be asked. */
 class AnkiStatus(val notes: Map<String, List<Long>>, val error: String? = null) {
@@ -263,6 +265,9 @@ class ResultsHtml(
         private var term = 0
         private var definition = 0
 
+        /** Where the results shown as such end: the others are a section's tiles ([ResultSection.tiles]) */
+        private var end = result.terms.size
+
         /** Whether the page has all of the results */
         private var complete = false
 
@@ -301,10 +306,21 @@ class ResultsHtml(
             if (result.sections.isEmpty()) {
                 body.results(budget)
             } else {
-                // Each section a grid of small tiles, as Akebi shows them, that open into the whole result
+                // Each section a grid of small tiles, as Akebi shows them, that open into the whole result; the last can be results as usual
+                var listed = false
                 for ((s, section) in result.sections.withIndex()) {
-                    body.append("<div class=\"section\">").append(Html.escape(section.title)).append("</div><div class=\"tiles\">")
-                    for (i in section.first until (result.sections.getOrNull(s + 1)?.first ?: result.terms.size)) {
+                    val last = if (section.count >= 0) section.first + section.count else result.sections.getOrNull(s + 1)?.first ?: result.terms.size
+                    if (section.title.isNotEmpty()) body.append("<div class=\"section\">").append(Html.escape(section.title)).append("</div>")
+                    if (!section.tiles) {
+                        term = section.first
+                        end = last
+                        definition = 0
+                        body.results(budget)
+                        listed = true
+                        break
+                    }
+                    body.append("<div class=\"tiles\">")
+                    for (i in section.first until last) {
                         body.tile(i, result.terms[i], frequencies, section.words)
                         definition = 0
                         body.term(i, result.terms[i])
@@ -312,9 +328,11 @@ class ResultsHtml(
                     }
                     body.append("</div>")
                 }
-                term = result.terms.size
-                definition = 0
-                body.results(Int.MAX_VALUE)
+                if (!listed) {
+                    term = result.terms.size
+                    definition = 0
+                    body.results(Int.MAX_VALUE)
+                }
             }
             return body.toString()
         }
@@ -374,7 +392,7 @@ class ResultsHtml(
         /** The results from [term] on, until their definitions take [budget] characters, then the kanji results. */
         private fun StringBuilder.results(budget: Int) {
             val start = length
-            while (term < result.terms.size) {
+            while (term < end) {
                 if (definition == 0 && length - start >= budget) return
                 if (!term(term, result.terms[term], start, budget)) return
                 term++
@@ -943,7 +961,7 @@ class ResultsHtml(
      * word in bold), its translation, a 🔊 for its recording, its picture (setExampleImage), and
      * where it's from (without links, which would leave the results).
      */
-    fun examples(results: List<Pair<String, Result<List<Example>>>>): String = buildString {
+    fun examples(results: List<Pair<String, Result<List<Example>>>>, corpus: String = ""): String = buildString {
         val lists = results.mapNotNull { (_, result) -> result.getOrNull()?.takeIf { it.isNotEmpty() } }
         val first = lists.firstOrNull { it.first().source == ExampleSentences.IMMERSION_KIT }?.first()
         val others = lists.map { list -> list.filter { it !== first } }
@@ -951,10 +969,62 @@ class ResultsHtml(
         first?.let { example(it, hidden = false) }
         rest.forEach { example(it, hidden = true) }
         if (rest.isNotEmpty()) {
-            append("<button class=\"example-more\" onclick=\"moreExamples(this)\">").append(if (first == null) "Examples" else "More examples")
+            append("<button class=\"example-more\" onclick=\"moreExamples(this)\">").append(if (first == null && corpus.isEmpty()) "Examples" else "More examples")
             append(" (").append(rest.size).append(")</button>")
         }
+        append(corpus)
     }
+
+    /** A way of grouping a word's examples on the phone: by the particle right after it, or [before] it; its [groups], with the [firsts] of each shown */
+    class CorpusSide(val before: Boolean, val groups: List<ExampleCorpus.Group>, val firsts: Map<String?, List<Example>>)
+
+    /**
+     * A word's examples from the sentences on the phone, for [examples]: a button saying how many
+     * there are, which opens them in groups by the particle right after the word (〜は) or,
+     * switched, before it (は〜, as Akebi groups them), [sides] in that order. Each group has its
+     * share of them all, its first examples and a button for more (moreGroupExamples), which
+     * Hiroi adds ten at a time (addExamples).
+     */
+    fun corpusExamples(sides: List<CorpusSide>): String = buildString {
+        val total = sides.firstOrNull()?.groups?.sumOf { it.count } ?: 0
+        if (total == 0) return ""
+        append("<div class=\"example-corpus\"><button class=\"example-more example-open\" aria-expanded=\"false\" onclick=\"toggleCorpus(this)\">Tatoeba: ")
+            .append(total).append(if (total == 1) " sentence" else " sentences").append("</button><div class=\"example-sides\" hidden>")
+        if (sides.size > 1) {
+            append("<div class=\"example-switch\" role=\"tablist\">")
+            for ((i, side) in sides.withIndex()) {
+                append("<button role=\"tab\" aria-selected=\"").append(i == 0).append("\" data-side=\"").append(sideName(side.before))
+                    .append("\" onclick=\"switchExampleSide(this)\">").append(if (side.before) "Particle before" else "Particle after").append("</button>")
+            }
+            append("</div>")
+        }
+        for ((i, side) in sides.withIndex()) {
+            append("<div class=\"example-groups\" data-side=\"").append(sideName(side.before)).append("\"").append(if (i > 0) " hidden" else "").append(">")
+            for (group in side.groups) {
+                val shown = side.firsts[group.particle].orEmpty()
+                append("<div class=\"example-group\" data-particle=\"").append(Html.escape(group.particle.orEmpty())).append("\">")
+                append("<div class=\"example-group-label\">")
+                when {
+                    group.particle == null -> append("Other")
+                    side.before -> append("<span lang=\"ja\">").append(Html.escape(group.particle)).append("〜</span>")
+                    else -> append("<span lang=\"ja\">〜").append(Html.escape(group.particle)).append("</span>")
+                }
+                append(" <span class=\"example-share\">").append(group.count).append(" · ")
+                    .append(String.format(Locale.ROOT, "%.1f%%", group.count * 100.0 / total)).append("</span></div>")
+                shown.forEach { example(it, hidden = false) }
+                val left = group.count - shown.size
+                if (left > 0) append("<button class=\"example-more\" onclick=\"moreGroupExamples(this)\">More (").append(left).append(")</button>")
+                append("</div>")
+            }
+            append("</div>")
+        }
+        append("</div></div>")
+    }
+
+    private fun sideName(before: Boolean) = if (before) "before" else "after"
+
+    /** More examples of a group of [corpusExamples], for addExamples */
+    fun examplePage(examples: List<Example>): String = buildString { examples.forEach { example(it, hidden = false) } }
 
     /** [example] for [examples], [hidden] until "More examples" shows it; its picture a thumbnail beside it, a tap shows it whole (viewExampleImage) */
     private fun StringBuilder.example(example: Example, hidden: Boolean) {
@@ -963,14 +1033,7 @@ class ResultsHtml(
             append("<div class=\"example-image\" role=\"button\" aria-label=\"Picture\" data-url=\"").append(Html.escape(it)).append("\" onclick=\"viewExampleImage(this)\"></div>")
         }
         append("<div class=\"example-sentence\" lang=\"ja\">")
-        if (example.furigana.isNotEmpty()) {
-            append(ExampleSentences.rubyHtml(Html.escape(example.furigana)))
-        } else {
-            val word = example.word
-            if (word == null) append(Html.escape(example.sentence))
-            else append(Html.escape(example.sentence.substring(0, word.first))).append("<b>").append(Html.escape(example.sentence.substring(word)))
-                .append("</b>").append(Html.escape(example.sentence.substring(word.last + 1)))
-        }
+        append(ExampleSentences.sentenceHtml(example))
         example.audio?.let { append(" <button class=\"example-audio\" data-url=\"").append(Html.escape(it)).append("\" onclick=\"hiroi({type: 'playExample', url: this.dataset.url})\">🔊</button>") }
         append("</div>")
         if (example.translation.isNotEmpty()) append("<div class=\"example-translation\">").append(Html.escape(example.translation)).append("</div>")
@@ -1262,6 +1325,33 @@ class ResultsHtml(
               v.className = 'image-view'; v.setAttribute('role', 'button'); img.src = src; img.alt = '';
               v.appendChild(img); v.onclick = function () { v.remove(); }; document.body.appendChild(v);
             }
+            function toggleCorpus(b) {
+              var sides = b.nextElementSibling, show = sides.hidden;
+              sides.hidden = !show; b.setAttribute('aria-expanded', show ? 'true' : 'false');
+            }
+            function switchExampleSide(b) {
+              var sides = b.closest('.example-sides');
+              sides.querySelectorAll('.example-switch button').forEach(function (o) { o.setAttribute('aria-selected', o === b ? 'true' : 'false'); });
+              sides.querySelectorAll('.example-groups').forEach(function (g) { g.hidden = g.dataset.side !== b.dataset.side; });
+            }
+            function moreGroupExamples(b) {
+              var group = b.closest('.example-group'), row = b.closest('.examples');
+              b.disabled = true;
+              hiroi({type: 'examplePage', word: row.dataset.word, reading: row.dataset.reading, particle: group.dataset.particle,
+                before: b.closest('.example-groups').dataset.side === 'before', from: group.querySelectorAll('.example').length});
+            }
+            function addExamples(word, reading, side, particle, from, html, left) {
+              document.querySelectorAll('.examples').forEach(function (d) {
+                if (d.dataset.word !== word || d.dataset.reading !== reading) return;
+                d.querySelectorAll('.example-groups[data-side="' + side + '"] .example-group').forEach(function (g) {
+                  if (g.dataset.particle !== particle || g.querySelectorAll('.example').length !== from) return;
+                  var b = g.querySelector('.example-more');
+                  if (b) b.insertAdjacentHTML('beforebegin', html); else g.insertAdjacentHTML('beforeend', html);
+                  if (!b) return;
+                  if (left > 0) { b.textContent = 'More (' + left + ')'; b.disabled = false; } else b.remove();
+                });
+              });
+            }
             function moreExamples(b) {
               var row = b.parentNode, next = row.querySelector('.example[hidden]');
               if (next) { next.hidden = false; exampleImagesIn(next); }
@@ -1512,6 +1602,15 @@ class ResultsHtml(
         .example-audio { padding: 0 4px; border: none; background: none; font-size: 0.9em; vertical-align: middle; }
         .example-image { float: right; width: 30%; max-width: 128px; aspect-ratio: 16 / 9; margin: 3px 0 4px 8px; border-radius: 4px; background: ${colors.secondary}26 center / cover no-repeat; cursor: zoom-in; }
         .example-more { margin-top: 2px; padding: 2px 0; border: none; background: none; color: ${colors.accent}; font: inherit; font-size: 0.85em; }
+        .example-open::after { content: " ▸"; }
+        .example-open[aria-expanded="true"]::after { content: " ▾"; }
+        .example-groups { margin-left: 2px; }
+        .example-switch { display: flex; gap: 6px; margin: 6px 0 2px; }
+        .example-switch button { padding: 2px 10px; border: 1px solid ${colors.secondary}80; border-radius: 12px; background: none; color: ${colors.text}; font: inherit; font-size: 0.8em; }
+        .example-switch button[aria-selected="true"] { border-color: ${colors.accent}; background: ${colors.accent}22; }
+        .example-group { margin-top: 6px; }
+        .example-group-label { color: ${colors.accent}; font-size: 0.85em; font-weight: bold; }
+        .example-share { color: ${colors.secondary}; font-weight: normal; }
         .image-view { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: #000000D9; cursor: zoom-out; }
         .image-view img { max-width: 100%; max-height: 100%; object-fit: contain; }
         /* The buttons go under the word, kept together on the right, when they don't fit beside it */

@@ -236,19 +236,51 @@ class DictionaryFile private constructor(private val file: File) : Closeable {
         val keys = keys ?: return emptyList()
         val table = if (suffix) reverseKeys() ?: return emptyList() else keys
         val from = (if (suffix) reversed(affix) else affix).toByteArray(Charsets.UTF_8)
+        return termsOfKeys(table, from, limit, dictionary, priority) { _ -> true }
+    }
+
+    /**
+     * Up to [limit] terms with a key (expression or reading) that [wildcard] matches, each with
+     * how long its shortest is, the shortest first. The keys starting with its prefix are looked
+     * at, else those ending with its suffix (once [buildReverseKeys] has made their table), else
+     * all of them, those without its longest text skipped before they're read as text.
+     */
+    fun findTermsMatching(wildcard: Wildcard, limit: Int, dictionary: String, priority: Int): List<Pair<TermEntry, Int>> {
+        val keys = keys ?: return emptyList()
+        val bySuffix = wildcard.prefix.isEmpty() && wildcard.suffix.isNotEmpty()
+        val table = if (bySuffix) reverseKeys() ?: return emptyList() else keys
+        val from = (if (bySuffix) reversed(wildcard.suffix) else wildcard.prefix).toByteArray(Charsets.UTF_8)
+        val literal = wildcard.literal.toByteArray(Charsets.UTF_8)
+        return termsOfKeys(table, from, limit, dictionary, priority) { c ->
+            (from.isNotEmpty() || c.contains(literal)) &&
+                wildcard.matches(String(c.key, 0, c.keyLength, Charsets.UTF_8).let { if (bySuffix) reversed(it) else it })
+        }
+    }
+
+    /** Up to [limit] terms of the keys of [table] starting with [from] that [accepts], each with how long its shortest is, the shortest first */
+    private fun termsOfKeys(
+        table: SortedTable,
+        from: ByteArray,
+        limit: Int,
+        dictionary: String,
+        priority: Int,
+        accepts: (SortedTable.Cursor) -> Boolean,
+    ): List<Pair<TermEntry, Int>> {
         // Each matching key's terms as (length, term), so that sorting puts each term's shortest first
         var pairs = LongArray(1024)
         var n = 0
         val c = table.cursor()
-        var more = c.seekAtLeast(from)
+        var more = if (from.isEmpty()) c.seek(0) else c.seekAtLeast(from)
         while (more && c.startsWith(from)) {
-            val length = c.codePoints().toLong() shl 32
-            val r = c.value()
-            var id = 0
-            repeat(r.varint()) {
-                id += r.varint()
-                if (n == pairs.size) pairs = pairs.copyOf(n * 2)
-                pairs[n++] = length or id.toLong()
+            if (accepts(c)) {
+                val length = c.codePoints().toLong() shl 32
+                val r = c.value()
+                var id = 0
+                repeat(r.varint()) {
+                    id += r.varint()
+                    if (n == pairs.size) pairs = pairs.copyOf(n * 2)
+                    pairs[n++] = length or id.toLong()
+                }
             }
             more = c.next()
         }
@@ -736,6 +768,16 @@ class DictionaryFile private constructor(private val file: File) : Closeable {
                 if (keyLength < prefix.size) return false
                 for (k in prefix.indices) if (key[k] != prefix[k]) return false
                 return true
+            }
+
+            /** Whether the key has [bytes] in it, anywhere */
+            fun contains(bytes: ByteArray): Boolean {
+                if (bytes.isEmpty()) return true
+                outer@ for (start in 0..keyLength - bytes.size) {
+                    for (k in bytes.indices) if (key[start + k] != bytes[k]) continue@outer
+                    return true
+                }
+                return false
             }
 
             /** The key's length in code points */

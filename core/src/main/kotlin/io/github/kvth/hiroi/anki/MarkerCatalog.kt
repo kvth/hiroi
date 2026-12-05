@@ -55,6 +55,7 @@ object MarkerCatalog {
             has("glossary", "meaning", "definition") || n == "back" ->
                 listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary") + dictionaryGlossaries
             has("comment", "note", "memo", "personal", "mnemonic") -> listOf("comment")
+            has("link", "hiroi") -> listOf("word-link")
             has("misc", "info", "source", "document", "title") -> listOf("document-title", "url", "playback-time")
             has("tag") -> listOf("tags", "part-of-speech")
             has("conjugat", "inflect", "grammar") -> listOf("conjugation", "conjugations", "conjugation-description", "part-of-speech")
@@ -154,5 +155,6 @@ object MarkerCatalog {
         "local-time" to (Group.OTHER to "When the card was made"),
         "hiroi-version" to (Group.OTHER to "The version of Hiroi that made the card"),
         "comment" to (Group.OTHER to "Your comment on the word (✎ in the results)"),
+        "word-link" to (Group.OTHER to "A link that opens the word in Hiroi's search (hiroi://word…), for a link on the card"),
     )
 }

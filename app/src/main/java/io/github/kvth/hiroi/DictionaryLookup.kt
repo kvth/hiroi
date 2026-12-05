@@ -23,6 +23,7 @@ import io.github.kvth.hiroi.anki.AnkiDroidApi
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
 import io.github.kvth.hiroi.anki.Furigana
+import io.github.kvth.hiroi.anki.OfflineExamples
 import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.anki.ScreenshotBox
 import io.github.kvth.hiroi.anki.asScreenshot
@@ -78,6 +79,11 @@ class DictionaryLookup(
         WordComments.get(activity),
     )
 
+    init {
+        // Tatoeba's sentences on the phone, for the results' examples and cards (downloaded if they may be)
+        OfflineExamples.start(activity)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     val web: WebView = WebView(activity).apply {
         setBackgroundColor(Color.TRANSPARENT)
@@ -111,6 +117,10 @@ class DictionaryLookup(
     fun parse(text: String, onResult: (List<List<Furigana.Segment>>) -> Unit) = session.parse(text, onResult)
 
     fun lookUpWildcard(wildcard: Wildcard, onResult: (Lookup) -> Unit) = session.lookUpWildcard(wildcard, onResult)
+
+    fun lookUpCompleting(text: String, offset: Int, onResult: (Lookup) -> Unit) = session.lookUpCompleting(text, offset, onResult)
+
+    fun lookUpWord(expression: String, reading: String, onResult: (Lookup) -> Unit) = session.lookUpWord(expression, reading, onResult)
 
     fun lookUpLatin(query: String, kana: String?, correctRomaji: Boolean, onResult: (Lookup) -> Unit) =
         session.lookUpLatin(query, kana, correctRomaji, onResult)
@@ -282,6 +292,7 @@ class DictionaryLookup(
             LookupText.SECTION_JAPANESE -> R.string.section_japanese
             LookupText.SECTION_MEANING -> R.string.section_meaning
             LookupText.SECTION_DID_YOU_MEAN -> R.string.section_did_you_mean
+            LookupText.SECTION_COMPLETIONS -> R.string.section_completions
             LookupText.NO_MATCH -> R.string.no_match
             LookupText.SEARCH_MEANING_UNAVAILABLE -> R.string.search_meaning_unavailable
             LookupText.NO_DICTIONARIES -> R.string.no_dictionaries
