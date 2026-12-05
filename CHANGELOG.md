@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.3.0
+
+- Tapping a symbol in a definition says what it means at the bottom of the screen, as hovering over it does in Yomitan: in Jitendex's table of spellings and readings, ◇ (a valid combination), △ (common), ▽ (rare), ✕ (irregular), 古 (archaic reading), 旧 (old kanji), ① and ＊ (the senses a spelling or reading is for), the red brackets (〈ateji〉, 《jukujikun》, 〔… only〕), ∅ and the labels (noun, colloquial). Tapping a word in Japanese still looks it up, except in that table, where the spellings are the word's own.
+
 ## 2.2.1
 
 - A note open in an app that keeps its whole text in one field, such as GitJournal, is read as the app's text again instead of with OCR. OCR is still used to find which part of the note is on screen and where, but the words are the app's, so a character OCR misreads (轟く as 購く) is looked up as it's written.

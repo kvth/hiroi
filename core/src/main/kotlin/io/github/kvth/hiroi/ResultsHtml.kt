@@ -1085,6 +1085,12 @@ class ResultsHtml(
          * tapped, in the text of the whole definition (without furigana or hidden parts, a line
          * break between blocks); a tap on a link to another word looks that up. Not while text is selected, nor
          * on buttons, images or the inflections.
+         *
+         * What a dictionary says about a part of a definition in its title (shown when hovered in
+         * Yomitan) is shown at the bottom, as a tag's notes, when that part is tapped somewhere other
+         * than on a Japanese letter: Jitendex's ◇ △ ✕ in its table of spellings and readings, its
+         * ① and ＊ for the senses they're for, its labels. In that table it's shown wherever it's
+         * tapped, since the spellings there are the word's own.
          */
         val NESTED_LOOKUP = """
             document.addEventListener('click', function (e) {
@@ -1097,16 +1103,22 @@ class ResultsHtml(
               if (kanji) { hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
               var link = t.closest('[data-query]');
               if (link) { hiroi({type: 'lookUpIn', text: link.dataset.query, offset: 0}); return; }
+              var titled = t.closest('[title]') || (/^T[DH]$/.test(t.tagName) && t.querySelector(':scope > [title]'));
+              if (titled && !g.contains(titled)) titled = null;
               var r = document.caretRangeFromPoint(e.clientX, e.clientY);
-              if (!r || r.startContainer.nodeType !== 3 || !g.contains(r.startContainer)) return;
-              var node = r.startContainer, at = r.startOffset;
+              var node = r && r.startContainer, at = r ? r.startOffset : -1;
               function hit(o) {
                 if (o < 0 || o >= node.length) return false;
                 var q = document.createRange(); q.setStart(node, o); q.setEnd(node, o + 1);
                 var b = q.getBoundingClientRect();
                 return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
               }
-              if (!hit(at)) { if (hit(at - 1)) at--; else return; }
+              if (!node || node.nodeType !== 3 || !g.contains(node)) node = null;
+              else if (!hit(at)) { if (hit(at - 1)) at--; else node = null; }
+              if (titled && (!node || titled.closest('[data-sc-content="forms"]') || !/[々〆ぁ-ヿ㐀-鿿豈-﫿]/.test(node.nodeValue.charAt(at)))) {
+                showTag({dataset: {details: titled.title}}); return;
+              }
+              if (!node) return;
               var text = '', offset = -1;
               (function walk(n) {
                 if (n.nodeType === 3) { if (n === node) offset = text.length + at; text += n.nodeValue; return; }
