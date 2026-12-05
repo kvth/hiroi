@@ -17,10 +17,12 @@ import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.StyleSpan
+import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
 import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.KnownWords
@@ -275,13 +277,20 @@ class DictionaryLookup(
                 })
             }
             show()
+            // A dialog has only three buttons, so the word alone as the sentence is one under the text
+            val wordOnly = Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.card_sentence_word_only)
+                isAllCaps = false
+            }
             val pad = (20 * activity.resources.displayMetrics.density).toInt()
             val builder = AlertDialog.Builder(activity)
                 .setTitle(activity.getString(R.string.card_sentence_title, wordText))
                 .setMessage(R.string.card_sentence_message)
-                .setView(FrameLayout(activity).apply {
+                .setView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
                     setPadding(pad, 0, pad, 0)
                     addView(input)
+                    addView(wordOnly, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.END })
                 })
                 .setPositiveButton(R.string.card_sentence_add, null)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -296,6 +305,10 @@ class DictionaryLookup(
                     whole = !whole
                     (button as Button).setText(if (whole) R.string.card_sentence_around_word else R.string.card_sentence_whole_text)
                     show()
+                }
+                wordOnly.setOnClickListener {
+                    dialog.dismiss()
+                    onDone(CardSentence(wordText, 0))
                 }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val edited = input.text

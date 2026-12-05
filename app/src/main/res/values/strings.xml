@@ -525,6 +525,7 @@
     <string name="card_sentence_whole_text">Whole text</string>
     <string name="card_sentence_around_word">Sentence</string>
     <string name="card_sentence_add">Add card</string>
+    <string name="card_sentence_word_only">Add with just the word</string>
     <string name="card_sentence_needs_word">The sentence needs %s in it, as it is</string>
     <string name="search_title">Search dictionaries</string>
     <string name="search_short">Search</string>

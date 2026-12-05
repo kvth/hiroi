@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.2.0
+
+- Long-pressing ＋ Anki has **Add with just the word** under the sentence: it adds the card right away with the word alone as its sentence, for a word whose sentence you don't want on the card.
+
 ## 2.1.0
 
 - Boxes joined by hand are drawn as one shape where they touch or nearly do, such as the lines of a paragraph or a line OCR cut in two. Boxes further apart, such as speech bubbles, keep their own shapes, with a short dashed line from the edge of one to the next instead of through their text.
