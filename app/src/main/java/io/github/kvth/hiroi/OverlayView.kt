@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Insets
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
@@ -231,19 +232,15 @@ class OverlayView(
         if (zoomScale > 1f) canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
         val radius = 4 * dp
         for (block in blocks) {
-            // Boxes joined by hand as the boxes they were, a line from each to the next
-            for ((i, part) in block.captured().withIndex()) {
-                rect.set(part.bounds)
-                rect.toView()
-                if (part.ocr) drawRecognizedText(canvas, part)
-                canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
-                canvas.drawRoundRect(rect, radius, radius, if (part.ocr) ocrOutline else outline)
-                if (i > 0) {
-                    characterRect.set(block.parts[i - 1].bounds)
-                    val previous = characterRect.toView()
-                    canvas.drawLine(previous.centerX(), previous.centerY(), rect.centerX(), rect.centerY(), joinLine)
-                }
+            if (block.parts.isNotEmpty()) {
+                drawJoined(canvas, block, radius)
+                continue
             }
+            rect.set(block.bounds)
+            rect.toView()
+            if (block.ocr) drawRecognizedText(canvas, block)
+            canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
+            canvas.drawRoundRect(rect, radius, radius, if (block.ocr) ocrOutline else outline)
         }
         for ((block, color) in flagged) {
             rect.set(block.bounds)
@@ -271,6 +268,62 @@ class OverlayView(
             canvas.drawRect(rect, highlightFill)
             canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
         }
+    }
+
+    /**
+     * A box joined by hand ([TextBlock.parts]): its boxes as one shape where they touch or nearly
+     * do (the lines of a paragraph, a line OCR cut in two), each a shape of its own where they're
+     * further apart (speech bubbles), with a dashed line from the edge of one to the next's (in
+     * the order they were joined) where that's in another shape.
+     */
+    private fun drawJoined(canvas: Canvas, block: TextBlock, radius: Float) {
+        val parts = block.parts
+        val boxes = parts.map { RectF(it.bounds).toView() }
+        val gap = JOIN_GAP * dp
+        val shape = Path()
+        fun add(path: Path) = shape.op(path, Path.Op.UNION)
+        for (box in boxes) add(Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) })
+        // Which shape each box ends up in, as the boxes near each other join theirs
+        val shapeOf = IntArray(boxes.size) { it }
+        for (i in boxes.indices) for (j in i + 1 until boxes.size) {
+            if (!near(boxes[i], boxes[j], gap)) continue
+            bridge(boxes[i], boxes[j], gap, radius)?.let { add(Path().apply { addRect(it, Path.Direction.CW) }) }
+            val (from, to) = shapeOf[j] to shapeOf[i]
+            for (k in shapeOf.indices) if (shapeOf[k] == from) shapeOf[k] = to
+        }
+        for (part in parts) if (part.ocr) drawRecognizedText(canvas, part)
+        canvas.drawPath(shape, if (block === selected) selectedFill else fill)
+        canvas.drawPath(shape, if (parts.all { it.ocr }) ocrOutline else outline)
+        for (i in 1 until boxes.size) {
+            if (shapeOf[i - 1] == shapeOf[i]) continue
+            val (a, b) = boxes[i - 1] to boxes[i]
+            // The point of each nearest the other
+            val ax = b.centerX().coerceIn(a.left, a.right)
+            val ay = b.centerY().coerceIn(a.top, a.bottom)
+            canvas.drawLine(ax, ay, ax.coerceIn(b.left, b.right), ay.coerceIn(b.top, b.bottom), joinLine)
+        }
+    }
+
+    /** How far apart [a] and [b] are across and down; 0 where they overlap that way */
+    private fun apart(a: RectF, b: RectF) =
+        maxOf(0f, maxOf(a.left, b.left) - minOf(a.right, b.right)) to maxOf(0f, maxOf(a.top, b.top) - minOf(a.bottom, b.bottom))
+
+    /** Whether [a] and [b] overlap, or are one above the other or side by side at most [gap] apart */
+    private fun near(a: RectF, b: RectF, gap: Float) = apart(a, b).let { (dx, dy) -> (dx == 0f || dy == 0f) && maxOf(dx, dy) <= gap }
+
+    /**
+     * What fills the space between [a] and [b] where they're side by side, one above the other or
+     * next to each other, at most [gap] apart: across where both are, reaching [radius] into each
+     * so their rounded corners there are filled in (also where they just touch). Null if they're
+     * further apart.
+     */
+    private fun bridge(a: RectF, b: RectF, gap: Float, radius: Float): RectF? {
+        val (dx, dy) = apart(a, b)
+        return when {
+            dx == 0f && dy <= gap -> RectF(maxOf(a.left, b.left), minOf(a.bottom, b.bottom) - radius, minOf(a.right, b.right), maxOf(a.top, b.top) + radius)
+            dy == 0f && dx <= gap -> RectF(minOf(a.right, b.right) - radius, maxOf(a.top, b.top), maxOf(a.left, b.left) + radius, minOf(a.bottom, b.bottom))
+            else -> null
+        }?.apply { sort() }
     }
 
     /** A word's line under it, a little shorter than it so the next word's starts apart; left of vertical text */
@@ -551,6 +604,9 @@ class OverlayView(
         /** Furigana's size, of their characters' (as the panel's); squeezed at most to this much of their width */
         const val RUBY_SIZE = 0.45f
         const val MIN_RUBY_SCALE_X = 0.6f
+
+        /** Boxes joined by hand at most this far apart (dp) are drawn as one shape */
+        const val JOIN_GAP = 16f
 
         /** How far the frozen screen can be zoomed in; less than [MIN_ZOOM] when the fingers are lifted is back to as it was */
         const val MAX_ZOOM = 5f

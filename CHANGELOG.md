@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.1.0
+
+- Boxes joined by hand are drawn as one shape where they touch or nearly do, such as the lines of a paragraph or a line OCR cut in two. Boxes further apart, such as speech bubbles, keep their own shapes, with a short dashed line from the edge of one to the next instead of through their text.
+
 ## 2.0.0
 
 - **Joining boxes by hand**: long-press a box to join it onto the one in the panel, its text after the panel's, as one text: for a sentence split over speech bubbles, lines or a box OCR cut in two. Long-press more to join them too, in the order you want them read (Hiroi doesn't guess which boxes belong together, or their order in vertical text). The word you looked up is looked up again in the joined text, so its sentence on a card, in the translation and in Share goes on into the boxes joined. They're drawn as the boxes they were, with a dashed line from each to the next, and stay joined until the screen is read again; there's no undo.
