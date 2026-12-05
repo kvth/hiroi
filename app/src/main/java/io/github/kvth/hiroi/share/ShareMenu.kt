@@ -17,7 +17,7 @@ import android.widget.Toast
 import io.github.kvth.hiroi.R
 
 /**
- * The panel's Share menu: which text (the word, its sentence, the box, the region, the
+ * The panel's Share menu: which text (the word, its sentence, the box or all boxes, the
  * selection) and where it goes: the clipboard, Android's share sheet, or a share target.
  */
 object ShareMenu {

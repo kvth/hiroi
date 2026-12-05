@@ -3,12 +3,14 @@ package io.github.kvth.hiroi
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
 import io.github.kvth.hiroi.anki.CardData
+import io.github.kvth.hiroi.anki.CardSentence
 import io.github.kvth.hiroi.anki.DuplicateNoteException
 import io.github.kvth.hiroi.anki.ExampleCorpus
 import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.MarkedGlossary
 import io.github.kvth.hiroi.anki.Screenshots
+import io.github.kvth.hiroi.anki.YomitanNoteData
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
@@ -183,6 +185,13 @@ interface LookupHost {
 
     /** Lets the user change [text] (several lines), with [hint] while it's empty, and calls [onDone] with it if they keep it */
     fun editText(title: String, text: String, hint: String, onDone: (String) -> Unit)
+
+    /**
+     * Lets the user choose a card's sentence for [word] (its start and end in [text]): it starts
+     * as [sentence]'s part of [text], the word in bold, and they can cut it shorter, take all of
+     * [text] or correct it. Calls [onDone] with the sentence kept, unless they cancel.
+     */
+    fun editSentence(text: String, sentence: Pair<Int, Int>, word: Pair<Int, Int>, onDone: (CardSentence) -> Unit)
 }
 
 /**
@@ -533,6 +542,7 @@ class LookupSession(
         val m = runCatching { JSONObject(message) }.getOrNull() ?: return
         when (m.optString("type")) {
             "addCard" -> addCard(m.optInt("index", -1), MarkedGlossary.Mark.list(m.optJSONArray("marks")))
+            "editSentence" -> editSentence(m.optInt("index", -1), MarkedGlossary.Mark.list(m.optJSONArray("marks")))
             "openNote" -> openNote(m.optInt("index", -1))
             "playAudio" -> playAudio(m.optInt("index", -1))
             "audioMenu" -> audioMenu(m.optInt("index", -1))
@@ -716,8 +726,11 @@ class LookupSession(
         }
     }
 
-    /** What a card from result [index] is made of; [marks]: what's marked of its definitions, for {marked-glossary} */
-    private fun cardData(found: Lookup.Found, index: Int, marks: List<MarkedGlossary.Mark>): CardData {
+    /**
+     * What a card from result [index] is made of; [marks]: what's marked of its definitions, for
+     * {marked-glossary}; [sentence] the sentence chosen by hand, null for the one around the word.
+     */
+    private fun cardData(found: Lookup.Found, index: Int, marks: List<MarkedGlossary.Mark>, sentence: CardSentence?): CardData {
         // Found by meaning, the card has the whole entry, as for the word looked up
         val term = found.result.terms[index].full()
         val start = found.result.start
@@ -742,6 +755,7 @@ class LookupSession(
             exampleSources = anki.exampleSources,
             examplesPerSource = anki.examplesPerSource,
             sentenceParsing = settings.sentenceParsing,
+            chosenSentence = sentence,
             conjugationRows = anki.conjugationCardRows,
         )
     }
@@ -758,11 +772,27 @@ class LookupSession(
     }
 
     /**
+     * Lets the user choose result [index]'s sentence (its button long-pressed), starting from the
+     * one around the word, and makes its card with it ([addCard]).
+     */
+    private fun editSentence(index: Int, marks: List<MarkedGlossary.Mark>) {
+        val found = shown ?: return
+        val term = found.result.terms.getOrNull(index)?.full() ?: return
+        val text = found.text
+        val start = found.result.start
+        val word = start to (start + term.source.length).coerceAtMost(text.length)
+        if (word.first !in 0..<word.second) return
+        val sentence = YomitanNoteData.sentence(text, word.first, word.second, settings.sentenceParsing)
+        host.editSentence(text, sentence, word) { chosen -> if (shown === found) addCard(index, marks, chosen) }
+    }
+
+    /**
      * Makes a note from result [index] with the card format, or overwrites the note it duplicates
      * if the format says so; its button then shows how it went. [marks]: what's marked of its
-     * definitions, for {marked-glossary}.
+     * definitions, for {marked-glossary}; [sentence] the sentence chosen by hand, null for the
+     * one around the word.
      */
-    private fun addCard(index: Int, marks: List<MarkedGlossary.Mark>) {
+    private fun addCard(index: Int, marks: List<MarkedGlossary.Mark>, sentence: CardSentence? = null) {
         val found = shown ?: return
         if (index !in found.result.terms.indices) return
         fun button(label: LookupText, enabled: Boolean) =
@@ -770,7 +800,7 @@ class LookupSession(
         val format = anki.cardFormat
         val overwrite = found.duplicates[index]?.firstOrNull()?.takeIf { format.checkForDuplicates && format.duplicateBehavior == "overwrite" }
         button(if (overwrite != null) LookupText.ANKI_OVERWRITING else LookupText.ANKI_ADDING, false)
-        val data = cardData(found, index, marks)
+        val data = cardData(found, index, marks, sentence)
         // {screenshot} is the whole screen, {screenshot-region} just the box or region, {screenshot-box} where that is
         val screenshots = host.screenshots()
         data.screenshotBox = screenshots.box

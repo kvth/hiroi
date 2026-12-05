@@ -13,7 +13,8 @@ import io.github.kvth.hiroi.saved.Snapshot
  * that source text. [ocr] marks text read from the screenshot rather than from the app.
  * [selection]: the characters of the source text selected in the app, if any; [cursor]: where
  * the cursor is in it, if it's the field being typed in. [rubies]: the furigana a web page wrote
- * over the source text.
+ * over the source text. [parts]: the boxes it was joined from by hand ([joinedWith]), in
+ * the order they were; empty for a box as captured.
  */
 data class TextBlock(
     val text: String,
@@ -24,7 +25,33 @@ data class TextBlock(
     val selection: IntRange? = null,
     val rubies: List<Ruby> = emptyList(),
     val cursor: Int? = null,
+    val parts: List<TextBlock> = emptyList(),
 )
+
+/** The boxes as captured that this one is: its [TextBlock.parts], or itself */
+fun TextBlock.captured(): List<TextBlock> = parts.ifEmpty { listOf(this) }
+
+/**
+ * This box and [other] as one, joined by hand (a box long-pressed): [other]'s text after this
+ * one's, with a space between only where both sides are Latin letters or digits, their
+ * characters' positions and furigana with them, around both. Drawn and tapped as the boxes it
+ * was joined from ([TextBlock.parts]); OCR's only if both are.
+ */
+fun TextBlock.joinedWith(other: TextBlock): TextBlock {
+    fun latin(c: Char?) = c != null && c.code < 0x80 && c.isLetterOrDigit()
+    val separator = if (latin(text.lastOrNull()) && latin(other.text.firstOrNull())) " " else ""
+    val otherStart = text.length + separator.length
+    fun positions(block: TextBlock) = block.text.indices.map { block.characters?.getOrNull(block.textOffset + it) }
+    val characters = (positions(this) + List(separator.length) { null } + positions(other)).takeIf { list -> list.any { it != null } }
+    return TextBlock(
+        text = text + separator + other.text,
+        bounds = Rect(bounds).apply { union(other.bounds) },
+        characters = characters,
+        ocr = ocr && other.ocr,
+        rubies = textRubies() + other.textRubies().map { it.copy(start = it.start + otherStart, end = it.end + otherStart) },
+        parts = captured() + other.captured(),
+    )
+}
 
 /** [rubies] over [text] itself */
 fun TextBlock.textRubies(): List<Ruby> =
@@ -40,38 +67,6 @@ fun TextBlock.lineRects(start: Int, end: Int): List<RectF> {
         if (last != null && rect.centerY() in last.top..last.bottom) last.union(rect) else lines += RectF(rect)
     }
     return lines
-}
-
-/**
- * The text inside [region] (screen coordinates), top to bottom: of boxes with character
- * positions, from the first character whose centre is inside to the last (so a sentence
- * wrapped over lines reads on, as a selection would); of
- * others, the whole text if at least half of the box is inside. A box's text that another
- * picked box's text already has (a container around its items) comes once.
- */
-fun regionText(blocks: List<TextBlock>, region: Rect): String {
-    val area = RectF(region)
-    class Piece(val block: TextBlock, val text: String)
-    val pieces = blocks.mapNotNull { block ->
-        val characters = block.characters
-        val text = if (characters != null && block.text.indices.any { characters.getOrNull(block.textOffset + it) != null }) {
-            val inside = block.text.indices.filter { i ->
-                characters.getOrNull(block.textOffset + i)?.let { area.contains(it.centerX(), it.centerY()) } == true
-            }
-            if (inside.isEmpty()) "" else block.text.substring(inside.first(), inside.last() + 1)
-        } else {
-            val inside = Rect(block.bounds)
-            val covered = if (inside.intersect(region)) inside.width().toLong() * inside.height() else 0L
-            block.text.takeIf { covered * 2 >= block.bounds.width().toLong() * block.bounds.height() }.orEmpty()
-        }
-        text.trim().takeIf { it.isNotEmpty() }?.let { Piece(block, it) }
-    }
-    return pieces
-        .filterNot { piece -> pieces.any { other -> other.text.length > piece.text.length && piece.text in other.text } }
-        .sortedWith(compareBy({ it.block.bounds.top }, { it.block.bounds.left }))
-        .map { it.text }
-        .distinct()
-        .joinToString("\n")
 }
 
 /**

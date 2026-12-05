@@ -91,7 +91,7 @@ class LookupActivity : Activity() {
     private lateinit var resultsWebFrame: FrameLayout
     private var shownBlock: TextBlock? = null // the box whose text the panel shows, for the on-screen highlight
     private var lookedUp: Pair<Int, Int>? = null // the looked-up word in the panel's text, whose sentence is translated
-    private var panelSource = R.string.scope_box // where the panel's text is from: a box, a region, all boxes
+    private var panelSource = R.string.scope_box // where the panel's text is from: a box or all boxes
     private lateinit var translation: TranslationStrip
     private lateinit var scopeRow: LinearLayout // what the strip translates, when there's a choice
     private var translateScope = TranslateScope.SENTENCE // kept while the overlay is open
@@ -106,7 +106,7 @@ class LookupActivity : Activity() {
     private val places by lazy { OverlayPlaces(this) }
     private var badgePlace: Pair<Float, Float>? = null // dragged to, for the app; null: where it hides the least
     private var panelPlace: Float? = null // dragged to, for the app; null: away from the text being read
-    private var panelAvoids: Rect? = null // the box or region the panel shows, which it moves off when its place is over it
+    private var panelAvoids: Rect? = null // the box the panel shows, which it moves off when its place is over it
     private var dragging = false // the badge or the panel, which then stays where the finger has it
     private val scanner: ExecutorService = Executors.newSingleThreadExecutor() // OCR, apart from lookups
     private var scanning = false
@@ -150,8 +150,8 @@ class LookupActivity : Activity() {
             ::selectedText,
             { CaptureStore.source.copy(url = CaptureStore.pageUrl) },
         ) {
-            // The region dragged out, else the box tapped; all boxes ("All") are the whole screen
-            overlay.region ?: shownBlock?.bounds
+            // The box tapped (around the boxes joined into it); all boxes ("All") are the whole screen
+            shownBlock?.bounds
         }
         setContentView(buildContent())
         shownScreenshot = CaptureStore.screenshot
@@ -233,7 +233,7 @@ class LookupActivity : Activity() {
 
     private fun buildContent(): FrameLayout {
         root = FrameLayout(this)
-        overlay = OverlayView(this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::showRegion, ::scrollApp)
+        overlay = OverlayView(this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::scrollApp, ::joinBlock)
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         textView = MarkedTextView(this).apply {
@@ -484,7 +484,7 @@ class LookupActivity : Activity() {
 
     /**
      * The text of each scope: for a sentence, the text selected in the panel, else the sentence
-     * of the looked-up word, else all of the panel's text; the panel's text (a box, a region or
+     * of the looked-up word, else all of the panel's text; the panel's text (a box, boxes joined or
      * all boxes); the text of all boxes.
      */
     private fun scopeTexts(): Map<TranslateScope, String> {
@@ -615,7 +615,7 @@ class LookupActivity : Activity() {
 
     /**
      * How far down the panel goes: where it was dragged to for the app, unless it would cover the
-     * box or region it shows; else at the top or bottom, away from the text being read.
+     * box it shows; else at the top or bottom, away from the text being read.
      */
     private fun panelY(): Float {
         val auto = (if (panelAtTop) 0f else 1f) * panelRoom()
@@ -1160,25 +1160,25 @@ class LookupActivity : Activity() {
         refreshTranslation()
     }
 
-    /** The text inside a region dragged out on the screen, which then stays outlined. */
-    private fun showRegion(region: Rect) {
-        val text = regionText(overlay.blocks, region)
-        if (text.isEmpty()) {
-            overlay.region = null
-            Toast.makeText(this, if (scanning) R.string.region_empty_scanning else R.string.region_empty, Toast.LENGTH_SHORT).show()
-            return
-        }
-        overlay.selected = null
-        val shown = overlay.shown(region)
-        setPanelText(text, atTop = shown.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = shown)
-        panelSource = R.string.scope_region
-        overlay.region = region
-        refreshTranslation()
+    /**
+     * A box long-pressed: joined onto the end of the box the panel shows, as one box ([joinedWith]),
+     * which the panel then shows, with the word looked up in it again, so its sentence can go on
+     * into the box joined. With no box shown, it's shown. Boxes stay joined until the screen is
+     * read again.
+     */
+    private fun joinBlock(block: TextBlock) {
+        val shown = overlay.selected?.takeIf { it === shownBlock }
+        if (shown == null || shown === block) return showBlock(block, null)
+        val word = lookedUp?.first?.takeIf { textView.text.toString() == shown.text }
+        val joined = shown.joinedWith(block)
+        overlay.join(shown, block, joined)
+        showBlock(joined, word)
+        refreshMarks()
     }
 
     /**
-     * What the Share menu offers: the looked-up word, its sentence, the panel's text (a box, a
-     * region or all), the selection; and which it starts with (the selection, else the word).
+     * What the Share menu offers: the looked-up word, its sentence, the panel's text (a box or
+     * all), the selection; and which it starts with (the selection, else the word).
      */
     private fun shareScopes(): Pair<List<ShareMenu.Scope>, Int> {
         val text = textView.text.toString()
@@ -1204,14 +1204,13 @@ class LookupActivity : Activity() {
         ShareMenu.show(this, scopes, chosen)
     }
 
-    /** [avoid]: the box or region the text is from, which the panel keeps off even when it was dragged somewhere for the app */
+    /** [avoid]: the box the text is from, which the panel keeps off even when it was dragged somewhere for the app */
     private fun setPanelText(text: CharSequence, atTop: Boolean, isText: Boolean, avoid: Rect? = null) {
         hasText = isText
         lookup.cancel()
         shownBlock = null
         lookedUp = null
         panelSource = R.string.scope_box
-        overlay.region = null
         overlay.highlight = emptyList()
         resultsScroll.visibility = View.GONE
         resultsWebFrame.visibility = View.GONE
@@ -1373,7 +1372,8 @@ class LookupActivity : Activity() {
         val screen = windowManager.currentWindowMetrics.bounds
         val picture = CaptureStore.screenshot
         return Snapshot(
-            blocks = overlay.blocks,
+            // As captured, not as joined by hand
+            blocks = overlay.blocks.flatMap { it.captured() },
             screenshot = picture,
             width = picture?.width ?: screen.width(),
             height = picture?.height ?: screen.height(),
@@ -1397,7 +1397,7 @@ class LookupActivity : Activity() {
     /** A replayed screen's boxes and those saved with it, the app's and OCR's (null while OCR isn't done, or wasn't when it was saved) */
     private fun comparisons(): Pair<BoxComparison, BoxComparison?>? {
         val replay = CaptureStore.replay ?: return null
-        val now = overlay.blocks.map { it.screenBlock() }
+        val now = overlay.blocks.flatMap { it.captured() }.map { it.screenBlock() }
         val saved = replay.savedBlocks.map { it.screenBlock() }
         val app = BoxComparison.of(saved.filterNot { it.ocr }, now.filterNot { it.ocr })
         val ocr = if (scanning || !replay.savedOcrDone) null else BoxComparison.of(saved.filter { it.ocr }, now.filter { it.ocr })
@@ -1414,7 +1414,7 @@ class LookupActivity : Activity() {
         }
         // Made from the overlay's boxes, so its boxes lead back to them
         val shown = IdentityHashMap<ScreenBlock, TextBlock>()
-        val now = overlay.blocks.map { block -> block.screenBlock().also { shown[it] = block } }
+        val now = overlay.blocks.flatMap { it.captured() }.map { block -> block.screenBlock().also { shown[it] = block } }
         // OCR's boxes once OCR is done, and was when the screen was saved (the app's and OCR's never match each other)
         val ocrDone = !scanning && replay.savedOcrDone
         val comparison = BoxComparison.of(replay.savedBlocks.map { it.screenBlock() }.filter { !it.ocr || ocrDone }, now.filter { !it.ocr || ocrDone })

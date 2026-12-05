@@ -4,9 +4,11 @@ import io.github.kvth.hiroi.anki.AnkiConnect
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
 import io.github.kvth.hiroi.anki.CardFormat
+import io.github.kvth.hiroi.anki.CardSentence
 import io.github.kvth.hiroi.anki.RenderedNote
 import io.github.kvth.hiroi.anki.ScreenshotBox
 import io.github.kvth.hiroi.anki.Screenshots
+import io.github.kvth.hiroi.anki.YomitanNoteData
 import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.WordAudio
@@ -70,6 +72,14 @@ class LookupSessionTest {
         override fun editText(title: String, text: String, hint: String, onDone: (String) -> Unit) {
             editing = title to text
             edited?.let(onDone)
+        }
+
+        /** What the sentence editor was opened with (text, sentence, word), and the sentence it gives back (null: cancelled) */
+        var sentenceEditing: Triple<String, Pair<Int, Int>, Pair<Int, Int>>? = null
+        var sentenceChosen: CardSentence? = null
+        override fun editSentence(text: String, sentence: Pair<Int, Int>, word: Pair<Int, Int>, onDone: (CardSentence) -> Unit) {
+            sentenceEditing = Triple(text, sentence, word)
+            sentenceChosen?.let(onDone)
         }
 
         /** Waits until a script the page got [matches] */
@@ -181,6 +191,42 @@ class LookupSessionTest {
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
         assertEquals(ScreenshotBox(5, 5, 105, 55, 500, 700), pictureBox)
+    }
+
+    @Test
+    fun aLongPressedCardButtonMakesTheCardWithTheSentenceChosen() {
+        import()
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"), checkForDuplicates = false)
+        anki.cardFormat = format
+        val ankiConnect = AnkiConnect(null) { body ->
+            val result: Any = if (JSONObject(body).getString("action") == "addNote") 42 else JSONObject.NULL
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        var context: JSONObject? = null
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ ->
+                context = YomitanNoteData.context(data)
+                RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray())
+            }, wordAudio = false)
+        }
+        session.show(lookUp("猫だ。昨日食べたよ", 5) as Lookup.Found)
+        // Cancelled: no card
+        session.handle("""{"type": "editSentence", "index": 0}""")
+        assertEquals(Triple("猫だ。昨日食べたよ", 3 to 9, 5 to 8), host.sentenceEditing)
+        assertTrue(host.scripts.none { it.startsWith("setCard(") })
+        // Chosen: the card has it, the word where it says
+        host.sentenceChosen = CardSentence("食べた", 0)
+        session.handle("""{"type": "editSentence", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals("食べた", context!!.getJSONObject("sentence").getString("text"))
+        assertEquals(0, context!!.getJSONObject("sentence").getInt("offset"))
+        assertEquals("猫だ。昨日食べたよ", context!!.getString("fullQuery"))
+        // A tap still cuts the sentence out around the word
+        host.scripts.clear()
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals("昨日食べたよ", context!!.getJSONObject("sentence").getString("text"))
+        assertEquals(2, context!!.getJSONObject("sentence").getInt("offset"))
     }
 
     @Test

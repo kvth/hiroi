@@ -33,7 +33,7 @@ object AnkiMarkers {
      * each kanji of the word with its meanings, with its readings, with its parts, and with all
      * of these as the results show them (every kanji dictionary's, and the kanji built with it),
      * and drawn: its strokes in order, and its tree of parts; the
-     * inflections with what each means; the conjugation table of a verb or adjective; the text the word was looked up in (the box, the region,
+     * inflections with what each means; the conjugation table of a verb or adjective; the text the word was looked up in (the box, boxes joined,
      * all of them, or what was searched), and that text before and after the word; the rank from
      * the frequency dictionary results are sorted by; the screenshot of just the box or region,
      * and of just the picture the text is on, and where the box or region is in each of the two; where a video was; when the card was made; the

@@ -506,7 +506,9 @@ class ResultsHtml(
             append("<button class=\"card\" id=\"open$index\" onclick=\"hiroi({type: 'openNote', index: $index})\"")
             if (!hasNote) append(" style=\"display:none\"")
             append(">Open in Anki</button>")
-            if (cards) append("<button class=\"card\" id=\"card$index\" onclick=\"hiroi({type: 'addCard', index: $index, marks: marks($index)})\">＋ Anki</button>")
+            // Long-pressed, the card's sentence is chosen first
+            if (cards) append("<button class=\"card\" id=\"card$index\" data-index=\"$index\" onclick=\"hiroi({type: 'addCard', index: $index, marks: marks($index)})\" ")
+                .append("oncontextmenu=\"hiroi({type: 'editSentence', index: $index, marks: marks($index)}); return false;\">＋ Anki</button>")
             append("</div></div>")
             headwordTags(term)
             if (term.inflections.isNotEmpty()) inflections(index, term.inflections)
@@ -1444,6 +1446,15 @@ class ResultsHtml(
             append("e.preventDefault(); b.timer = setTimeout(function () { b.timer = null; hiroi({type: 'audioMenu', index: +b.dataset.index}); }, 500); }, {passive: false});")
             append("document.addEventListener('touchend', function (e) { var b = e.target.closest && e.target.closest('.audio'); if (!b) return; ")
             append("e.preventDefault(); if (b.timer) { clearTimeout(b.timer); b.timer = null; hiroi({type: 'playAudio', index: +b.dataset.index}); } }, {passive: false});")
+            // ＋ Anki the same way: a tap adds the card, a long press chooses its sentence first; a finger
+            // that moves off it does neither
+            append("function cardButton(e) { var b = e.target.closest && e.target.closest('.card[id^=\"card\"]'); return b && !b.disabled ? b : null; }")
+            append("document.addEventListener('touchstart', function (e) { var b = cardButton(e); if (!b) return; e.preventDefault(); var i = +b.dataset.index; ")
+            append("b.from = [e.touches[0].clientX, e.touches[0].clientY]; b.timer = setTimeout(function () { b.timer = null; hiroi({type: 'editSentence', index: i, marks: marks(i)}); }, 500); }, {passive: false});")
+            append("document.addEventListener('touchmove', function (e) { var b = cardButton(e); if (!b || !b.timer) return; ")
+            append("if (Math.abs(e.touches[0].clientX - b.from[0]) > 16 || Math.abs(e.touches[0].clientY - b.from[1]) > 16) { clearTimeout(b.timer); b.timer = null; } });")
+            append("document.addEventListener('touchend', function (e) { var b = cardButton(e); if (!b) return; ")
+            append("e.preventDefault(); if (b.timer) { clearTimeout(b.timer); b.timer = null; b.click(); } }, {passive: false});")
             // A kanji of a headword opens its card, or closes it (every place the word has it says so); not the tile it's in
             append("function toggleKanji(b, e) { e.stopPropagation(); var id = b.getAttribute('aria-controls'), k = document.getElementById(id); k.hidden = !k.hidden; ")
             append("document.querySelectorAll('[aria-controls=\"' + id + '\"]').forEach(function (l) { l.setAttribute('aria-expanded', !k.hidden); }); }")

@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.0.0
+
+- **Joining boxes by hand**: long-press a box to join it onto the one in the panel, its text after the panel's, as one text: for a sentence split over speech bubbles, lines or a box OCR cut in two. Long-press more to join them too, in the order you want them read (Hiroi doesn't guess which boxes belong together, or their order in vertical text). The word you looked up is looked up again in the joined text, so its sentence on a card, in the translation and in Share goes on into the boxes joined. They're drawn as the boxes they were, with a dashed line from each to the next, and stay joined until the screen is read again; there's no undo.
+- **Dragging over the screen to take the text in a region is gone**: its text came in the order of the boxes from top to bottom and left to right, which is wrong for vertical text and speech bubbles. Join the boxes instead. Dragging with one finger now moves a zoomed-in screen about, as two fingers do.
+- **Long-press ＋ Anki to choose the card's sentence**: a dialog shows the sentence with the word in bold, to cut shorter or correct (an OCR mistake), or **Whole text** for the box's whole text; **Add card** makes the card with it, in `{sentence}`, the cloze markers, `{sentence-furigana}` and `{sentence-translation}`. The word itself has to stay as it is. A tap adds the card as before.
+
 ## 1.25.0
 
 - **Tatoeba's sentences on the phone**: about 148,000 sentences with an English translation and furigana (the Tanaka Corpus, which the EDRDG keeps up to date from Tatoeba), downloaded once over Wi-Fi (14 MB, 28 MB on the phone) and again once a month; on by default, under *Anki → Cards*. Tatoeba's examples then come right away and offline, in the results and on cards, without asking its website (only a recording is still downloaded); its website is asked only for a word the phone has none of.

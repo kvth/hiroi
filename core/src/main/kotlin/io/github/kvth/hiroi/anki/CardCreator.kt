@@ -74,6 +74,8 @@ class CardData(
     val examplesPerSource: Int = AnkiSettings.EXAMPLES_PER_SOURCE,
     /** How the sentence is cut out of [text] around the word, for {sentence} and the rest */
     val sentenceParsing: SentenceParsing = SentenceParsing(),
+    /** The sentence chosen by hand (＋ Anki long-pressed), in place of the one cut out of [text]; null for that one */
+    private val chosenSentence: CardSentence? = null,
     /** The rows {conjugations} has ([ConjugationTable.CARD_ROWS]'s keys) */
     val conjugationRows: Set<String> = ConjugationTable.CARD_DEFAULT,
 ) {
@@ -115,12 +117,19 @@ class CardData(
     /** Why an example's file isn't on the card, by example and kind; set by [CardCreator] */
     val exampleMediaErrors = LinkedHashMap<String, String>()
 
+    /** The card's sentence, for {sentence}, {cloze-prefix} and the rest: the one chosen by hand, else the one around the word in [text] */
+    val sentence: CardSentence by lazy {
+        chosenSentence ?: YomitanNoteData.sentence(text, start, end, sentenceParsing).let { (from, to) -> CardSentence(text.substring(from, to), start - from) }
+    }
+
     /** The sentence's translation, made once for the card (both passes need it) */
     val sentenceTranslation: Result<String> by lazy {
-        val (start, end) = YomitanNoteData.sentence(text, this.start, this.end, sentenceParsing)
-        runCatching { translate(text.substring(start, end).trim()) }
+        runCatching { translate(sentence.text.trim()) }
     }
 }
+
+/** A card's sentence: its [text], with the word looked up starting at [offset] */
+data class CardSentence(val text: String, val offset: Int)
 
 /** A screenshot for a card, which can be stored in any of [AnkiSettings.SCREENSHOT_FORMATS]; [quality] (0–100) is for the lossy ones */
 fun interface Screenshot {
@@ -142,7 +151,7 @@ class Screenshots(
 )
 
 /**
- * Where the box tapped or the region dragged out is in a screenshot (the whole one, {screenshot},
+ * Where the box tapped (around the boxes joined to it) is in a screenshot (the whole one, {screenshot},
  * or the picture cut out of it, {screenshot-picture}), in its pixels: from [left], [top] to
  * [right], [bottom] of a screenshot [width] × [height] (the part on it, if it reaches beyond).
  */

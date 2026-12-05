@@ -207,16 +207,17 @@ class YomitanNoteData(
 
         /**
          * Yomitan's note context: where the word was found. [CardData.text] is all the text it
-         * was found in; the sentence is the part around the word, as Yomitan cuts it out.
+         * was found in; the sentence is the part around the word, as Yomitan cuts it out, or the
+         * one chosen by hand ([CardData.sentence]).
          */
         fun context(data: CardData): JSONObject {
-            val (start, end) = sentence(data.text, data.start, data.end, data.sentenceParsing)
+            val sentence = data.sentence
             return JSONObject()
                 .put("url", data.url)
                 .put("documentTitle", data.documentTitle)
                 .put("query", data.text.substring(data.start))
                 .put("fullQuery", data.text)
-                .put("sentence", JSONObject().put("text", data.text.substring(start, end)).put("offset", data.start - start))
+                .put("sentence", JSONObject().put("text", sentence.text).put("offset", sentence.offset))
         }
 
         /** The sentence around [wordStart]..[wordEnd], cut out as Yomitan does with [parsing] ([SentenceParsing.sentence]) */

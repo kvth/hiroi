@@ -10,14 +10,13 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import io.github.kvth.hiroi.marks.MarkStyle
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
 
 /** Dims the screen and outlines every captured text block; reports which block was tapped. */
 @SuppressLint("ViewConstructor")
@@ -28,10 +27,10 @@ class OverlayView(
     private val onBlockTap: (TextBlock, Int, Int) -> Unit,
     /** A tap outside every box, with its screen coordinates */
     private val onEmptyTap: (Int, Int) -> Unit,
-    /** A region dragged out on the screen, in screen coordinates */
-    private val onRegion: (Rect) -> Unit = {},
     /** Two fingers dragged over the screen, to scroll the app below; false if it can't be */
     private val onScroll: (AppScroll) -> Boolean = { false },
+    /** A box long-pressed, to join it onto the one shown */
+    private val onBlockLongPress: (TextBlock) -> Unit = {},
 ) : View(context) {
 
     var blocks: List<TextBlock> = blocks
@@ -40,11 +39,29 @@ class OverlayView(
             selected = null
         }
 
-    /** Shows [all] boxes (the app's OCR checked, OCR's added) without losing the selection, if it's still there. */
+    /**
+     * Shows [all] boxes (the app's OCR checked, OCR's added) without losing the selection, if it's
+     * still there, nor the boxes joined by hand whose parts all still are.
+     */
     fun showBlocks(all: List<TextBlock>) {
         val keep = selected
-        blocks = all
-        selected = keep?.takeIf { it in all }
+        var shown = all
+        for (joined in blocks) {
+            if (joined.parts.isEmpty() || !joined.parts.all { it in shown }) continue
+            val at = shown.indexOf(joined.parts.first())
+            shown = shown.toMutableList().apply { set(at, joined); removeAll { it in joined.parts } }
+        }
+        blocks = shown
+        selected = keep?.takeIf { it in shown }
+    }
+
+    /** [first] and [second] replaced by [joined] ([TextBlock.joinedWith]), where [first] was, and it selected */
+    fun join(first: TextBlock, second: TextBlock, joined: TextBlock) {
+        blocks = blocks.toMutableList().apply {
+            set(indexOf(first), joined)
+            remove(second)
+        }
+        selected = joined
     }
 
     /** The looked-up word's characters on screen, one rectangle per line. */
@@ -55,13 +72,6 @@ class OverlayView(
         }
 
     var selected: TextBlock? = null
-        set(value) {
-            field = value
-            invalidate()
-        }
-
-    /** The region whose text the panel shows (or the one being dragged out), in screen coordinates */
-    var region: Rect? = null
         set(value) {
             field = value
             invalidate()
@@ -198,12 +208,11 @@ class OverlayView(
     }
     private val highlightFill = Paint().apply { color = 0x66FFB300 }
     private val highlightLine = Paint().apply { color = 0xFFFF8F00.toInt() }
-    private val regionFill = Paint().apply { color = 0x22FFB300 }
-    private val regionOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val joinLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2 * dp
-        color = 0xFFFF8F00.toInt()
-        pathEffect = DashPathEffect(floatArrayOf(8 * dp, 5 * dp), 0f)
+        color = 0xAA1E88E5.toInt()
+        pathEffect = DashPathEffect(floatArrayOf(4 * dp, 4 * dp), 0f)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -222,11 +231,19 @@ class OverlayView(
         if (zoomScale > 1f) canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
         val radius = 4 * dp
         for (block in blocks) {
-            rect.set(block.bounds)
-            rect.toView()
-            if (block.ocr) drawRecognizedText(canvas, block)
-            canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
-            canvas.drawRoundRect(rect, radius, radius, if (block.ocr) ocrOutline else outline)
+            // Boxes joined by hand as the boxes they were, a line from each to the next
+            for ((i, part) in block.captured().withIndex()) {
+                rect.set(part.bounds)
+                rect.toView()
+                if (part.ocr) drawRecognizedText(canvas, part)
+                canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
+                canvas.drawRoundRect(rect, radius, radius, if (part.ocr) ocrOutline else outline)
+                if (i > 0) {
+                    characterRect.set(block.parts[i - 1].bounds)
+                    val previous = characterRect.toView()
+                    canvas.drawLine(previous.centerX(), previous.centerY(), rect.centerX(), rect.centerY(), joinLine)
+                }
+            }
         }
         for ((block, color) in flagged) {
             rect.set(block.bounds)
@@ -248,12 +265,6 @@ class OverlayView(
         }
         for ((i, word) in words.withIndex()) drawWord(canvas, word, WORD_COLORS[i % WORD_COLORS.size])
         for (reading in readings) drawReading(canvas, reading)
-        region?.let {
-            rect.set(it)
-            rect.toView()
-            canvas.drawRect(rect, regionFill)
-            canvas.drawRect(rect, regionOutline)
-        }
         for (line in highlight) {
             rect.set(line)
             rect.toView()
@@ -355,7 +366,17 @@ class OverlayView(
     private var downX = 0
     private var downY = 0
     private var dragging = false
-    private var regionBefore: Rect? = null
+    private val downView = PointF() // where the finger came down, in the view
+    private var zoomBefore = floatArrayOf(1f, 0f, 0f) // the zoom then: scale, x, y
+
+    /** A finger held still on a box: joins it onto the one shown ([onBlockLongPress]), and the touch is over */
+    private var longPressed = false
+    private val longPress = Runnable {
+        val block = blockAt(downX, downY) ?: return@Runnable
+        longPressed = true
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onBlockLongPress(block)
+    }
 
     /** Where the point between the fingers went while two drag the app below, and when; null otherwise */
     private var scrollPoints: MutableList<PointF>? = null
@@ -371,10 +392,11 @@ class OverlayView(
     private enum class TwoFingers { UNDECIDED, SCROLL, ZOOM, NONE }
 
     /**
-     * A tap picks a box; a drag selects the region between where it started and ended. A drag
-     * with two fingers scrolls the app below: the screen follows the fingers, and the drag is
-     * handed on ([onScroll]) when they're lifted. Two fingers pinching zoom the frozen screen
-     * instead, and move it about while it's zoomed in; a tap or drag there is where it shows.
+     * A tap picks a box; a long press joins one onto it ([onBlockLongPress]); a drag moves the
+     * frozen screen about while it's zoomed in. A drag with two fingers scrolls the app below:
+     * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
+     * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
+     * in; a tap there is where it shows.
      */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -387,21 +409,29 @@ class OverlayView(
                 downX = x
                 downY = y
                 dragging = false
-                regionBefore = region
+                longPressed = false
+                downView.set(event.x, event.y)
+                zoomBefore = floatArrayOf(zoomScale, zoomX, zoomY)
+                postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!dragging && (abs(x - downX) > dragSlop || abs(y - downY) > dragSlop)) dragging = true
-                if (dragging) region = Rect(min(downX, x), min(downY, y), max(downX, x), max(downY, y))
+                if (longPressed) return true
+                if (!dragging && (abs(event.x - downView.x) > dragSlop || abs(event.y - downView.y) > dragSlop)) {
+                    dragging = true
+                    removeCallbacks(longPress)
+                }
+                if (dragging && zoomBefore[0] > 1f) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
             }
             MotionEvent.ACTION_UP -> {
-                if (dragging) {
-                    region?.let(onRegion)
-                } else {
+                removeCallbacks(longPress)
+                if (longPressed) {
+                    longPressed = false
+                } else if (!dragging) {
                     val hit = blockAt(x, y)
                     if (hit != null) onBlockTap(hit, x, y) else onEmptyTap(x, y)
                 }
             }
-            MotionEvent.ACTION_CANCEL -> if (dragging) region = regionBefore
+            MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
         }
         return true
     }
@@ -415,9 +445,9 @@ class OverlayView(
         val points = scrollPoints
         if (points == null) {
             if (event.actionMasked != MotionEvent.ACTION_POINTER_DOWN) return false
-            // The second finger: a region the first had started dragging out is dropped
-            if (dragging) region = regionBefore
+            // The second finger: it's no long press, and the first's drag is over
             dragging = false
+            removeCallbacks(longPress)
             scrollPoints = mutableListOf(between(event))
             scrollTimes.clear()
             scrollTimes += event.eventTime
@@ -505,15 +535,16 @@ class OverlayView(
      * and of boxes as small (a link around its text), one that knows where its characters are.
      * The app's text comes before OCR's reading of it where the app says where its characters
      * are (OCR's box hugs the letters, so it's often the smaller); a picture's description doesn't.
+     * A box joined by hand is where its parts are, each as its own box.
      */
     fun blockAt(x: Int, y: Int): TextBlock? {
-        val hits = blocks.filter { it.bounds.contains(x, y) }
-        val appCharacters = hits.any { !it.ocr && it.characters != null }
+        val hits = blocks.flatMap { block -> block.captured().filter { it.bounds.contains(x, y) }.map { block to it } }
+        val appCharacters = hits.any { (_, part) -> !part.ocr && part.characters != null }
         return hits.minWithOrNull(
-            compareBy<TextBlock> { it.ocr && appCharacters }
-                .thenBy { it.bounds.width().toLong() * it.bounds.height() }
-                .thenBy { it.characters == null },
-        )
+            compareBy<Pair<TextBlock, TextBlock>> { (_, part) -> part.ocr && appCharacters }
+                .thenBy { (_, part) -> part.bounds.width().toLong() * part.bounds.height() }
+                .thenBy { (_, part) -> part.characters == null },
+        )?.first
     }
 
     companion object {

@@ -353,7 +353,7 @@
     <string name="kanji_by_dictionary">Each kanji dictionary on its own, as in Yomitan</string>
     <string name="count_kanji">%,d\u00A0kanji</string>
     <string name="count_images">%,d\u00A0images</string>
-    <string name="usage_hint">Trigger Hiroi with the accessibility button, the accessibility shortcut, or the assistant gesture, then tap a word in one of the boxes to look it up. Text in pictures is read with OCR as soon as Hiroi opens and gets a dashed box. Drag over the screen to take just the text in that region. Drag with two fingers to scroll the app below: the overlay gets out of the way and comes back on what the app shows then. In the panel, long-press to select text yourself; Copy copies the word (or your selection), Share sends the word, sentence, box or selection to the clipboard, an app, DeepL, ChatGPT and so on, and \"Look up\" opens it in a dictionary app. Long-press \"Look up\" to pick a different app. The arrow (or Back) goes from a box back to the round button with how much of the screen is marked and how many boxes there are. Drag that button, or the panel by the bar at its top, if it covers something: it stays there for that app, though the panel still moves off the box you tap. Long-press either to put it back where it hides the least.</string>
+    <string name="usage_hint">Trigger Hiroi with the accessibility button, the accessibility shortcut, or the assistant gesture, then tap a word in one of the boxes to look it up. Text in pictures is read with OCR as soon as Hiroi opens and gets a dashed box. Long-press another box to join it onto the one in the panel, in the order you long-press them, as one text: for a sentence split over speech bubbles or lines. Boxes stay joined until the screen is read again. Drag with one finger to move about a screen you\'ve zoomed in on with two. Drag with two fingers to scroll the app below: the overlay gets out of the way and comes back on what the app shows then. In the panel, long-press to select text yourself; Copy copies the word (or your selection), Share sends the word, sentence, box or selection to the clipboard, an app, DeepL, ChatGPT and so on, and \"Look up\" opens it in a dictionary app. Long-press \"Look up\" to pick a different app. The arrow (or Back) goes from a box back to the round button with how much of the screen is marked and how many boxes there are. Drag that button, or the panel by the bar at its top, if it covers something: it stays there for that app, though the panel still moves off the box you tap. Long-press either to put it back where it hides the least.</string>
     <string name="step_anki">4. Optional: Anki</string>
     <string name="step_anki_hint">Shows whether a looked-up word already has a note in one of your Anki decks, and adds cards. For \"Open in Anki\", switch AnkiDroid\'s card browser to \"All decks\" once: it only searches the deck it last showed.</string>
     <string name="anki_backend">Anki: %s</string>
@@ -520,6 +520,12 @@
     <string name="comment_title">Comment on %s</string>
     <string name="comment_sample">Your comment on the word</string>
     <string name="comment_hint">Shown whenever you look the word up, and on its card as {comment}. Leave it empty to remove it.</string>
+    <string name="card_sentence_title">Sentence for %s</string>
+    <string name="card_sentence_message">Cut it shorter or correct it, then add the card. The word in bold stays as it is.</string>
+    <string name="card_sentence_whole_text">Whole text</string>
+    <string name="card_sentence_around_word">Sentence</string>
+    <string name="card_sentence_add">Add card</string>
+    <string name="card_sentence_needs_word">The sentence needs %s in it, as it is</string>
     <string name="search_title">Search dictionaries</string>
     <string name="search_short">Search</string>
     <string name="search_label">Hiroi search</string>
@@ -731,17 +737,14 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     <string name="page_usage_summary">Example sentences to try Hiroi on</string>
     <string name="page_try">Try it</string>
 
-    <string name="hint_tap">Tap a word in a box, drag over a region, or scroll with two fingers · %d found. Tap this bar to shrink it.</string>
-    <string name="hint_tap_scanning">Tap a word in a box, drag over a region, or scroll with two fingers · %d found, looking for more in images… Tap this bar to shrink it.</string>
+    <string name="hint_tap">Tap a word in a box, long-press another to join it, or scroll with two fingers · %d found. Tap this bar to shrink it.</string>
+    <string name="hint_tap_scanning">Tap a word in a box, long-press another to join it, or scroll with two fingers · %d found, looking for more in images… Tap this bar to shrink it.</string>
     <string name="scroll_needs_service">Scrolling the app with two fingers needs Hiroi\'s accessibility service</string>
     <string name="scroll_saved_screen">A saved screen can\'t be scrolled</string>
-    <string name="region_empty">No Japanese text in that region</string>
-    <string name="region_empty_scanning">No Japanese text in that region yet: images are still being read</string>
     <string name="share">Share</string>
     <string name="scope_word">Word</string>
     <string name="scope_sentence">Sentence</string>
     <string name="scope_box">Box</string>
-    <string name="scope_region">Region</string>
     <string name="scope_all">All</string>
     <string name="scope_selection">Selection</string>
     <string name="share_sheet">Share…</string>
@@ -750,7 +753,7 @@ The OCR and the on-device translation are Google\'s ML Kit, which is closed sour
     <string name="share_targets_title">Share targets</string>
     <string name="share_targets_help">Where the Share menu sends text, after Copy and Share…. Tap one to change its name, address or what it sends.</string>
     <string name="share_targets">Share targets: %1$s</string>
-    <string name="share_hint">The panel\'s Share button sends the word, its sentence, the box, a region or your selection: to the clipboard (the panel\'s Copy button copies the word or your selection right away), any app, or the targets here, e.g. DeepL or ChatGPT with a prompt around the text.</string>
+    <string name="share_hint">The panel\'s Share button sends the word, its sentence, the box or your selection: to the clipboard (the panel\'s Copy button copies the word or your selection right away), any app, or the targets here, e.g. DeepL or ChatGPT with a prompt around the text.</string>
     <string name="share_title">Sharing</string>
     <string name="share_add_target">Add a target</string>
     <string name="share_add_app">An app…</string>
