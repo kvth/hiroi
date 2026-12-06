@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.7.1
+
+- Japanese Wikipedia's articles (its mobile site) are read from the page, not only by OCR, so their boxes are its text as written: Chrome says the box the whole article is in is off screen once you scroll down, as it's only a screen high and the article runs on past it, and Hiroi left out everything in it. In a web page, what shows of a box off screen is read now. A picture without a description of its own isn't read as its file's name (960px-Fuji_Plain.jpg?utm_source=…, joined to its caption), and a paragraph with footnote marks in it ([2], [注釈 6]) is one box, not one for each piece between its links.
+
 ## 2.7.0
 
 - Classical and archaic verbs are found from their forms, as JL finds them: す verbs such as 死す, 宣す or 灰燼に帰す (死せず, 死すれば, 死せよ, 帰した), which only found the modern 死する before, and yodan verbs in る such as おじゃる, 恐る or 漁る read すなどる (おじゃらぬ, おじゃった, 恐らず), which weren't found at all.

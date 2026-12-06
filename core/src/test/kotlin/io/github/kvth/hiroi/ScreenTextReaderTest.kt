@@ -68,6 +68,39 @@ class ScreenTextReaderTest {
     }
 
     @Test
+    fun readsWhatShowsOfAnElementOffScreen() {
+        // The mobile Wikipedia: the article in an element a screen high at the top of the page,
+        // which Chrome says is off screen once the page is scrolled down
+        val wrapper = RawNode("android.view.View", box = Box(0, 0, 1080, 0), visible = false, text = "見えない", children = listOf(row("富士山は", 0, 300)))
+        assertEquals(listOf("富士山は"), read(app(page(wrapper))).blocks.map { it.text })
+    }
+
+    @Test
+    fun joinsAParagraphWithFootnoteMarksInIt() {
+        // Wikipedia's 雄猫[28]。本編の: the [28] a link in a <sup>, its [, 28 and ] in a <span>
+        fun inline(vararg children: RawNode, clickable: Boolean = false) = RawNode(
+            "android.view.View", box = children.map { it.box }.reduce(Box::union), clickable = clickable,
+            extras = mapOf(RawNode.CHROME_DISPLAY to "inline"), children = children.toList(),
+        )
+        val mark = inline(inline(inline(row("[", 420, 100, size = 20), row("28", 440, 100, size = 20), row("]", 480, 100, size = 20)), clickable = true))
+        val paragraph = RawNode("android.view.View", children = listOf(row("雄猫", 280, 100), mark, row("。本編の", 500, 100)))
+        assertEquals(listOf("雄猫[28]。本編の"), read(app(page(paragraph))).blocks.map { it.text })
+    }
+
+    @Test
+    fun leavesOutTheNameOfAnImagesFile() {
+        // Wikipedia's photo without alt text, which Chrome names after its file, and its caption
+        val file = "960px-Fuji_Plain.jpg?utm_source=ja.wikipedia"
+        val image = RawNode(
+            "android.widget.Image", text = file, box = Box(120, 320, 963, 409),
+            extras = mapOf(RawNode.CHROME_ROLE to "image", RawNode.CHROME_URL to "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/Fuji_Plain.jpg/$file.org"),
+        )
+        val link = RawNode("android.view.View", description = file, box = image.box, clickable = true, children = listOf(image))
+        val figure = RawNode("android.view.View", box = Box(120, 320, 963, 474), children = listOf(link, row("5月の富士平野と富士山", 120, 422, size = 40)))
+        assertEquals(listOf("5月の富士平野と富士山"), read(app(page(figure))).blocks.map { it.text })
+    }
+
+    @Test
     fun joinsAParagraphThatWrapsAfterARuby() {
         // Game Gengo's card, centred: …という<ruby>事</ruby> ends the row, か? is the next one, under its middle
         val centred = RawNode("android.view.View", children = listOf(row("という", 400, 100), ruby("事", 610, 100), row("か?", 320, 190)))

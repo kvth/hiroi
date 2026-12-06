@@ -33,7 +33,10 @@ data class ScreenBlock(
  * [cursor] where the cursor is in its text, if it's the focused field and has text, not a hint;
  * [extras] what else the app said about it, as text: Chrome (and its WebView) says what each
  * element is ([CHROME_ROLE]) and a <ruby>'s reading ([CHROME_HINT]). An
- * invisible view's children aren't captured.
+ * invisible view's children aren't captured, except in a web page where none of the views
+ * beside it shows, as what's in an element can show outside it: Chrome calls an element off
+ * screen by its own box, and the mobile Wikipedia's page is in one a screen high at the top, the
+ * article overflowing it. Then only those that show, or have some in them that do, are captured.
  */
 data class RawNode(
     val className: String? = null,
@@ -58,9 +61,17 @@ data class RawNode(
     /** The reading a web page wrote over its text, if it's a <ruby>'s base */
     val rubyReading get() = extras[CHROME_HINT]?.takeIf { extras[CHROME_ROLE] == "ruby" && it.isNotBlank() }
 
+    /**
+     * Its text, unless that's only the name of the file it shows: Chrome names an image without
+     * alt text after it (960px-Fuji_Plain.jpg?utm_source=… on Wikipedia).
+     */
+    val shownText get() = text?.takeUnless { extras[CHROME_ROLE] == "image" && extras[CHROME_URL]?.contains(it) == true }
+
     companion object {
         const val CHROME_ROLE = "AccessibilityNodeInfo.chromeRole"
         const val CHROME_HINT = "AccessibilityNodeInfo.hint"
+        const val CHROME_URL = "AccessibilityNodeInfo.targetUrl"
+        const val CHROME_DISPLAY = "AccessibilityNodeInfo.cssDisplay"
     }
 }
 
@@ -276,10 +287,18 @@ object ScreenTextReader {
     private fun collect(
         node: RawNode, out: MutableList<Found>, source: ScreenSourceCollector?, inToolbar: Boolean, labels: Labels, web: Boolean = false, lines: Int? = null,
     ) {
-        if (!node.visible) return
+        // An element of a web page off screen can have what shows in it (see RawNode): not its
+        // own text, but theirs
+        if (!node.visible) {
+            if (web) for (child in node.children) collect(child, out, source, inToolbar, labels, web = true)
+            return
+        }
         val inWeb = web || node.className == ScreenSourceCollector.WEB_VIEW
-        val text = node.text
-        val description = node.description?.takeIf { labels.inWindow && !isLabel(node, it, labels.shortSide) }
+        val text = node.shownText
+        // A link around an image named after its file is described by that name too
+        val description = node.description?.takeIf { d ->
+            labels.inWindow && !isLabel(node, d, labels.shortSide) && !node.any { it.text == d && it.shownText == null }
+        }
         val hasText = !text.isNullOrBlank() || !description.isNullOrBlank()
         // Chrome reports a block's lines as nodes of their own when the page sets each line
         // apart, as mokuro's speech bubbles do: one text-less node with only lines in it. It
@@ -296,7 +315,7 @@ object ScreenTextReader {
         var toolbar = inToolbar
         if (source != null) {
             val view = SourceNode(
-                node.className, node.viewId?.substringAfter(":id/"), text, node.description, node.state, node.box, node.editable, node.hint,
+                node.className, node.viewId?.substringAfter(":id/"), node.text, node.description, node.state, node.box, node.editable, node.hint,
             )
             toolbar = inToolbar || source.toolbar(view)
             source.visit(view, toolbar)
@@ -306,11 +325,15 @@ object ScreenTextReader {
 
     /** Plain text with nothing in it: not a link, a button or a field */
     private fun isLine(node: RawNode) =
-        node.visible && node.children.isEmpty() && !node.text.isNullOrBlank() && !node.clickable && !node.editable
+        node.visible && node.children.isEmpty() && !node.shownText.isNullOrBlank() && !node.clickable && !node.editable
 
-    /** A line, or a link with only pieces in it (its text is theirs) */
+    /**
+     * A line, or a link or an element in a line (<sup>, <span>) with only pieces in it (its text
+     * is theirs): Wikipedia's [28] is a link in a <sup>, its [, 28 and ] in a <span>.
+     */
     private fun isPiece(node: RawNode): Boolean = isLine(node) ||
-        (node.visible && node.clickable && !node.editable && node.text.isNullOrBlank() && node.children.isNotEmpty() && node.children.all(::isPiece))
+        (node.visible && (node.clickable || node.extras[RawNode.CHROME_DISPLAY] == "inline") && !node.editable && node.shownText.isNullOrBlank() &&
+            node.children.isNotEmpty() && node.children.all(::isPiece))
 
     /**
      * Joins the [lines] of one element into a block, if they read on from each other ([readsOn]):

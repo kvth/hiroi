@@ -39,15 +39,19 @@ object AccessibilityCapture {
 
     /**
      * The windows on screen and their views, with what reading the text takes from them, and
-     * where the characters of visible Japanese text are. An invisible view's children are left out.
+     * where the characters of visible Japanese text are. An invisible view's children are left
+     * out, except in a web page where nothing else shows ([walkChildren]).
      */
     fun snapshot(service: AccessibilityService): RawScreen {
         val windows = mutableListOf<Pair<AccessibilityWindowInfo, Walked>>()
+        val walking = SystemClock.uptimeMillis()
+        visited = 0
         for (window in service.windows) {
             val root = window.root ?: continue
             if (root.packageName == service.packageName && LookupActivity.showing) continue
             windows += window to walk(root)
         }
+        Log.d(TAG, "Captured ${windows.sumOf { (_, root) -> root.all().size }} of $visited views in ${SystemClock.uptimeMillis() - walking} ms")
         waitForPages(windows)
         val withText = windows.flatMap { (_, root) -> root.all() }.filter { it.node.visible && !it.node.text.isNullOrBlank() }
         for (view in withText) view.characters = characterBounds(view.info, view.node.text!!)
@@ -104,7 +108,8 @@ object AccessibilityCapture {
         fun raw(): RawNode = node.copy(characters = characters, children = children.map { it.raw() })
     }
 
-    private fun walk(info: AccessibilityNodeInfo): Walked {
+    /** [info] and what's in it; [web]: it's in a web page */
+    private fun walk(info: AccessibilityNodeInfo, web: Boolean = false): Walked {
         val bounds = Rect()
         info.getBoundsInScreen(bounds)
         val node = RawNode(
@@ -122,8 +127,22 @@ object AccessibilityCapture {
             cursor = cursor(info),
             extras = extras(info.extras),
         )
-        val children = if (!node.visible) emptyList() else (0 until info.childCount).mapNotNull { i -> info.getChild(i)?.let(::walk) }
+        visited++
+        val inWeb = web || node.className == ScreenSourceCollector.WEB_VIEW
+        val children = if (!node.visible) emptyList() else walkChildren(info, inWeb)
         return Walked(info, node, children)
+    }
+
+    /**
+     * The views in [info]. In a web page, what's in an element can show outside it (RawNode): if
+     * none of them is visible, what shows in those that aren't, and in theirs if none of those
+     * is. Not when one is, so the rest of a page scrolled off screen (its header, its footer)
+     * isn't walked through.
+     */
+    private fun walkChildren(info: AccessibilityNodeInfo, web: Boolean): List<Walked> {
+        val children = (0 until info.childCount).mapNotNull { i -> info.getChild(i)?.let { walk(it, web) } }
+        if (!web || children.isEmpty() || children.any { it.node.visible }) return children
+        return children.map { Walked(it.info, it.node, walkChildren(it.info, web = true)) }.filter { it.children.isNotEmpty() }
     }
 
     /** The characters of [info]'s text selected, whichever way they were (not a cursor's place, nor none's -1) */
@@ -200,6 +219,10 @@ object AccessibilityCapture {
     )
 
     private const val TAG = "HiroiCapture"
+
+    /** The views [walk] looked at in this capture, for the log */
+    private var visited = 0
+
     private const val MAX_CHARACTERS = 5000
     private const val LOAD_POLL_MS = 50L
     private const val LOAD_TIMEOUT_MS = 600L
