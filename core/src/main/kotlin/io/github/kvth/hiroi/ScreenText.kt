@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi
 
 import io.github.kvth.hiroi.japanese.Japanese
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
@@ -312,9 +313,9 @@ object ScreenTextReader {
         (node.visible && node.clickable && !node.editable && node.text.isNullOrBlank() && node.children.isNotEmpty() && node.children.all(::isPiece))
 
     /**
-     * Joins the [lines] of one element into a block, if they read on from each other: each line
-     * within three quarters of a character of the next (the next column of a bubble, the next
-     * row; mokuro sets a column in a smaller font where it's narrower), so paragraphs, a line
+     * Joins the [lines] of one element into a block, if they read on from each other ([readsOn]):
+     * each line within three quarters of a character of the next (the next column of a bubble, the
+     * next row; mokuro sets a column in a smaller font where it's narrower), so paragraphs, a line
      * apart, stay apart. If none knows where its characters are, they stay as they are.
      *
      * Chrome may not have loaded where some pieces' characters are by the time the capture stops
@@ -328,8 +329,7 @@ object ScreenTextReader {
         if (known.isEmpty()) return lines
         val size = known.map { minOf(it.width, it.height) }.sorted()[known.size / 2]
         val slack = size * 3 / 4
-        val readsOn = lines.zipWithNext().all { (a, b) -> a.bounds.toBoxF().outset(slack).intersects(b.bounds.toBoxF()) }
-        if (!readsOn) return lines
+        if (!lines.zipWithNext().all { (a, b) -> readsOn(a.bounds.toBoxF(), b.bounds.toBoxF(), slack) }) return lines
         val text = StringBuilder()
         val joined = mutableListOf<BoxF?>()
         var selection: IntRange? = null
@@ -354,6 +354,18 @@ object ScreenTextReader {
         }
         return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection, rubies = rubies))
     }
+
+    /**
+     * Whether [b] reads on from [a], [slack] apart at most: they touch, given the slack (the next
+     * piece of a row, the next column of a bubble), or [b] starts the next row, wherever on it, as
+     * a wrapped paragraph's does after a <ruby> at the end of a row (a centred one's further left
+     * than that ruby): just under [a], starting left of it. Likewise the next column: just left
+     * of [a], starting higher up.
+     */
+    internal fun readsOn(a: BoxF, b: BoxF, slack: Float): Boolean =
+        a.outset(slack).intersects(b) ||
+            (abs(b.top - a.bottom) <= slack && b.left < a.left) ||
+            (abs(a.left - b.right) <= slack && b.top < a.top)
 
     /**
      * [line] with where its characters would be if it's one line ([size]: a character's, as the

@@ -68,6 +68,19 @@ class ScreenTextReaderTest {
     }
 
     @Test
+    fun joinsAParagraphThatWrapsAfterARuby() {
+        // Game Gengo's card, centred: …という<ruby>事</ruby> ends the row, か? is the next one, under its middle
+        val centred = RawNode("android.view.View", children = listOf(row("という", 400, 100), ruby("事", 610, 100), row("か?", 320, 190)))
+        assertEquals(listOf("という事か?"), read(app(page(centred))).blocks.map { it.text })
+        // Left-aligned: the next row starts at the left edge
+        val left = RawNode("android.view.View", children = listOf(row("貝の", 0, 100), ruby("化", 140, 100), row("石です。", 0, 190)))
+        assertEquals(listOf("貝の化石です。"), read(app(page(left))).blocks.map { it.text })
+        // A paragraph a line apart, under its middle, stays apart
+        val apart = RawNode("android.view.View", children = listOf(row("という", 400, 100), ruby("事", 610, 100), row("か?", 320, 260)))
+        assertEquals(listOf("という", "事", "か?"), read(app(page(apart))).blocks.map { it.text })
+    }
+
+    @Test
     fun keepsWhatsSelectedInTheApp() {
         val selected = text("吾輩は猫である", Box(0, 100, 700, 170)).copy(selection = 3..3)
         val blocks = read(app(selected, text("名前はまだ無い", Box(0, 200, 700, 270)))).blocks

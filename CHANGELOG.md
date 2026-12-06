@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.5.2
+
+- A sentence a web page wrote furigana over is one box again where it wraps after the furigana onto the next line (an AnkiDroid card's example: …という事 / か?), instead of a box for each piece between the furigana, so a word can be looked up across them.
+- A card in AnkiDroid whose page Chrome hadn't made readable yet (a Jitendex entry, right after the card changed) is read from the page once it is, instead of with OCR.
+
 ## 2.5.1
 
 - After adding a card, what couldn't be filled in (an example source that didn't answer, a template that failed) shows in full in a box with OK, instead of a toast that cut it off after two lines. So does why a card couldn't be added.

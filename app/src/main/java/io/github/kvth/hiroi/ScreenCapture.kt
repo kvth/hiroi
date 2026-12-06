@@ -48,6 +48,7 @@ object AccessibilityCapture {
             if (root.packageName == service.packageName && LookupActivity.showing) continue
             windows += window to walk(root)
         }
+        waitForPages(windows)
         val withText = windows.flatMap { (_, root) -> root.all() }.filter { it.node.visible && !it.node.text.isNullOrBlank() }
         for (view in withText) view.characters = characterBounds(view.info, view.node.text!!)
         // Chrome (and its WebView) loads where a page's characters are on the first request, and
@@ -70,11 +71,35 @@ object AccessibilityCapture {
         )
     }
 
+    /**
+     * A WebView's page has no views in it until Chrome has built the page's accessibility tree,
+     * which it does when first asked for it, and again once it has gone unused a while (AnkiDroid's
+     * card, a Jitendex entry left to OCR): the [windows] with such a WebView are walked again once
+     * it has its views, for as long as the characters' positions are waited for.
+     */
+    private fun waitForPages(windows: MutableList<Pair<AccessibilityWindowInfo, Walked>>) {
+        val started = SystemClock.uptimeMillis()
+        var waiting = windows.indices.filter { i -> windows[i].second.all().any(Walked::unbuiltPage) }
+        while (waiting.isNotEmpty() && SystemClock.uptimeMillis() - started < LOAD_TIMEOUT_MS) {
+            Thread.sleep(LOAD_POLL_MS)
+            for (i in waiting) {
+                val (window, root) = windows[i]
+                if (root.all().filter(Walked::unbuiltPage).none { it.info.refresh() && it.info.childCount > 0 }) continue
+                windows[i] = window to walk(window.root ?: continue)
+            }
+            waiting = waiting.filter { i -> windows[i].second.all().any(Walked::unbuiltPage) }
+        }
+        if (waiting.isNotEmpty()) Log.d(TAG, "WebView without its page's views after ${LOAD_TIMEOUT_MS} ms")
+    }
+
     /** A view captured, with its children ([node] has none yet) and where its characters are */
     private class Walked(val info: AccessibilityNodeInfo, val node: RawNode, val children: List<Walked>) {
         var characters: List<BoxF?>? = null
 
         fun all(): List<Walked> = listOf(this) + children.flatMap { it.all() }
+
+        /** A WebView shown, with nothing of its page in it yet */
+        fun unbuiltPage() = node.className == ScreenSourceCollector.WEB_VIEW && node.visible && !node.box.isEmpty && children.isEmpty()
 
         fun raw(): RawNode = node.copy(characters = characters, children = children.map { it.raw() })
     }
