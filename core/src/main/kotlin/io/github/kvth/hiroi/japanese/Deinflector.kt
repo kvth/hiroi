@@ -8,7 +8,11 @@ package io.github.kvth.hiroi.japanese
  */
 data class Deinflection(val text: String, val conditions: Int, val inflections: List<String>)
 
-/** Yomitan's Japanese deinflection rules, loaded from japanese-transforms.json. */
+/**
+ * Yomitan's Japanese deinflection rules, loaded from japanese-transforms.json, and archaic verbs'
+ * forms as JL takes them back: classical す verbs (死す, JMdict's "vs-c") and yodan verbs in る
+ * (おじゃる, "v4r").
+ */
 object Deinflector {
     val transformer: LanguageTransformer by lazy {
         val json = Deinflector::class.java.getResourceAsStream("japanese-transforms.json")!!
@@ -24,6 +28,24 @@ object Deinflector {
 
     private const val SURU_DESCRIPTION = "A noun used as a verb with する (勉強 → 勉強する).\nDictionaries list these verbs under the noun."
     private val suru by lazy { transformer.conditionFlagsFromConditionType("vs") }
+    private val godan by lazy { transformer.conditionFlagsFromConditionType("v5") }
+
+    /**
+     * Hiroi's own condition, beyond [LanguageTransformer]'s flags: a classical す verb's form, which
+     * only an entry written with す and the rules of a する verb (Jitendex's for "vs-c") or the
+     * tag vs-c takes ([accepts]).
+     */
+    const val CLASSICAL_SU = 1 shl 30
+
+    /**
+     * The archaic yodan verbs in る (JMdict's "v4r"), "written\treading" (written twice if in kana):
+     * yodan-verbs.txt, made by scripts/make-yodan-verbs.py from Jitendex (JMdict, CC BY-SA 4.0).
+     */
+    private val yodanVerbs: Set<String> by lazy {
+        Deinflector::class.java.getResourceAsStream("yodan-verbs.txt")!!.bufferedReader().useLines { lines ->
+            lines.filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split('\t') }.map { f -> "${f[0]}\t${f.getOrElse(1) { f[0] }}" }.toSet()
+        }
+    }
 
     /** [text] itself (first) and every form it could be an inflection of, fewest steps first. */
     fun deinflect(text: String): List<Deinflection> {
@@ -37,6 +59,12 @@ object Deinflector {
             if (couldBeSuru && result.text.endsWith("する") && result.text.length >= 4) {
                 out += Deinflection(result.text.dropLast(2), suru, listOf("する") + inflections)
             }
+            // Not in Yomitan, as JL: classical す verbs go as する does in what Yomitan's rules take
+            // back (死せず, 死すれば, 死せよ, 死した -> 死する -> 死す). Only inflected forms: 死する as
+            // written is the modern verb.
+            if (inflections.isNotEmpty() && (result.conditions and suru) != 0 && result.text.endsWith("する") && result.text.length >= 3) {
+                out += Deinflection(result.text.dropLast(1), CLASSICAL_SU, inflections)
+            }
         }
         return out
     }
@@ -44,4 +72,20 @@ object Deinflector {
     /** Can a dictionary entry with these space-separated part-of-speech [rules] be the word [conditions] describe? */
     fun accepts(conditions: Int, rules: String): Boolean =
         LanguageTransformer.conditionsMatch(conditions, transformer.conditionFlagsFromPartsOfSpeech(rules.split(' ')))
+
+    /**
+     * [accepts], and also for archaic verbs, which Yomitan's rules leave out: a classical す verb
+     * ([CLASSICAL_SU]) and a yodan verb in る, which goes as a godan verb (おじゃらぬ, おじゃった).
+     * Jitendex gives the latter no rules, so they're the words of [yodanVerbs] or [tags] (an entry's
+     * term and definition tags, as JMdict for Yomitan has its parts of speech) with "v4r".
+     */
+    fun accepts(conditions: Int, rules: String, expression: String, reading: String, tags: String): Boolean {
+        if (accepts(conditions, rules)) return true
+        val tagged = tags.split(' ')
+        if (conditions and CLASSICAL_SU != 0) {
+            return expression.endsWith("す") && ("vs" in rules.split(' ') || "vs-c" in tagged)
+        }
+        return conditions and godan != 0 && expression.endsWith("る") &&
+            ("v4r" in tagged || "$expression\t${reading.ifEmpty { expression }}" in yodanVerbs)
+    }
 }

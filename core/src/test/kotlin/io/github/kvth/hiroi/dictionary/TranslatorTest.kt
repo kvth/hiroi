@@ -676,4 +676,30 @@ class TranslatorTest {
         assertEquals(2, count(32))
         assertEquals(1, count(1))
     }
+
+    @Test
+    fun archaicVerbsFormsFindThem() {
+        // As Jitendex has them: 死す with a する verb's rules, おじゃる and 恐る without rules
+        val archaic = object : DictionaryStore by store {
+            val terms = listOf(
+                term("死す", "しす", "vs"),
+                term("死ぬ", "しぬ", "v5"),
+                term("おじゃる", "おじゃる", ""),
+                term("恐る", "おそる", ""),
+                term("或る", "ある", ""),
+                term("在る", "ある", "v5"),
+            )
+
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+        }
+        val translator = Translator(archaic)
+        fun first(text: String) = translator.lookUp(text, 0)?.terms?.firstOrNull()
+        assertEquals("死す", first("死せず")?.expression)
+        assertEquals(listOf("-ず"), first("死せず")?.inflections)
+        assertEquals("死す", first("死すれば")?.expression)
+        assertEquals("おじゃる", first("おじゃらぬ")?.expression)
+        assertEquals("恐る", first("恐らず")?.expression)
+        // ある's past is 在る's, not the pre-noun 或る's
+        assertEquals(listOf("在る"), translator.lookUp("あった", 0)!!.terms.map { it.expression })
+    }
 }

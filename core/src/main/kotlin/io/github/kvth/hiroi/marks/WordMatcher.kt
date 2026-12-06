@@ -135,7 +135,7 @@ class WordMatcher<T>(entries: Map<String, T>, private val options: Options = Opt
         deinflected.getOrPut(text) {
             if (deinflected.size > 20000) deinflected.clear()
             Deinflector.deinflect(text)
-                .filter { it.conditions and dictionaryForms != 0 }
+                .filter { it.conditions and (dictionaryForms or Deinflector.CLASSICAL_SU) != 0 }
                 .map { it.text }
                 .distinct()
                 .filter { it != text }

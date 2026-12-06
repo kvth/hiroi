@@ -66,4 +66,39 @@ class DeinflectorTest {
         val asWritten = Deinflector.deinflect("猫").first()
         assertTrue(Deinflector.accepts(asWritten.conditions, ""))
     }
+
+    // As JL: the archaic verbs Yomitan's rules leave out
+    @Test
+    fun classicalSuVerbsGoAsSuruDoes() {
+        fun classical(text: String) = Deinflector.deinflect(text).filter { it.conditions == Deinflector.CLASSICAL_SU }
+        for (form in listOf("死した", "死して", "死せず", "死せぬ", "死すれば", "死せよ", "死せられる")) {
+            assertTrue("$form -> 死す, got ${classical(form)}", classical(form).any { it.text == "死す" })
+        }
+        assertEquals(listOf("-ず"), classical("死せず").first { it.text == "死す" }.inflections)
+        // 死する as written is the modern verb, not a form of 死す
+        assertTrue(classical("死する").isEmpty())
+
+        val form = classical("死せず").first()
+        assertTrue(Deinflector.accepts(form.conditions, "vs", "死す", "しす", ""))
+        assertTrue(Deinflector.accepts(form.conditions, "", "死す", "しす", "vs-c"))
+        assertFalse(Deinflector.accepts(form.conditions, "", "死す", "しす", ""))
+        assertFalse(Deinflector.accepts(form.conditions, "v5", "死す", "しす", ""))
+        // A する noun written in katakana isn't a classical verb
+        assertFalse(Deinflector.accepts(form.conditions, "vs", "キス", "きす", ""))
+    }
+
+    @Test
+    fun yodanVerbsInRuGoAsGodanVerbs() {
+        fun godan(text: String, word: String) = Deinflector.deinflect(text).filter { it.text == word }
+        for ((text, word) in listOf("おじゃらぬ" to "おじゃる", "おじゃった" to "おじゃる", "おじゃります" to "おじゃる", "恐らず" to "恐る", "おじゃれば" to "おじゃる")) {
+            assertTrue("$text -> $word", godan(text, word).any { Deinflector.accepts(it.conditions, "", word, if (word == "恐る") "おそる" else "", "") })
+        }
+        val form = godan("恐らず", "恐る").first { it.conditions != 0 }
+        // Jitendex has no rules for them; JMdict for Yomitan tags them
+        assertTrue(Deinflector.accepts(form.conditions, "", "漁る", "すなどる", ""))
+        assertTrue(Deinflector.accepts(form.conditions, "", "知らる", "しらる", "v4r"))
+        // 放る read ほうる is a godan verb of its own, with rules; 或る isn't a verb
+        assertFalse(Deinflector.accepts(form.conditions, "", "放る", "ほうる", ""))
+        assertFalse(Deinflector.accepts(form.conditions, "", "或る", "ある", ""))
+    }
 }

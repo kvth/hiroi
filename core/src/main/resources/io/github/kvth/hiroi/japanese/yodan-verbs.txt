@@ -1,0 +1,43 @@
+# Archaic yodan verbs ending in る (JMdict's "v4r"): written, then its reading if it has kanji.
+# Made by scripts/make-yodan-verbs.py from Jitendex (https://jitendex.org), which is JMdict
+# (https://www.edrdg.org/jmdict/j_jmdict.html, Electronic Dictionary Research and Development
+# Group), CC BY-SA 4.0; so is this file.
+漁る	いさる
+岩隠る	いわがくる
+梅は食うとも核食うな、中に天神寝てござる	うめはくうともさねくうな、なかにてんじんねてござる
+御寝る	おしずまる
+おじゃる
+怖る	おそる
+恐る	おそる
+懼る	おそる
+畏る	おそる
+御寝る	およる
+おりゃる
+皸る	かかる
+皹る	かかる
+かなぐる
+絡繰る	からくる
+樵る	きこる
+糞まる	くそまる
+糞放る	くそまる
+恋い籠る	こいこもる
+御座在る	ござある
+御座有る	ござある
+御覧ぜらる	ごらんぜらる
+御覧じゃる	ごろんじゃる
+離る	さかる
+漁る	すなどる
+そべる
+茶漬る	ちゃづる
+つわる
+取り籠もる	とりこもる
+取り籠る	とりこもる
+なはる
+放る	はなる
+離る	はなる
+鄙離る	ひなさかる
+鄙離る	ひなざかる
+放る	まる
+黄泉帰る	よみじがえる
+叫る	わわる
+騒る	わわる

@@ -418,7 +418,7 @@ class Translator(
         for (candidate in candidates) {
             for (entry in byForm[candidate.form].orEmpty()) {
                 if (candidate.fits?.invoke(entry) == false) continue
-                if (entry.dictionary !in options.partsOfSpeechFilterOff && !Deinflector.accepts(candidate.conditions, entry.rules)) continue
+                if (entry.dictionary !in options.partsOfSpeechFilterOff && !Deinflector.accepts(candidate.conditions, entry.rules, entry.expression, entry.reading, "${entry.termTags} ${entry.definitionTags}")) continue
                 val split = forms[entry]
                 if (split == null) {
                     matched.putIfAbsent(entry, candidate)
