@@ -179,6 +179,13 @@ class DictionaryFile private constructor(private val file: File) : Closeable {
 
     private fun sequence(id: Int): Long = record(id).zigzag()
 
+    /**
+     * Whether the terms' sequence numbers tell words apart: not if they all have the same one
+     * (0 in 和独辞典 and Wiktionary's, 1 in Bunpro's). They're sorted by it, so the first and
+     * last tell.
+     */
+    val numbered: Boolean by lazy { termCount > 1 && sequence(0) != sequence(termCount - 1) }
+
     /** Term [id]'s glossary block and its place in it, which sort as the terms came */
     private fun glossaryPlace(id: Int): Long {
         val r = record(id)

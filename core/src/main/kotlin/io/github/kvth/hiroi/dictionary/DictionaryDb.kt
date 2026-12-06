@@ -293,6 +293,9 @@ class DictionaryDb(
 
     override fun dictionariesWithForms(): Set<String> = searchable().filter { (it.info.forms ?: 0) > 0 }.mapTo(HashSet()) { it.info.title }
 
+    override fun unnumberedDictionaries(): Set<String> =
+        each(searchable().filter { it.info.terms > 0 }) { e, f -> if (f.numbered) emptyList() else listOf(e.info.title) }.toHashSet()
+
     override fun withGlossaries(entries: List<TermEntry>): List<TermEntry> {
         val missing = entries.filter { it.glossary.isEmpty() }
         if (missing.isEmpty()) return entries

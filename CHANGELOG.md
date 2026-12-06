@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.4.2
+
+- Looking up a form of する (しました) no longer offers 擦る, 刷る, 剃る and the other words read する as spellings of する. Dictionaries that give every entry the same number (和独辞典, Wiktionary's, 小学館, Bunpro) made all words with one reading look like one word. Those words are results of their own again, after the words that match more of the text.
+
 ## 2.4.1
 
 - The kanji page colours a kanji only by the words with it in your cards' word field. A word's other spellings, which the marks also read from your cards (擒 on a card for 虜), still list the word under their kanji, but no longer colour it or count it as in your deck. It takes effect with the next sync of the marks.

@@ -27,6 +27,12 @@ interface DictionaryStore {
      */
     fun dictionariesWithForms(): Set<String> = emptySet()
 
+    /**
+     * The dictionaries turned on whose sequence numbers don't tell words apart, all their terms
+     * having the same one ([DictionaryFile.numbered]): an entry's isn't its word's.
+     */
+    fun unnumberedDictionaries(): Set<String> = emptySet()
+
     fun findKanji(character: String): List<KanjiEntry>
 
     /** Kanji meta bank rows (frequencies) for [character]; [TermMeta.expression] is the character. */
@@ -748,9 +754,12 @@ class Translator(
      * [terms] with each one that's another spelling of an earlier one (an entry of the same
      * dictionary and sequence, read the same: 何時 of いつ, 鮨 of 寿司) moved to follow it, marked
      * as such ([TermGroup.spellingOf]), in their order. Among homophones they'd be hard to find.
+     * Not by a dictionary that gives all its terms one sequence ([DictionaryStore.unnumberedDictionaries]):
+     * 擦る and 刷る aren't spellings of する because 和独辞典 numbers them all 0.
      */
     private fun spellingsAfterWords(terms: List<TermGroup>): List<TermGroup> {
-        fun keys(term: TermGroup) = term.entries.filter { it.sequence >= 0 }.mapTo(HashSet()) { Triple(it.dictionary, it.sequence, Japanese.toHiragana(it.reading)) }
+        val unnumbered = store.unnumberedDictionaries()
+        fun keys(term: TermGroup) = term.entries.filter { it.sequence >= 0 && it.dictionary !in unnumbered }.mapTo(HashSet()) { Triple(it.dictionary, it.sequence, Japanese.toHiragana(it.reading)) }
         val words = ArrayList<Pair<TermGroup, MutableList<TermGroup>>>()
         val wordOf = HashMap<Triple<String, Long, String>, Int>()
         for (term in terms) {

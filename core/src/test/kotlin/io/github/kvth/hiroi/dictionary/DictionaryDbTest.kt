@@ -24,8 +24,8 @@ class DictionaryDbTest {
 
     private fun db() = DictionaryDb(folder, list, { profile }) { null }
 
-    /** A Yomitan dictionary zip with [terms] (expression to definition) */
-    private fun zip(title: String, vararg terms: Pair<String, String>, styles: String? = null): File {
+    /** A Yomitan dictionary zip with [terms] (expression to definition), the [sequence] its index gives each */
+    private fun zip(title: String, vararg terms: Pair<String, String>, styles: String? = null, sequence: (Int) -> Int = { 0 }): File {
         val file = temp.newFile("$title.zip")
         ZipOutputStream(file.outputStream()).use { zip ->
             fun put(name: String, text: String) {
@@ -34,7 +34,7 @@ class DictionaryDbTest {
                 zip.closeEntry()
             }
             put("index.json", """{"title":"$title","revision":"1","format":3}""")
-            put("term_bank_1.json", terms.joinToString(",", "[", "]") { (expression, definition) -> """["$expression","","","",0,["$definition"],0,""]""" })
+            put("term_bank_1.json", terms.withIndex().joinToString(",", "[", "]") { (i, term) -> """["${term.first}","","","",0,["${term.second}"],${sequence(i)},""]""" })
             if (styles != null) put("styles.css", styles)
         }
         return file
@@ -84,6 +84,16 @@ class DictionaryDbTest {
         settings.setKind("Words", DictionaryKind.ENCYCLOPEDIA, DictionaryKind.WORDS)
         settings.rename("Words", "Words 2")
         assertEquals(mapOf("Words 2" to "encyclopedia"), settings.kindOverrides)
+    }
+
+    @Test
+    fun tellsWhichDictionariesGiveAllTermsOneSequence() {
+        val db = db()
+        db.import(zip("Numbered", "為る" to "to do", "擦る" to "to rub", "する" to "to do") { listOf(1157170, 1595910, 1157170)[it] }) {}
+        db.import(zip("Zero", "為る" to "tun", "擦る" to "reiben")) {}
+        db.import(zip("Ones", "する" to "do", "擦る" to "rub") { 1 }) {}
+        db.import(zip("Single", "為る" to "to do") { 5 }) {}
+        assertEquals(setOf("Zero", "Ones", "Single"), db.unnumberedDictionaries())
     }
 
     @Test

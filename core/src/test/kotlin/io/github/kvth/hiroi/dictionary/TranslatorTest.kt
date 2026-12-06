@@ -527,6 +527,25 @@ class TranslatorTest {
     }
 
     @Test
+    fun aDictionaryNumberingAllItsTermsTheSameDoesNotMakeThemSpellings() {
+        // 和独辞典 gives every term sequence 0 (and no parts of speech): 擦る and 知る aren't other
+        // spellings of する for it, so they're results of their own, sorted as such
+        val store = object : DictionaryStore {
+            fun entry(expression: String, reading: String) = TermEntry(expression, reading, "", "", 0, """["$expression"]""", 0, "", "Wadoku", 1)
+            val terms = listOf(entry("擦る", "する"), entry("する", "する"), entry("知る", "しる"))
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
+            override fun findKanji(character: String) = emptyList<KanjiEntry>()
+            override fun unnumberedDictionaries() = setOf("Wadoku")
+        }
+        val options = DictionaryOptions(partsOfSpeechFilterOff = setOf("Wadoku"))
+        val terms = Translator(store, { null }, { Grouping() }) { options }.lookUp("しました", 0)!!.terms
+        assertEquals("する", terms.first().expression)
+        assertEquals(setOf("する", "擦る", "知る"), terms.mapTo(HashSet()) { it.expression })
+        assertTrue(terms.all { it.spellingOf == null })
+    }
+
+    @Test
     fun partOfSpeechFilteringCanBeTurnedOffPerDictionary() {
         // A dictionary without parts of speech: 食べた deinflects to 食べる, which it doesn't say is a verb
         val store = object : DictionaryStore {
