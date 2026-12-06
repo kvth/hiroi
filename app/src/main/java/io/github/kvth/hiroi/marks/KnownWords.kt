@@ -32,6 +32,8 @@ object KnownWords {
     private class State {
         var loaded = false
         var dict: Map<String, List<RuleNote>> = emptyMap()
+        /** The words of [dict] in the notes' chosen fields, without the field script's ([MarkSync.Result.fieldDict]) */
+        var fieldDict: Map<String, List<RuleNote>> = emptyMap()
         var dictVersion = 0
         var info: SyncInfo? = null
         var matcherKey: Any? = null
@@ -64,6 +66,8 @@ object KnownWords {
             val json = JSONObject(file.readText())
             state.info = json.optJSONObject("syncInfo")?.let(SyncInfo::fromJson)
             state.dict = parseDict(json.getJSONObject("dict"))
+            // Synced before they were kept apart: all of them, until the next sync
+            state.fieldDict = json.optJSONObject("fieldDict")?.let(::parseDict) ?: state.dict
         }.onFailure { Log.w(TAG, "Couldn't read the marked words", it) }
         return state
     }
@@ -122,7 +126,7 @@ object KnownWords {
         synchronized(state) {
             val key = listOf(state.dictVersion, rules)
             if (key != state.deckKey) {
-                state.deck = DeckKanji(state.dict, rules)
+                state.deck = DeckKanji(state.dict, state.fieldDict, rules)
                 state.deckKey = key
             }
             return state.deck
@@ -196,15 +200,16 @@ object KnownWords {
         }
         cacheFile(context, profile).writeText(result.cache.toJson().toString())
         val changed = synchronized(this) {
-            val changed = result.dict != state.dict
+            val changed = result.dict != state.dict || result.fieldDict != state.fieldDict
             if (changed) {
                 state.dict = result.dict
+                state.fieldDict = result.fieldDict
                 state.dictVersion++
             }
             state.info = result.info
             changed
         }
-        dictFile(context, profile).writeText(JSONObject().put("syncInfo", result.info.toJson()).put("dict", dictJson(result.dict)).toString())
+        dictFile(context, profile).writeText(JSONObject().put("syncInfo", result.info.toJson()).put("dict", dictJson(result.dict)).put("fieldDict", dictJson(result.fieldDict)).toString())
         Log.i(TAG, "Synced ${result.info.words} words from ${result.info.notes} notes (${result.info.read} read)")
         if (changed) main.post { listeners.forEach { it() } }
         return result.info

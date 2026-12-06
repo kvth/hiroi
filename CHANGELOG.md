@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.4.1
+
+- The kanji page colours a kanji only by the words with it in your cards' word field. A word's other spellings, which the marks also read from your cards (擒 on a card for 虜), still list the word under their kanji, but no longer colour it or count it as in your deck. It takes effect with the next sync of the marks.
+
 ## 2.4.0
 
 - A word's kanji show one at a time: tapping a kanji in the word opens its card in place of the one open, and tapping it again closes it.

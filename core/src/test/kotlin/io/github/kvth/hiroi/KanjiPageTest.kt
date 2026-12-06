@@ -10,7 +10,8 @@ import org.junit.Test
 
 class KanjiPageTest {
     private val page = KanjiPage(ResultsHtml.Colors("#000000", "#666666", "#0055AA", "#FFFFFF"))
-    private val deck = DeckKanji(mapOf("日本" to listOf(RuleNote("mature", 1)), "一日" to listOf(RuleNote("new", 2))), listOf("mature", "new"))
+    private val words = mapOf("日本" to listOf(RuleNote("mature", 1)), "一日" to listOf(RuleNote("new", 2)))
+    private val deck = DeckKanji(words, words, listOf("mature", "new"))
     private val rules = KanjiPage.Rules(mapOf("mature" to "Mature", "new" to "New"), mapOf("mature" to 0xFF28C85A.toInt(), "new" to 0xFF408CFF.toInt()), 40)
     private val sections = listOf(KanjiLevels.Section("N5", listOf("日", "一", "人")))
 

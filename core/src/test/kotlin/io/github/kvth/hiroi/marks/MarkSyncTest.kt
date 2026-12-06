@@ -122,6 +122,18 @@ class MarkSyncTest {
             batch.map { note -> ScriptResult(words = listOf(note.fields.getValue("Glossary").removePrefix("forms: "))) }
         }
         assertEquals(listOf(RuleNote("learning", 3)), result.dict["友だち"])
+        // Only the chosen fields' words, without the other spellings
+        assertEquals(setOf("食べる", "使う", "友達"), result.fieldDict.keys)
+        assertEquals(listOf(RuleNote("learning", 3)), result.fieldDict["友達"])
+    }
+
+    @Test
+    fun rereadsNotesCachedWithoutWhichWordsAreTheFields() {
+        val cache = sync().cache
+        val old = MarkSync.NoteCache(cache.source, cache.fullAt, cache.notes.mapValues { (_, note) -> note.copy(fields = -1) })
+        read.clear()
+        sync(cache = old, now = 2000)
+        assertEquals(3, read.size)
     }
 
     @Test

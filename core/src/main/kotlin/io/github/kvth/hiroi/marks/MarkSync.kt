@@ -40,12 +40,13 @@ class MarkSync(
         val notesBatch: Int = 100,
     )
 
-    data class CachedNote(val mod: Long, val words: List<String>)
+    /** A note's [words]: the first [fields] of them from its chosen fields, the rest the field script's; -1 when not known (cached before it was kept) */
+    data class CachedNote(val mod: Long, val words: List<String>, val fields: Int = words.size)
 
     data class NoteCache(val source: String, val fullAt: Long, val notes: Map<Long, CachedNote>) {
         fun toJson(): JSONObject {
             val notes = JSONObject()
-            for ((id, note) in this.notes) notes.put(id.toString(), JSONObject().put("mod", note.mod).put("words", JSONArray(note.words)))
+            for ((id, note) in this.notes) notes.put(id.toString(), JSONObject().put("mod", note.mod).put("words", JSONArray(note.words)).put("fields", note.fields))
             return JSONObject().put("source", source).put("fullAt", fullAt).put("notes", notes)
         }
 
@@ -56,15 +57,19 @@ class MarkSync(
                 for (id in notes.keys()) {
                     val n = notes.getJSONObject(id)
                     val words = n.getJSONArray("words")
-                    map[id.toLong()] = CachedNote(n.getLong("mod"), List(words.length()) { words.getString(it) })
+                    map[id.toLong()] = CachedNote(n.getLong("mod"), List(words.length()) { words.getString(it) }, n.optInt("fields", -1))
                 }
                 return NoteCache(o.getString("source"), o.getLong("fullAt"), map)
             }
         }
     }
 
-    /** [dict]: every word with one entry per rule it matched; all rules, so toggling and reordering needs no sync. */
-    data class Result(val dict: Map<String, List<RuleNote>>, val info: SyncInfo, val cache: NoteCache)
+    /**
+     * [dict]: every word with one entry per rule it matched; all rules, so toggling and reordering
+     * needs no sync. [fieldDict]: the same for the words in the notes' chosen fields only, without
+     * the field script's (a word's other spellings).
+     */
+    data class Result(val dict: Map<String, List<RuleNote>>, val info: SyncInfo, val cache: NoteCache, val fieldDict: Map<String, List<RuleNote>>)
 
     fun run(config: Config, cache: NoteCache?, now: Long = System.currentTimeMillis()): Result {
         val rulesByNote = LinkedHashMap<Long, MutableList<String>>()
@@ -84,7 +89,7 @@ class MarkSync(
         val stale = mutableListOf<Long>()
         for (id in ids) {
             val hit = cached[id]
-            if (hit != null && (mods == null || hit.mod == mods[id])) notes[id] = hit else stale += id
+            if (hit != null && hit.fields >= 0 && (mods == null || hit.mod == mods[id])) notes[id] = hit else stale += id
         }
         val batch = config.notesBatch.coerceIn(10, 1000)
         for (chunk in stale.chunked(batch)) {
@@ -93,22 +98,27 @@ class MarkSync(
             read.forEachIndexed { i, note ->
                 val r = scripted.getOrNull(i)
                 if (r?.error != null) throw AnkiException("Field script failed on note ${note.id}: ${r.error}")
-                notes[note.id] = CachedNote(mods?.get(note.id) ?: note.mod, noteWords(note, config.fields, r?.words.orEmpty()))
+                // The fields' words come first in a note's words
+                notes[note.id] = CachedNote(mods?.get(note.id) ?: note.mod, noteWords(note, config.fields, r?.words.orEmpty()), noteWords(note, config.fields).size)
             }
         }
 
         val dict = LinkedHashMap<String, MutableList<RuleNote>>()
+        val fieldDict = LinkedHashMap<String, MutableList<RuleNote>>()
         for (id in ids) {
-            for (word in notes[id]?.words.orEmpty()) {
-                val entry = dict.getOrPut(word) { mutableListOf() }
-                for (rule in rulesByNote.getValue(id)) if (entry.none { it.ruleId == rule }) entry += RuleNote(rule, id)
+            val note = notes[id] ?: continue
+            for ((i, word) in note.words.withIndex()) {
+                for (into in if (i < note.fields) listOf(dict, fieldDict) else listOf(dict)) {
+                    val entry = into.getOrPut(word) { mutableListOf() }
+                    for (rule in rulesByNote.getValue(id)) if (entry.none { it.ruleId == rule }) entry += RuleNote(rule, id)
+                }
             }
         }
         val info = SyncInfo(
             ids.size, dict.size, stale.size, now,
             MarkSettings.syncSignature(config.baseQuery, config.rules, config.fields, config.fieldScript),
         )
-        return Result(dict, info, NoteCache(source, fullAt, notes))
+        return Result(dict, info, NoteCache(source, fullAt, notes), fieldDict)
     }
 
     /** Note count per rule id, or the search's error, for the settings screen. */
