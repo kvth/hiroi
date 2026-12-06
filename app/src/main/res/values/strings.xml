@@ -521,6 +521,8 @@
     <string name="anki_open_notes">Open in Anki (%d)</string>
     <string name="anki_template_errors">Card added, but some fields couldn\'t be filled:\n\n%s</string>
     <string name="anki_add_failed">Couldn\'t add the card: %s</string>
+    <!-- How adding a word's card went, told once its results aren't shown any more (closed, or others looked up): the word, then the button's label or the message -->
+    <string name="anki_card_of">%1$s: %2$s</string>
     <string name="comment_title">Comment on %s</string>
     <string name="comment_sample">Your comment on the word</string>
     <string name="comment_hint">Shown whenever you look the word up, and on its card as {comment}. Leave it empty to remove it.</string>

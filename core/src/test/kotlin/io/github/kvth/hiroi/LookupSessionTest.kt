@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -41,12 +42,19 @@ class LookupSessionTest {
         val scripts: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
 
         override fun onMain(action: () -> Unit) = action()
+        /** Whether the results are closed, for what's done after */
+        @Volatile var gone = false
+        override fun onMain(action: () -> Unit, gone: () -> Unit) = if (this.gone) gone() else action()
         override fun runScript(script: String) {
             scripts += script
         }
         override fun text(text: LookupText, vararg args: Any) = (listOf(text.name) + args).joinToString(" ")
         override fun toast(text: String) {}
         override fun message(text: String) {}
+        val notices: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
+        override fun notice(text: String) {
+            notices += text
+        }
         override fun log(message: String, error: Throwable?) {}
         override fun documentTitle() = ""
         override fun selection() = ""
@@ -59,7 +67,14 @@ class LookupSessionTest {
         override fun translate(sentence: String) = throw UnsupportedOperationException()
         /** Makes the cards, if the test has Anki */
         var creator: (() -> CardCreator)? = null
-        override fun cardCreator(): CardCreator = creator?.invoke() ?: throw UnsupportedOperationException()
+        /** The clipboard's text, and what the last card was made with */
+        @Volatile var clipboard: String? = null
+        @Volatile var cardClipboard: String? = null
+        override fun cardCreator(clipboard: String?): CardCreator {
+            cardClipboard = clipboard
+            return creator?.invoke() ?: throw UnsupportedOperationException()
+        }
+        override fun clipboardText() = clipboard
         override fun browseInLocalAnki(query: String, note: Long) = false
         override fun play(audio: ByteArray, volume: Int) {}
         override fun speak(text: String, volume: Int, onFailure: () -> Unit) {}
@@ -192,6 +207,44 @@ class LookupSessionTest {
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
         assertEquals(ScreenshotBox(5, 5, 105, 55, 500, 700), pictureBox)
+    }
+
+    @Test
+    fun aCardBeingAddedWhenTheResultsCloseIsStillAddedAndToldOf() {
+        import()
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}", "Clip" to "{clipboard-text}"), checkForDuplicates = false)
+        anki.cardFormat = format
+        // Anki that holds the note until it's let go
+        val asked = CountDownLatch(1)
+        val letGo = CountDownLatch(1)
+        val ankiConnect = AnkiConnect(null) { body ->
+            val action = JSONObject(body).getString("action")
+            if (action == "addNote") {
+                asked.countDown()
+                letGo.await()
+            }
+            val result: Any = if (action == "addNote") 42 else JSONObject.NULL
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = { CardCreator(format, ankiConnect, { data, _, _ -> RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray()) }, wordAudio = false) }
+        host.clipboard = "コピーした"
+        session.show(lookUp("食べた") as Lookup.Found)
+        session.handle("""{"type": "addCard", "index": 0}""")
+        assertTrue(asked.await(10, TimeUnit.SECONDS))
+        // Closed while Anki has it, and the clipboard is no longer Hiroi's to read
+        host.clipboard = null
+        host.gone = true
+        session.close()
+        letGo.countDown()
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (host.notices.isEmpty()) {
+            check(System.nanoTime() < until) { "Not told" }
+            Thread.sleep(10)
+        }
+        assertEquals(listOf("ANKI_CARD_OF 食べる ANKI_ADDED"), host.notices)
+        assertEquals(1, history.stats("食べる")?.cards)
+        assertEquals("read as the card was asked for", "コピーした", host.cardClipboard)
+        assertTrue(host.scripts.none { it.startsWith("setCard(0, \"ANKI_ADDED\"") })
     }
 
     @Test

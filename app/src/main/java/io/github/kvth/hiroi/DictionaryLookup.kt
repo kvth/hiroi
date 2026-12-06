@@ -160,6 +160,9 @@ class DictionaryLookup(
     private inner class Host : LookupHost {
         override fun onMain(action: () -> Unit) = activity.runOnUiThread { if (!activity.isDestroyed) action() }
 
+        override fun onMain(action: () -> Unit, gone: () -> Unit) =
+            activity.runOnUiThread { if (activity.isFinishing || activity.isDestroyed) gone() else action() }
+
         // A duplicate check can finish before the page has loaded
         override fun runScript(script: String) {
             if (loaded) web.evaluateJavascript(script, null) else pending += script
@@ -176,6 +179,9 @@ class DictionaryLookup(
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
         }
+
+        // The app's, as the activity is gone
+        override fun notice(text: String) = Toast.makeText(activity.applicationContext, text, Toast.LENGTH_LONG).show()
 
         override fun log(message: String, error: Throwable?) {
             if (error == null) Log.d(TAG, message) else Log.w(TAG, message, error)
@@ -204,7 +210,9 @@ class DictionaryLookup(
 
         override fun translate(sentence: String) = Translations(activity).translate(sentence).text
 
-        override fun cardCreator() = CardCreator(activity, anki, ::clipboardText)
+        override fun cardCreator(clipboard: String?) = CardCreator(activity, anki) { clipboard }
+
+        override fun clipboardText(): String? = this@DictionaryLookup.clipboardText()
 
         /**
          * AnkiDroid's own link: Hiroi is in the foreground, so it may open it (AnkiConnect Android
@@ -401,6 +409,7 @@ class DictionaryLookup(
             LookupText.ANKI_ADDED -> R.string.anki_added
             LookupText.ANKI_ADD -> R.string.anki_add
             LookupText.ANKI_ADD_FAILED -> R.string.anki_add_failed
+            LookupText.ANKI_CARD_OF -> R.string.anki_card_of
             LookupText.COMMENT_TITLE -> R.string.comment_title
             LookupText.COMMENT_HINT -> R.string.comment_hint
         }

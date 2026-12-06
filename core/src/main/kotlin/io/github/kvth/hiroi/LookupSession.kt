@@ -112,6 +112,8 @@ enum class LookupText {
     ANKI_ADD,
     /** Why (an argument) */
     ANKI_ADD_FAILED,
+    /** The word, and how adding its card went (arguments) */
+    ANKI_CARD_OF,
     /** The word (an argument) */
     COMMENT_TITLE,
     COMMENT_HINT,
@@ -125,6 +127,9 @@ interface LookupHost {
     /** Runs [action] on the main thread, unless the window the results are in is gone by then */
     fun onMain(action: () -> Unit)
 
+    /** Runs [action] on the main thread, or [gone] if the window the results are in is closing or gone by then */
+    fun onMain(action: () -> Unit, gone: () -> Unit)
+
     /** Runs [script] on the results page ([ResultsHtml.shell]), once it's loaded */
     fun runScript(script: String)
 
@@ -135,6 +140,9 @@ interface LookupHost {
 
     /** Shows [text] in full, over the results, until it's dismissed: for what a toast would cut off (it shows two lines) */
     fun message(text: String)
+
+    /** Shows [text] briefly, over whatever is on screen: for what's done after the results are closed */
+    fun notice(text: String)
 
     /** A line for the log: what happened, or [error] what went wrong */
     fun log(message: String, error: Throwable? = null)
@@ -160,8 +168,11 @@ interface LookupHost {
     /** Translates [sentence], for {sentence-translation}; throws with the reason when it can't */
     fun translate(sentence: String): String
 
-    /** Makes cards with the user's card format and Anki */
-    fun cardCreator(): CardCreator
+    /** Makes cards with the user's card format and Anki, with [clipboard] for {clipboard-text} */
+    fun cardCreator(clipboard: String? = null): CardCreator
+
+    /** The text on the clipboard, if any; on the main thread, as Android gives it only to the app in front */
+    fun clipboardText(): String?
 
     /**
      * Opens Anki's card browser with [query], on the deck of [note] (one of the notes it finds),
@@ -219,6 +230,9 @@ class LookupSession(
     private val exampleSentences: ExampleSentences = ExampleSentences(),
 ) {
     private val worker = Executors.newSingleThreadExecutor()
+
+    /** Adds the cards, apart from the lookups: the cards it's adding when the results close are still added ([close]) */
+    private val cardWorker = Executors.newSingleThreadExecutor()
     val translator = Translator(dictionaries, { settings.frequencySort(dictionaries) }, { settings.grouping() }, { settings.kinds(dictionaries) }) { settings.options() }
     private val styles by lazy { dictionaries.styles() } // read on the lookup thread
     private var generation = 0
@@ -798,11 +812,9 @@ class LookupSession(
     private fun addCard(index: Int, marks: List<MarkedGlossary.Mark>, sentence: CardSentence? = null) {
         val found = shown ?: return
         if (index !in found.result.terms.indices) return
-        fun button(label: LookupText, enabled: Boolean) =
-            host.runScript("setCard($index, ${JSONObject.quote(host.text(label))}, $enabled)")
         val format = anki.cardFormat
         val overwrite = found.duplicates[index]?.firstOrNull()?.takeIf { format.checkForDuplicates && format.duplicateBehavior == "overwrite" }
-        button(if (overwrite != null) LookupText.ANKI_OVERWRITING else LookupText.ANKI_ADDING, false)
+        setCard(index, if (overwrite != null) LookupText.ANKI_OVERWRITING else LookupText.ANKI_ADDING, false)
         val data = cardData(found, index, marks, sentence)
         // {screenshot} is the whole screen, {screenshot-region} just the box or region, {screenshot-box} where that is
         val screenshots = host.screenshots()
@@ -810,44 +822,82 @@ class LookupSession(
         // On no picture (text that isn't on one), the whole screen, with the box where it is on that
         val picture = screenshots.picture ?: screenshots.full
         data.screenshotPictureBox = if (screenshots.picture != null) screenshots.pictureBox else screenshots.box
-        worker.execute {
+        // Read now, while the results are on screen: they may be closed before the card is made
+        val clipboard = if (format.fields.values.any { "{clipboard-text}" in it }) host.clipboardText() else null
+        cardWorker.execute {
             val result = runCatching {
-                val creator = host.cardCreator()
+                val creator = host.cardCreator(clipboard)
                 if (overwrite != null) {
                     creator.overwrite(overwrite, data, screenshots.full, screenshots.region, picture)
                 } else {
                     creator.add(data, screenshots.full, screenshots.region, picture).also { history?.cardAdded(data.term.expression, data.term.reading) }
                 }
             }
-            host.onMain {
-                if (shown !== found) return@onMain
-                result.fold(
-                    { added ->
-                        val notes = found.notes.getOrPut(index) { mutableListOf() }
-                        if (added.noteId !in notes) notes += added.noteId
-                        // Fields whose templates failed show {marker-render-error}, as in Yomitan; say which.
-                        if (added.errors.isNotEmpty()) host.message(host.text(LookupText.ANKI_TEMPLATE_ERRORS, added.errors.joinToString("\n")))
-                        // The stylesheets kept for the note type changed: it needs them to show the card as before.
-                        when {
-                            added.noteTypeError != null -> host.toast(host.text(LookupText.DEDUP_UPDATE_FAILED_TOAST, added.noteTypeError))
-                            added.noteTypeUpdated -> host.toast(host.text(LookupText.DEDUP_UPDATED_TOAST, format.model))
-                            added.stylesChanged && !anki.updateNoteTypeCss -> host.toast(host.text(LookupText.DEDUP_CHANGED_TOAST))
-                        }
-                        button(if (overwrite != null) LookupText.ANKI_OVERWRITTEN else LookupText.ANKI_ADDED, false)
-                        host.runScript("inAnki($index, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
-                    },
-                    { error ->
-                        if (error is DuplicateNoteException) {
-                            button(LookupText.ANKI_DUPLICATE, false)
-                        } else {
-                            host.log("Adding a card failed", error)
-                            button(if (overwrite != null) LookupText.ANKI_OVERWRITE else LookupText.ANKI_ADD, true)
-                            host.message(host.text(LookupText.ANKI_ADD_FAILED, error.message ?: error.javaClass.simpleName))
-                        }
-                    },
-                )
-            }
+            result.exceptionOrNull()?.takeIf { it !is DuplicateNoteException }?.let { host.log("Adding a card failed", it) }
+            val word = data.term.expression
+            host.onMain({ cardMade(found, index, word, overwrite != null, result) }, gone = { tellCard(word, overwrite != null, result, host::notice) })
         }
+    }
+
+    /** Result [index]'s card button: [label], and whether it can be tapped */
+    private fun setCard(index: Int, label: LookupText, enabled: Boolean) =
+        host.runScript("setCard($index, ${JSONObject.quote(host.text(label))}, $enabled)")
+
+    /**
+     * Shows how adding [found]'s result [index]'s card went: on its button and over the results,
+     * or, if other results are shown by then, briefly with its [word].
+     */
+    private fun cardMade(found: Lookup.Found, index: Int, word: String, overwrite: Boolean, result: Result<CardCreator.Result>) {
+        result.onSuccess { added ->
+            val notes = found.notes.getOrPut(index) { mutableListOf() }
+            if (added.noteId !in notes) notes += added.noteId
+        }
+        if (shown !== found) return tellCard(word, overwrite, result, host::toast)
+        result.fold(
+            { added ->
+                // Fields whose templates failed show {marker-render-error}, as in Yomitan; say which.
+                if (added.errors.isNotEmpty()) host.message(host.text(LookupText.ANKI_TEMPLATE_ERRORS, added.errors.joinToString("\n")))
+                noteTypeNews(added)?.let(host::toast)
+                setCard(index, if (overwrite) LookupText.ANKI_OVERWRITTEN else LookupText.ANKI_ADDED, false)
+                host.runScript("inAnki($index, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
+            },
+            { error ->
+                if (error is DuplicateNoteException) {
+                    setCard(index, LookupText.ANKI_DUPLICATE, false)
+                } else {
+                    setCard(index, if (overwrite) LookupText.ANKI_OVERWRITE else LookupText.ANKI_ADD, true)
+                    host.message(host.text(LookupText.ANKI_ADD_FAILED, error.message ?: error.javaClass.simpleName))
+                }
+            },
+        )
+    }
+
+    /** How adding [word]'s card went, with [tell] (a toast), as the results it's from aren't shown any more: each with the word, on one line */
+    private fun tellCard(word: String, overwrite: Boolean, result: Result<CardCreator.Result>, tell: (String) -> Unit) {
+        fun say(text: String) = tell(host.text(LookupText.ANKI_CARD_OF, word, text.replace(Regex("\\s*\n\\s*"), " ")))
+        result.fold(
+            { added ->
+                say(
+                    if (added.errors.isNotEmpty()) host.text(LookupText.ANKI_TEMPLATE_ERRORS, added.errors.joinToString("; "))
+                    else host.text(if (overwrite) LookupText.ANKI_OVERWRITTEN else LookupText.ANKI_ADDED),
+                )
+                noteTypeNews(added)?.let(::say)
+            },
+            { error ->
+                say(
+                    if (error is DuplicateNoteException) host.text(LookupText.ANKI_DUPLICATE)
+                    else host.text(LookupText.ANKI_ADD_FAILED, error.message ?: error.javaClass.simpleName),
+                )
+            },
+        )
+    }
+
+    /** What [added] did to the stylesheets kept for the note type, if it matters: the note type needs them to show the card as before */
+    private fun noteTypeNews(added: CardCreator.Result): String? = when {
+        added.noteTypeError != null -> host.text(LookupText.DEDUP_UPDATE_FAILED_TOAST, added.noteTypeError)
+        added.noteTypeUpdated -> host.text(LookupText.DEDUP_UPDATED_TOAST, anki.cardFormat.model)
+        added.stylesChanged && !anki.updateNoteTypeCss -> host.text(LookupText.DEDUP_CHANGED_TOAST)
+        else -> null
     }
 
     /**
@@ -989,9 +1039,13 @@ class LookupSession(
         }
     }
 
-    /** Stops the lookups and audio in progress; the session can't be used after. */
+    /**
+     * Stops the lookups and audio in progress; cards being added are still added, and told of
+     * with [LookupHost.notice]. The session can't be used after.
+     */
     fun close() {
         worker.shutdownNow()
+        cardWorker.shutdown()
         audioWorker.shutdownNow()
         exampleWorker.shutdownNow()
     }

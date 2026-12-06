@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.5.3
+
+- Closing the results while a card is being added no longer loses it. It used to be stopped partway, often before it reached Anki, without a word. Now it's finished, and a short message says how it went (食べる: ✓ Added, or why it couldn't be added). So does looking up another word before it's done. The clipboard, for {clipboard-text}, is read as you tap the button, as Android doesn't give it to Hiroi once the results are closed.
+
 ## 2.5.2
 
 - A sentence a web page wrote furigana over is one box again where it wraps after the furigana onto the next line (an AnkiDroid card's example: …という事 / か?), instead of a box for each piece between the furigana, so a word can be looked up across them.
