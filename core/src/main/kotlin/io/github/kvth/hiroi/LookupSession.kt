@@ -245,6 +245,7 @@ class LookupSession(
     val html = ResultsHtml(
         colors, { settings.aliases }, { kanjiParts }, { kanjiStrokes }, dictionaries::summaries, settings::look, exampleSources = { anki.exampleSources },
         collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary }, deckWords = host::deckWords,
+        headwordMarks = { settings.headwordMarks(dictionaries.enabledDictionaries().map { it.title }) },
     )
 
     /** The dictionaries whose styles the results page has, or are on their way to it */

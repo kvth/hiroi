@@ -2,6 +2,7 @@ package io.github.kvth.hiroi.anki
 
 import io.github.kvth.hiroi.dictionary.DictionaryInfo
 import io.github.kvth.hiroi.dictionary.DictionaryStore
+import io.github.kvth.hiroi.dictionary.HeadwordMark
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.TagInfo
 import io.github.kvth.hiroi.dictionary.TermEntry
@@ -84,6 +85,19 @@ class YomitanNoteDataTest {
         val definition = entry.getJSONArray("definitions").getJSONObject(0)
         assertEquals(2, definition.getJSONArray("entries").length())
         assertEquals(0, definition.getInt("dictionaryIndex"))
+    }
+
+    @Test
+    fun fillsInTheWordWhereADictionaryWritesAMarkForIt() {
+        val withDaijisen = term.copy(
+            entries = term.entries + TermEntry("食べる", "たべる", "", "", 4, """[{"type":"structured-content","content":"「ひと口―・べてみる」"}]""", 0, "", "大辞泉", 4),
+        )
+        val definitions = YomitanNoteData(store, dictionaries, headwordMarks = mapOf("大辞泉" to HeadwordMark.STEM)).dictionaryEntry(withDaijisen).getJSONArray("definitions")
+        val filled = definitions.getJSONObject(1).getJSONArray("entries")
+        assertEquals(1, filled.length())
+        assertEquals("「ひと口<span style=\"font-weight:bold\">食</span>べてみる」", StructuredHtml.item(filled.get(0)))
+        // Other dictionaries' as they are
+        assertEquals("""["to eat",{"type":"structured-content","content":"to live on"}]""", definitions.getJSONObject(0).getJSONArray("entries").toString())
     }
 
     @Test

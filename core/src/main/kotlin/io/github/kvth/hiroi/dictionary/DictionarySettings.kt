@@ -209,6 +209,23 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         return db.detectedKinds(enabledOnly).mapValues { (title, detected) -> DictionaryKind.of(overrides[title]) ?: detected }
     }
 
+    /** How dictionaries write their word in their definitions ([HeadwordMark.id]) where it isn't the detected way, by title */
+    var headwordMarkOverrides: Map<String, String>
+        get() = stringMap("headword_marks")
+        set(value) = putStringMap("headword_marks", value)
+
+    /** How dictionary [title] writes its word in its definitions: as it was set, else as detected from its title ([HeadwordMark.detect]) */
+    fun headwordMark(title: String): HeadwordMark = HeadwordMark.of(headwordMarkOverrides[title]) ?: HeadwordMark.detect(title)
+
+    /** How dictionaries [titles] write their word in their definitions, those that do ([headwordMark]) */
+    fun headwordMarks(titles: Iterable<String>): Map<String, HeadwordMark> =
+        titles.associateWith(::headwordMark).filterValues { it != HeadwordMark.NONE }
+
+    /** Sets how dictionary [title] writes its word; the way detected from its title goes back to detecting it. */
+    fun setHeadwordMark(title: String, mark: HeadwordMark) {
+        headwordMarkOverrides = if (mark == HeadwordMark.detect(title)) headwordMarkOverrides - title else headwordMarkOverrides + (title to mark.id)
+    }
+
     /** The tab results were shown in last ("" for all of them), for the next results that have it */
     var lastTab: String
         get() = prefs.getString("last_tab", null).orEmpty()
@@ -225,6 +242,7 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         aliases[old]?.let { aliases = aliases - old + (new to it) }
         tabOverrides[old]?.let { tabOverrides = tabOverrides - old + (new to it) }
         kindOverrides[old]?.let { kindOverrides = kindOverrides - old + (new to it) }
+        headwordMarkOverrides[old]?.let { headwordMarkOverrides = headwordMarkOverrides - old + (new to it) }
         definitionsCollapsible[old]?.let { definitionsCollapsible = definitionsCollapsible - old + (new to it) }
     }
 

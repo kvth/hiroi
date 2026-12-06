@@ -97,6 +97,7 @@ import io.github.kvth.hiroi.dictionary.ResultTabs
 import io.github.kvth.hiroi.dictionary.DictionaryUpdates
 import io.github.kvth.hiroi.dictionary.FoundUpdates
 import io.github.kvth.hiroi.dictionary.Grouping
+import io.github.kvth.hiroi.dictionary.HeadwordMark
 import io.github.kvth.hiroi.dictionary.HiroiCollection
 import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.marks.MarksActivity
@@ -2655,6 +2656,14 @@ class MainActivity : Activity() {
         "force-collapsed" to R.string.collapsible_force_collapsed,
     )
 
+    /** How a dictionary can write its word in its definitions ([HeadwordMark]): short, for its button, and what it does, to choose */
+    private val headwordMarkLabels = mapOf(
+        HeadwordMark.NONE to R.string.headword_mark_none, HeadwordMark.WORD to R.string.headword_mark_word, HeadwordMark.STEM to R.string.headword_mark_stem,
+    )
+    private val headwordMarkAbout = mapOf(
+        HeadwordMark.NONE to R.string.headword_mark_none_about, HeadwordMark.WORD to R.string.headword_mark_word_about, HeadwordMark.STEM to R.string.headword_mark_stem_about,
+    )
+
     private val groupingLabels = mapOf(
         "split" to R.string.grouping_split, "group" to R.string.grouping_group,
         "term" to R.string.grouping_term, "merge" to R.string.grouping_merge,
@@ -2978,6 +2987,29 @@ class MainActivity : Activity() {
                     }
                 })
                 addView(hint(getString(R.string.dictionary_collapsible_hint)))
+                addView(Button(this@MainActivity).apply {
+                    fun show() {
+                        text = getString(R.string.dictionary_headword_mark, getString(headwordMarkLabels.getValue(settings.headwordMark(info.title))))
+                    }
+                    show()
+                    setOnClickListener {
+                        val marks = HeadwordMark.entries
+                        val detected = HeadwordMark.detect(info.title)
+                        val labels = marks.map { mark ->
+                            val label = getString(headwordMarkAbout.getValue(mark))
+                            if (mark == detected) getString(R.string.dictionary_kind_detected, label) else label
+                        }
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle(R.string.dictionary_headword_mark_title)
+                            .setSingleChoiceItems(labels.toTypedArray(), marks.indexOf(settings.headwordMark(info.title))) { dialog, which ->
+                                settings.setHeadwordMark(info.title, marks[which])
+                                show()
+                                dialog.dismiss()
+                            }
+                            .show()
+                    }
+                })
+                addView(hint(getString(R.string.dictionary_headword_mark_hint)))
             }
             addView(View(this@MainActivity).apply { setBackgroundColor(0x33888888) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { setMargins(0, pad / 4, 0, pad / 2) })
             addView(TextView(this@MainActivity).apply {

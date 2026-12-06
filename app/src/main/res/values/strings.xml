@@ -326,6 +326,15 @@
     <string name="dictionary_collapsible">Collapse definitions: %1$s</string>
     <string name="dictionary_collapsible_title">Collapsible definitions</string>
     <string name="dictionary_collapsible_hint">As Yomitan\'s option: its definitions longer than three lines show those, with ▾ for the rest (collapsed) or ▴ to fold them (expanded). Force: every definition gets the button, however short.</string>
+    <string name="dictionary_headword_mark">Its word as ～ or ―: %1$s</string>
+    <string name="dictionary_headword_mark_title">How it writes its word</string>
+    <string name="dictionary_headword_mark_hint">Dictionaries write their word as ～ or ― in examples and compounds (～義務 under 記帳). Hiroi shows the word there in bold, in the results and on cards, so a tap on it looks up the whole compound (記帳義務). Some use ～ for any word, so leave those alone.</string>
+    <string name="headword_mark_none">Left as it is</string>
+    <string name="headword_mark_word">～ is the word</string>
+    <string name="headword_mark_stem">― is the word</string>
+    <string name="headword_mark_none_about">Left as it is: ～ and ― aren\'t its word</string>
+    <string name="headword_mark_word_about">～ (or 〜) is the word: 記帳 ～義務 → 記帳義務 (和独大辞典, 新和英)</string>
+    <string name="headword_mark_stem_about">― in examples is the word, or its part before the kana written after it: 高い 「―い山」 → 高い山 (大辞泉, 漢検漢字辞典)</string>
     <string name="collapsible_not">Not collapsible</string>
     <string name="collapsible_collapsed">Collapsed</string>
     <string name="collapsible_expanded">Expanded</string>

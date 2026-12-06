@@ -3,6 +3,7 @@ package io.github.kvth.hiroi.anki
 import io.github.kvth.hiroi.SentenceParsing
 import io.github.kvth.hiroi.dictionary.DictionaryInfo
 import io.github.kvth.hiroi.dictionary.DictionaryStore
+import io.github.kvth.hiroi.dictionary.HeadwordMark
 import io.github.kvth.hiroi.dictionary.Tags
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.TermMeta
@@ -20,6 +21,8 @@ class YomitanNoteData(
     private val dictionaries: List<DictionaryInfo>,
     /** The names dictionaries were given (Rename…) by title: Yomitan's dictionaryAlias, which {dictionary-alias} and the glossaries' labels show */
     private val aliases: Map<String, String> = emptyMap(),
+    /** How dictionaries write their word in their definitions, those that do ([io.github.kvth.hiroi.dictionary.DictionarySettings.headwordMarks]): the word is filled in there ([HeadwordMark.fill]) */
+    private val headwordMarks: Map<String, HeadwordMark> = emptyMap(),
 ) {
     private val index = dictionaries.withIndex().associate { (i, info) -> info.title to i }
 
@@ -83,7 +86,7 @@ class YomitanNoteData(
                 .put("sequences", JSONArray().put(entry.sequence))
                 .put("isPrimary", headwordIndices.any { term.headwords[it].primary })
                 .put("tags", JSONArray(definitionTags[i].map(::json)))
-                .put("entries", JSONArray(entry.glossary))
+                .put("entries", JSONArray(headwordMarks[entry.dictionary]?.fill(entry.glossary, entry.expression, HeadwordMark.inflects(term, entry.expression)) ?: entry.glossary))
         }
         val inflections = JSONArray(
             term.inflections.map { name -> JSONObject().put("name", name).apply { Deinflector.description(name)?.let { put("description", it) } } },

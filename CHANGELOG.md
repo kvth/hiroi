@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.6.0
+
+- Where a dictionary writes its word as ～ or ― to keep things short, the results and cards show the word itself, in bold: 和独大辞典's ～義務 under 記帳 is **記帳**義務, 大辞泉's 「―・べてみる」 under 食べる is 「**食**べてみる」. A tap on it in the results looks up the whole compound (記帳義務, not 義務), for a card of its own. 和独大辞典 and 新和英 (～ is the word) and 大辞泉 and 漢検漢字辞典 (― in examples is the word, or the part before the kana written after it) do it from the start. Any other dictionary can be set to in its Details… (Its word as ～ or ―), or this one turned off. It's left off for those whose ～ means any word, as 実用日本語表現辞典's 「～する義務がある」.
+
 ## 2.5.3
 
 - Closing the results while a card is being added no longer loses it. It used to be stopped partway, often before it reached Anki, without a word. Now it's finished, and a short message says how it went (食べる: ✓ Added, or why it couldn't be added). So does looking up another word before it's done. The clipboard, for {clipboard-text}, is read as you tap the button, as Android doesn't give it to Hiroi once the results are closed.

@@ -51,7 +51,11 @@ class YomitanRenderer(
     private val templates: String? = settings.fieldTemplates,
 ) : NoteRenderer {
     private val db = DictionaryDb.get(context)
-    private val noteData by lazy { YomitanNoteData(db, db.enabledDictionaries(), DictionarySettings(context).aliases) }
+    private val noteData by lazy {
+        val dictionaries = db.enabledDictionaries()
+        val settings = DictionarySettings(context)
+        YomitanNoteData(db, dictionaries, settings.aliases, settings.headwordMarks(dictionaries.map { it.title }))
+    }
     private val dictionaries by lazy { noteData.dictionariesJson(db.styles()) }
 
     override fun render(data: CardData, requirements: JSONArray?, media: JSONObject?): RenderedNote {

@@ -5,6 +5,7 @@ import io.github.kvth.hiroi.anki.ExampleCorpus
 import io.github.kvth.hiroi.anki.Pronunciations
 import io.github.kvth.hiroi.dictionary.DictionarySummary
 import io.github.kvth.hiroi.dictionary.Headword
+import io.github.kvth.hiroi.dictionary.HeadwordMark
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.LookupResult
 import io.github.kvth.hiroi.dictionary.ResultSection
@@ -139,6 +140,21 @@ class ResultsHtmlTest {
         assertTrue(named, "<span class=\"label\">Frequency</span><span class=\"value\">2412</span>" in named)
         // Its styles still go by its title
         assertTrue(named, "data-dictionary=\"JMdict &lt;b&gt;\"" in named)
+    }
+
+    @Test
+    fun showsTheWordWhereADictionaryWritesAMarkForIt() {
+        val wadoku = TermGroup(
+            "記帳", "きちょう", "記帳", emptyList(),
+            listOf(TermEntry("記帳", "きちょう", "", "n.", 0, """["ki·chō 記帳 n. die Eintragung.\n～義務 ~gimu die Buchführungspflicht"]""", 4367, "", "和独大辞典")),
+            emptyList(),
+        )
+        fun page(marks: Map<String, HeadwordMark>) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), headwordMarks = { marks })
+            .document(LookupResult(0, 2, listOf(wadoku), emptyList()), null, emptyMap(), cards = false)
+        val filled = page(mapOf("和独大辞典" to HeadwordMark.WORD))
+        assertTrue(filled, "die Eintragung.<br><span style=\"font-weight:bold\">記帳</span>義務 ~gimu" in filled)
+        val left = page(emptyMap())
+        assertTrue(left, "die Eintragung.<br>～義務 ~gimu" in left)
     }
 
     @Test

@@ -11,6 +11,7 @@ import io.github.kvth.hiroi.dictionary.DictionaryMedia
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.DictionarySummary
 import io.github.kvth.hiroi.dictionary.Headword
+import io.github.kvth.hiroi.dictionary.HeadwordMark
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.LookupResult
 import io.github.kvth.hiroi.dictionary.Meanings
@@ -59,6 +60,8 @@ class ResultsHtml(
     private val collapsible: () -> Map<String, String> = { emptyMap() },
     /** Whether a word's kanji show each kanji dictionary on its own ([DictionarySettings.kanjiByDictionary]), read for each page */
     private val kanjiByDictionary: () -> Boolean = { false },
+    /** How dictionaries write their word in their definitions, those that do ([DictionarySettings.headwordMarks]), read for each page */
+    private val headwordMarks: () -> Map<String, HeadwordMark> = { emptyMap() },
     /** The example sentence sources a result's "Examples" asks ([examples]); none: no such row */
     private val exampleSources: () -> List<String> = { emptyList() },
     /** Your words in Anki with a kanji, each with its marks' colour, for its card's "In your deck" ([deckWordsRow]) */
@@ -79,6 +82,10 @@ class ResultsHtml(
     /** Whether the page being made shows each kanji dictionary on its own */
     @Volatile
     private var kanjiEach: Boolean = false
+
+    /** How the dictionaries of the page being made write their word in their definitions */
+    @Volatile
+    private var marksOf: Map<String, HeadwordMark> = emptyMap()
 
     /** What dictionary [title] is called on the page */
     private fun name(title: String) = names[title] ?: title
@@ -231,6 +238,7 @@ class ResultsHtml(
             summaryOf = summaries()
             collapsibleOf = collapsible()
             kanjiEach = kanjiByDictionary()
+            marksOf = headwordMarks()
         }
 
         /** The tags of the definitions of the result being made, marked where they repeat the previous definition's */
@@ -618,7 +626,7 @@ class ResultsHtml(
                 val tags = definitionTags(term)[definition].filter { !(compactTags && it.redundant) }
                 // As in Yomitan, the dictionary of a definition after one of its own repeats it
                 val dictionaryTag = !compactTags || all.subList(0, definition).none { it.entry.dictionary == item.entry.dictionary }
-                definition(item.entry, tags, dictionaryTag, media, only, tabOf(item.entry.dictionary))
+                definition(item.entry, tags, dictionaryTag, media, only, tabOf(item.entry.dictionary), term)
                 used += item.entry.dictionary
                 definition++
             }
@@ -798,7 +806,11 @@ class ResultsHtml(
         }
     }
 
-    /** A definition of [entry] with its [tags], and its dictionary's if [dictionaryTag]; [tab]: its dictionary's, if the page has tabs */
+    /**
+     * A definition of [entry] with its [tags], and its dictionary's if [dictionaryTag]; [tab]: its
+     * dictionary's, if the page has tabs. Its word is shown where it writes a mark for it
+     * ([HeadwordMark.fill]), which [term]'s word classes help with.
+     */
     private fun StringBuilder.definition(
         entry: TermEntry,
         tags: List<Tags.Tag>,
@@ -806,6 +818,7 @@ class ResultsHtml(
         media: (String, String) -> DictionaryMedia?,
         only: String? = null,
         tab: String? = null,
+        term: TermGroup? = null,
     ) {
         // Collapsible as Yomitan's: to its first lines, with a button for the rest; unless forced, only
         // if it has more (the page's checkCollapsible() measures it), so "collapse-check" until then
@@ -825,7 +838,8 @@ class ResultsHtml(
         if (dictionaryTag) tag("dictionary", name(entry.dictionary), details = dictionaryDetails(entry.dictionary), title = true)
         append("</div><div class=\"glossary\" lang=\"en\" data-dictionary=\"").append(Html.escape(entry.dictionary)).append("\">")
         // Each item with its place in the glossary, for marking part of it (MARKS)
-        val items = JSONArray(entry.glossary).let { array -> (0 until array.length()).map { it to StructuredHtml.item(array.get(it)) { path -> media(entry.dictionary, path) } } }
+        val glossary = marksOf[entry.dictionary]?.fill(entry.glossary, entry.expression, term != null && HeadwordMark.inflects(term, entry.expression)) ?: entry.glossary
+        val items = JSONArray(glossary).let { array -> (0 until array.length()).map { it to StructuredHtml.item(array.get(it)) { path -> media(entry.dictionary, path) } } }
             .filter { it.second.isNotEmpty() }
         if (items.size == 1) {
             append("<div class=\"glossary-item\" data-item=\"").append(items.single().first).append("\">").append(items.single().second).append("</div>")
