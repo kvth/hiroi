@@ -6,4 +6,23 @@ Screens saved in Hiroi (the overlay's *Save*, then *Saved screens → Export*) g
 
 A change to reading screens that changes what one of these shows fails the test. If the change is meant, save that screen again with the new build and replace the file.
 
-They hold everything that was on screen: only add screens of text you'd publish (Hiroi's own example page, a public web page, a sample book page).
+They hold everything that was on screen, its text and a screenshot, so adding one publishes it: only add screens of text you'd publish (Hiroi's own example page, Android's own apps, a sample book page) and web pages whose licence lets them be copied (Wikipedia's CC BY-SA, the Japanese government's PDL1.0), credited below. Not news sites or pages marked "All Rights Reserved", and not logos or mascots, which those licences leave out: scroll past them.
+
+## Where they're from
+
+Captured in the emulator (`scripts/emulator.sh start`, Japanese), web pages in the WebView shell.
+
+Japanese Wikipedia, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the article's authors are in its history:
+
+- `2026-12-06_20-23-38_WebView-Shell`: [富士山](https://ja.wikipedia.org/w/index.php?title=%E5%AF%8C%E5%A3%AB%E5%B1%B1&oldid=111984365) ([history](https://ja.wikipedia.org/w/index.php?title=%E5%AF%8C%E5%A3%AB%E5%B1%B1&action=history)), its infobox; the map is [Mount Fuji Relief Map, SRTM-1.jpg](https://commons.wikimedia.org/wiki/File:Mount_Fuji_Relief_Map,_SRTM-1.jpg) (public domain)
+- `2026-12-06_20-25-58_WebView-Shell`: [富士山](https://ja.wikipedia.org/w/index.php?title=%E5%AF%8C%E5%A3%AB%E5%B1%B1&oldid=111984365), its introduction
+- `2026-12-06_20-28-18_WebView-Shell`: [山梨県](https://ja.wikipedia.org/w/index.php?title=%E5%B1%B1%E6%A2%A8%E7%9C%8C&oldid=112032756) ([history](https://ja.wikipedia.org/w/index.php?title=%E5%B1%B1%E6%A2%A8%E7%9C%8C&action=history)), 歴史 → 先史時代; photos [Kai-Choshizuka-kofun №1.JPG](https://commons.wikimedia.org/wiki/File:Kai-Choshizuka-kofun_%E2%84%961.JPG) by さかおり ([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)) and [金生遺跡復元住居と配石遺構.JPG](https://commons.wikimedia.org/wiki/File:%E9%87%91%E7%94%9F%E9%81%BA%E8%B7%A1%E5%BE%A9%E5%85%83%E4%BD%8F%E5%B1%85%E3%81%A8%E9%85%8D%E7%9F%B3%E9%81%BA%E6%A7%8B.JPG) by 小池 隆 ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/))
+- `2026-12-06_20-30-14_WebView-Shell`: [吾輩は猫である](https://ja.wikipedia.org/w/index.php?title=%E5%90%BE%E8%BC%A9%E3%81%AF%E7%8C%AB%E3%81%A7%E3%81%82%E3%82%8B&oldid=111079144) ([history](https://ja.wikipedia.org/w/index.php?title=%E5%90%BE%E8%BC%A9%E3%81%AF%E7%8C%AB%E3%81%A7%E3%81%82%E3%82%8B&action=history)), 登場する人物と動物; photo [I Am a Cat Monument at Ochanomizu elementary school.jpg](https://commons.wikimedia.org/wiki/File:I_Am_a_Cat_Monument_at_Ochanomizu_elementary_school.jpg) by Miyuki Meinaka ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/))
+
+Japanese government sites, [公共データ利用規約（第1.0版）](https://www.digital.go.jp/resources/open_data/public_data_license_v1.0) (PDL1.0):
+
+- `2026-12-06_20-31-16_WebView-Shell`: 出典：「雨の強さと降り方」（気象庁ホームページ）（https://www.jma.go.jp/jma/kishou/know/yougo_hp/amehyo.html）
+- `2026-12-06_20-32-03_WebView-Shell`: 出典：「時に関する用語」（気象庁ホームページ）（https://www.jma.go.jp/jma/kishou/know/yougo_hp/toki.html）
+- `2026-12-06_20-32-54_WebView-Shell`: 出典：「歴代内閣」（首相官邸ホームページ）（https://www.kantei.go.jp/jp/rekidainaikaku/index.html）
+
+Android 15's Settings (AOSP, Apache 2.0): `2026-12-06_20-33-42_設定` (the top), `…20-34-50_設定` (ユーザー補助), `…20-35-26_設定` (ディスプレイ), `…20-36-53_設定` (日付と時刻).

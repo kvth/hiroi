@@ -18,9 +18,9 @@ import javax.imageio.ImageIO
  * PaddleOcr with the real models (the build downloads them: the root build.gradle.kts) on the pages
  * in test resources' ocr/ and the saved screens' screenshots in captures/: how many of the
  * Japanese characters ocr/truth.json says each has it reads. The pages are ocr/p1.html to
- * p6.html as Android's WebView shows them: small text and rare kanji, vertical
+ * p7.html as Android's WebView shows them: small text and rare kanji, vertical
  * text with furigana, lone kanji, subtitles on busy backgrounds, speech bubbles, vertical text
- * with ー, small kana and …….
+ * with ー, small kana and ……, a big lone kanji as a reel's title.
  */
 class PaddleOcrModelsTest {
     private val models = System.getProperty("hiroi.ocrModels")?.let(::File)?.takeIf { File(it, "rec.onnx").isFile }
@@ -55,9 +55,9 @@ class PaddleOcrModelsTest {
     fun readsALoneKanji() {
         assumeTrue("no OCR models (the build's ocrModels task)", models != null)
         val ocr = ocr(models!!)
-        // 犇 on its own as a reel's title, which ML Kit doesn't find at all; and on cards
-        val reel = ocr.read(picture("2026-12-06_07-49-49_Instagram")!!)
-        assertTrue(reel.joinToString { it.text }, reel.any { it.text == "犇" && it.bounds.height > 200 })
+        // 犇 on its own, big as a reel's title, which ML Kit doesn't find at all; and on cards
+        val title = ocr.read(picture("p7")!!)
+        assertTrue(title.joinToString { it.text }, title.any { it.text == "犇" && it.bounds.height > 200 })
         val cards = ocr.read(picture("p3")!!).map { it.text }
         for (kanji in listOf("犇", "轟", "猫", "龍", "雪", "薔薇")) assertTrue("$kanji: $cards", kanji in cards)
     }

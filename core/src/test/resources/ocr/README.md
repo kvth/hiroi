@@ -8,5 +8,6 @@
 - `p4`: subtitles with an outline on gradients and stripes, coloured text on colour
 - `p5`: vertical text in speech bubbles on a busy background
 - `p6`: vertical text with ー, small kana, 、。 and ……
+- `p7`: 犇 alone and big as a reel's title, with a play button over the line under it
 
 Their text was written for these tests.
