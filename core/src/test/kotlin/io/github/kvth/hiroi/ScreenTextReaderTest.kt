@@ -83,7 +83,12 @@ class ScreenTextReaderTest {
             extras = mapOf(RawNode.CHROME_DISPLAY to "inline"), children = children.toList(),
         )
         val mark = inline(inline(inline(row("[", 420, 100, size = 20), row("28", 440, 100, size = 20), row("]", 480, 100, size = 20)), clickable = true))
-        val paragraph = RawNode("android.view.View", children = listOf(row("雄猫", 280, 100), mark, row("。本編の", 500, 100)))
+        // Running on past the bottom of the screen: a link and a line that Chrome says are off it
+        val offScreen = listOf(
+            RawNode("android.view.View", box = Box(0, 2425, 200, 2400), visible = false, clickable = true, extras = mapOf(RawNode.CHROME_DISPLAY to "inline")),
+            RawNode("android.widget.TextView", text = "を見ながら", box = Box(200, 2425, 500, 2400), visible = false),
+        )
+        val paragraph = RawNode("android.view.View", children = listOf(row("雄猫", 280, 100), mark, row("。本編の", 500, 100)) + offScreen)
         assertEquals(listOf("雄猫[28]。本編の"), read(app(page(paragraph))).blocks.map { it.text })
     }
 

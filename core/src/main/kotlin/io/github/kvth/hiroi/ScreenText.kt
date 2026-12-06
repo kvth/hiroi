@@ -329,9 +329,12 @@ object ScreenTextReader {
 
     /**
      * A line, or a link or an element in a line (<sup>, <span>) with only pieces in it (its text
-     * is theirs): Wikipedia's [28] is a link in a <sup>, its [, 28 and ] in a <span>.
+     * is theirs): Wikipedia's [28] is a link in a <sup>, its [, 28 and ] in a <span>. Also such a
+     * line or element scrolled off screen, with nothing in it captured: the rest of a paragraph
+     * that runs on past the screen's edge.
      */
     private fun isPiece(node: RawNode): Boolean = isLine(node) ||
+        (!node.visible && node.children.isEmpty() && (node.extras[RawNode.CHROME_DISPLAY] == "inline" || !node.shownText.isNullOrBlank())) ||
         (node.visible && (node.clickable || node.extras[RawNode.CHROME_DISPLAY] == "inline") && !node.editable && node.shownText.isNullOrBlank() &&
             node.children.isNotEmpty() && node.children.all(::isPiece))
 
