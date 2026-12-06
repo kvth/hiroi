@@ -19,6 +19,7 @@ import io.github.kvth.hiroi.ScreenSource
 import io.github.kvth.hiroi.ScreenTextReader
 import io.github.kvth.hiroi.TextBlock
 import io.github.kvth.hiroi.box
+import io.github.kvth.hiroi.ocr.OcrEngine
 import io.github.kvth.hiroi.rect
 import io.github.kvth.hiroi.screenBlock
 import io.github.kvth.hiroi.textBlock
@@ -40,8 +41,9 @@ import kotlin.math.roundToInt
  * (the app's, and those OCR found in [screenshot]), what the app showed about where its text is
  * from, where Android's accessibility button was, the app, the page's address the browser told
  * the assistant, and how it was captured ([CaptureStore.via]). [width] and [height] are the
- * screen's, which the boxes are on. [ocrDone]: OCR had read the whole screenshot. [tree]: the
- * windows and views the app's boxes were read from; null from the assistant (or saved before).
+ * screen's, which the boxes are on. [ocrDone]: OCR had read the whole screenshot; [ocr]: the OCR
+ * that read it (ML Kit for screens saved before there was a choice). [tree]: the windows and
+ * views the app's boxes were read from; null from the assistant (or saved before).
  */
 data class Snapshot(
     val blocks: List<TextBlock>,
@@ -56,6 +58,7 @@ data class Snapshot(
     val via: String,
     val ocrDone: Boolean,
     val tree: RawScreen? = null,
+    val ocr: OcrEngine = OcrEngine.MLKIT,
 ) {
     /**
      * The app's boxes, where the text is from and the areas left out as Hiroi reads [tree] now,
@@ -211,6 +214,7 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
             via = capture.optString("via", CaptureStore.VIA_ACCESSIBILITY),
             ocrDone = capture.optBoolean("ocrDone", true),
             tree = zip.getEntry(TREE)?.let { ScreenJson.tree(JSONObject(zip.text(TREE))) },
+            ocr = OcrEngine.of(capture.string("ocr")) ?: OcrEngine.MLKIT,
         )
     }
 
@@ -312,6 +316,7 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
         .put("boxes", snapshot.blocks.size)
         .put("ocrBoxes", snapshot.blocks.count { it.ocr })
         .put("ocrDone", snapshot.ocrDone)
+        .put("ocr", snapshot.ocr.key)
         .put("screenshot", snapshot.screenshot != null)
 
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }

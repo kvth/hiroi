@@ -24,4 +24,16 @@ dependencies {
     compileOnly("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // PaddleOcr's tests run its models as the app does, with ONNX Runtime (here the JVM's), on
+    // saved screens' screenshots (WebP, which the JVM can't read by itself)
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
+    testImplementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
+}
+
+// The OCR models (the root build.gradle.kts), for PaddleOcrModelsTest
+tasks.test {
+    dependsOn(":ocrModels")
+    systemProperty("hiroi.ocrModels", rootProject.layout.buildDirectory.dir("ocr-models/ocr").get().asFile.absolutePath)
+    // The models and the screenshots they read take more than Gradle's default 512 MB
+    maxHeapSize = "2g"
 }

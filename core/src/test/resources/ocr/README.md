@@ -1,0 +1,12 @@
+# Pages for OCR tests
+
+`PaddleOcrModelsTest` reads these with PaddleOCR's models and counts how many of the Japanese characters `truth.json` lists for each it finds; `truth.json` also lists the saved screens in `../captures/` it reads. The pages are the HTML files next to them, as Android 15's WebView shell showed them on the emulator, cut to the page:
+
+- `p1`: paragraphs in small and larger text with rarer kanji (犇, 檸檬, 囁, 憂鬱, 齟齬, 躊躇)
+- `p2`: vertical text in a serif font, with furigana (`<ruby>`)
+- `p3`: kanji standing alone on cards, and 薔薇
+- `p4`: subtitles with an outline on gradients and stripes, coloured text on colour
+- `p5`: vertical text in speech bubbles on a busy background
+- `p6`: vertical text with ー, small kana, 、。 and ……
+
+Their text was written for these tests.

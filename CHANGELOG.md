@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.5.0
+
+- Text in pictures is read with PaddleOCR now, on the phone like before. It finds a kanji standing alone (a reel's title 犇, which wasn't read at all), knows rarer kanji (檸檬, 囁く, 齟齬), and reads subtitles on busy backgrounds and vertical text better: a column keeps its small kana and punctuation (待って, 、。), and furigana beside a column aren't boxes of their own. ML Kit, which read them before, can still be chosen under *Setup → OCR*.
+
 ## 2.4.2
 
 - Looking up a form of する (しました) no longer offers 擦る, 刷る, 剃る and the other words read する as spellings of する. Dictionaries that give every entry the same number (和独辞典, Wiktionary's, 小学館, Bunpro) made all words with one reading look like one word. Those words are results of their own again, after the words that match more of the text.

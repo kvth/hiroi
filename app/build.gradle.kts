@@ -50,6 +50,20 @@ abstract class ChangelogAsset : DefaultTask() {
     }
 }
 
+/** Puts the OCR models the root build downloads (its ocrModels task) in the APK's assets, under ocr/ */
+abstract class OcrAssets : DefaultTask() {
+    @get:InputDirectory
+    abstract val models: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        models.get().asFile.copyRecursively(output.get().asFile, overwrite = true)
+    }
+}
+
 android {
     namespace = "io.github.kvth.hiroi"
     compileSdk = 35
@@ -68,7 +82,8 @@ android {
         buildConfigField("String", "GIT_DATE", "\"$gitDate\"")
         // Instrumented tests (scripts/emulator.sh ocr-test): OCR on saved screens
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // ML Kit's OCR model comes with native code; only phones (arm64) and the emulator (x86_64).
+        // ML Kit's OCR model and ONNX Runtime come with native code; only phones (arm64) and the
+        // emulator (x86_64).
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -98,6 +113,11 @@ androidComponents {
             changelog.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, ChangelogAsset::output)
+        val ocr = tasks.register<OcrAssets>("${variant.name}OcrAssets") {
+            dependsOn(":ocrModels")
+            models.set(rootProject.layout.buildDirectory.dir("ocr-models"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(ocr, OcrAssets::output)
     }
 }
 
@@ -109,8 +129,12 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
-    // On-device Japanese OCR with the model bundled. Closed source (Google APIs Terms of Service):
-    // fine for building it yourself, but see the README before distributing APKs.
+    // The default OCR: PaddleOCR's models (in the assets, the root build.gradle.kts) run with ONNX
+    // Runtime. Both open source (Apache-2.0, MIT).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // The other OCR, Google's on-device Japanese recognizer with the model bundled. Closed source
+    // (Google APIs Terms of Service): fine for building it yourself, but see the README before
+    // distributing APKs.
     implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
     // On-device translation; its models (about 30 MB per language) are downloaded from Google on
     // first use. Closed source too, like the OCR above.

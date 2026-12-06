@@ -138,6 +138,17 @@ class OcrCheckTest {
     }
 
     @Test
+    fun furiganaBesideAColumnAreFuriganaToo() {
+        // A column of vertical text OCR read, 40 wide, 轟 its seventh character; とどろ on its right, half as wide
+        val text = "夜更けに雷が轟き"
+        val column = ScreenBlock(text, Box(500, 100, 540, 420), text.indices.map { BoxF(500f, 100f + 40 * it, 540f, 140f + 40 * it) }, ocr = true)
+        assertTrue(OcrCheck.isFurigana(ScreenBlock("とどろ", Box(542, 335, 562, 385), ocr = true), listOf(column)))
+        // The next column of text, as wide as it; or kana well away from it: not furigana
+        assertFalse(OcrCheck.isFurigana(ScreenBlock("ひらがな", Box(440, 100, 480, 260), ocr = true), listOf(column)))
+        assertFalse(OcrCheck.isFurigana(ScreenBlock("とどろ", Box(600, 335, 620, 385), ocr = true), listOf(column)))
+    }
+
+    @Test
     fun theAppsPiecesOfALineSayItsText() {
         // The assistant's: "See also" and the link, without where their characters are
         val app = listOf(ScreenBlock("See also", Box(162, 1587, 325, 1640)), ScreenBlock("穴が開く", Box(320, 1563, 493, 1642)))

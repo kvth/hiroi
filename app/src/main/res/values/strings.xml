@@ -158,6 +158,10 @@
     <string name="audio_menu_none">%s (none)</string>
     <string name="freeze_screen">Freeze the screen while Hiroi is open</string>
     <string name="freeze_screen_hint">Hiroi shows the screen as it was when you triggered it, so a notification or toast that closes itself, a video or an animation stays where its text was. Apps that forbid screenshots stay live.</string>
+    <string name="ocr_engine">OCR: %1$s</string>
+    <string name="ocr_engine_paddle">PaddleOCR</string>
+    <string name="ocr_engine_mlkit">Google ML Kit</string>
+    <string name="ocr_engine_hint">What reads the text in pictures, on the phone. PaddleOCR (the default) also finds a character standing alone, knows rarer kanji and reads vertical text with its small kana and punctuation. ML Kit is Google\'s recognizer, which Hiroi used before.</string>
     <string name="profiles_title">Profiles</string>
     <string name="profiles_hint">As in Yomitan, each profile has settings of its own: the dictionaries\' order and switches, results, audio, translation, Anki and card formats, marks and sharing. The dictionaries themselves are shared. Lookups use the default profile, or the one an app is listed in, so a game can have other dictionaries or another deck than a browser. The settings pages show the profile marked \"Settings shown\". Tap a profile for its menu.</string>
     <string name="profile_add">Add profile</string>

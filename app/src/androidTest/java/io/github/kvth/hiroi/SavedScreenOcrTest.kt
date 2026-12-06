@@ -12,9 +12,10 @@ import java.io.File
 
 /**
  * OCR still reads the saved screens in core's test resources (captures/, as SavedScreenFixturesTest
- * reads their views) as it did when they were saved: the same lines in the same places. Only
- * screens with a screenshot whose OCR was done when they were saved. Runs on a phone or the
- * emulator, as ML Kit does: scripts/emulator.sh ocr-test.
+ * reads their views) as it did when they were saved: the same lines in the same places, with the
+ * OCR they were saved with (ML Kit or PaddleOCR). Only screens with a screenshot whose OCR was
+ * done when they were saved. Runs on a phone or the emulator, as ML Kit does: scripts/emulator.sh
+ * ocr-test.
  */
 @RunWith(AndroidJUnit4::class)
 class SavedScreenOcrTest {
@@ -35,8 +36,10 @@ class SavedScreenOcrTest {
                 val screenshot = snapshot.screenshot ?: continue
                 if (!snapshot.ocrDone) continue
                 val appText = snapshot.blocks.filterNot { it.ocr }
-                // As the overlay reads it: the app's boxes checked by OCR, if read with the accessibility service
-                val now = ScreenOcr.scan(screenshot, appText, snapshot.ignored, check = snapshot.via == CaptureStore.VIA_ACCESSIBILITY).newLines
+                // As the overlay reads it: the app's boxes checked by OCR, if read with the accessibility
+                // service, with the OCR it was saved with
+                val check = snapshot.via == CaptureStore.VIA_ACCESSIBILITY
+                val now = ScreenOcr.scan(app, screenshot, appText, snapshot.ignored, check, snapshot.ocr).newLines
                 val comparison = BoxComparison.of(snapshot.blocks.filter { it.ocr }.map { it.screenBlock() }, now.map { it.screenBlock() })
                 checked++
                 if (!comparison.unchanged) {

@@ -172,14 +172,16 @@ object OcrCheck {
 
     /**
      * Whether OCR's [line] is furigana over text of [others] (the app's boxes, OCR's other
-     * lines), not text of its own: kana only, right over kanji of one of them, and either how
-     * the app says they're read (a web page's <ruby>, which OCR reads as lines of their own: あな
-     * over 穴) or at most [FURIGANA_SIZE] as tall as they are.
+     * lines), not text of its own: kana only, right over kanji of one of them (or on their right,
+     * in a column of vertical text), and either how the app says they're read (a web page's
+     * <ruby>, which OCR reads as lines of their own: あな over 穴) or at most [FURIGANA_SIZE] as
+     * tall (as wide, beside a column) as they are.
      */
     fun isFurigana(line: ScreenBlock, others: List<ScreenBlock>): Boolean {
         val text = letters(line.text)
         if (text.isEmpty() || !Japanese.isKanaOnly(text)) return false
         val box = line.bounds
+        val column = box.height >= box.width
         for (other in others) {
             if (other === line) continue
             val characters = other.characters ?: continue
@@ -191,11 +193,18 @@ object OcrCheck {
                 Japanese.isKanji(other.text[i]) && c.centerX >= box.left && c.centerX <= box.right &&
                     c.bottom >= box.bottom + box.height / 2f && c.top <= box.bottom + box.height
             }
-            if (under.isEmpty()) continue
-            val readings = other.rubies.filter { ruby -> under.any { it in ruby.start until ruby.end } }.joinToString("") { it.reading }
+            // In a column, the same on their left: furigana are on the right of vertical text
+            val beside = if (under.isNotEmpty() || !column) emptyList() else other.text.indices.filter { i ->
+                val c = characters.getOrNull(other.textOffset + i) ?: return@filter false
+                Japanese.isKanji(other.text[i]) && c.centerY >= box.top && c.centerY <= box.bottom &&
+                    c.left <= box.left - box.width / 2f && c.right >= box.left - box.width
+            }
+            val kanji = under.ifEmpty { beside }
+            if (kanji.isEmpty()) continue
+            val readings = other.rubies.filter { ruby -> kanji.any { it in ruby.start until ruby.end } }.joinToString("") { it.reading }
             if (readings.isNotEmpty() && Japanese.toHiragana(letters(readings)) == Japanese.toHiragana(text)) return true
-            val height = under.map { characters[other.textOffset + it]!!.height }.sorted()[under.size / 2]
-            if (box.height <= height * FURIGANA_SIZE) return true
+            val size = kanji.map { characters[other.textOffset + it]!!.let { c -> if (under.isEmpty()) c.width else c.height } }.sorted()[kanji.size / 2]
+            if ((if (under.isEmpty()) box.width else box.height) <= size * FURIGANA_SIZE) return true
         }
         return false
     }

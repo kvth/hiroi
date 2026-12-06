@@ -1,0 +1,426 @@
+package io.github.kvth.hiroi.ocr
+
+import io.github.kvth.hiroi.Box
+import io.github.kvth.hiroi.BoxF
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** A picture as ARGB pixels, row by row */
+class Picture(val width: Int, val height: Int, val pixels: IntArray) {
+    init {
+        require(width > 0 && height > 0 && pixels.size == width * height) { "${width}x$height with ${pixels.size} pixels" }
+    }
+
+    operator fun get(x: Int, y: Int) = pixels[y * width + x]
+
+    fun crop(box: Box): Picture {
+        val out = IntArray(box.width * box.height)
+        for (y in 0 until box.height) System.arraycopy(pixels, (box.top + y) * width + box.left, out, y * box.width, box.width)
+        return Picture(box.width, box.height, out)
+    }
+
+    /** Scaled to [w] by [h], each pixel mixed from the four nearest (bilinear, pixel centres aligned, as OpenCV's resize) */
+    fun scaled(w: Int, h: Int): Picture {
+        if (w == width && h == height) return this
+        val out = IntArray(w * h)
+        val sx = width / w.toFloat()
+        val sy = height / h.toFloat()
+        for (y in 0 until h) {
+            val fy = ((y + 0.5f) * sy - 0.5f).coerceIn(0f, height - 1f)
+            val y0 = fy.toInt()
+            val y1 = min(y0 + 1, height - 1)
+            val wy = fy - y0
+            for (x in 0 until w) {
+                val fx = ((x + 0.5f) * sx - 0.5f).coerceIn(0f, width - 1f)
+                val x0 = fx.toInt()
+                val x1 = min(x0 + 1, width - 1)
+                val wx = fx - x0
+                val a = pixels[y0 * width + x0]
+                val b = pixels[y0 * width + x1]
+                val c = pixels[y1 * width + x0]
+                val d = pixels[y1 * width + x1]
+                val wa = (1 - wx) * (1 - wy)
+                val wb = wx * (1 - wy)
+                val wc = (1 - wx) * wy
+                val wd = wx * wy
+                val red = ((a shr 16) and 0xff) * wa + ((b shr 16) and 0xff) * wb + ((c shr 16) and 0xff) * wc + ((d shr 16) and 0xff) * wd
+                val green = ((a shr 8) and 0xff) * wa + ((b shr 8) and 0xff) * wb + ((c shr 8) and 0xff) * wc + ((d shr 8) and 0xff) * wd
+                val blue = (a and 0xff) * wa + (b and 0xff) * wb + (c and 0xff) * wc + (d and 0xff) * wd
+                val pixel = (0xff shl 24) or ((red + 0.5f).toInt().coerceIn(0, 255) shl 16) or
+                    ((green + 0.5f).toInt().coerceIn(0, 255) shl 8) or (blue + 0.5f).toInt().coerceIn(0, 255)
+                out[y * w + x] = pixel
+            }
+        }
+        return Picture(w, h, out)
+    }
+
+    /** Turned a quarter to the left (counter-clockwise): the top row becomes the left column, read upwards */
+    fun turnedLeft(): Picture {
+        val out = IntArray(width * height)
+        for (y in 0 until height) for (x in 0 until width) out[(width - 1 - x) * height + y] = pixels[y * width + x]
+        return Picture(height, width, out)
+    }
+}
+
+/** A model's output: its values, row by row, and its shape */
+class Tensor(val values: FloatArray, val shape: LongArray)
+
+/** A model to run on [input], floats in [shape] (batch, channels, height, width); its first output */
+fun interface OcrModel {
+    fun run(input: FloatArray, shape: LongArray): Tensor
+}
+
+/**
+ * A line OCR read: its [text], where it is, each of its characters' positions (a box for each
+ * UTF-16 char of [text], null for spaces) and whether it's a column of [vertical] text.
+ * [confidence]: the model's, 0 to 1, of its characters on average.
+ */
+class OcrLine(val text: String, val bounds: Box, val characters: List<BoxF?>, val vertical: Boolean, val confidence: Float)
+
+/**
+ * PaddleOCR's PP-OCRv5 mobile models read a picture: [detector] finds the lines, as a map of how
+ * likely each pixel is text, and [recognizer] reads each line, as which character is at each step
+ * along it (CTC). Plain Kotlin, so the app (ONNX Runtime on Android) and core's tests (ONNX
+ * Runtime on the JVM) run the same thing.
+ *
+ * Unlike ML Kit's, the detector finds a character standing alone (犇 as a picture's title), and
+ * the recognizer knows rarer kanji (its 18,000 characters are Chinese and Japanese ones). What
+ * Hiroi adds to PaddleOCR's own pipeline:
+ * - The kanji only Chinese has can't be read ([characters]: 魉 is read as its next likeliest).
+ * - A big glyph found in parts (a lone kanji's top and bottom) is one line ([merge]).
+ * - A column of vertical text is read as the glyphs in it, cut apart at the gaps between them and
+ *   laid out side by side as a line ([readColumn]): turned on its side as PaddleOCR does, it loses
+ *   its small kana and punctuation (待って read as 待て, no 、。). Its glyphs' boxes are the
+ *   characters' positions.
+ * - A line's characters' positions are where the recognizer read them, between them where the
+ *   picture has least ink ([readRow]).
+ *
+ * [characters] is the build's ocr/characters.txt (the root build.gradle.kts): the recognizer's
+ * characters in its order, one a line, "+" before those it may read, "-" before the others.
+ * [side]: how long the picture's longer side is for the detector (its own default is 960).
+ */
+class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel, characters: String, private val side: Int = SIDE) {
+    /** The recognizer's classes: 0 is the CTC blank, then the characters, then a space */
+    private val classes: List<String>
+    private val allowed: BooleanArray
+
+    init {
+        val lines = characters.split('\n').filter { it.length >= 2 }
+        classes = listOf("") + lines.map { it.substring(1) } + listOf(" ")
+        allowed = BooleanArray(classes.size) { i -> i == 0 || i == classes.size - 1 || lines[i - 1][0] == '+' }
+    }
+
+    fun read(picture: Picture): List<OcrLine> =
+        merge(detect(picture)).sortedWith(compareBy({ it.top }, { it.left }))
+            .mapNotNull { box -> if (box.height >= box.width * VERTICAL) readColumn(picture, box) else readRow(picture, box) }
+            .filter { it.confidence >= MIN_CONFIDENCE && it.text.isNotBlank() }
+
+    /** The lines' boxes: the pixels the detector takes for text, by the patches they make, grown as PaddleOCR grows them */
+    internal fun detect(picture: Picture): List<Box> {
+        val scale = min(1.0, side / max(picture.width, picture.height).toDouble())
+        val w = max(32, (picture.width * scale / 32).roundToInt() * 32)
+        val h = max(32, (picture.height * scale / 32).roundToInt() * 32)
+        val scaled = picture.scaled(w, h)
+        val input = FloatArray(3 * w * h)
+        // Blue, green, red, as PaddleOCR reads pictures (OpenCV), with ImageNet's mean and deviation in that order
+        for (c in 0 until 3) {
+            val shift = c * 8
+            val mean = MEAN[c]
+            val std = STD[c]
+            for (i in 0 until w * h) input[c * w * h + i] = (((scaled.pixels[i] shr shift) and 0xff) / 255f - mean) / std
+        }
+        val probability = detector.run(input, longArrayOf(1, 3, h.toLong(), w.toLong())).values
+        val seen = BooleanArray(w * h)
+        val stack = IntArray(w * h)
+        val boxes = mutableListOf<Box>()
+        val sx = picture.width / w.toDouble()
+        val sy = picture.height / h.toDouble()
+        for (start in 0 until w * h) {
+            if (seen[start] || probability[start] <= TEXT) continue
+            var top = 0
+            stack[top++] = start
+            seen[start] = true
+            var left = w; var up = h; var right = 0; var down = 0
+            var sum = 0.0
+            var count = 0
+            while (top > 0) {
+                val i = stack[--top]
+                val x = i % w
+                val y = i / w
+                left = min(left, x); right = max(right, x); up = min(up, y); down = max(down, y)
+                sum += probability[i]
+                count++
+                if (x > 0 && !seen[i - 1] && probability[i - 1] > TEXT) { seen[i - 1] = true; stack[top++] = i - 1 }
+                if (x < w - 1 && !seen[i + 1] && probability[i + 1] > TEXT) { seen[i + 1] = true; stack[top++] = i + 1 }
+                if (y > 0 && !seen[i - w] && probability[i - w] > TEXT) { seen[i - w] = true; stack[top++] = i - w }
+                if (y < h - 1 && !seen[i + w] && probability[i + w] > TEXT) { seen[i + w] = true; stack[top++] = i + w }
+            }
+            val bw = right - left + 1
+            val bh = down - up + 1
+            if (min(bw, bh) < 3 || sum / count < BOX_SCORE) continue
+            // The detector marks a line's middle; PaddleOCR grows it by area × 1.5 / perimeter
+            val grow = bw * bh * UNCLIP / (2.0 * (bw + bh))
+            val box = Box(
+                ((left - grow) * sx).toInt().coerceAtLeast(0),
+                ((up - grow) * sy).toInt().coerceAtLeast(0),
+                ((right + 1 + grow) * sx).toInt().coerceAtMost(picture.width),
+                ((down + 1 + grow) * sy).toInt().coerceAtMost(picture.height),
+            )
+            if (box.width >= 5 && box.height >= 5) boxes += box
+        }
+        return boxes
+    }
+
+    /** One line of horizontal text: its characters where the recognizer read them */
+    private fun readRow(picture: Picture, box: Box): OcrLine? {
+        val crop = picture.crop(box)
+        val (read, steps) = recognize(crop)
+        if (read.isEmpty()) return null
+        val ink = Ink(crop)
+        val profile = IntArray(crop.width) { x -> (0 until crop.height).count { y -> ink.mask[y * crop.width + x] } }
+        val firstInk = profile.indexOfFirst { it > 0 }.takeIf { it >= 0 } ?: 0
+        val lastInk = profile.indexOfLast { it > 0 }.takeIf { it >= 0 } ?: (crop.width - 1)
+        val centres = read.map { (it.first + it.last + 1) / 2f * crop.width / steps }
+        val pitch = if (centres.size > 1) (centres.last() - centres.first()) / (centres.size - 1) else crop.height.toFloat()
+        // Between two characters, the column with least ink, the one nearest the middle of those
+        val edges = FloatArray(read.size + 1)
+        edges[0] = max(firstInk.toFloat(), centres.first() - pitch).coerceAtMost(centres.first())
+        edges[read.size] = min(lastInk + 1f, centres.last() + pitch).coerceAtLeast(centres.last())
+        for (i in 1 until read.size) {
+            val from = centres[i - 1].toInt()
+            val to = max(from, centres[i].toInt())
+            val middle = (centres[i - 1] + centres[i]) / 2
+            var best = middle
+            var bestCost = Float.MAX_VALUE
+            for (x in from..min(to, crop.width - 1)) {
+                val cost = profile[x] + abs(x + 0.5f - middle) / max(1f, pitch) * 0.5f
+                if (cost < bestCost) { bestCost = cost; best = x + 0.5f }
+            }
+            edges[i] = best
+        }
+        val text = StringBuilder()
+        val characters = mutableListOf<BoxF?>()
+        read.forEachIndexed { i, character ->
+            text.append(character.text)
+            val position = if (character.text.isBlank()) null
+            else BoxF(box.left + edges[i], box.top.toFloat(), box.left + edges[i + 1], box.bottom.toFloat())
+            repeat(character.text.length) { characters += position }
+        }
+        return OcrLine(text.toString(), box, characters, vertical = false, read.map { it.probability }.average().toFloat())
+    }
+
+    /**
+     * One column of vertical text, read as its glyphs laid out side by side. The column's ink is
+     * cut into glyphs at the rows without any: strokes closer together than a glyph is wide
+     * (三's, 待's) are one glyph, small kana and punctuation one of their own. Ink touching the
+     * column's left or right edge isn't its (a speech bubble's outline). ー, 〜 and ︙, which
+     * stand on end in a column, are turned to lie as they do in a line.
+     */
+    private fun readColumn(picture: Picture, box: Box): OcrLine? {
+        val crop = picture.crop(box)
+        val ink = Ink(crop)
+        ink.dropTouchingSides()
+        val w = crop.width
+        val columns = (0 until w).filter { x -> (0 until crop.height).any { y -> ink.mask[y * w + x] } }
+        if (columns.isEmpty()) return null
+        val x0 = columns.first()
+        val x1 = columns.last() + 1
+        val glyph = x1 - x0
+        val rows = BooleanArray(crop.height) { y -> (x0 until x1).any { x -> ink.mask[y * w + x] } }
+        // Runs of rows with ink, then glyphs of runs
+        val runs = mutableListOf<IntRange>()
+        var y = 0
+        while (y < crop.height) {
+            if (!rows[y]) { y++; continue }
+            val start = y
+            while (y < crop.height && rows[y]) y++
+            runs += start until y
+        }
+        val cells = mutableListOf<MutableList<IntRange>>()
+        for (run in runs) {
+            val cell = cells.lastOrNull()
+            if (cell != null && run.last + 1 - cell.first().first <= glyph * GLYPH_SPAN) cell += run else cells += mutableListOf(run)
+        }
+        val pad = max(2, glyph / 4)
+        val gap = max(1, glyph / 8)
+        val height = glyph + 2 * pad
+        val width = 2 * pad + cells.size * glyph + (cells.size - 1) * gap
+        val line = IntArray(width * height) { ink.background }
+        cells.forEachIndexed { k, cell ->
+            val top = cell.first().first
+            val bottom = cell.last().last + 1
+            var part = Picture(glyph, bottom - top, IntArray(glyph * (bottom - top)) { i ->
+                val px = x0 + i % glyph
+                val py = top + i / glyph
+                if (ink.mask[py * w + px]) crop[px, py] else ink.background
+            })
+            val inkWidth = (0 until glyph).count { x -> (top until bottom).any { yy -> ink.mask[yy * w + x0 + x] } }
+            val runHeights = cell.map { it.last - it.first + 1 }
+            // Not a glyph on its own: a lone bar is more likely 1 or | (a count beside an icon) than ー
+            if (cells.size > 1 && inkWidth > 0 && bottom - top >= inkWidth * THIN && runHeights.max() < 2 * runHeights.min()) part = part.turnedLeft()
+            if (part.width > glyph || part.height > glyph) {
+                val f = glyph / max(part.width, part.height).toFloat()
+                part = part.scaled(max(1, (part.width * f).toInt()), max(1, (part.height * f).toInt()))
+            }
+            val cellX = pad + k * (glyph + gap)
+            // Small kana and punctuation sit low in a line, as in horizontal text
+            val small = max(part.width, part.height) < glyph * SMALL
+            val px = if (small) cellX + (glyph - part.width) / 4 else cellX + (glyph - part.width) / 2
+            val py = if (small) pad + glyph - part.height else pad + (glyph - part.height) / 2
+            for (yy in 0 until part.height) for (xx in 0 until part.width) line[(py + yy) * width + px + xx] = part[xx, yy]
+        }
+        val (read, steps) = recognize(Picture(width, height, line))
+        if (read.isEmpty()) return null
+        val text = StringBuilder()
+        val characters = mutableListOf<BoxF?>()
+        for (character in read) {
+            val x = (character.first + character.last + 1) / 2f * width / steps
+            val k = ((x - pad) / (glyph + gap)).toInt().coerceIn(0, cells.size - 1)
+            val value = VERTICAL_FORMS[character.text] ?: character.text
+            text.append(value)
+            val position = if (value.isBlank()) null
+            else BoxF((box.left + x0).toFloat(), (box.top + cells[k].first().first).toFloat(), (box.left + x1).toFloat(), (box.top + cells[k].last().last + 1).toFloat())
+            repeat(value.length) { characters += position }
+        }
+        return OcrLine(text.toString(), box, characters, vertical = true, read.map { it.probability }.average().toFloat())
+    }
+
+    /** A character the recognizer read, from step [first] to [last] along the line */
+    private class Read(val text: String, val first: Int, var last: Int, val probability: Float)
+
+    /** The characters read in [line], and how many steps the recognizer took along it */
+    private fun recognize(line: Picture): Pair<List<Read>, Int> {
+        val w = max(16, ceil(REC_HEIGHT.toDouble() * line.width / line.height).toInt())
+        val scaled = line.scaled(w, REC_HEIGHT)
+        val input = FloatArray(3 * w * REC_HEIGHT)
+        for (c in 0 until 3) {
+            val shift = c * 8
+            for (i in 0 until w * REC_HEIGHT) input[c * w * REC_HEIGHT + i] = (((scaled.pixels[i] shr shift) and 0xff) / 255f - 0.5f) / 0.5f
+        }
+        val output = recognizer.run(input, longArrayOf(1, 3, REC_HEIGHT.toLong(), w.toLong()))
+        val steps = output.shape[1].toInt()
+        val count = output.shape[2].toInt()
+        return decode(output.values, steps, count) to steps
+    }
+
+    /** CTC: at each step the likeliest class it may read; repeats are one character, blanks none */
+    private fun decode(values: FloatArray, steps: Int, count: Int): List<Read> {
+        val read = mutableListOf<Read>()
+        var previous = 0
+        for (t in 0 until steps) {
+            var best = 0
+            var probability = -1f
+            for (k in 0 until min(count, classes.size)) {
+                val p = values[t * count + k]
+                if (p > probability && allowed[k]) { probability = p; best = k }
+            }
+            if (best != 0 && best == previous) read.last().last = t
+            else if (best != 0) read += Read(classes[best], t, t, probability)
+            previous = best
+        }
+        return read
+    }
+
+    /** Where a picture of text has ink: the pixels unlike its edges' usual colour */
+    private class Ink(private val picture: Picture) {
+        val background: Int
+        val mask: BooleanArray
+
+        init {
+            val w = picture.width
+            val h = picture.height
+            val edge = IntArray(2 * w + 2 * h)
+            for (x in 0 until w) { edge[2 * x] = picture[x, 0]; edge[2 * x + 1] = picture[x, h - 1] }
+            for (y in 0 until h) { edge[2 * w + 2 * y] = picture[0, y]; edge[2 * w + 2 * y + 1] = picture[w - 1, y] }
+            fun median(shift: Int) = IntArray(edge.size) { (edge[it] shr shift) and 0xff }.apply { sort() }[edge.size / 2]
+            val red = median(16)
+            val green = median(8)
+            val blue = median(0)
+            background = (0xff shl 24) or (red shl 16) or (green shl 8) or blue
+            mask = BooleanArray(picture.pixels.size) { i ->
+                val p = picture.pixels[i]
+                abs(((p shr 16) and 0xff) - red) > INK || abs(((p shr 8) and 0xff) - green) > INK || abs((p and 0xff) - blue) > INK
+            }
+        }
+
+        /** Leaves out the ink that touches the left or right edge */
+        fun dropTouchingSides() {
+            val w = picture.width
+            val h = picture.height
+            val seen = BooleanArray(mask.size)
+            val stack = IntArray(mask.size)
+            for (y in 0 until h) for (x in intArrayOf(0, w - 1)) {
+                val start = y * w + x
+                if (!mask[start] || seen[start]) continue
+                var top = 0
+                stack[top++] = start
+                seen[start] = true
+                while (top > 0) {
+                    val i = stack[--top]
+                    mask[i] = false
+                    val cx = i % w
+                    val cy = i / w
+                    for (dy in -1..1) for (dx in -1..1) {
+                        val nx = cx + dx
+                        val ny = cy + dy
+                        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+                        val j = ny * w + nx
+                        if (mask[j] && !seen[j]) { seen[j] = true; stack[top++] = j }
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val SIDE = 960
+        private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
+        private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
+        private const val TEXT = 0.3f
+        private const val BOX_SCORE = 0.6
+        private const val UNCLIP = 1.5
+        private const val REC_HEIGHT = 48
+        private const val MIN_CONFIDENCE = 0.5f
+        /** A box this many times as tall as it is wide is a column of vertical text (PaddleOCR's 1.5) */
+        private const val VERTICAL = 1.5
+        /** How much taller than wide a glyph's strokes may span */
+        private const val GLYPH_SPAN = 1.1
+        /** A glyph this many times as tall as its ink is wide stands on end (ー in a column) */
+        private const val THIN = 2.5
+        /** A glyph this much of the column's width or less is small kana or punctuation */
+        private const val SMALL = 0.75
+        private const val INK = 60
+
+        /** Characters read as their forms for vertical text */
+        private val VERTICAL_FORMS = mapOf("︙" to "…", "︰" to "‥", "﹁" to "「", "﹂" to "」", "﹃" to "『", "﹄" to "』", "︵" to "（", "︶" to "）")
+
+        /**
+         * The detector's boxes with those that are parts of one glyph as one: they overlap by at
+         * least a third of the smaller one, and neither is long and thin (a line: the lines of a
+         * paragraph and a column's furigana overlap their neighbours a little too).
+         */
+        internal fun merge(boxes: List<Box>): List<Box> {
+            val list = boxes.toMutableList()
+            fun squarish(b: Box) = max(b.width, b.height) <= 2 * min(b.width, b.height)
+            var merged = true
+            while (merged) {
+                merged = false
+                loop@ for (i in list.indices) for (j in i + 1 until list.size) {
+                    val a = list[i]
+                    val b = list[j]
+                    val overlap = maxOf(0, min(a.right, b.right) - max(a.left, b.left)).toLong() * maxOf(0, min(a.bottom, b.bottom) - max(a.top, b.top))
+                    if (overlap > 0 && squarish(a) && squarish(b) && overlap * 3 >= min(a.area, b.area)) {
+                        list[i] = Box(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom))
+                        list.removeAt(j)
+                        merged = true
+                        break@loop
+                    }
+                }
+            }
+            return list
+        }
+    }
+}

@@ -333,22 +333,29 @@ Except with ML Kit, the text you translate goes to that service. Translations ar
 
 ## OCR
 
-Apps don't expose text inside images; at most they describe the picture (Instagram: 写真、…), which doesn't stop Hiroi from reading the text in it. So as soon as the overlay opens, Hiroi reads the screenshot it took on trigger with Google ML Kit's on-device Japanese recognizer, in the background. Japanese lines it finds in images are added as dashed boxes when it's done, usually within a second, with the recognized text drawn over the picture where it was found. The other boxes can be used meanwhile. If you tap an image before then, the word under your tap is looked up once its line arrives. Everything runs on the phone; the model is bundled, so it needs neither a network connection nor Play Services.
+Apps don't expose text inside images; at most they describe the picture (Instagram: 写真、…), which doesn't stop Hiroi from reading the text in it. So as soon as the overlay opens, Hiroi reads the screenshot it took on trigger with OCR, in the background. Japanese lines it finds in images are added as dashed boxes when it's done, usually within a second, with the recognized text drawn over the picture where it was found. The other boxes can be used meanwhile. If you tap an image before then, the word under your tap is looked up once its line arrives. Everything runs on the phone; the models are in the app, so it needs neither a network connection nor Play Services.
+
+*Setup → OCR* chooses what reads it:
+- **PaddleOCR** (the default): [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s PP-OCRv5 mobile models (one finds the lines, one reads them; Apache-2.0), run with [ONNX Runtime](https://onnxruntime.ai) (MIT). It finds a character standing alone (a picture's title 犇, which ML Kit doesn't see at all), knows rarer kanji (檸檬, 囁く, 齟齬, which ML Kit misreads), and reads text on busy backgrounds and vertical text better. Hiroi reads a column of vertical text as its glyphs, cut apart at the gaps between them and laid out as a line, so its small kana and punctuation stay (待って, not 待て), and each character's box is its glyph; ー and 〜, which stand on end in a column, are turned to lie as in a line. It doesn't read the kanji only Chinese has (not in JIS X 0213): where it would read 魉, it reads its next likeliest. A big glyph it finds in two parts is one line.
+- **Google ML Kit**: Google's on-device Japanese recognizer, which Hiroi had before. It reads horizontal text well; vertical text (manga) is hit and miss.
+
+Compared on the same phone (the emulator) with five test pages and four saved screens (Instagram, Spotify, a note), PaddleOCR read 97% of their Japanese characters and ML Kit 89%, PaddleOCR in about half ML Kit's time there. `PaddleOcrModelsTest` checks it on the pages and saved screens in `core/src/test/resources/`.
 
 - Screenshots need the accessibility service. With only the assistant trigger, Hiroi uses the screenshot Android hands to assistants, if *Use screenshot* is on in the assistant settings.
 - Apps that forbid screenshots (streaming, banking) give a black image, so there's nothing to read.
-- ML Kit reads horizontal text well; vertical text (manga) is hit and miss.
-- The first scan after starting the app takes a moment while the model loads.
-- Text the app draws itself isn't read twice: a line lying on characters the app reported is dropped, even where ML Kit misreads it, and a tap there goes to the app's text.
-- The app's boxes that don't say where their characters are, mostly what an app says to screen readers, are checked against what ML Kit read there. A box ML Kit read mostly the same text in (it misreads some characters) stays, moved to where the text is; if ML Kit read exactly its text, it also gets the line's characters, so a tap looks up the word under it. A box ML Kit read nothing like it in goes. This only applies with the accessibility service (the assistant's views never say where their characters are) and not to apps that forbid screenshots. Text that is on screen but that ML Kit can't read, such as vertical text, can be lost from such a box.
-- Furigana aren't lines of their own: a line of kana right over kanji is dropped if the page gives those kanji that reading (a web page's `<ruby>`, such as Jitendex's *See also* links on an Anki card), or if it's at most about two thirds as tall as they are (furigana in a picture, over a line ML Kit read).
+- The first scan after starting the app takes a moment while the models load.
+- Text the app draws itself isn't read twice: a line lying on characters the app reported is dropped, even where OCR misreads it, and a tap there goes to the app's text.
+- The app's boxes that don't say where their characters are, mostly what an app says to screen readers, are checked against what OCR read there. A box OCR read mostly the same text in (it misreads some characters) stays, moved to where the text is; if OCR read exactly its text, it also gets the line's characters, so a tap looks up the word under it. A box OCR read nothing like it in goes. This only applies with the accessibility service (the assistant's views never say where their characters are) and not to apps that forbid screenshots. Text that is on screen but that OCR can't read can be lost from such a box.
+- Furigana aren't lines of their own: a line of kana right over kanji (or on their right, beside a column of vertical text) is dropped if the page gives those kanji that reading (a web page's `<ruby>`, such as Jitendex's *See also* links on an Anki card), or if it's at most about two thirds as tall (as wide, beside a column) as they are (furigana in a picture, over a line OCR read).
 - A line the app has in pieces, without where their characters are (the assistant's view of a web page: *See also* and a link), isn't read twice either, if the pieces across it say its text between them.
 - A line in Latin letters with one kana in it is a symbol misread (a list's ○ as る), and isn't added.
-- The status and navigation bars aren't read: ML Kit takes their icons for characters.
+- The status and navigation bars aren't read: OCR takes their icons for characters.
 
 **Manga with [mokuro](https://github.com/kha-white/mokuro):** in its web reader ([reader.mokuro.app](https://reader.mokuro.app)), turn on *Always show OCR*. Its text is then on the page, so Hiroi takes it from the browser rather than reading the pictures: mokuro's text, with each character where it is. The browser reports a speech bubble's lines one by one; Hiroi joins the lines of a block that read on from each other into one box, so a sentence runs on from one line to the next.
 
-**Licensing:** ML Kit (the OCR here, the on-device translation and the kanji writing page's handwriting) is closed source (Google APIs Terms of Service), while Hiroi is GPL-3.0 and contains Yomitan's GPL code. Publishing this source code is fine, and so is building the app for yourself. Distributing built APKs, which bundle ML Kit, would conflict with the GPL. A distributable build would need an open-source OCR engine (PaddleOCR, Tesseract), or ML Kit in a separate companion app.
+**Licensing:** ML Kit (the other OCR, the on-device translation and the kanji writing page's handwriting) is closed source (Google APIs Terms of Service), while Hiroi is GPL-3.0 and contains Yomitan's GPL code. Publishing this source code is fine, and so is building the app for yourself. Distributing built APKs, which bundle ML Kit, would conflict with the GPL. PaddleOCR's models and ONNX Runtime are open source, so a distributable build could do without ML Kit's OCR; it would still need the translation and handwriting without ML Kit, or ML Kit in a separate companion app.
+
+**The models** aren't in this repository: the build downloads them from Hugging Face ([det](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx), [rec](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx)) at fixed revisions, checks their SHA-256 and keeps them in Gradle's cache (the `ocrModels` task in `build.gradle.kts`), so only the first build needs the network for them. They go in the APK (about 21 MB), and `core`'s tests use them.
 
 ## Saved screens
 
@@ -357,13 +364,13 @@ The overlay's **Save** button (on the full hint: tap the round button in the cor
 With *Keep the last 5 screens the overlay opens on* (at the bottom of *Saved screens*, off by default), every screen the overlay opens on goes under *Recent* there once OCR is done, the oldest of the five making way, so a screen where something went wrong can still be saved afterwards: *Keep* moves it to the saved ones. Turning it off deletes them.
 
 Ticked screens can be exported: one as its own file, several as a zip of them. *Import…* takes either, several files at once. A saved screen is a zip, named after when it was saved and the app (`…_Kindle.hiroi.zip`), with:
-- `capture.json`: the format's version, the Hiroi version (`{hiroi-version}`'s), when it was saved, the app, how it was captured (accessibility service or assistant), the screen's size and the phone
+- `capture.json`: the format's version, the Hiroi version (`{hiroi-version}`'s), when it was saved, the app, how it was captured (accessibility service or assistant), which OCR read it, the screen's size and the phone
 - `blocks.json`: the boxes, each with its text, where it is, its characters' positions if known, and whether OCR found it
 - `source.json`: the title, address, pictures and playback time, and the areas left out (Android's accessibility button; the status and navigation bars, for OCR)
 - `tree.json`: every window and its views as the accessibility service captured them: class, ID, text, description, state, where it is, whether it's visible, editable, clickable or a hint, where its characters are, and the views in it. Not for screens captured with the assistant.
 - `screenshot.webp` (lossless) and `thumbnail.jpg`
 
-That makes them good for bug reports, and for checking a change to the capture or OCR on the same screen again. Reading the views is plain Kotlin in `core` (`ScreenTextReader`), so a saved screen put into `core/src/test/resources/captures/` becomes a test: `SavedScreenFixturesTest` checks that Hiroi still reads its views into the boxes it saved, and `SavedScreenOcrTest` (instrumented, `scripts/emulator.sh ocr-test`) that OCR still reads its screenshot into the lines it saved. They hold everything that was on screen, so look at one before you share it.
+That makes them good for bug reports, and for checking a change to the capture or OCR on the same screen again. Reading the views is plain Kotlin in `core` (`ScreenTextReader`), so a saved screen put into `core/src/test/resources/captures/` becomes a test: `SavedScreenFixturesTest` checks that Hiroi still reads its views into the boxes it saved, and `SavedScreenOcrTest` (instrumented, `scripts/emulator.sh ocr-test`) that the OCR it was saved with still reads its screenshot into the lines it saved. They hold everything that was on screen, so look at one before you share it.
 
 ## Anki
 
@@ -534,7 +541,7 @@ API keys (AnkiConnect's, DeepL's, LibreTranslate's) are only in the file if you 
 ## Limitations
 
 - Chrome and WebViews only tell an accessibility service where a page's characters are if the service receives all accessibility event types. So Hiroi's service is registered for all of them; it ignores them all and only reads the screen when you trigger it.
-- Text an app doesn't expose to accessibility (pictures, games, video subtitles) is only found by OCR, which reads horizontal text well but vertical text (manga) only sometimes, and nothing in apps that forbid screenshots.
+- Text an app doesn't expose to accessibility (pictures, games, video subtitles) is only found by OCR, which misreads some of it (more with ML Kit, especially vertical text), and nothing in apps that forbid screenshots.
 - As the assistant app, Hiroi replaces Google Assistant / Gemini on the long-press gesture. Its stub speech recogniser always fails, so apps that use the *system default* speech recogniser lose voice input. Keyboards with their own voice input are not affected.
 
 ## Build
@@ -555,7 +562,7 @@ The APK knows which commit it was built from: *About* at the bottom of Settings 
 Hiroi's version comes from [CHANGELOG.md](CHANGELOG.md): its newest `## X.Y.Z` heading is the version, and Android's version code follows from it (1.2.3 is 1002003), so every new version installs over the one before. The app shows the changelog under *What's new*; after an update, a line on the home screen says so until it's opened. The changelog says when the major, minor or patch number goes up. The build fails on a `##` heading that isn't a version, or versions that aren't newest first.
 
 The code is in two modules:
-- `core`: everything that doesn't need Android, in plain Kotlin on the JVM. That's the dictionaries and lookups, Japanese, the results' HTML, Anki cards and AnkiConnect, and the settings (through `KeyValueStore`). `LookupSession` runs the results panel: lookups, lookups from definitions, Anki and audio. It works through a `LookupHost` (the page, the main thread, texts, sound), and the page's taps reach it as JSON messages.
+- `core`: everything that doesn't need Android, in plain Kotlin on the JVM. That's the dictionaries and lookups, Japanese, the results' HTML, Anki cards and AnkiConnect, PaddleOCR's pipeline (`PaddleOcr`, given the models to run), and the settings (through `KeyValueStore`). `LookupSession` runs the results panel: lookups, lookups from definitions, Anki and audio. It works through a `LookupHost` (the page, the main thread, texts, sound), and the page's taps reach it as JSON messages.
 - `app`: the Android app on top of it. That's the accessibility service and overlay, OCR, the WebViews (`DictionaryLookup` is the results panel's host), AnkiDroid, the screens, and where settings and files are kept on the phone.
 
 `core` has no Android imports, so its tests run on any JDK without the Android SDK.

@@ -100,6 +100,7 @@ import io.github.kvth.hiroi.dictionary.Grouping
 import io.github.kvth.hiroi.dictionary.HiroiCollection
 import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.marks.MarksActivity
+import io.github.kvth.hiroi.ocr.OcrEngine
 import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.SavedScreensActivity
 import io.github.kvth.hiroi.stats.LookupHistory
@@ -180,6 +181,20 @@ class MainActivity : Activity() {
             val prefs = profilePreferences(LookupActivity.PREFS)
             isChecked = prefs.getBoolean(LookupActivity.KEY_FREEZE, true)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_FREEZE, checked).apply() }
+        }
+        findViewById<Button>(R.id.ocr_engine).apply {
+            val engines = listOf(OcrEngine.PADDLE to R.string.ocr_engine_paddle, OcrEngine.MLKIT to R.string.ocr_engine_mlkit)
+            fun show() { text = getString(R.string.ocr_engine, getString(engines.first { it.first == OcrEngine.chosen(this@MainActivity) }.second)) }
+            show()
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setSingleChoiceItems(engines.map { getString(it.second) }.toTypedArray(), engines.indexOfFirst { it.first == OcrEngine.chosen(this@MainActivity) }) { dialog, which ->
+                        OcrEngine.choose(this@MainActivity, engines[which].first)
+                        show()
+                        dialog.dismiss()
+                    }
+                    .show()
+            }
         }
         findViewById<CheckBox>(R.id.average_frequencies).apply {
             isChecked = DictionarySettings(this@MainActivity).averageFrequencies
