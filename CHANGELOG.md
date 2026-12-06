@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.5.1
+
+- After adding a card, what couldn't be filled in (an example source that didn't answer, a template that failed) shows in full in a box with OK, instead of a toast that cut it off after two lines. So does why a card couldn't be added.
+
 ## 2.5.0
 
 - Text in pictures is read with PaddleOCR now, on the phone like before. It finds a kanji standing alone (a reel's title 犇, which wasn't read at all), knows rarer kanji (檸檬, 囁く, 齟齬), and reads subtitles on busy backgrounds and vertical text better: a column keeps its small kana and punctuation (待って, 、。), and furigana beside a column aren't boxes of their own. ML Kit, which read them before, can still be chosen under *Setup → OCR*.

@@ -169,6 +169,14 @@ class DictionaryLookup(
 
         override fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
 
+        override fun message(text: String) {
+            if (activity.isFinishing) return
+            AlertDialog.Builder(activity)
+                .setMessage(text)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
+
         override fun log(message: String, error: Throwable?) {
             if (error == null) Log.d(TAG, message) else Log.w(TAG, message, error)
         }

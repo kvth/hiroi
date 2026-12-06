@@ -46,6 +46,7 @@ class LookupSessionTest {
         }
         override fun text(text: LookupText, vararg args: Any) = (listOf(text.name) + args).joinToString(" ")
         override fun toast(text: String) {}
+        override fun message(text: String) {}
         override fun log(message: String, error: Throwable?) {}
         override fun documentTitle() = ""
         override fun selection() = ""

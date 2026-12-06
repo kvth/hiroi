@@ -133,6 +133,9 @@ interface LookupHost {
     /** Shows [text] briefly, over the results */
     fun toast(text: String)
 
+    /** Shows [text] in full, over the results, until it's dismissed: for what a toast would cut off (it shows two lines) */
+    fun message(text: String)
+
     /** A line for the log: what happened, or [error] what went wrong */
     fun log(message: String, error: Throwable? = null)
 
@@ -823,7 +826,7 @@ class LookupSession(
                         val notes = found.notes.getOrPut(index) { mutableListOf() }
                         if (added.noteId !in notes) notes += added.noteId
                         // Fields whose templates failed show {marker-render-error}, as in Yomitan; say which.
-                        if (added.errors.isNotEmpty()) host.toast(host.text(LookupText.ANKI_TEMPLATE_ERRORS, added.errors.joinToString("\n")))
+                        if (added.errors.isNotEmpty()) host.message(host.text(LookupText.ANKI_TEMPLATE_ERRORS, added.errors.joinToString("\n")))
                         // The stylesheets kept for the note type changed: it needs them to show the card as before.
                         when {
                             added.noteTypeError != null -> host.toast(host.text(LookupText.DEDUP_UPDATE_FAILED_TOAST, added.noteTypeError))
@@ -839,7 +842,7 @@ class LookupSession(
                         } else {
                             host.log("Adding a card failed", error)
                             button(if (overwrite != null) LookupText.ANKI_OVERWRITE else LookupText.ANKI_ADD, true)
-                            host.toast(host.text(LookupText.ANKI_ADD_FAILED, error.message ?: error.javaClass.simpleName))
+                            host.message(host.text(LookupText.ANKI_ADD_FAILED, error.message ?: error.javaClass.simpleName))
                         }
                     },
                 )
