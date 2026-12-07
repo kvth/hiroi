@@ -22,8 +22,16 @@ import io.github.kvth.hiroi.japanese.Japanese
  * [ignored]: where Android's accessibility button is, whose labels aren't the screen's text, and
  * the status and navigation bars, which OCR leaves out.
  * [raw]: the windows and views it was read from, for a saved screen; null from the assistant.
+ * [unbuiltPages]: the WebViews shown with nothing of their page in them yet when the capture
+ * stopped waiting for them, which the overlay reads again once they have it (LookupActivity).
  */
-class Capture(val blocks: List<TextBlock>, val source: ScreenSource = ScreenSource(), val ignored: List<Rect> = emptyList(), val raw: RawScreen? = null)
+class Capture(
+    val blocks: List<TextBlock>,
+    val source: ScreenSource = ScreenSource(),
+    val ignored: List<Rect> = emptyList(),
+    val raw: RawScreen? = null,
+    val unbuiltPages: List<AccessibilityNodeInfo> = emptyList(),
+)
 
 /**
  * Captures every window's views ([snapshot]) and reads their text ([ScreenTextReader]). Hiroi's
@@ -32,17 +40,32 @@ class Capture(val blocks: List<TextBlock>, val source: ScreenSource = ScreenSour
  */
 object AccessibilityCapture {
     fun capture(service: AccessibilityService): Capture {
-        val raw = snapshot(service)
+        val (raw, unbuilt) = snapshot(service)
         val text = ScreenTextReader.read(raw)
-        return Capture(text.blocks.map(ScreenBlock::textBlock), text.source, text.ignored.map(Box::rect), raw)
+        return Capture(text.blocks.map(ScreenBlock::textBlock), text.source, text.ignored.map(Box::rect), raw, unbuilt)
+    }
+
+    /**
+     * Whether one of [pages] (a capture's [Capture.unbuiltPages]) has its page's views now; null
+     * while Android doesn't let the service read its window (the overlay covers it). Blocks.
+     */
+    fun pageBuilt(pages: List<AccessibilityNodeInfo>): Boolean? {
+        var reached = false
+        for (page in pages) {
+            if (!page.refresh()) continue
+            reached = true
+            if (page.childCount > 0) return true
+        }
+        return if (reached) false else null
     }
 
     /**
      * The windows on screen and their views, with what reading the text takes from them, and
      * where the characters of visible Japanese text are. An invisible view's children are left
-     * out, except in a web page where nothing else shows ([walkChildren]).
+     * out, except in a web page where nothing else shows ([walkChildren]). With them, the
+     * WebViews still without their page's views ([waitForPages]).
      */
-    fun snapshot(service: AccessibilityService): RawScreen {
+    private fun snapshot(service: AccessibilityService): Pair<RawScreen, List<AccessibilityNodeInfo>> {
         val windows = mutableListOf<Pair<AccessibilityWindowInfo, Walked>>()
         val walking = SystemClock.uptimeMillis()
         visited = 0
@@ -67,19 +90,21 @@ object AccessibilityCapture {
         if (waiting.isNotEmpty()) Log.d(TAG, "${waiting.size} boxes without character positions after ${LOAD_TIMEOUT_MS} ms")
         for (view in waiting) view.characters = null
         val label = service.serviceInfo?.resolveInfo?.loadLabel(service.packageManager)?.toString()
-        return RawScreen(
+        val raw = RawScreen(
             windows.map { (window, root) ->
                 RawWindow(window.type, window.isActive, window.title?.toString(), root.info.packageName?.toString(), Rect().also(window::getBoundsInScreen).box(), root.raw())
             },
             label,
         )
+        return raw to windows.flatMap { (_, root) -> root.all().filter(Walked::unbuiltPage).map(Walked::info) }
     }
 
     /**
      * A WebView's page has no views in it until Chrome has built the page's accessibility tree,
      * which it does when first asked for it, and again once it has gone unused a while (AnkiDroid's
      * card, a Jitendex entry left to OCR): the [windows] with such a WebView are walked again once
-     * it has its views, for as long as the characters' positions are waited for.
+     * it has its views, for as long as the characters' positions are waited for. One that takes
+     * longer is read again with the overlay open.
      */
     private fun waitForPages(windows: MutableList<Pair<AccessibilityWindowInfo, Walked>>) {
         val started = SystemClock.uptimeMillis()

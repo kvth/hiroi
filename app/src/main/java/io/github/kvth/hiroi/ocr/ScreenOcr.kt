@@ -43,11 +43,19 @@ object ScreenOcr {
      * Japanese, not text the app already provides (see [duplicates]; in pieces, [OcrCheck.spelledOut]),
      * not furigana over or beside text there is ([OcrCheck.isFurigana]), not a Latin line with a symbol read as
      * kana ([OcrCheck.isMisreadSymbol]), and not in an area left out
-     * ([ignored]: Android's accessibility button, the status bar). Read with [engine]. Blocks
-     * like [recognize].
+     * ([ignored]: Android's accessibility button, the status bar). Read with [engine], unless
+     * [read] has its lines already. Blocks like [recognize].
      */
-    fun scan(context: Context, screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>, check: Boolean, engine: OcrEngine): Scan {
-        val lines = recognize(context, screenshot, engine).filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
+    fun scan(
+        context: Context,
+        screenshot: Bitmap,
+        appText: List<TextBlock>,
+        ignored: List<Rect>,
+        check: Boolean,
+        engine: OcrEngine,
+        read: List<TextBlock> = recognize(context, screenshot, engine),
+    ): Scan {
+        val lines = read.filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
         var app = appText
         var used = emptySet<Int>()
         if (check && !isBlack(screenshot)) {

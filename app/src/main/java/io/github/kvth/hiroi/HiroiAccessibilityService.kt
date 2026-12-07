@@ -14,6 +14,7 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityEvent
+import java.util.concurrent.Executors
 
 class HiroiAccessibilityService : AccessibilityService() {
 
@@ -201,7 +202,7 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     private fun captureNow(then: () -> Unit) {
         val capture = AccessibilityCapture.capture(this)
-        CaptureStore.update(capture.blocks, capture.ignored, tree = capture.raw)
+        CaptureStore.update(capture.blocks, capture.ignored, tree = capture.raw, unbuiltPages = capture.unbuiltPages)
         CaptureStore.source = capture.source
         CaptureStore.sourcePackage = rootInActiveWindow?.packageName?.toString()
         CaptureStore.screenshot = null
@@ -224,6 +225,37 @@ class HiroiAccessibilityService : AccessibilityService() {
         })
     }
 
+    /**
+     * Reads the screen again, on a thread of its own, if one of [pages] (the WebViews a capture had
+     * nothing of the page in) has its page's views by now, and calls [then] on the main thread with
+     * that capture, or with null if none has, or Android didn't let the service reach their window
+     * within [REACH_TIMEOUT_MS]. For the overlay, which makes itself untouchable meanwhile: Android
+     * hides from accessibility services the windows a touchable one covers.
+     */
+    fun readPage(pages: List<AccessibilityNodeInfo>, then: (Capture?) -> Unit) {
+        pageReader.execute {
+            val started = SystemClock.uptimeMillis()
+            var built = AccessibilityCapture.pageBuilt(pages)
+            while (built == null && SystemClock.uptimeMillis() - started < REACH_TIMEOUT_MS) {
+                Thread.sleep(REACH_POLL_MS)
+                built = AccessibilityCapture.pageBuilt(pages)
+            }
+            // The page's window in the windows the capture walks, once the service has heard it's back
+            val ids = pages.map { it.windowId }.toSet()
+            while (built == true && windows.none { it.id in ids } && SystemClock.uptimeMillis() - started < REACH_TIMEOUT_MS) Thread.sleep(REACH_POLL_MS)
+            val reached = SystemClock.uptimeMillis() - started
+            val capture = if (built == true) AccessibilityCapture.capture(this) else null
+            when (built) {
+                null -> Log.d(TAG, "The page's window not reachable within $REACH_TIMEOUT_MS ms")
+                false -> Log.d(TAG, "Page not built yet (reached in $reached ms)")
+                true -> Log.d(TAG, "Page built: read again in ${SystemClock.uptimeMillis() - started} ms (reached in $reached ms)")
+            }
+            handler.post { then(capture) }
+        }
+    }
+
+    private val pageReader by lazy { Executors.newSingleThreadExecutor() }
+
     companion object {
         private const val TAG = "HiroiCapture"
         private const val POLL_MS = 30L
@@ -241,6 +273,10 @@ class HiroiAccessibilityService : AccessibilityService() {
         /** How long an app has to stay still after a scroll before the screen is read again */
         private const val SETTLED_MS = 200L
         private const val SETTLE_TIMEOUT_MS = 2000L
+
+        /** How long the overlay's window may take to stop covering the app's for [readPage] */
+        private const val REACH_TIMEOUT_MS = 300L
+        private const val REACH_POLL_MS = 10L
 
         /** Android's limit on screenshots, with some margin */
         private const val SCREENSHOT_INTERVAL_MS = 1050L

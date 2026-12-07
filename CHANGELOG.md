@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.9.1
+
+- A card in AnkiDroid whose page Chrome takes longer still to make readable (the first card you open from a deck, a Jitendex entry's example sentence) no longer stays with OCR's boxes: the overlay opens as before and looks for the page again for a few seconds, and once it's there the boxes are the card's own text, furigana and all. While it looks, the overlay doesn't take touches for a moment now and then.
+
 ## 2.9.0
 
 - The kanji page says what share of each level's kanji you have in your deck, in all and by how well you know them: 42 in your deck (53%): ● 30 Mature (38%) ● 8 Learning (10%) ● 4 New (5%).

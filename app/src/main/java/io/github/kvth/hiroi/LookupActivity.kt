@@ -31,6 +31,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -117,6 +118,8 @@ class LookupActivity : Activity() {
     private var shownScreenshot: Bitmap? = null // CaptureStore's when this screen was shown
     private val saver: ExecutorService = Executors.newSingleThreadExecutor()
     private var captureGeneration = 0 // tells a scan's result from an older capture's
+    private var recognized: Recognized? = null // OCR's lines of the screenshot, for the app's boxes read again (pageRead); the scanner's
+    private var watchingPage = false // for a page Chrome hadn't built in time for the capture (watchPage)
     private val marker: ExecutorService = Executors.newSingleThreadExecutor() // words from Anki to mark
     private var markGeneration = 0
 
@@ -1292,6 +1295,7 @@ class LookupActivity : Activity() {
      */
     private fun startScan() {
         scanning = false
+        watchingPage = false
         pendingTap = null
         pendingSave = false
         comparing = false
@@ -1306,11 +1310,61 @@ class LookupActivity : Activity() {
         scannedWith = engine
         scanner.execute {
             val started = SystemClock.elapsedRealtime()
-            val scan = runCatching { ScreenOcr.scan(this, screenshot, appText, ignored, check, engine) }.onFailure { Log.e(TAG, "OCR failed", it) }
-                .getOrDefault(ScreenOcr.Scan(appText, emptyList()))
-            Log.d(TAG, "OCR ($engine) took ${SystemClock.elapsedRealtime() - started} ms: ${scan.newLines.size} new lines, ${appText.size - scan.appText.size} app boxes not on screen")
+            val known = recognized?.takeIf { it.screenshot === screenshot && it.engine == engine }
+            val scan = runCatching {
+                val read = known ?: Recognized(screenshot, engine, ScreenOcr.recognize(this, screenshot, engine)).also { recognized = it }
+                ScreenOcr.scan(this, screenshot, appText, ignored, check, engine, read.lines)
+            }.onFailure { Log.e(TAG, "OCR failed", it) }.getOrDefault(ScreenOcr.Scan(appText, emptyList()))
+            Log.d(TAG, "OCR ($engine) took ${SystemClock.elapsedRealtime() - started} ms${if (known != null) " (read before)" else ""}: ${scan.newLines.size} new lines, ${appText.size - scan.appText.size} app boxes not on screen")
             runOnUiThread { if (generation == captureGeneration && !isDestroyed) scanDone(scan) }
         }
+        watchPage(generation)
+    }
+
+    /** What OCR read in [screenshot] with [engine] */
+    private class Recognized(val screenshot: Bitmap, val engine: OcrEngine, val lines: List<TextBlock>)
+
+    /**
+     * A web page Chrome hadn't built in time for the capture (AnkiDroid's first card, its Jitendex
+     * entry left to OCR) is looked for again every [PAGE_POLL_MS] for [PAGE_TIMEOUT_MS], and once
+     * it's there, the screen's boxes are read again with its text ([pageRead]). The overlay doesn't
+     * take touches while Hiroi looks (Android doesn't let it read the windows a touchable one
+     * covers), for a moment each time. Not for a saved screen.
+     */
+    private fun watchPage(generation: Int, started: Long = SystemClock.uptimeMillis()) {
+        if (generation != captureGeneration || isDestroyed) return
+        val pages = CaptureStore.unbuiltPages
+        val service = HiroiAccessibilityService.instance
+        watchingPage = pages.isNotEmpty() && service != null && CaptureStore.replay == null && SystemClock.uptimeMillis() - started < PAGE_TIMEOUT_MS
+        if (!watchingPage) {
+            if (pages.isNotEmpty()) Log.d(TAG, "Page not read again within $PAGE_TIMEOUT_MS ms")
+            if (!scanning) keepRecent()
+            return
+        }
+        window.addFlags(FLAG_NOT_TOUCHABLE)
+        service!!.readPage(pages) { capture ->
+            window.clearFlags(FLAG_NOT_TOUCHABLE)
+            when {
+                generation != captureGeneration || isDestroyed -> {}
+                capture != null -> pageRead(capture)
+                else -> root.postDelayed({ watchPage(generation, started) }, PAGE_POLL_MS)
+            }
+        }
+    }
+
+    /**
+     * The screen read again once the page [watchPage] waited for is there: its boxes in place of
+     * the capture's, and OCR's lines (not read again) checked against them, as if it had been
+     * there from the start. The box shown in the panel stays.
+     */
+    private fun pageRead(capture: Capture) {
+        watchingPage = false
+        CaptureStore.update(capture.blocks, capture.ignored, tree = capture.raw, unbuiltPages = capture.unbuiltPages)
+        CaptureStore.source = capture.source
+        overlay.blocks = CaptureStore.blocks
+        startScan()
+        if (!hasText) showHint()
+        refreshMarks()
     }
 
     private fun scanDone(scan: ScreenOcr.Scan) {
@@ -1360,10 +1414,10 @@ class LookupActivity : Activity() {
 
     /**
      * Keeps the screen among the recent ones, if that's on (Saved screens): once per capture, when
-     * OCR is done, not a replayed one.
+     * OCR is done and a page read again isn't waited for ([watchPage]), not a replayed one.
      */
     private fun keepRecent() {
-        if (CaptureStore.replay != null || lastKept === CaptureStore.blocks) return
+        if (CaptureStore.replay != null || watchingPage || lastKept === CaptureStore.blocks) return
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(SavedScreens.KEEP_RECENT, false)) return
         lastKept = CaptureStore.blocks
         val snapshot = snapshot()
@@ -1535,6 +1589,10 @@ class LookupActivity : Activity() {
         private const val CURSOR_CONTEXT = 40
 
         private const val TAG = "HiroiLookup"
+
+        /** How often and how long a page Chrome hadn't built for the capture is looked for again */
+        private const val PAGE_POLL_MS = 300L
+        private const val PAGE_TIMEOUT_MS = 5000L
         const val PREFS = "hiroi"
 
         /** Show the screen as it was when Hiroi was triggered, not the live one */
