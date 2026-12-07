@@ -21,9 +21,14 @@ class KanjiPageTest {
         // 日: two words, the best mature; 人: none
         assertTrue(html, "<button class=\"k\" data-k=\"日\" style=\"background: #28C85A66\">日<small>2</small></button>" in html)
         assertTrue(html, "<button class=\"k\" data-k=\"人\">人</button>" in html)
-        // How many are yours, by rule
-        assertTrue(html, "<div class=\"summary\">2 in your deck: <span class=\"rule\"><span class=\"dot\" style=\"color: #28C85A\">●</span> 1 Mature</span> " +
-            "<span class=\"rule\"><span class=\"dot\" style=\"color: #408CFF\">●</span> 1 New</span></div>" in html)
+        // How many are yours, by rule, and what share of the section's kanji
+        assertTrue(html, "<div class=\"summary\">2 in your deck <span class=\"share\">(67%)</span>: " +
+            "<span class=\"rule\"><span class=\"dot\" style=\"color: #28C85A\">●</span> 1 Mature <span class=\"share\">(33%)</span></span> " +
+            "<span class=\"rule\"><span class=\"dot\" style=\"color: #408CFF\">●</span> 1 New <span class=\"share\">(33%)</span></span></div>" in html)
+        // Some of many is never 0%, nor all but one 100%
+        val many = KanjiLevels.Section("N1", listOf("日") + (1..999).map { "x$it" })
+        val few = page.grid(listOf(many), deck, rules, list = false)
+        assertTrue(few, "1 in your deck <span class=\"share\">(&lt;1%)</span>:" in few)
         assertTrue(html, "<a href=\"#s0\">N5</a>" in html)
     }
 

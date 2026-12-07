@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.9.0
+
+- The kanji page says what share of each level's kanji you have in your deck, in all and by how well you know them: 42 in your deck (53%): ● 30 Mature (38%) ● 8 Learning (10%) ● 4 New (5%).
+
 ## 2.8.0
 
 - A kanji's card in the results (tap a kanji in a word, or a kanji result) says where the kanji page has it: its group there (N5 to N1, Jōyō, name kanji, or others in your deck) and how well you know it, as the page colours it (● Mature, ● Learning…).

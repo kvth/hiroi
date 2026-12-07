@@ -43,21 +43,32 @@ class KanjiPage(private val colors: ResultsHtml.Colors) {
         }
     }
 
-    /** "42 in your deck: ● 30 Mature ● 8 Learning ● 4 New" */
+    /** "42 in your deck (53%): ● 30 Mature (38%) ● 8 Learning (10%) ● 4 New (5%)", each of the section's kanji */
     private fun StringBuilder.summary(section: KanjiLevels.Section, deck: DeckKanji?, rules: Rules) {
         if (deck == null) return
         val byRule = section.kanji.mapNotNull(deck::rule).groupingBy { it }.eachCount()
         val known = byRule.values.sum()
+        val total = section.kanji.size
         append("<div class=\"summary\">").append(known).append(" in your deck")
         if (known > 0) {
-            append(":")
+            append(" <span class=\"share\">").append(percent(known, total)).append("</span>:")
             for ((id, name) in rules.names) {
                 val count = byRule[id] ?: continue
                 append(" <span class=\"rule\"><span class=\"dot\" style=\"color: ").append(css(rules.colors[id])).append("\">●</span> ")
-                    .append(count).append(' ').append(Html.escape(name)).append("</span>")
+                    .append(count).append(' ').append(Html.escape(name)).append(" <span class=\"share\">").append(percent(count, total)).append("</span></span>")
             }
         }
         append("</div>")
+    }
+
+    /** [count] of [total] as "(38%)": never 0% for some nor 100% for not all, but "(<1%)" and "(99%)" */
+    private fun percent(count: Int, total: Int): String {
+        val share = Math.round(count * 100.0 / total).toInt()
+        return when {
+            count > 0 && share == 0 -> "(&lt;1%)"
+            count < total && share == 100 -> "(99%)"
+            else -> "($share%)"
+        }
     }
 
     private fun StringBuilder.cell(kanji: String, deck: DeckKanji?, rules: Rules) {
@@ -173,6 +184,7 @@ class KanjiPage(private val colors: ResultsHtml.Colors) {
         h2 { margin: 16px 0 2px; font-size: 1.15em; }
         h2 .count, .summary { color: ${colors.secondary}; font-size: 0.8em; font-weight: normal; }
         .summary .rule { white-space: nowrap; margin-left: 4px; }
+        .summary .share { opacity: 0.8; }
         .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6em, 1fr)); gap: 4px; margin-top: 8px; }
         .k { position: relative; border: 1px solid ${colors.secondary}40; border-radius: 6px; background: none; font-size: 1.5em; padding: 4px 0; line-height: 1.2; }
         .k small { position: absolute; right: 2px; bottom: 0; font-size: 0.4em; color: ${colors.secondary}; }
