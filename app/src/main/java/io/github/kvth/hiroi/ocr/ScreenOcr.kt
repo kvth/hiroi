@@ -10,6 +10,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import io.github.kvth.hiroi.OcrBlocks
 import io.github.kvth.hiroi.OcrCheck
 import io.github.kvth.hiroi.TextBlock
 import io.github.kvth.hiroi.hasJapanese
@@ -33,7 +34,7 @@ object ScreenOcr {
         OcrEngine.MLKIT -> Tasks.await(recognizer.process(InputImage.fromBitmap(screenshot, 0))).textBlocks.flatMap { it.lines }.mapNotNull(::toBlock)
     }
 
-    /** The app's boxes once OCR has checked them ([appText]), and the lines OCR adds ([newLines]) */
+    /** The app's boxes once OCR has checked them ([appText]), and the text OCR adds ([newLines]: its lines, put together into blocks) */
     class Scan(val appText: List<TextBlock>, val newLines: List<TextBlock>)
 
     /**
@@ -43,8 +44,9 @@ object ScreenOcr {
      * Japanese, not text the app already provides (see [duplicates]; in pieces, [OcrCheck.spelledOut]),
      * not furigana over or beside text there is ([OcrCheck.isFurigana]), not a Latin line with a symbol read as
      * kana ([OcrCheck.isMisreadSymbol]), and not in an area left out
-     * ([ignored]: Android's accessibility button, the status bar). Read with [engine], unless
-     * [read] has its lines already. Blocks like [recognize].
+     * ([ignored]: Android's accessibility button, the status bar). Those left are put together
+     * into the blocks they're lines of ([OcrBlocks]: a speech bubble's columns, a paragraph's
+     * rows). Read with [engine], unless [read] has its lines already. Blocks like [recognize].
      */
     fun scan(
         context: Context,
@@ -67,11 +69,11 @@ object ScreenOcr {
         // OCR's own lines too: the furigana a picture has over its text
         val appBlocks = app.map { it.screenBlock() }
         val lineBlocks = lines.map { it.screenBlock() }
-        val newLines = lines.filterIndexed { i, line ->
-            i !in used && line.hasJapanese() && !OcrCheck.isMisreadSymbol(lineBlocks[i]) && !duplicates(line, app) &&
-                !OcrCheck.spelledOut(lineBlocks[i], appBlocks) && !OcrCheck.isFurigana(lineBlocks[i], appBlocks + lineBlocks)
+        val newLines = lineBlocks.filterIndexed { i, line ->
+            i !in used && line.hasJapanese() && !OcrCheck.isMisreadSymbol(line) && !duplicates(lines[i], app) &&
+                !OcrCheck.spelledOut(line, appBlocks) && !OcrCheck.isFurigana(line, appBlocks + lineBlocks)
         }
-        return Scan(app, newLines)
+        return Scan(app, OcrBlocks.group(newLines).map { it.textBlock() })
     }
 
     /** Whether [picture] is black all over, as apps that forbid screenshots give it */

@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.10.0
+
+- OCR puts a speech bubble's columns together into one box, read from right to left, and a paragraph's rows into one, instead of a box for each line, so a sentence runs on from one line to the next (a word across them is found, and a card's sentence is the whole bubble). Lines of different sizes (furigana), further apart or not lined up (the next bubble or paragraph, a menu's items) stay apart, and a column OCR found in pieces is one line again.
+- In mokuro's reader (reader.mokuro.app), a bubble whose columns are further apart in the scan, as some are, is one box again rather than a box for each line.
+
 ## 2.9.1
 
 - A card in AnkiDroid whose page Chrome takes longer still to make readable (the first card you open from a deck, a Jitendex entry's example sentence) no longer stays with OCR's boxes: the overlay opens as before and looks for the page again for a few seconds, and once it's there the boxes are the card's own text, furigana and all. While it looks, the overlay doesn't take touches for a moment now and then.

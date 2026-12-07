@@ -155,7 +155,9 @@ object ScreenTextReader {
                 ScreenBlock(f.description!!, f.box)
             }
         }
-        val joined = blocks.indices.groupBy { shown[it].lines ?: -1 - it }.values.flatMap { group -> joinLines(group.map(blocks::get)) }
+        val joined = blocks.indices.groupBy { shown[it].lines ?: -1 - it }.values.flatMap { group ->
+            joinLines(group.map(blocks::get), placed = group.all { shown[it].node.extras[RawNode.CHROME_DISPLAY] == "inline-block" })
+        }
         return ScreenText(joined, source.result(windowTitle), ignored)
     }
 
@@ -344,17 +346,22 @@ object ScreenTextReader {
      * next row; mokuro sets a column in a smaller font where it's narrower), so paragraphs, a line
      * apart, stay apart. If none knows where its characters are, they stay as they are.
      *
+     * Lines the page [placed] one by one (each an inline-block) are where the page put them, as
+     * mokuro's reader puts each line of a bubble where it found it in the picture: those are a
+     * block by the page's own reckoning, a character and a half apart at most, as a scan's columns
+     * can be (お and 来てるな of one bubble, 0.8 characters apart).
+     *
      * Chrome may not have loaded where some pieces' characters are by the time the capture stops
      * waiting (a Jitendex example sentence's もっと and べきです。 around its <ruby>, the first time
      * it's on screen): those pieces still join, each with its characters spread over its box
      * ([estimated]), so a word across pieces (果物) isn't cut.
      */
-    private fun joinLines(lines: List<ScreenBlock>): List<ScreenBlock> {
+    private fun joinLines(lines: List<ScreenBlock>, placed: Boolean = false): List<ScreenBlock> {
         if (lines.size < 2) return lines
         val known = lines.flatMap { it.characters.orEmpty().filterNotNull() }
         if (known.isEmpty()) return lines
         val size = known.map { minOf(it.width, it.height) }.sorted()[known.size / 2]
-        val slack = size * 3 / 4
+        val slack = if (placed) size * 3 / 2 else size * 3 / 4
         if (!lines.zipWithNext().all { (a, b) -> readsOn(a.bounds.toBoxF(), b.bounds.toBoxF(), slack) }) return lines
         val text = StringBuilder()
         val joined = mutableListOf<BoxF?>()

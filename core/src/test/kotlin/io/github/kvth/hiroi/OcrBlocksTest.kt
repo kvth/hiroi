@@ -1,0 +1,67 @@
+package io.github.kvth.hiroi
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** OCR's lines put together into blocks (PaddleOcrModelsTest does it on pages read with the real models) */
+class OcrBlocksTest {
+
+    /** A column OCR read: [text] from [top] down, characters [size] square, in a box grown a little around them */
+    private fun column(text: String, left: Int, top: Int, size: Int = 40): ScreenBlock {
+        val characters = text.indices.map { i -> BoxF(left.toFloat(), (top + i * size).toFloat(), (left + size).toFloat(), (top + (i + 1) * size).toFloat()) }
+        return ScreenBlock(text, Box(left - 8, top - 8, left + size + 8, top + text.length * size + 8), characters, ocr = true)
+    }
+
+    /** A row OCR read: [text] from [left] on */
+    private fun row(text: String, left: Int, top: Int, size: Int = 40): ScreenBlock {
+        val characters = text.indices.map { i -> BoxF((left + i * size).toFloat(), top.toFloat(), (left + (i + 1) * size).toFloat(), (top + size).toFloat()) }
+        return ScreenBlock(text, Box(left - 8, top - 8, left + text.length * size + 8, top + size + 8), characters, ocr = true)
+    }
+
+    private fun texts(vararg lines: ScreenBlock) = OcrBlocks.group(lines.toList()).map { it.text }
+
+    @Test
+    fun aBubblesColumnsAreOneBlockReadFromRightToLeft() {
+        // Read in any order; the shorter last column starts at the top too
+        val blocks = OcrBlocks.group(listOf(column("行くつもりか？", 540, 100), column("お前、本気で", 600, 100), column("なあ", 480, 100)))
+        assertEquals(listOf("お前、本気で行くつもりか？なあ"), blocks.map { it.text })
+        assertEquals(Box(472, 92, 648, 388), blocks.single().bounds)
+        // Each character keeps its place: 行 is the first of the second column
+        assertEquals(BoxF(540f, 100f, 580f, 140f), blocks.single().characters!![6])
+        assertEquals(true, blocks.single().ocr)
+    }
+
+    @Test
+    fun bubblesApartStayApart() {
+        // Two bubbles side by side, two characters and more between them; a sound effect twice the size
+        assertEquals(listOf("右の吹き出し", "左の吹き出し", "ドン"), texts(column("右の吹き出し", 600, 100), column("左の吹き出し", 450, 100), column("ドン", 520, 400, size = 80)))
+        // A column that starts far lower isn't the next one of a bubble
+        assertEquals(listOf("上の吹き出し", "下の吹き出し"), texts(column("上の吹き出し", 600, 100), column("下の吹き出し", 550, 420)))
+    }
+
+    @Test
+    fun furiganaStaysBesideItsColumn() {
+        assertEquals(listOf("轟いた", "とどろ"), texts(column("轟いた", 600, 100), column("とどろ", 645, 100, size = 20)))
+    }
+
+    @Test
+    fun aColumnCutInPiecesIsOneLine() {
+        // The detector cut 東京ラーメンは駅から at a gap; the column beside it is another paragraph, further away
+        assertEquals(listOf("東京ラーメンは駅から", "ゆっくりしていってね"), texts(column("東京ラー", 600, 100), column("メンは駅から", 600, 262), column("ゆっくりしていってね", 470, 100)))
+    }
+
+    @Test
+    fun aParagraphsRowsAreOneBlock() {
+        // Wrapped: the first row as long as the next or longer; centred, as in a bubble
+        assertEquals(listOf("朝の駅前は通勤客で犇めいていた。"), texts(row("朝の駅前は通勤客で", 40, 100), row("犇めいていた。", 40, 160)))
+        assertEquals(listOf("まさか、こんな所で会うとは"), texts(row("まさか、", 200, 100), row("こんな所で会うとは", 120, 160)))
+        // The next paragraph, further down; a menu's items, each shorter than the next
+        assertEquals(listOf("一つ目の段落です。", "二つ目の段落です。"), texts(row("一つ目の段落です。", 40, 100), row("二つ目の段落です。", 40, 210)))
+        assertEquals(listOf("設定", "つづきから"), texts(row("設定", 40, 100), row("つづきから", 40, 160)))
+    }
+
+    @Test
+    fun aSpaceGoesOnlyBetweenWordsInLatinScript() {
+        assertEquals(listOf("Hello world"), texts(row("Hello", 40, 100), row("world", 40, 160)))
+    }
+}

@@ -1,6 +1,6 @@
 # Pages for OCR tests
 
-`PaddleOcrModelsTest` reads these with PaddleOCR's models and counts how many of the Japanese characters `truth.json` lists for each it finds; `truth.json` also lists the saved screens in `../captures/` it reads. The pages are the HTML files next to them, as Android 15's WebView shell showed them on the emulator, cut to the page:
+`PaddleOcrModelsTest` reads these with PaddleOCR's models and counts how many of the Japanese characters `truth.json` lists for each it finds; `truth.json` also lists the saved screens in `../captures/` it reads, among them the test manga page (`../mokuro/`), whose bubbles must each be one box. The pages are the HTML files next to them, as Android 15's WebView shell showed them on the emulator, cut to the page:
 
 - `p1`: paragraphs in small and larger text with rarer kanji (犇, 檸檬, 囁, 憂鬱, 齟齬, 躊躇)
 - `p2`: vertical text in a serif font, with furigana (`<ruby>`)

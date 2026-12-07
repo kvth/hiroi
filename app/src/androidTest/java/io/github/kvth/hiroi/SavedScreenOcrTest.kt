@@ -12,9 +12,9 @@ import java.io.File
 
 /**
  * OCR still reads the saved screens in core's test resources (captures/, as SavedScreenFixturesTest
- * reads their views) as it did when they were saved: the same lines in the same places, with the
- * OCR they were saved with (ML Kit or PaddleOCR). Only screens with a screenshot whose OCR was
- * done when they were saved. Runs on a phone or the emulator, as ML Kit does: scripts/emulator.sh
+ * reads their views) as it did when they were saved: the same lines in the same places, put
+ * together into blocks as they are now ([OcrBlocks]), with the OCR they were saved with (ML Kit
+ * or PaddleOCR). Only screens with a screenshot whose OCR was done when they were saved. Runs on a phone or the emulator, as ML Kit does: scripts/emulator.sh
  * ocr-test.
  */
 @RunWith(AndroidJUnit4::class)
@@ -40,7 +40,9 @@ class SavedScreenOcrTest {
                 // service, with the OCR it was saved with
                 val check = snapshot.via == CaptureStore.VIA_ACCESSIBILITY
                 val now = ScreenOcr.scan(app, screenshot, appText, snapshot.ignored, check, snapshot.ocr).newLines
-                val comparison = BoxComparison.of(snapshot.blocks.filter { it.ocr }.map { it.screenBlock() }, now.map { it.screenBlock() })
+                // Saved before OCR's lines were put together into blocks, they're put together as now
+                val saved = OcrBlocks.group(snapshot.blocks.filter { it.ocr }.map { it.screenBlock() })
+                val comparison = BoxComparison.of(saved, now.map { it.screenBlock() })
                 checked++
                 if (!comparison.unchanged) {
                     failures += listOf("$name:") +

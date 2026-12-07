@@ -4,7 +4,10 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtLoggingLevel
 import ai.onnxruntime.OrtSession
+import io.github.kvth.hiroi.OcrBlocks
+import io.github.kvth.hiroi.ScreenBlock
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -79,6 +82,63 @@ class PaddleOcrModelsTest {
         assertTrue(boxes.zipWithNext().all { (a, b) -> b.top >= a.top })
     }
 
+    @Test
+    fun aSpeechBubbleIsOneBox() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        val blocks = blocks("p5")
+        // Each bubble's columns, right to left; the sound effect on its own
+        assertEquals(blocks.toString(), 4, blocks.size)
+        for (columns in listOf(listOf("本気で", "行くつもりか"), listOf("当たり前だろ", "約束したんだ"), listOf("待って", "私も一緒に", "連れて行って"))) {
+            val block = blocks.single { columns[0] in it }
+            assertTrue(block, columns.zipWithNext().all { (a, b) -> block.indexOf(a) in 0 until block.indexOf(b) })
+        }
+        assertTrue(blocks.toString(), blocks.any { it.startsWith("ドン") && it.length <= 3 })
+    }
+
+    @Test
+    fun aParagraphIsOneBoxAndParagraphsStayApart() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        // Rows, each paragraph a box of its own (the heading too)
+        val rows = blocks("p1")
+        val truth = JSONObject(javaClass.getResource("/ocr/truth.json")!!.readText()).getJSONArray("p1")
+        assertEquals(rows.toString(), truth.length(), rows.size)
+        for (i in 0 until truth.length()) {
+            val paragraph = japanese(truth.getString(i))
+            assertTrue("${truth.getString(i)}: $rows", rows.any { japanese(it).count { c -> c in paragraph } >= paragraph.size * 0.9 })
+        }
+        // Columns: each a paragraph of its own, in pieces where the detector cut one (……やっぱり、 | そういうことだったのか)
+        val columns = blocks("p6")
+        assertEquals(columns.toString(), 5, columns.size)
+        assertTrue(columns.toString(), columns.any { "やっぱり" in it && "そういうこと" in it })
+        // Furigana stays beside its column, which stays apart from the next
+        val ruby = blocks("p2")
+        assertTrue(ruby.toString(), ruby.none { "夜更け" in it && "祖母" in it })
+        assertTrue(ruby.toString(), "とどろ" in ruby)
+    }
+
+    @Test
+    fun aMangaPagesBubblesAreOneBoxEach() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        // The page drawn for the tests (scripts/make-test-manga.py) in mokuro's reader, its text
+        // hidden: a box for each bubble, the narration, the sound effect and the sign, as truth.json
+        // has them (the sign's two rows in one box)
+        val blocks = blocks(MANGA_PAGE)
+        val truth = JSONObject(javaClass.getResource("/ocr/truth.json")!!.readText()).getJSONArray(MANGA_PAGE)
+        val texts = (0 until truth.length()).map { truth.getString(it) }
+        assertEquals(blocks.toString(), texts.size - 1, blocks.size)
+        for (text in texts) {
+            val expected = japanese(text)
+            assertTrue("$text: $blocks", blocks.any { japanese(it).count { c -> c in expected } >= expected.size * 0.8 })
+        }
+        // Each box a bubble's whole text, not two bubbles': no box has more than one's
+        for (block in blocks) assertTrue("$block: $blocks", japanese(block).size <= texts.maxOf { japanese(it).size } + 2)
+    }
+
+    /** OCR's Japanese lines of a page, as [OcrBlocks] puts them together */
+    private fun blocks(name: String): List<String> = OcrBlocks.group(
+        ocr(models!!).read(picture(name)!!).filter { japanese(it.text).isNotEmpty() }.map { ScreenBlock(it.text, it.bounds, it.characters, ocr = true) },
+    ).map { it.text }
+
     private fun ocr(dir: File): PaddleOcr {
         val env = OrtEnvironment.getEnvironment()
         fun model(file: String): OcrModel {
@@ -109,6 +169,11 @@ class PaddleOcrModelsTest {
             }
             ?: return null
         return Picture(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
+    }
+
+    private companion object {
+        /** The test manga page in mokuro's reader with its text hidden, saved with Hiroi */
+        const val MANGA_PAGE = "2026-12-07_21-28-39_WebView-Shell"
     }
 
     private fun japanese(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).filter { c ->

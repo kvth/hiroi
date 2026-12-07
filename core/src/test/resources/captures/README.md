@@ -6,7 +6,7 @@ Screens saved in Hiroi (the overlay's *Save*, then *Saved screens → Export*) g
 
 A change to reading screens that changes what one of these shows fails the test. If the change is meant, save that screen again with the new build and replace the file.
 
-They hold everything that was on screen, its text and a screenshot, so adding one publishes it: only add screens of text you'd publish (Hiroi's own example page, Android's own apps, a sample book page) and web pages whose licence lets them be copied (Wikipedia's CC BY-SA, the Japanese government's PDL1.0), credited below. Not news sites or pages marked "All Rights Reserved", and not logos or mascots, which those licences leave out: scroll past them.
+They hold everything that was on screen, its text and a screenshot, so adding one publishes it: only add screens of text you'd publish (Hiroi's own example page or test manga, Android's own apps, a sample book page) and web pages whose licence lets them be copied (Wikipedia's CC BY-SA, the Japanese government's PDL1.0), credited below. Not news sites or pages marked "All Rights Reserved", and not logos or mascots, which those licences leave out: scroll past them.
 
 ## Where they're from
 
@@ -24,5 +24,10 @@ Japanese government sites, [公共データ利用規約（第1.0版）](https://
 - `2026-12-06_20-31-16_WebView-Shell`: 出典：「雨の強さと降り方」（気象庁ホームページ）（https://www.jma.go.jp/jma/kishou/know/yougo_hp/amehyo.html）
 - `2026-12-06_20-32-03_WebView-Shell`: 出典：「時に関する用語」（気象庁ホームページ）（https://www.jma.go.jp/jma/kishou/know/yougo_hp/toki.html）
 - `2026-12-06_20-32-54_WebView-Shell`: 出典：「歴代内閣」（首相官邸ホームページ）（https://www.kantei.go.jp/jp/rekidainaikaku/index.html）
+
+A page of manga drawn for the tests (`scripts/make-test-manga.py`; the drawing and text are Hiroi's own, the font Noto Sans CJK JP under the SIL Open Font License), read by [mokuro](https://github.com/kha-white/mokuro) into `../mokuro/snow.mokuro`, in mokuro's reader ([reader.mokuro.app](https://reader.mokuro.app)):
+
+- `2026-12-07_21-28-39_WebView-Shell`: with mokuro's text hidden, read with OCR (PaddleOCR): a box for each bubble
+- `2026-12-07_21-30-04_WebView-Shell`: with *Always show OCR* on, mokuro's text in the page: a box for each of mokuro's blocks (`MokuroReaderTest`)
 
 Android 15's Settings (AOSP, Apache 2.0): `2026-12-06_20-33-42_設定` (the top), `…20-34-50_設定` (ユーザー補助), `…20-35-26_設定` (ディスプレイ), `…20-36-53_設定` (日付と時刻).

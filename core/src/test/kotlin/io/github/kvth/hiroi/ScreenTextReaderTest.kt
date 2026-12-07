@@ -37,6 +37,25 @@ class ScreenTextReaderTest {
         assertEquals(BoxF(150f, 100f, 190f, 140f), blocks.single().characters!![4])
     }
 
+    @Test
+    fun joinsTheLinesOfABubbleThatMokurosReaderPlacedWhereTheyWere() {
+        // reader.mokuro.app puts each line (an inline-block) where mokuro found it in the picture,
+        // and the picture's columns can be further apart: お and 来てるな, as Chrome had them
+        fun line(text: String, box: Box, characters: List<BoxF>) = RawNode(
+            "android.widget.TextView", text = text, box = box, characters = characters, extras = mapOf(RawNode.CHROME_DISPLAY to "inline-block"),
+        )
+        val lines = listOf(
+            line("お", Box(897, 1368, 926, 1396), listOf(BoxF(897f, 1368f, 926f, 1396f))),
+            line("来てるな", Box(842, 1354, 874, 1462), listOf(BoxF(837f, 1354f, 879f, 1383f), BoxF(837f, 1378f, 879f, 1410f), BoxF(837f, 1407f, 879f, 1436f), BoxF(837f, 1433f, 879f, 1462f))),
+            line("ノラボス", Box(816, 1354, 845, 1465), listOf(BoxF(808f, 1354f, 850f, 1386f), BoxF(808f, 1381f, 850f, 1412f), BoxF(808f, 1410f, 850f, 1438f), BoxF(808f, 1436f, 850f, 1465f))),
+        )
+        fun bubble(lines: List<RawNode>) = RawNode("android.view.View", box = Box(834, 1354, 929, 1462), extras = mapOf(RawNode.CHROME_ROLE to "paragraph"), children = lines)
+        assertEquals(listOf("お来てるなノラボス"), read(app(page(bubble(lines)))).blocks.map { it.text })
+        // Lines of an element the page lays out itself as far apart stay apart
+        val flowing = lines.map { it.copy(extras = emptyMap()) }
+        assertEquals(listOf("お", "来てるな", "ノラボス"), read(app(page(bubble(flowing)))).blocks.map { it.text })
+    }
+
     /** A horizontal row of [text] from [left] on, a character [size] square each */
     private fun row(text: String, left: Int, top: Int, size: Int = 70, className: String = "android.widget.TextView"): RawNode {
         val characters = text.indices.map { i -> BoxF((left + i * size).toFloat(), top.toFloat(), (left + (i + 1) * size).toFloat(), (top + size).toFloat()) }
