@@ -24,6 +24,7 @@ import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
+import io.github.kvth.hiroi.japanese.KanjiLevels
 import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
 import org.json.JSONArray
@@ -66,6 +67,8 @@ class ResultsHtml(
     private val exampleSources: () -> List<String> = { emptyList() },
     /** Your words in Anki with a kanji, each with its marks' colour, for its card's "In your deck" ([deckWordsRow]) */
     private val deckWords: (String) -> List<Pair<String, Int>> = { emptyList() },
+    /** The rule a kanji is coloured by on the kanji page (Mature, Learning…), its name and colour, for its card's "Kanji page" ([kanjiPageRow]) */
+    private val kanjiRule: (String) -> Pair<String, Int>? = { null },
 ) {
     /** The names of the page being made ([Page]) */
     @Volatile
@@ -901,6 +904,7 @@ class ResultsHtml(
      */
     private fun StringBuilder.deckWordsRow(character: String) {
         val words = deckWords(character)
+        kanjiPageRow(character, words.isNotEmpty())
         if (words.isEmpty()) return
         fun StringBuilder.word(word: String, color: Int) {
             append("<span class=\"deck-word\" lang=\"ja\" data-query=\"").append(Html.escape(word)).append("\" style=\"border-bottom-color: ")
@@ -912,6 +916,24 @@ class ResultsHtml(
             append("<details class=\"used-in-more\"><summary>+").append(words.size - DECK_WORDS).append("</summary>")
             for ((word, color) in words.drop(DECK_WORDS)) word(word, color)
             append("</details>")
+        }
+        append("</div>")
+    }
+
+    /**
+     * "Kanji page N3 · ● Mature": where the kanji page has [character], the section of its grid
+     * ([KanjiLevels.sectionOf]; [inDeck]: whether your words have it) and the rule it's coloured
+     * by there ([kanjiRule]), in its colour. Nothing if it's in neither.
+     */
+    private fun StringBuilder.kanjiPageRow(character: String, inDeck: Boolean) {
+        val section = KanjiLevels.sectionOf(character, inDeck)
+        val rule = kanjiRule(character)
+        if (section == null && rule == null) return
+        append("<div class=\"kanji-place\"><span class=\"kanji-label\">Kanji page</span> ")
+        if (section != null) append(Html.escape(section))
+        if (section != null && rule != null) append(" · ")
+        if (rule != null) {
+            append("<span style=\"color: ").append(String.format("#%06X", rule.second and 0xFFFFFF)).append("\">●</span> ").append(Html.escape(rule.first))
         }
         append("</div>")
     }
@@ -1571,6 +1593,7 @@ class ResultsHtml(
         .kanji-share { font-size: 0.9em; opacity: 0.8; }
         .kanji-label { font-weight: bold; }
         .kanji-parts { margin-top: 4px; font-size: 0.9em; line-height: 1.7; }
+        .kanji-place { margin-top: 4px; font-size: 0.9em; }
         .kanji-deck { margin-top: 4px; font-size: 0.9em; line-height: 1.9; }
         .kanji-deck .deck-word { border-bottom: 2px solid; cursor: pointer; margin-right: 2px; }
         .kanji-parts .kanji-label { color: ${colors.secondary}; font-size: 0.85em; margin-right: 4px; }

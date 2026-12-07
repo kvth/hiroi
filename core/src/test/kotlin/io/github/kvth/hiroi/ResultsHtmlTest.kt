@@ -13,6 +13,7 @@ import io.github.kvth.hiroi.dictionary.TagInfo
 import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.TermMeta
+import io.github.kvth.hiroi.japanese.KanjiLevels
 import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
 import io.github.kvth.hiroi.stats.LookupHistory
@@ -253,6 +254,26 @@ class ResultsHtmlTest {
         assertTrue(kanji, "data-query=\"届1\"" in kanji)
         // Nothing without words
         assertFalse(html, "kanji-deck\">" in html)
+    }
+
+    @Test
+    fun aKanjisCardSaysWhereTheKanjiPageHasIt() {
+        val withKanji = term.copy(kanji = listOf(KanjiEntry("届", "カイ", "とど.く", "", listOf("deliver"), "KANJIDIC")))
+        val mature = "Mature" to 0xFF28C85A.toInt()
+        // 届 is N2; with the rule it's coloured by, in its colour
+        val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), kanjiRule = { if (it == "届") mature else null })
+            .document(LookupResult(0, 6, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
+        assertTrue(page, "<div class=\"kanji-place\"><span class=\"kanji-label\">Kanji page</span> N2 · <span style=\"color: #28C85A\">●</span> Mature</div>" in page)
+        // Its level alone without marks, in a kanji result too
+        val plain = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 1, emptyList(), withKanji.kanji), null, emptyMap(), cards = false)
+        assertTrue(plain, "<span class=\"kanji-label\">Kanji page</span> N2</div>" in plain)
+        // A kanji no list has is in "Others in your deck" only if your words have it
+        val rare = KanjiEntry("龘", "", "", "", listOf("dragons"), "KANJIDIC")
+        val yours = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), deckWords = { listOf("龘龘" to 0xFF28C85A.toInt()) })
+            .document(LookupResult(0, 1, emptyList(), listOf(rare)), null, emptyMap(), cards = false)
+        assertTrue(yours, "Kanji page</span> ${KanjiLevels.DECK}</div>" in yours)
+        val notYours = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 1, emptyList(), listOf(rare)), null, emptyMap(), cards = false)
+        assertFalse(notYours, "kanji-place\">" in notYours)
     }
 
     @Test

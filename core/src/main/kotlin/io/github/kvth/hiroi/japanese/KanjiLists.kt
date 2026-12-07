@@ -45,6 +45,21 @@ object KanjiLevels {
         return sections.filter { it.kanji.isNotEmpty() }
     }
 
+    /**
+     * The section of [sections] [kanji] is in: its JLPT level (N5…N1), [JOYO], [JINMEIYO], or
+     * [DECK] if it's in none of the lists but [inDeck]; null if it's in none.
+     */
+    fun sectionOf(kanji: String, inDeck: Boolean, levels: Map<String, KanjiLevel> = all): String? {
+        val level = levels[kanji]
+        return when {
+            level?.jlpt != null -> "N${level.jlpt}"
+            level?.grade != null && level.grade <= 8 -> JOYO
+            level?.grade == 9 || level?.grade == 10 -> JINMEIYO
+            inDeck && kanji.length == 1 && Japanese.isKanji(kanji[0]) -> DECK
+            else -> null
+        }
+    }
+
     const val JOYO = "Jōyō, not in the JLPT lists"
     const val JINMEIYO = "Name kanji (jinmeiyō)"
     const val DECK = "Others in your deck"

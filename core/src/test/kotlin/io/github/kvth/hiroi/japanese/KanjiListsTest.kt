@@ -23,6 +23,15 @@ class KanjiListsTest {
     }
 
     @Test
+    fun aKanjisSectionIsTheOneItsIn() {
+        for (section in KanjiLevels.sections(listOf("龘"))) {
+            for (kanji in section.kanji) assertEquals(kanji, section.name, KanjiLevels.sectionOf(kanji, inDeck = kanji == "龘"))
+        }
+        assertEquals(null, KanjiLevels.sectionOf("龘", inDeck = false))
+        assertEquals(null, KanjiLevels.sectionOf("ひ", inDeck = true))
+    }
+
+    @Test
     fun theDecksOtherKanjiComeLast() {
         // 鬱 is N1; 龘 is no list's; ひ isn't a kanji
         val sections = KanjiLevels.sections(listOf("鬱", "龘", "ひ"))

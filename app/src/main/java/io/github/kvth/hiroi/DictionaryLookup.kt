@@ -226,6 +226,12 @@ class DictionaryLookup(
             return deck.words(kanji).mapNotNull { word -> colors[word.rule]?.let { word.word to it } }
         }
 
+        override fun kanjiRule(kanji: String): Pair<String, Int>? {
+            val settings = MarkSettings(activity)
+            val rule = KnownWords.deckKanji(activity, settings)?.rule(kanji) ?: return null
+            return settings.rules.firstOrNull { it.id == rule && it.enabled }?.let { it.name to it.argb }
+        }
+
         override fun browseInLocalAnki(query: String, note: Long): Boolean {
             val intent = AnkiDroidApi.browseIntent(query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (intent.resolveActivity(activity.packageManager) == null) return false
