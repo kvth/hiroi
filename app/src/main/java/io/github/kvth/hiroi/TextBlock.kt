@@ -3,7 +3,6 @@ package io.github.kvth.hiroi
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
-import android.view.accessibility.AccessibilityNodeInfo
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.saved.Replay
 import io.github.kvth.hiroi.saved.Snapshot
@@ -128,27 +127,16 @@ object CaptureStore {
     var tree: RawScreen? = null
         private set
 
-    /** The WebViews whose page Chrome hadn't built in time for the capture ([Capture.unbuiltPages]) */
-    @Volatile
-    var unbuiltPages: List<AccessibilityNodeInfo> = emptyList()
-
     /** The saved screen the overlay replays ([restore]); null for a capture of the screen now */
     @Volatile
     var replay: Replay? = null
         private set
 
     /** [raw] boxes as the overlay shows them ([ScreenTextReader.boxes]) */
-    fun update(
-        raw: List<TextBlock>,
-        ignored: List<Rect> = emptyList(),
-        via: String = VIA_ACCESSIBILITY,
-        tree: RawScreen? = null,
-        unbuiltPages: List<AccessibilityNodeInfo> = emptyList(),
-    ) {
+    fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList(), via: String = VIA_ACCESSIBILITY, tree: RawScreen? = null) {
         replay = null
         this.via = via
         this.tree = tree
-        this.unbuiltPages = unbuiltPages
         this.ignored = ignored
         blocks = ScreenTextReader.boxes(raw.map { it.screenBlock() }).map { it.textBlock() }
     }
@@ -158,7 +146,6 @@ object CaptureStore {
         this.replay = replay
         via = snapshot.via
         tree = snapshot.tree
-        unbuiltPages = emptyList()
         ignored = snapshot.ignored
         blocks = snapshot.blocks.filterNot { it.ocr }
         source = snapshot.source

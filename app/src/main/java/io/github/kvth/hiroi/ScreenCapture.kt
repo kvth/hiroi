@@ -22,8 +22,8 @@ import io.github.kvth.hiroi.japanese.Japanese
  * [ignored]: where Android's accessibility button is, whose labels aren't the screen's text, and
  * the status and navigation bars, which OCR leaves out.
  * [raw]: the windows and views it was read from, for a saved screen; null from the assistant.
- * [unbuiltPages]: the WebViews shown with nothing of their page in them yet when the capture
- * stopped waiting for them, which the overlay reads again once they have it (LookupActivity).
+ * [unbuiltPages]: the WebViews shown with nothing of their page in them yet, which the service
+ * waits for before the overlay opens (HiroiAccessibilityService.awaitPage).
  */
 class Capture(
     val blocks: List<TextBlock>,
@@ -46,24 +46,18 @@ object AccessibilityCapture {
     }
 
     /**
-     * Whether one of [pages] (a capture's [Capture.unbuiltPages]) has its page's views now; null
-     * while Android doesn't let the service read its window (the overlay covers it). Blocks.
+     * Whether one of [pages] (a capture's [Capture.unbuiltPages]) has its page's views now, or
+     * is gone, so the screen is worth reading again. Chrome (and its WebView) builds a page's
+     * accessibility tree when first asked for it, and again once it has gone unused a while
+     * (AnkiDroid's card, a Jitendex entry left to OCR); asking is what this does.
      */
-    fun pageBuilt(pages: List<AccessibilityNodeInfo>): Boolean? {
-        var reached = false
-        for (page in pages) {
-            if (!page.refresh()) continue
-            reached = true
-            if (page.childCount > 0) return true
-        }
-        return if (reached) false else null
-    }
+    fun pageBuilt(pages: List<AccessibilityNodeInfo>): Boolean = pages.any { !it.refresh() || it.childCount > 0 }
 
     /**
      * The windows on screen and their views, with what reading the text takes from them, and
      * where the characters of visible Japanese text are. An invisible view's children are left
      * out, except in a web page where nothing else shows ([walkChildren]). With them, the
-     * WebViews still without their page's views ([waitForPages]).
+     * WebViews still without their page's views ([Walked.unbuiltPage]).
      */
     private fun snapshot(service: AccessibilityService): Pair<RawScreen, List<AccessibilityNodeInfo>> {
         val windows = mutableListOf<Pair<AccessibilityWindowInfo, Walked>>()
@@ -75,7 +69,6 @@ object AccessibilityCapture {
             windows += window to walk(root)
         }
         Log.d(TAG, "Captured ${windows.sumOf { (_, root) -> root.all().size }} of $visited views in ${SystemClock.uptimeMillis() - walking} ms")
-        waitForPages(windows)
         val withText = windows.flatMap { (_, root) -> root.all() }.filter { it.node.visible && !it.node.text.isNullOrBlank() }
         for (view in withText) view.characters = characterBounds(view.info, view.node.text!!)
         // Chrome (and its WebView) loads where a page's characters are on the first request, and
@@ -97,28 +90,6 @@ object AccessibilityCapture {
             label,
         )
         return raw to windows.flatMap { (_, root) -> root.all().filter(Walked::unbuiltPage).map(Walked::info) }
-    }
-
-    /**
-     * A WebView's page has no views in it until Chrome has built the page's accessibility tree,
-     * which it does when first asked for it, and again once it has gone unused a while (AnkiDroid's
-     * card, a Jitendex entry left to OCR): the [windows] with such a WebView are walked again once
-     * it has its views, for as long as the characters' positions are waited for. One that takes
-     * longer is read again with the overlay open.
-     */
-    private fun waitForPages(windows: MutableList<Pair<AccessibilityWindowInfo, Walked>>) {
-        val started = SystemClock.uptimeMillis()
-        var waiting = windows.indices.filter { i -> windows[i].second.all().any(Walked::unbuiltPage) }
-        while (waiting.isNotEmpty() && SystemClock.uptimeMillis() - started < LOAD_TIMEOUT_MS) {
-            Thread.sleep(LOAD_POLL_MS)
-            for (i in waiting) {
-                val (window, root) = windows[i]
-                if (root.all().filter(Walked::unbuiltPage).none { it.info.refresh() && it.info.childCount > 0 }) continue
-                windows[i] = window to walk(window.root ?: continue)
-            }
-            waiting = waiting.filter { i -> windows[i].second.all().any(Walked::unbuiltPage) }
-        }
-        if (waiting.isNotEmpty()) Log.d(TAG, "WebView without its page's views after ${LOAD_TIMEOUT_MS} ms")
     }
 
     /** A view captured, with its children ([node] has none yet) and where its characters are */

@@ -46,18 +46,10 @@ object ScreenOcr {
      * kana ([OcrCheck.isMisreadSymbol]), and not in an area left out
      * ([ignored]: Android's accessibility button, the status bar). Those left are put together
      * into the blocks they're lines of ([OcrBlocks]: a speech bubble's columns, a paragraph's
-     * rows). Read with [engine], unless [read] has its lines already. Blocks like [recognize].
+     * rows). Read with [engine]. Blocks like [recognize].
      */
-    fun scan(
-        context: Context,
-        screenshot: Bitmap,
-        appText: List<TextBlock>,
-        ignored: List<Rect>,
-        check: Boolean,
-        engine: OcrEngine,
-        read: List<TextBlock> = recognize(context, screenshot, engine),
-    ): Scan {
-        val lines = read.filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
+    fun scan(context: Context, screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>, check: Boolean, engine: OcrEngine): Scan {
+        val lines = recognize(context, screenshot, engine).filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
         var app = appText
         var used = emptySet<Int>()
         if (check && !isBlack(screenshot)) {

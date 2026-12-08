@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.10.1
+
+- The first card you open in AnkiDroid (its answer side too) is read from the card's own text again, not left to OCR: 2.9.1's way of looking for the page after the overlay opened didn't work, as Android doesn't let Hiroi read an app while the overlay covers it. Now Hiroi waits for the page before the overlay opens, up to 3 seconds (about one on the emulator), and only when a page isn't readable yet. A page that's still being laid out isn't taken half done any more either: the screen is read until it stops changing.
+
 ## 2.10.0
 
 - OCR puts a speech bubble's columns together into one box, read from right to left, and a paragraph's rows into one, instead of a box for each line, so a sentence runs on from one line to the next (a word across them is found, and a card's sentence is the whole bubble). Lines of different sizes (furigana), further apart or not lined up (the next bubble or paragraph, a menu's items) stay apart, and a column OCR found in pieces is one line again.
