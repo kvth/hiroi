@@ -183,6 +183,11 @@ class MainActivity : Activity() {
             isChecked = prefs.getBoolean(LookupActivity.KEY_FREEZE, true)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_FREEZE, checked).apply() }
         }
+        findViewById<CheckBox>(R.id.pause_media).apply {
+            val prefs = profilePreferences(LookupActivity.PREFS)
+            isChecked = prefs.getBoolean(LookupActivity.KEY_PAUSE_MEDIA, false)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_PAUSE_MEDIA, checked).apply() }
+        }
         findViewById<Button>(R.id.ocr_engine).apply {
             val engines = listOf(OcrEngine.PADDLE to R.string.ocr_engine_paddle, OcrEngine.MLKIT to R.string.ocr_engine_mlkit)
             fun show() { text = getString(R.string.ocr_engine, getString(engines.first { it.first == OcrEngine.chosen(this@MainActivity) }.second)) }

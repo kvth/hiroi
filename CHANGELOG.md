@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 2.11.0
+
+- **Pause videos while Hiroi is open** (in the setup screen, per profile, off by default): the video playing below pauses when the overlay opens and plays on when it closes, so you don't miss what's said while you look words up. Players that pause for other apps' sound do (YouTube, most video apps); muted videos keep playing. Music pauses too, so turn it on in a profile for your video apps.
+
 ## 2.10.1
 
 - The first card you open in AnkiDroid (its answer side too) is read from the card's own text again, not left to OCR: 2.9.1's way of looking for the page after the overlay opened didn't work, as Android doesn't let Hiroi read an app while the overlay covers it. Now Hiroi waits for the page before the overlay opens, up to 3 seconds (about one on the emulator), and only when a page isn't readable yet. A page that's still being laid out isn't taken half done any more either: the screen is read until it stops changing.

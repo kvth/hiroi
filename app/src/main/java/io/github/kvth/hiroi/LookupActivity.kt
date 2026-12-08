@@ -43,6 +43,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import io.github.kvth.hiroi.anki.YomitanNoteData
+import io.github.kvth.hiroi.audio.MediaPause
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.anki.Furigana
@@ -191,10 +192,14 @@ class LookupActivity : Activity() {
     override fun onResume() {
         super.onResume()
         profile.resume()
+        // Not over a saved screen: the video playing then isn't the one it's from
+        if (CaptureStore.replay == null && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, false)) MediaPause.hold(this) else MediaPause.release(this)
     }
 
     override fun onStop() {
         profile.release()
+        // Opening again with another profile's settings decides in onResume
+        if (!isChangingConfigurations) MediaPause.release(this)
         showing = false
         // The keyboard Hiroi hid for the capture may show again, for the app it belongs to.
         HiroiAccessibilityService.instance?.restoreKeyboard()
@@ -1539,6 +1544,9 @@ class LookupActivity : Activity() {
 
         /** Show the screen as it was when Hiroi was triggered, not the live one */
         const val KEY_FREEZE = "freeze_screen"
+
+        /** Pause the video or music playing while the overlay is open ([MediaPause]) */
+        const val KEY_PAUSE_MEDIA = "pause_media"
         private const val KEY_DICTIONARY = "dictionary_component"
 
         /** How many boxes of each kind of difference the comparison lists by their text */
