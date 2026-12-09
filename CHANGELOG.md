@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.3.0
+
+- The results' language tabs show as flags: 🇺🇸 for English, 🇩🇪 for German, 🇯🇵 for Japanese (国語) and so on, instead of EN, DE and 国語. Tabs you named yourself keep their names.
+- The overlay's Marks, Furigana, Save, Compare and Profile buttons are icons, so they're no longer cut off on a phone. Hold one to see what it does.
+
 ## 3.2.0
 
 - The text OCR read is drawn to look like the text below it: in its colours (white on dark stays white on dark), as big as its characters and as long as its line, and a column's ー, 「」 and … stand on end as they do there. It covers the text it was read from, so to compare the two, hold a finger outside the boxes: the screen shows without OCR's text until you lift it.

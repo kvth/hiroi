@@ -368,7 +368,12 @@ class ResultsHtml(
         }
 
         private fun StringBuilder.tab(tab: String, label: String, count: Int) {
-            append("<button class=\"tab\" role=\"tab\" data-tab=\"").append(Html.escape(tab)).append("\" onclick=\"selectTab(this)\">").append(Html.escape(label)).append(" <span class=\"count\">").append(count).append("</span></button>")
+            append("<button class=\"tab\" role=\"tab\" data-tab=\"").append(Html.escape(tab)).append("\" onclick=\"selectTab(this)\">")
+            // A language's as its flag, which takes less room than EN or 国語
+            val flag = ResultTabs.flag(label)
+            if (flag != null) append("<span class=\"flag\" role=\"img\" aria-label=\"").append(flag.language).append("\">").append(flag.emoji).append("</span>")
+            else append(Html.escape(label))
+            append(" <span class=\"count\">").append(count).append("</span></button>")
         }
 
         /** A script that adds the rest of the results to the page [first] or [show] made, and their styles; null if it has them all. */
@@ -1553,6 +1558,7 @@ class ResultsHtml(
         .tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; overflow-x: auto; margin: 0 0 8px; padding: 4px 0; background: ${colors.background}; }
         .tab { flex: none; padding: 3px 10px; border: none; border-radius: 14px; background: none; color: ${colors.secondary}; font: inherit; font-size: 0.9em; }
         .tab[aria-selected="true"] { background: ${colors.accent}1f; color: ${colors.accent}; font-weight: bold; }
+        .tab .flag { font-size: 1.15em; line-height: 1; }
         .tab .count { font-size: 0.8em; font-weight: normal; opacity: 0.75; }
         /* 漢字: each word with its kanji, open, instead of its definitions */
         .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos, .kanji-tab .conjugations { display: none; }

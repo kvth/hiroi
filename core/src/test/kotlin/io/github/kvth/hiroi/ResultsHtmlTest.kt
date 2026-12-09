@@ -340,8 +340,11 @@ class ResultsHtmlTest {
         // All first, each with how many results it has; 漢字 how many kanji
         val bar = page.substringAfter("<div class=\"tabs\" id=\"tabs\"").substringBefore("</div>")
         assertTrue(bar, "data-tab=\"\" onclick=\"selectTab(this)\">All <span class=\"count\">2</span>" in bar)
-        assertTrue(bar, ">EN <span class=\"count\">1</span>" in bar && ">国語 <span class=\"count\">1</span>" in bar && ">漢字 <span class=\"count\">1</span>" in bar)
-        assertTrue(bar, bar.indexOf(">EN ") < bar.indexOf(">国語 ") && bar.indexOf(">国語 ") < bar.indexOf(">漢字 "))
+        // A language's tab as its flag
+        val en = "data-tab=\"EN\" onclick=\"selectTab(this)\"><span class=\"flag\" role=\"img\" aria-label=\"English\">🇺🇸</span> <span class=\"count\">1</span>"
+        val ja = "data-tab=\"国語\" onclick=\"selectTab(this)\"><span class=\"flag\" role=\"img\" aria-label=\"Japanese\">🇯🇵</span> <span class=\"count\">1</span>"
+        assertTrue(bar, en in bar && ja in bar && ">漢字 <span class=\"count\">1</span>" in bar)
+        assertTrue(bar, bar.indexOf(en) < bar.indexOf(ja) && bar.indexOf(ja) < bar.indexOf(">漢字 "))
         // Each result says its tabs, each definition its dictionary's
         assertTrue(page, "<div class=\"entry\" data-tabs=\"EN 漢字\">" in page)
         assertTrue(page, "<div class=\"entry\" data-tabs=\"国語\">" in page)
@@ -354,8 +357,8 @@ class ResultsHtmlTest {
         val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
             .document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false, tabs = tabs)
         val bar = page.substringAfter("<div class=\"tabs\" id=\"tabs\"").substringBefore("</div>")
-        assertTrue(bar, ">All <span class=\"count\">1</span>" in bar && ">EN <span class=\"count\">1</span>" in bar)
-        assertFalse(bar, "国語" in bar || "disabled" in bar)
+        assertTrue(bar, ">All <span class=\"count\">1</span>" in bar && "data-tab=\"EN\"" in bar && ">🇺🇸</span> <span class=\"count\">1</span>" in bar)
+        assertFalse(bar, "国語" in bar || "🇯🇵" in bar || "disabled" in bar)
         // Only All has results: no bar
         val none = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
             LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false,

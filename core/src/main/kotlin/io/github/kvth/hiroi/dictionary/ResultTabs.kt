@@ -1,5 +1,7 @@
 package io.github.kvth.hiroi.dictionary
 
+import java.util.Locale
+
 /**
  * The tabs results can be shown in: each term dictionary is in one, by the language of its
  * definitions unless it was put in another ([DictionarySettings.tabs]), and 漢字 shows the
@@ -20,6 +22,28 @@ object ResultTabs {
         val code = language?.trim()?.lowercase()?.substringBefore('-')?.takeIf { it.isNotEmpty() } ?: if (latin) "en" else "ja"
         return if (code == "ja") JAPANESE else code.uppercase()
     }
+
+    /** The country whose flag stands for a language's tab: English's is the US's, Japanese's Japan's */
+    private val flagCountries = mapOf(
+        "ja" to "JP", "en" to "US", "de" to "DE", "fr" to "FR", "es" to "ES", "it" to "IT", "pt" to "PT", "nl" to "NL",
+        "ru" to "RU", "uk" to "UA", "pl" to "PL", "cs" to "CZ", "sv" to "SE", "no" to "NO", "nb" to "NO", "da" to "DK",
+        "fi" to "FI", "hu" to "HU", "el" to "GR", "tr" to "TR", "zh" to "CN", "ko" to "KR", "vi" to "VN", "th" to "TH",
+        "id" to "ID", "ar" to "SA", "he" to "IL", "hi" to "IN",
+    )
+
+    /**
+     * How [tab] shows: a language's tab ([forLanguage]) as a flag (🇺🇸 for EN, 🇯🇵 for 国語) with
+     * the language's name for screen readers; other tabs, and languages without a flag here, as
+     * their name. Null for a name.
+     */
+    fun flag(tab: String): Flag? {
+        val language = if (tab == JAPANESE) "ja" else tab.lowercase().takeIf { tab.all { it in 'A'..'Z' } } ?: return null
+        val country = flagCountries[language] ?: return null
+        val emoji = country.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+        return Flag(emoji, Locale.forLanguageTag(language).getDisplayLanguage(Locale.ENGLISH))
+    }
+
+    data class Flag(val emoji: String, val language: String)
 
     /** [name] as a tab's name: without spaces, since a result lists its tabs separated by them; null if nothing's left */
     fun clean(name: String?): String? = name?.filterNot { it.isWhitespace() }?.takeIf { it.isNotEmpty() && it != KANJI }

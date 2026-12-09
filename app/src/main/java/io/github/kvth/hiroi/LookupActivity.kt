@@ -81,11 +81,11 @@ class LookupActivity : Activity() {
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
     private lateinit var textActions: List<View>
-    private lateinit var marksButton: Button
-    private lateinit var furiganaButton: Button
-    private lateinit var saveButton: Button
-    private lateinit var compareButton: Button
-    private lateinit var profileButton: Button
+    private lateinit var marksButton: ImageButton
+    private lateinit var furiganaButton: ImageButton
+    private lateinit var saveButton: ImageButton
+    private lateinit var compareButton: ImageButton
+    private lateinit var profileButton: ImageButton
     private var comparing = false // a replayed screen's boxes outlined against those saved with it
 
     private lateinit var lookup: DictionaryLookup
@@ -289,11 +289,12 @@ class LookupActivity : Activity() {
                 setOnClickListener { onClick() }
                 buttons.addView(this, LinearLayout.LayoutParams((40 * dp).toInt(), MATCH_PARENT))
             }
-        marksButton = action(R.string.marks_button) { showMarksMenu() }
-        furiganaButton = action(R.string.furigana_button) { showFuriganaMenu() }
-        saveButton = action(R.string.save_screen) { saveScreen() }
-        compareButton = action(R.string.compare) { toggleCompare() }
-        profileButton = action(R.string.profile_button) { showProfileMenu() }
+        // The hint's: icons, as words didn't fit beside All on a phone
+        marksButton = icon(R.drawable.ic_marks, R.string.marks_button) { showMarksMenu() }
+        furiganaButton = icon(R.drawable.ic_furigana, R.string.furigana_button) { showFuriganaMenu() }
+        saveButton = icon(R.drawable.ic_saved_screens, R.string.save_screen) { saveScreen() }
+        compareButton = icon(R.drawable.ic_compare, R.string.compare) { toggleCompare() }
+        profileButton = icon(R.drawable.ic_profile, R.string.profile_button) { showProfileMenu() }
         // No box tapped: the badge, as when the overlay opened
         val overview = icon(R.drawable.ic_overview, R.string.overview) { showHint() }
         // Copies right away what the Share menu would start with
@@ -304,7 +305,7 @@ class LookupActivity : Activity() {
         action(R.string.all) { showAll() }
         val close = icon(R.drawable.ic_close, R.string.close) { finish() }
         // In the colour of the words beside them
-        listOf(overview, close).forEach { it.imageTintList = copy.textColors }
+        listOf(marksButton, furiganaButton, saveButton, compareButton, profileButton, overview, close).forEach { it.imageTintList = copy.textColors }
         textActions = listOf(overview, copy, share, lookUp)
 
         // Dragged up or down, the panel stays there for the app; a long press puts it back away from the text
@@ -1230,7 +1231,15 @@ class LookupActivity : Activity() {
         saveButton.visibility = if (!isText && CaptureStore.replay == null) View.VISIBLE else View.GONE
         compareButton.visibility = if (!isText && CaptureStore.replay != null) View.VISIBLE else View.GONE
         profileButton.visibility = if (!isText && sourceApp() != null) View.VISIBLE else View.GONE
-        compareButton.setText(if (comparing) R.string.compare_off else R.string.compare)
+        // On while comparing, in a circle of the accent colour
+        compareButton.contentDescription = getString(if (comparing) R.string.compare_off else R.string.compare)
+        compareButton.tooltipText = compareButton.contentDescription
+        compareButton.background = if (comparing) {
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x33000000)
+            }
+        } else themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
         markPanel()
         // After the word tapped is looked up, which is posted next: its lookup needn't wait for these
         textView.post { textView.post { panelReadings() } }

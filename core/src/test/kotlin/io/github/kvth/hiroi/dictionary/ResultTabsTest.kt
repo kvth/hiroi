@@ -16,6 +16,17 @@ class ResultTabsTest {
     }
 
     @Test
+    fun showsLanguagesAsFlags() {
+        assertEquals(ResultTabs.Flag("🇺🇸", "English"), ResultTabs.flag("EN"))
+        assertEquals(ResultTabs.Flag("🇩🇪", "German"), ResultTabs.flag("DE"))
+        assertEquals(ResultTabs.Flag("🇯🇵", "Japanese"), ResultTabs.flag("国語"))
+        // Names given, and languages without a flag here, show as they are
+        assertNull(ResultTabs.flag("名前"))
+        assertNull(ResultTabs.flag("JJ"))
+        assertNull(ResultTabs.flag("En"))
+    }
+
+    @Test
     fun cleansNamesGiven() {
         assertEquals("JJ", ResultTabs.clean(" J J "))
         assertNull(ResultTabs.clean("  "))
