@@ -53,6 +53,8 @@ sealed interface Lookup {
         val script: String,
         val styles: Set<String>,
         val notes: MutableMap<Int, MutableList<Long>>,
+        /** What the web page the text is from said about it: its furigana, links and section, for cards */
+        val page: PageMarkup = PageMarkup(),
     ) : Lookup {
         /** Each result's existing notes with the same first field (Yomitan's duplicate check), by index. */
         val duplicates = HashMap<Int, List<Long>>()
@@ -270,10 +272,11 @@ class LookupSession(
      * Looks up the word at [offset] in [text] and calls [onResult] on the main thread, unless
      * another lookup or [cancel] came in between. With a [screen] (anything that tells one
      * screen from another), the word found counts as looked up in the [history], once per screen.
-     * The words read as the furigana in [rubies] says come first.
+     * The words read as the furigana of the [page] the text is from says come first; its cards
+     * have that furigana, and its link and section.
      */
-    fun lookUp(text: String, offset: Int, screen: Any? = null, rubies: List<Ruby> = emptyList(), onResult: (Lookup) -> Unit) =
-        find("at $offset", text, onResult) { translator.lookUp(text, offset)?.byFurigana(text, rubies)?.also { count(screen, it) } }
+    fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), onResult: (Lookup) -> Unit) =
+        find("at $offset", text, onResult, markup = page) { translator.lookUp(text, offset)?.byFurigana(text, page.rubies)?.also { count(screen, it) } }
 
     /** [result]'s first word into the history, if it has a [screen] and the word wasn't counted on it yet; on the lookup thread */
     private fun count(screen: Any?, result: LookupResult) {
@@ -360,6 +363,8 @@ class LookupSession(
         noMatch: () -> String = { host.text(LookupText.NO_MATCH) },
         /** Looked up from a definition of the results shown, which stay on [stack] */
         nested: Boolean = false,
+        /** What the web page the text is from said about it ([Lookup.Found.page]) */
+        markup: PageMarkup = PageMarkup(),
         search: (post: (Lookup) -> Unit) -> LookupResult?,
     ) {
         if (!nested) clearStack()
@@ -392,7 +397,7 @@ class LookupSession(
                                 lookups = { history?.stats(it) }, comments = comments?.let { it::get },
                             ).also { page = it }
                             val script = results.show(FIRST_PART)
-                            Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap())
+                            Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup)
                         }
                     }
                 }
@@ -767,7 +772,10 @@ class LookupSession(
             term, found.text, start, start + term.source.length,
             documentTitle = host.documentTitle(),
             url = host.pageUrl(),
+            sectionUrl = PageAddress.section(host.pageUrl(), found.page.anchor),
+            linkUrl = found.page.linkAt(start, start + term.source.length).orEmpty(),
             parse = ::words,
+            rubies = found.page.rubies,
             selection = host.selection(),
             marked = MarkedGlossary.term(found.result.terms[index], marks),
             comment = comments?.get(term.expression, term.reading).orEmpty(),

@@ -56,8 +56,9 @@ object AccessibilityCapture {
     /**
      * The windows on screen and their views, with what reading the text takes from them, and
      * where the characters of visible Japanese text are. An invisible view's children are left
-     * out, except in a web page where nothing else shows ([walkChildren]). With them, the
-     * WebViews still without their page's views ([Walked.unbuiltPage]).
+     * out, except in a web page where nothing else shows ([walkChildren]), and the heading before
+     * what shows of one ([headingAbove]). With them, the WebViews still without their page's views
+     * ([Walked.unbuiltPage]).
      */
     private fun snapshot(service: AccessibilityService): Pair<RawScreen, List<AccessibilityNodeInfo>> {
         val windows = mutableListOf<Pair<AccessibilityWindowInfo, Walked>>()
@@ -69,6 +70,10 @@ object AccessibilityCapture {
             windows += window to walk(root)
         }
         Log.d(TAG, "Captured ${windows.sumOf { (_, root) -> root.all().size }} of $visited views in ${SystemClock.uptimeMillis() - walking} ms")
+        val searching = SystemClock.uptimeMillis()
+        val pages = windows.flatMap { (_, root) -> root.all() }.filter { it.node.className == ScreenSourceCollector.WEB_VIEW && it.node.visible && it.children.isNotEmpty() }
+        val asked = pages.sumOf(::headingAbove)
+        if (asked > 0) Log.d(TAG, "Looked at $asked views for the heading above the page in ${SystemClock.uptimeMillis() - searching} ms")
         val withText = windows.flatMap { (_, root) -> root.all() }.filter { it.node.visible && !it.node.text.isNullOrBlank() }
         for (view in withText) view.characters = characterBounds(view.info, view.node.text!!)
         // Chrome (and its WebView) loads where a page's characters are on the first request, and
@@ -92,11 +97,17 @@ object AccessibilityCapture {
         return raw to windows.flatMap { (_, root) -> root.all().filter(Walked::unbuiltPage).map(Walked::info) }
     }
 
-    /** A view captured, with its children ([node] has none yet) and where its characters are */
-    private class Walked(val info: AccessibilityNodeInfo, val node: RawNode, val children: List<Walked>) {
+    /**
+     * A view captured, with its children ([node] has none yet) and where its characters are;
+     * [index]: its place among its parent's views
+     */
+    private class Walked(val info: AccessibilityNodeInfo, val node: RawNode, var children: List<Walked>, val index: Int = 0) {
         var characters: List<BoxF?>? = null
 
         fun all(): List<Walked> = listOf(this) + children.flatMap { it.all() }
+
+        /** Whether it shows, or has what shows in it (RawNode) */
+        fun shows() = node.visible || children.isNotEmpty()
 
         /** A WebView shown, with nothing of its page in it yet */
         fun unbuiltPage() = node.className == ScreenSourceCollector.WEB_VIEW && node.visible && !node.box.isEmpty && children.isEmpty()
@@ -104,11 +115,20 @@ object AccessibilityCapture {
         fun raw(): RawNode = node.copy(characters = characters, children = children.map { it.raw() })
     }
 
-    /** [info] and what's in it; [web]: it's in a web page */
-    private fun walk(info: AccessibilityNodeInfo, web: Boolean = false): Walked {
+    /** [info] and what's in it; [web]: it's in a web page; [index]: its place among its parent's views */
+    private fun walk(info: AccessibilityNodeInfo, web: Boolean = false, index: Int = 0): Walked {
+        val node = rawNode(info)
+        visited++
+        val inWeb = web || node.className == ScreenSourceCollector.WEB_VIEW
+        val children = if (!node.visible) emptyList() else walkChildren(info, inWeb)
+        return Walked(info, node, children, index)
+    }
+
+    /** [info] as captured, without its children */
+    private fun rawNode(info: AccessibilityNodeInfo): RawNode {
         val bounds = Rect()
         info.getBoundsInScreen(bounds)
-        val node = RawNode(
+        return RawNode(
             className = info.className?.toString(),
             viewId = info.viewIdResourceName,
             text = info.text?.toString(),
@@ -123,10 +143,6 @@ object AccessibilityCapture {
             cursor = cursor(info),
             extras = extras(info.extras),
         )
-        visited++
-        val inWeb = web || node.className == ScreenSourceCollector.WEB_VIEW
-        val children = if (!node.visible) emptyList() else walkChildren(info, inWeb)
-        return Walked(info, node, children)
     }
 
     /**
@@ -136,9 +152,56 @@ object AccessibilityCapture {
      * isn't walked through.
      */
     private fun walkChildren(info: AccessibilityNodeInfo, web: Boolean): List<Walked> {
-        val children = (0 until info.childCount).mapNotNull { i -> info.getChild(i)?.let { walk(it, web) } }
+        val children = (0 until info.childCount).mapNotNull { i -> info.getChild(i)?.let { walk(it, web, i) } }
         if (!web || children.isEmpty() || children.any { it.node.visible }) return children
-        return children.map { Walked(it.info, it.node, walkChildren(it.info, web = true)) }.filter { it.children.isNotEmpty() }
+        return children.map { Walked(it.info, it.node, walkChildren(it.info, web = true), it.index) }.filter { it.children.isNotEmpty() }
+    }
+
+    /**
+     * Puts the last heading of a web [page] before what of it shows into the tree, if that's
+     * scrolled off screen, so the text at the top knows the section it's in (RawNode.headingId):
+     * looked for from the first view that shows up to the page, among the elements before it that
+     * don't show, the nearest first, and only in those that can have headings in them (not
+     * paragraphs, lists, links…), asking for [MAX_HEADING_SEARCH] views at most. Nothing if a
+     * heading shows at the top. How many views it asked for.
+     */
+    private fun headingAbove(page: Walked): Int {
+        val path = generateSequence(page) { it.children.firstOrNull(Walked::shows) }.toList()
+        if (path.any { it.node.isHeading }) return 0
+        val budget = intArrayOf(MAX_HEADING_SEARCH)
+        for (depth in path.lastIndex downTo 1) {
+            val parent = path[depth - 1]
+            val next = path[depth]
+            for (i in next.index - 1 downTo 0) {
+                if (budget[0]-- <= 0) return MAX_HEADING_SEARCH
+                val sibling = parent.info.getChild(i) ?: continue
+                val heading = lastHeading(sibling, budget) ?: continue
+                // In the view it's in, which takes the place of the view captured there, if one was
+                val holder = if (heading.info == sibling) Walked(sibling, heading.node, heading.children, i) else Walked(sibling, rawNode(sibling), listOf(heading), i)
+                val kept = parent.children.indexOfFirst { it.index == i }
+                parent.children = parent.children.toMutableList().apply { if (kept >= 0) set(kept, holder) else add(indexOf(next), holder) }
+                return MAX_HEADING_SEARCH - budget[0]
+            }
+        }
+        return MAX_HEADING_SEARCH - budget[0]
+    }
+
+    /** The last heading in [info], or [info] if it's one, with all that's in it (its text, the element with its id); null if there's none */
+    private fun lastHeading(info: AccessibilityNodeInfo, budget: IntArray): Walked? {
+        val node = rawNode(info)
+        if (node.isHeading) return Walked(info, node, whole(info, budget))
+        if (node.extras[RawNode.CHROME_ROLE] !in HEADING_CONTAINERS) return null
+        for (i in info.childCount - 1 downTo 0) {
+            if (budget[0]-- <= 0) return null
+            val child = info.getChild(i) ?: continue
+            lastHeading(child, budget)?.let { return it }
+        }
+        return null
+    }
+
+    /** All that's in [info], as far as [budget] goes */
+    private fun whole(info: AccessibilityNodeInfo, budget: IntArray): List<Walked> = (0 until info.childCount).mapNotNull { i ->
+        if (budget[0]-- <= 0) null else info.getChild(i)?.let { Walked(it, rawNode(it), whole(it, budget), i) }
     }
 
     /** The characters of [info]'s text selected, whichever way they were (not a cursor's place, nor none's -1) */
@@ -220,6 +283,12 @@ object AccessibilityCapture {
     private var visited = 0
 
     private const val MAX_CHARACTERS = 5000
+
+    /** How many views [AccessibilityCapture.headingAbove] asks for at most */
+    private const val MAX_HEADING_SEARCH = 300
+
+    /** Chrome's roles of the elements a heading can be in: <div>, <section>, <article>, <main>… */
+    private val HEADING_CONTAINERS = setOf("genericContainer", "section", "sectionWithoutName", "region", "article", "main", "group", "document")
     private const val LOAD_POLL_MS = 50L
     private const val LOAD_TIMEOUT_MS = 600L
 }
@@ -283,6 +352,6 @@ fun RectF.boxF() = BoxF(left, top, right, bottom)
 
 fun BoxF.rectF() = RectF(left, top, right, bottom)
 
-fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection, rubies, cursor, look)
+fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection, rubies, cursor, look, links, anchor)
 
-fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection, rubies, cursor, look = look)
+fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection, rubies, cursor, look = look, links = links, anchor = anchor)

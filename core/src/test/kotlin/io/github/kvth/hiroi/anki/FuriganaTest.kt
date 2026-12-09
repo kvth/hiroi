@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.Ruby
 import io.github.kvth.hiroi.anki.Furigana.Segment
 import io.github.kvth.hiroi.dictionary.DictionaryStore
 import io.github.kvth.hiroi.dictionary.KanjiEntry
@@ -25,6 +26,37 @@ class FuriganaTest {
         assertEquals("<ruby>勉強<rt>べんきょう</rt></ruby>する", Furigana.html(segments))
         assertEquals("勉強[べんきょう]する", Furigana.plain(segments))
         assertEquals("引[ひ]き 出[だ]す", Furigana.plain(Furigana.distribute("引き出す", "ひきだす")))
+    }
+
+    @Test
+    fun readsTextAsTheFuriganaAPageWroteOverItSays() {
+        // その後猫にも出会わした (Aozora's 吾輩は猫である): the page reads 後 as ご and 出会 as でく
+        val words = listOf(
+            listOf(Segment("その", null)), listOf(Segment("後", "あと")), listOf(Segment("猫", "ねこ")), listOf(Segment("に", null)),
+            listOf(Segment("も", null)), listOf(Segment("出会", "であ"), Segment("わした", null)),
+        )
+        val read = Furigana.withRubies("その後猫にも出会わした", words, listOf(Ruby(2, 3, "ご"), Ruby(6, 8, "でく")))
+        assertEquals(
+            listOf(
+                listOf(Segment("その", null)), listOf(Segment("後", "ご")), listOf(Segment("猫", "ねこ")), listOf(Segment("に", null)),
+                listOf(Segment("も", null)), listOf(Segment("出会", "でく"), Segment("わした", null)),
+            ),
+            read,
+        )
+        // A ruby over two words makes them one
+        assertEquals(
+            listOf(listOf(Segment("今日", "きょう")), listOf(Segment("は", null))),
+            Furigana.withRubies("今日は", listOf(listOf(Segment("今", "いま")), listOf(Segment("日", "ひ")), listOf(Segment("は", null))), listOf(Ruby(0, 2, "きょう"))),
+        )
+        // Over part of a segment: the rest of it goes without a reading, the segments it isn't over keep theirs
+        assertEquals(
+            listOf(listOf(Segment("東", null), Segment("京", "きょう"), Segment("都", "と"))),
+            Furigana.withRubies("東京都", listOf(listOf(Segment("東京", "とうきょう"), Segment("都", "と"))), listOf(Ruby(1, 2, "きょう"))),
+        )
+        // Words that aren't the text's, or rubies outside it, change nothing
+        val other = listOf(listOf(Segment("猫", "ねこ")))
+        assertEquals(other, Furigana.withRubies("犬", other, listOf(Ruby(0, 1, "いぬ"))))
+        assertEquals(other, Furigana.withRubies("猫", other, listOf(Ruby(0, 3, "ねこ"), Ruby(0, 1, " "))))
     }
 
     @Test

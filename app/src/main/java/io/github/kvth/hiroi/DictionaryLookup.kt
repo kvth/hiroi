@@ -114,8 +114,8 @@ class DictionaryLookup(
     private val player by lazy { AudioPlayer(activity) }
 
     /** [screen]: tells the screens the text is from apart, for counting the word looked up ([LookupSession.lookUp]); null not to count it */
-    fun lookUp(text: String, offset: Int, screen: Any? = null, rubies: List<Ruby> = emptyList(), onResult: (Lookup) -> Unit) =
-        session.lookUp(text, offset, screen, rubies, onResult)
+    fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), onResult: (Lookup) -> Unit) =
+        session.lookUp(text, offset, screen, page, onResult)
 
     fun parse(text: String, onResult: (List<List<Furigana.Segment>>) -> Unit) = session.parse(text, onResult)
 

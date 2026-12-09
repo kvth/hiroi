@@ -56,8 +56,9 @@ object MarkerCatalog {
                 listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary") + dictionaryGlossaries
             has("hint") -> listOf("hint", "comment")
             has("comment", "note", "memo", "personal", "mnemonic") -> listOf("comment", "hint")
-            has("link", "hiroi") -> listOf("word-link")
-            has("misc", "info", "source", "document", "title") -> listOf("document-title", "url", "playback-time")
+            has("section") -> listOf("section-url", "section-url-plain")
+            has("link", "hiroi") -> listOf("word-link", "link-url", "section-url")
+            has("misc", "info", "source", "document", "title") -> listOf("document-title", "url", "section-url", "playback-time")
             has("tag") -> listOf("tags", "part-of-speech")
             has("conjugat", "inflect", "grammar") -> listOf("conjugation", "conjugations", "conjugation-description", "part-of-speech")
             has("pos", "partofspeech", "wordtype") -> listOf("part-of-speech")
@@ -152,6 +153,10 @@ object MarkerCatalog {
         "document-title" to (Group.OTHER to "The page's or book's title, else the app's name"),
         "url" to (Group.OTHER to "A link to the page the word was on"),
         "url-plain" to (Group.OTHER to "The address of the page the word was on"),
+        "section-url" to (Group.OTHER to "A link to the section of the page the word was in (its heading), else to the page"),
+        "section-url-plain" to (Group.OTHER to "The address of that section"),
+        "link-url" to (Group.OTHER to "A link to where the page's link the word was in goes"),
+        "link-url-plain" to (Group.OTHER to "The address that link goes to"),
         "playback-time" to (Group.OTHER to "Where the video was"),
         "local-time" to (Group.OTHER to "When the card was made"),
         "hiroi-version" to (Group.OTHER to "The version of Hiroi that made the card"),

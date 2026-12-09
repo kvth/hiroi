@@ -3,6 +3,7 @@ package io.github.kvth.hiroi.anki
 import io.github.kvth.hiroi.ConjugationTable
 import io.github.kvth.hiroi.KanjiCards
 import io.github.kvth.hiroi.KanjiDrawings
+import io.github.kvth.hiroi.Ruby
 import io.github.kvth.hiroi.SentenceParsing
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.AudioSource
@@ -23,6 +24,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,7 +33,8 @@ class DuplicateNoteException : Exception("Already in Anki")
 /**
  * What a card is made from: the looked-up [term] and the [text] it was found in, where
  * [start]..[end] is the matched word. [parse] splits any text (the sentence) into words with
- * readings, for {sentence-furigana}; [selection] is the text selected in the panel.
+ * readings, for {sentence-furigana}, where [rubies] (the furigana a web page wrote over [text])
+ * don't say ([furigana]); [selection] is the text selected in the panel.
  */
 class CardData(
     val term: TermGroup,
@@ -41,7 +44,12 @@ class CardData(
     val documentTitle: String = "",
     /** The address of the page the text is from, for {url}; empty outside a browser */
     val url: String = "",
+    /** That address pointing at the section the text is in, for {section-url}: [url] if no heading above it has an id */
+    val sectionUrl: String = url,
+    /** The address of the web page's link the word is in, for {link-url}; empty if it's in none */
+    val linkUrl: String = "",
     val parse: (String) -> List<List<Furigana.Segment>> = { listOf(listOf(Furigana.Segment(it, null))) },
+    val rubies: List<Ruby> = emptyList(),
     val selection: String = "",
     /** The result with only the definitions marked in it, and only what's marked of them, for {marked-glossary}; null if none is ([MarkedGlossary]) */
     val marked: TermGroup? = null,
@@ -121,6 +129,26 @@ class CardData(
     /** The card's sentence, for {sentence}, {cloze-prefix} and the rest: the one chosen by hand, else the one around the word in [text] */
     val sentence: CardSentence by lazy {
         edits.sentence ?: YomitanNoteData.sentence(text, start, end, sentenceParsing).let { (from, to) -> CardSentence(text.substring(from, to), start - from) }
+    }
+
+    /**
+     * [part] of the card (its sentence) in words with readings: [parse]'s, with the page's
+     * furigana ([rubies]) over it where it's from [text] ([Furigana.withRubies]).
+     */
+    fun furigana(part: String): List<List<Furigana.Segment>> {
+        val words = parse(part)
+        val at = place(part) ?: return words
+        val over = rubies.filter { it.start >= at && it.end <= at + part.length }.map { it.copy(start = it.start - at, end = it.end - at) }
+        return Furigana.withRubies(part, words, over)
+    }
+
+    /** Where [part] is in [text]: where the sentence was cut out if it's there, else where it is nearest the word; null if it isn't, or there are no [rubies] */
+    private fun place(part: String): Int? {
+        if (rubies.isEmpty() || part.isEmpty()) return null
+        val sentenceAt = start - sentence.offset
+        if (sentenceAt >= 0 && text.startsWith(part, sentenceAt)) return sentenceAt
+        return generateSequence(text.indexOf(part)) { text.indexOf(part, it + 1).takeIf { i -> i >= 0 } }
+            .takeWhile { it >= 0 }.minByOrNull { abs(it - start) }
     }
 
     /** The sentence's translation, made once for the card (both passes need it), unless it was written for it */
@@ -232,6 +260,10 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "screenshot-box" -> data.screenshotBox?.css().orEmpty()
             "screenshot-picture-box" -> data.screenshotPictureBox?.css().orEmpty()
             "playback-time" -> markerHtml(data.playbackTime)
+            "section-url" -> linkHtml(data.sectionUrl)
+            "section-url-plain" -> markerHtml(data.sectionUrl)
+            "link-url" -> linkHtml(data.linkUrl)
+            "link-url-plain" -> markerHtml(data.linkUrl)
             "hiroi-version" -> markerHtml(data.hiroiVersion)
             "comment" -> markerHtml(data.comment)
             "hint" -> markerHtml(data.edits.hint)
@@ -283,6 +315,9 @@ private val LOCAL_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
 /** [text] as HTML, and with no { left that Yomitan would take for a marker */
 private fun markerHtml(text: String) = Html.escape(text).replace("\n", "<br>").replace("{", "&#123;")
+
+/** A link to [url] that shows it, as {url} is; empty without one */
+private fun linkHtml(url: String) = if (url.isEmpty()) "" else markerHtml(url).let { "<a href=\"$it\">$it</a>" }
 
 /** [example]'s sentence with the word in bold, as {cloze-body} would be */
 private fun boldSentence(example: Example): String = example.word?.let { word ->
@@ -683,7 +718,7 @@ class CardCreator(
                 }
                 "clipboardText" -> clipboard()?.let { media.put("clipboardText", it) }
                 "popupSelectionText" -> media.put("selectionText", data.selection)
-                "textFurigana" -> requirement.optString("text").let { text -> parsed.put(text, YomitanNoteData.parsedText(data.parse(text))) }
+                "textFurigana" -> requirement.optString("text").let { text -> parsed.put(text, YomitanNoteData.parsedText(data.furigana(text))) }
                 // An image in a glossary: stored in Anki under a name of its own, as Yomitan does
                 "dictionaryMedia" -> {
                     val dictionary = requirement.optString("dictionary")

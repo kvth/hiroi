@@ -391,6 +391,71 @@ class ScreenTextReaderTest {
         assertEquals(plain, ScreenTextReader.boxes(listOf(plain)).single())
     }
 
+    /** A web page's link to [url] with [pieces] of text in it, as Chrome reports one */
+    private fun link(url: String, vararg pieces: RawNode) = link(*pieces).copy(extras = mapOf(RawNode.CHROME_ROLE to "link", RawNode.CHROME_URL to url))
+
+    @Test
+    fun keepsWhereAWebPagesLinksGo() {
+        // <p>江戸時代は<a href="…/江戸幕府">江戸幕府</a>の時代。</p>
+        val paragraph = RawNode(
+            "android.view.View", children = listOf(row("江戸時代は", 0, 100), link("https://ja.wikipedia.org/wiki/江戸幕府", row("江戸幕府", 350, 100)), row("の時代。", 630, 100)),
+        )
+        val block = read(app(page(paragraph))).blocks.single()
+        assertEquals("江戸時代は江戸幕府の時代。", block.text)
+        assertEquals(listOf(PageLink(5, 9, "https://ja.wikipedia.org/wiki/江戸幕府")), block.links)
+        // A link of its own: all of it, once
+        val alone = ScreenTextReader.boxes(read(app(page(link("https://example.com/next", row("次へ", 0, 300))))).blocks)
+        assertEquals(listOf(listOf(PageLink(0, 2, "https://example.com/next"))), alone.map { it.links })
+        // Where it was in the source text, without what shows nothing
+        val trimmed = ScreenTextReader.boxes(listOf(ScreenBlock(" \u200B次へ", Box(0, 0, 100, 10), links = listOf(PageLink(0, 4, "u"))))).single()
+        assertEquals(listOf(PageLink(0, 3, "u")), trimmed.links)
+        // An image's address isn't a link's
+        val image = row("写真", 0, 500).copy(extras = mapOf(RawNode.CHROME_ROLE to "image", RawNode.CHROME_URL to "https://example.com/photo.png"))
+        assertEquals(emptyList<PageLink>(), read(app(page(image))).blocks.single().links)
+    }
+
+    @Test
+    fun knowsTheSectionOfAWebPageTheTextIsIn() {
+        fun heading(text: String, top: Int, id: String?) = row(text, 0, top).copy(viewId = id, extras = mapOf(RawNode.CHROME_ROLE to "heading"))
+        fun p(text: String, top: Int) = RawNode("android.view.View", box = Box(0, top, 1080, top + 70), children = listOf(row(text, 0, top)))
+        // The id of the heading before: none before the first, and none after one without an id
+        val blocks = read(
+            app(page(p("前書き", 0), heading("沿革", 100, "沿革"), p("江戸幕府が開かれた。", 200), heading("社会", 300, null), p("身分があった。", 400))),
+        ).blocks
+        assertEquals(listOf("前書き", "沿革", "江戸幕府が開かれた。", "社会", "身分があった。"), blocks.map { it.text })
+        assertEquals(listOf(null, "沿革", "沿革", null, null), blocks.map { it.anchor })
+        // <h2><span id="沿革">沿革</span></h2>: the id of an element in it
+        val inside = RawNode(
+            "android.view.View", box = Box(0, 100, 140, 170), extras = mapOf(RawNode.CHROME_ROLE to "heading"),
+            children = listOf(row("沿革", 0, 100).copy(viewId = "沿革")),
+        )
+        assertEquals("沿革", read(app(page(inside, p("江戸幕府が開かれた。", 300)))).blocks.last().anchor)
+        // Scrolled off screen, in an element that doesn't show (as the capture finds it): no box, but its section
+        val above = RawNode(
+            "android.view.View", box = Box(0, 0, 1080, 1), visible = false,
+            children = listOf(heading("沿革", -400, "沿革").copy(visible = false)),
+        )
+        val scrolled = read(app(page(above, p("続きの文。", 100)))).blocks
+        assertEquals(listOf("続きの文。"), scrolled.map { it.text })
+        assertEquals("沿革", scrolled.single().anchor)
+        // Another page starts over; an app's views have none
+        val pages = read(app(page(heading("沿革", 100, "沿革")), page(p("別のページ。", 1000)), text("設定", Box(0, 2000, 100, 2050)).copy(viewId = "com.example:id/title")))
+        assertEquals(listOf("沿革", null, null), pages.blocks.map { it.anchor })
+    }
+
+    @Test
+    fun theAddressBarsHostIsAsThePageSays() {
+        val bar = text("aozora.gr.jp/cards/000148/files/789_14547.html", Box(210, 71, 807, 202)).copy(viewId = "com.android.chrome:id/url_bar", editable = true)
+        // A gaiji's picture far down the page, off screen
+        val gaiji = RawNode(
+            "android.widget.Image", text = "※(「火＋（麈－鹿）」、第3水準1-87-40)", box = Box(0, 9000, 40, 9040), visible = false,
+            extras = mapOf(RawNode.CHROME_ROLE to "image", RawNode.CHROME_URL to "https://www.aozora.gr.jp/gaiji/1-87/1-87-40.png"),
+        )
+        val content = RawNode("android.view.View", box = screen, children = listOf(row("吾輩は猫である。", 0, 300), gaiji))
+        assertEquals("https://www.aozora.gr.jp/cards/000148/files/789_14547.html", read(app(bar, page(content))).source.url)
+        assertEquals("https://aozora.gr.jp/cards/000148/files/789_14547.html", read(app(bar, page(row("吾輩は猫である。", 0, 300)))).source.url)
+    }
+
     @Test
     fun allCharactersInOnePlaceArentPositionsYet() {
         val whole = BoxF(0f, 0f, 100f, 50f)

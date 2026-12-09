@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.Ruby
 import io.github.kvth.hiroi.japanese.Japanese
 
 /** Readings for the kanji parts of a word, like Yomitan's distributeFurigana. */
@@ -69,6 +70,57 @@ object Furigana {
 
     /** The parts of a looked-up word [forText] needs. */
     data class TermGroupLike(val source: String, val expression: String, val reading: String)
+
+    /**
+     * [words] of [text] (as [forText] splits it) with the furigana a web page wrote over the text
+     * ([rubies], over [text]) in place of the readings found: characters a ruby is over are read
+     * as it says (one segment, as the page wrote it, so 出会 read でく stays so), a word's
+     * segments no ruby is over keep their readings, and what's left of a segment a ruby cuts into
+     * goes without one. Words a ruby runs across are one word. [words] as they are if they aren't
+     * [text]'s.
+     */
+    fun withRubies(text: String, words: List<List<Segment>>, rubies: List<Ruby>): List<List<Segment>> {
+        val over = rubies.filter { it.start >= 0 && it.start < it.end && it.end <= text.length && it.reading.isNotBlank() }.sortedBy { it.start }
+        if (over.isEmpty() || words.joinToString("") { word -> word.joinToString("") { it.text } } != text) return words
+        val starts = words.runningFold(0) { at, word -> at + word.sumOf { it.text.length } }
+        // The words a ruby runs across, together
+        val groups = mutableListOf<MutableList<Int>>()
+        for (i in words.indices) {
+            val start = starts[i]
+            if (groups.isNotEmpty() && over.any { it.start < start && it.end > start }) groups.last() += i else groups += mutableListOf(i)
+        }
+        return groups.map { group ->
+            val from = starts[group.first()]
+            val to = starts[group.last() + 1]
+            val rubiesHere = over.filter { it.start < to && it.end > from }
+            if (rubiesHere.isEmpty()) return@map group.flatMap(words::get)
+            // Each segment with where it starts and ends in the text
+            val segments = group.flatMap { i ->
+                var at = starts[i]
+                words[i].map { segment -> Triple(at, at + segment.text.length, segment).also { at += segment.text.length } }
+            }
+            val out = mutableListOf<Segment>()
+            fun add(segment: Segment) {
+                val last = out.lastOrNull()
+                if (last != null && last.reading == null && segment.reading == null) out[out.lastIndex] = Segment(last.text + segment.text, null) else out += segment
+            }
+            var i = from
+            while (i < to) {
+                val ruby = rubiesHere.firstOrNull { it.start == i }
+                if (ruby != null) {
+                    add(Segment(text.substring(ruby.start, ruby.end), ruby.reading))
+                    i = ruby.end
+                    continue
+                }
+                val next = rubiesHere.filter { it.start > i }.minOfOrNull { it.start } ?: to
+                val (start, end, segment) = segments.first { i >= it.first && i < it.second }
+                val until = minOf(end, next)
+                add(if (start == i && end == until) segment else Segment(text.substring(i, until), null))
+                i = until
+            }
+            out
+        }
+    }
 
     /** <ruby>食<rt>た</rt></ruby>べる */
     fun html(segments: List<Segment>): String = segments.joinToString("") {

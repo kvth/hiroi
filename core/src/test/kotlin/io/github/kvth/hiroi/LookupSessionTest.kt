@@ -3,6 +3,7 @@ package io.github.kvth.hiroi
 import io.github.kvth.hiroi.anki.AnkiConnect
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
+import io.github.kvth.hiroi.anki.CardData
 import io.github.kvth.hiroi.anki.CardEditing
 import io.github.kvth.hiroi.anki.CardEdits
 import io.github.kvth.hiroi.anki.CardFormat
@@ -64,7 +65,9 @@ class LookupSessionTest {
         override fun log(message: String, error: Throwable?) {}
         override fun documentTitle() = ""
         override fun selection() = ""
-        override fun pageUrl() = ""
+        /** The address of the page the text is from */
+        var url = ""
+        override fun pageUrl() = url
         override fun playbackTime() = ""
         override fun hiroiVersion() = ""
         /** The screenshots a card gets */
@@ -146,9 +149,9 @@ class LookupSessionTest {
         dictionaries.import(zip) {}
     }
 
-    private fun lookUp(text: String, offset: Int = 0, screen: Any? = null): Lookup {
+    private fun lookUp(text: String, offset: Int = 0, screen: Any? = null, page: PageMarkup = PageMarkup()): Lookup {
         val outcome = CompletableFuture<Lookup>()
-        session.lookUp(text, offset, screen) { outcome.complete(it) }
+        session.lookUp(text, offset, screen, page) { outcome.complete(it) }
         return outcome.get(10, TimeUnit.SECONDS)
     }
 
@@ -215,6 +218,39 @@ class LookupSessionTest {
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
         assertEquals(ScreenshotBox(5, 5, 105, 55, 500, 700), pictureBox)
+    }
+
+    @Test
+    fun aCardHasWhatThePageSaidAboutItsText() {
+        import()
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"), checkForDuplicates = false)
+        anki.cardFormat = format
+        val ankiConnect = AnkiConnect(null) { body ->
+            val result: Any = if (JSONObject(body).getString("action") == "addNote") 42 else JSONObject.NULL
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        var card: CardData? = null
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ ->
+                card = data
+                RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray())
+            }, wordAudio = false)
+        }
+        host.url = "https://ja.wikipedia.org/wiki/猫#歴史"
+        // 猫が食べた, 猫 a link, under the heading 生態, with the page's furigana over 猫
+        val page = PageMarkup(listOf(Ruby(0, 1, "ねこ")), listOf(PageLink(0, 1, "https://ja.wikipedia.org/wiki/ネコ")), "生態")
+        session.show(lookUp("猫が食べた", 0, page = page) as Lookup.Found)
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals("https://ja.wikipedia.org/wiki/猫#%E7%94%9F%E6%85%8B", card!!.sectionUrl)
+        assertEquals("https://ja.wikipedia.org/wiki/ネコ", card!!.linkUrl)
+        assertEquals(page.rubies, card!!.rubies)
+        // 食べた isn't in the link
+        host.scripts.clear()
+        session.show(lookUp("猫が食べた", 2, page = page) as Lookup.Found)
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals("", card!!.linkUrl)
     }
 
     @Test

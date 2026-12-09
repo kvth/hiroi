@@ -2,6 +2,7 @@ package io.github.kvth.hiroi.anki
 
 import io.github.kvth.hiroi.ConjugationTable
 import io.github.kvth.hiroi.KanjiCards
+import io.github.kvth.hiroi.Ruby
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.WordAudio
 import io.github.kvth.hiroi.dictionary.FrequencySort
@@ -393,6 +394,44 @@ class CardCreatorTest {
         assertEquals(wordLink(data.term.expression, data.term.reading).replace("&", "&amp;"), filled["Link"])
         assertEquals("", hiroiMarkers(fields, CardData(term("食べる"), text, start, start + 2)).first["Comment"])
         assertEquals("", hiroiMarkers(fields, CardData(term("食べる"), text, start, start + 2)).first["At"])
+    }
+
+    @Test
+    fun linksToTheSectionAndToWhereTheLinkTheWordIsInGoes() {
+        val text = "江戸時代は江戸幕府の時代。"
+        val start = text.indexOf("江戸幕府")
+        val data = CardData(
+            term("江戸幕府"), text, start, start + 4, url = "https://ja.wikipedia.org/wiki/江戸時代",
+            sectionUrl = "https://ja.wikipedia.org/wiki/江戸時代#%E6%B2%BF%E9%9D%A9", linkUrl = "https://ja.wikipedia.org/wiki/江戸幕府?a=1&b=2",
+        )
+        val fields = mapOf("Section" to "{section-url}", "SectionPlain" to "{section-url-plain}", "Link" to "{link-url}", "LinkPlain" to "{link-url-plain}")
+        val filled = hiroiMarkers(fields, data).first
+        assertEquals(
+            "<a href=\"https://ja.wikipedia.org/wiki/江戸時代#%E6%B2%BF%E9%9D%A9\">https://ja.wikipedia.org/wiki/江戸時代#%E6%B2%BF%E9%9D%A9</a>",
+            filled["Section"],
+        )
+        assertEquals("https://ja.wikipedia.org/wiki/江戸時代#%E6%B2%BF%E9%9D%A9", filled["SectionPlain"])
+        assertEquals("<a href=\"https://ja.wikipedia.org/wiki/江戸幕府?a=1&amp;b=2\">https://ja.wikipedia.org/wiki/江戸幕府?a=1&amp;b=2</a>", filled["Link"])
+        assertEquals("https://ja.wikipedia.org/wiki/江戸幕府?a=1&amp;b=2", filled["LinkPlain"])
+        // Without a heading, the section is the page; outside a link or a page, nothing
+        assertEquals("https://ja.wikipedia.org/wiki/江戸時代", hiroiMarkers(fields, CardData(term("江戸幕府"), text, start, start + 4, url = "https://ja.wikipedia.org/wiki/江戸時代")).first["SectionPlain"])
+        assertEquals(mapOf("Section" to "", "SectionPlain" to "", "Link" to "", "LinkPlain" to ""), hiroiMarkers(fields, CardData(term("江戸幕府"), text, start, start + 4)).first)
+    }
+
+    @Test
+    fun theSentencesFuriganaIsThePagesWhereItWroteSome() {
+        val text = "吾輩は猫である。名前はまだ無い。名前は"
+        val start = text.indexOf("名前")
+        // Hiroi's own readings: one word each, read よみ
+        val parse = { t: String -> listOf(listOf(Furigana.Segment(t, "よみ"))) }
+        val data = CardData(term("名前"), text, start, start + 2, parse = parse, rubies = listOf(Ruby(0, 2, "わがはい"), Ruby(8, 10, "なまえ"), Ruby(16, 18, "なまえ")))
+        assertEquals("名前はまだ無い。", data.sentence.text)
+        assertEquals(listOf(listOf(Furigana.Segment("名前", "なまえ"), Furigana.Segment("はまだ無い。", null))), data.furigana(data.sentence.text))
+        // A text from elsewhere in it: where it's nearest the word
+        assertEquals(listOf(listOf(Furigana.Segment("名前", "なまえ"), Furigana.Segment("は", null))), data.furigana("名前は"))
+        // One that isn't in it, or a card without the page's furigana: Hiroi's readings
+        assertEquals(parse("犬"), data.furigana("犬"))
+        assertEquals(parse(data.sentence.text), CardData(term("名前"), text, start, start + 2, parse = parse).furigana(data.sentence.text))
     }
 
     @Test

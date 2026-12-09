@@ -454,7 +454,7 @@ class LookupActivity : Activity() {
         if (!hasText) return
         showResultsText(getString(R.string.looking_up))
         // A word counts once per screen in the lookup history; one a web page wrote furigana over is read as it says
-        lookup.lookUp(textView.text.toString(), offset, screen = captureGeneration, rubies = shownBlock?.textRubies().orEmpty(), onResult = ::showLookup)
+        lookup.lookUp(textView.text.toString(), offset, screen = captureGeneration, page = shownBlock?.pageMarkup() ?: PageMarkup(), onResult = ::showLookup)
     }
 
     private fun showLookup(outcome: Lookup) {

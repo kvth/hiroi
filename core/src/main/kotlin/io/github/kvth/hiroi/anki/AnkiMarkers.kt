@@ -36,14 +36,15 @@ object AnkiMarkers {
      * inflections with what each means; the conjugation table of a verb or adjective; the text the word was looked up in (the box, boxes joined,
      * all of them, or what was searched), and that text before and after the word; the rank from
      * the frequency dictionary results are sorted by; the screenshot of just the box or region,
-     * and of just the picture the text is on, and where the box or region is in each of the two; where a video was; when the card was made; the
+     * and of just the picture the text is on, and where the box or region is in each of the two; where a video was; a link to the section of
+     * the page the word is in, and to where the link it's in goes, each also as just the address; when the card was made; the
      * version of Hiroi that made it; the comment on the word; the hint written for the card; a link that opens the word in Hiroi; and example sentences ([EXAMPLE_MARKERS]).
      */
     val HIROI_MARKERS by lazy {
         listOf(
             "sentence-translation", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-glossary", "kanji-strokes", "kanji-tree", "conjugation-description", "conjugations", "text-block",
-            "text-block-prefix", "text-block-suffix", "frequency-sort-rank", "screenshot-region", "screenshot-picture", "screenshot-box", "screenshot-picture-box", "playback-time", "local-time",
-            "hiroi-version", "comment", "hint", "word-link",
+            "text-block-prefix", "text-block-suffix", "frequency-sort-rank", "screenshot-region", "screenshot-picture", "screenshot-box", "screenshot-picture-box", "playback-time",
+            "section-url", "section-url-plain", "link-url", "link-url-plain", "local-time", "hiroi-version", "comment", "hint", "word-link",
         ) + EXAMPLE_MARKERS + EXAMPLE_LIST_MARKERS
     }
 

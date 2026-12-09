@@ -9,8 +9,9 @@ import kotlin.math.ceil
  * where its source text's characters are, if known; [textOffset] is where [text] starts in that
  * source text. [ocr]: read from the screenshot rather than from the app. [selection]: the
  * characters of its source text selected in the app, if any; [cursor]: where the cursor is in
- * it, if it's the field being typed in. [rubies]: the furigana a web page wrote over its source text.
- * [look]: how OCR's text looks in the screenshot.
+ * it, if it's the field being typed in. [rubies]: the furigana a web page wrote over its source text,
+ * [links]: the links it made of it, and [anchor]: the HTML id of the heading it's under, for a link
+ * to its section. [look]: how OCR's text looks in the screenshot.
  */
 data class ScreenBlock(
     val text: String,
@@ -22,6 +23,8 @@ data class ScreenBlock(
     val rubies: List<Ruby> = emptyList(),
     val cursor: Int? = null,
     val look: TextLook? = null,
+    val links: List<PageLink> = emptyList(),
+    val anchor: String? = null,
 ) {
     fun hasJapanese() = text.any(Japanese::isJapanese)
 }
@@ -41,11 +44,14 @@ data class TextLook(val ink: Int, val background: Int, val glyphs: List<BoxF?>)
  * views with Japanese text); [selection] the characters of its text selected (not a cursor);
  * [cursor] where the cursor is in its text, if it's the focused field and has text, not a hint;
  * [extras] what else the app said about it, as text: Chrome (and its WebView) says what each
- * element is ([CHROME_ROLE]) and a <ruby>'s reading ([CHROME_HINT]). An
+ * element is ([CHROME_ROLE]), a <ruby>'s reading ([CHROME_HINT]) and a link's or an image's
+ * address ([CHROME_URL]), and has an element's HTML id as its [viewId]. An
  * invisible view's children aren't captured, except in a web page where none of the views
  * beside it shows, as what's in an element can show outside it: Chrome calls an element off
  * screen by its own box, and the mobile Wikipedia's page is in one a screen high at the top, the
  * article overflowing it. Then only those that show, or have some in them that do, are captured.
+ * Also captured: the last heading of a web page before what shows, found among what doesn't,
+ * with what's in it (AccessibilityCapture.headingAbove), for the section the text at the top is in.
  */
 data class RawNode(
     val className: String? = null,
@@ -69,6 +75,24 @@ data class RawNode(
 
     /** The reading a web page wrote over its text, if it's a <ruby>'s base */
     val rubyReading get() = extras[CHROME_HINT]?.takeIf { extras[CHROME_ROLE] == "ruby" && it.isNotBlank() }
+
+    /** The address a web page's link goes to, if it's one */
+    val linkUrl get() = extras[CHROME_URL]?.takeIf { extras[CHROME_ROLE] == "link" && it.isNotBlank() }
+
+    /** Whether it's a web page's heading (<h1> to <h6>) */
+    val isHeading get() = extras[CHROME_ROLE] == "heading"
+
+    /**
+     * The HTML id a link to it would go to, if it's a web page's heading: its own (Wikipedia's
+     * <h2 id="沿革">), else the first of an element in it that Chrome passes on (<h2><span
+     * id="沿革">). Chrome gives an element's id as its view's ID, without a package; it leaves out
+     * Aozora Bunko's <h4><a id="midashi10">, an <a> without an href, so its headings have none.
+     */
+    val headingId: String? get() = if (!isHeading) null else htmlId ?: firstId(children)
+
+    private val htmlId get() = viewId?.takeIf { it.isNotBlank() && ":id/" !in it }
+
+    private fun firstId(nodes: List<RawNode>): String? = nodes.firstNotNullOfOrNull { it.htmlId ?: firstId(it.children) }
 
     /**
      * Its text, unless that's only the name of the file it shows: Chrome names an image without
@@ -145,7 +169,7 @@ object ScreenTextReader {
             val app = window.active && window.type == RawWindow.TYPE_APPLICATION
             if (app) windowTitle = window.title
             val first = found.size
-            collect(window.root, found, source.takeIf { app }, false, Labels(!system, shortSide))
+            collect(window.root, found, source.takeIf { app }, false, Labels(!system, shortSide), Sections())
             repeat(found.size - first) { coveredBy += above.toList() }
             // The magnifier's frame is drawn around the screen, over nothing
             if (window.type != RawWindow.TYPE_MAGNIFICATION_OVERLAY) above += window.box
@@ -159,9 +183,10 @@ object ScreenTextReader {
                     f.text, f.box, f.characters, selection = f.node.selection?.takeIf { it.last < f.text.length },
                     rubies = listOfNotNull(f.node.rubyReading?.let { Ruby(0, f.text.length, it) }),
                     cursor = f.node.cursor?.takeIf { it <= f.text.length },
+                    links = listOfNotNull(f.link?.let { PageLink(0, f.text.length, it) }), anchor = f.anchor,
                 )
             } else {
-                ScreenBlock(f.description!!, f.box)
+                ScreenBlock(f.description!!, f.box, links = listOfNotNull(f.link?.let { PageLink(0, f.description.length, it) }), anchor = f.anchor)
             }
         }
         val joined = blocks.indices.groupBy { shown[it].lines ?: -1 - it }.values.flatMap { group ->
@@ -185,8 +210,8 @@ object ScreenTextReader {
     /**
      * [block] without the characters that show nothing ([Japanese.isInvisible]), so a word can be
      * looked up across them. What's left is its source text: its characters' positions,
-     * selection, cursor and furigana are where they were in that; a selection or furigana over
-     * nothing else goes.
+     * selection, cursor, furigana and links are where they were in that; a selection, furigana or
+     * link over nothing else goes.
      */
     internal fun visible(block: ScreenBlock): ScreenBlock {
         val text = block.text
@@ -209,6 +234,7 @@ object ScreenTextReader {
             selection = block.selection?.let { range(it.first, it.last + 1) },
             cursor = block.cursor?.takeIf { it in block.textOffset..block.textOffset + text.length }?.let(::at),
             rubies = block.rubies.mapNotNull { ruby -> range(ruby.start, ruby.end)?.let { ruby.copy(start = it.first, end = it.last + 1) } },
+            links = block.links.mapNotNull { link -> range(link.start, link.end)?.let { link.copy(start = it.first, end = it.last + 1) } },
         )
     }
 
@@ -219,9 +245,11 @@ object ScreenTextReader {
     /**
      * A view with text (or, for want of it, a description). Views that are the [lines] of one web
      * page element share its number. [box] and [characters] are the view's, less what's covered.
+     * [link]: the address of the web page's link it's in; [anchor]: the HTML id of the heading it's under.
      */
     private class Found(
-        val node: RawNode, val text: String?, val description: String?, val lines: Int?, val box: Box = node.box, val characters: List<BoxF?>? = node.characters,
+        val node: RawNode, val text: String?, val description: String?, val lines: Int?, val link: String?, val anchor: String?,
+        val box: Box = node.box, val characters: List<BoxF?>? = node.characters,
     ) {
         /**
          * What of it [covers] leave to be seen: its box cut down ([uncovered]), and no position
@@ -232,7 +260,7 @@ object ScreenTextReader {
             val box = uncovered(box, covers) ?: return null
             val characters = characters?.map { c -> c?.takeUnless { covers.any { it.contains(c.centerX, c.centerY) } } }
             if (characters != null && this.characters!!.any { it != null } && characters.all { it == null }) return null
-            return Found(node, text, description, lines, box, characters)
+            return Found(node, text, description, lines, link, anchor, box, characters)
         }
     }
 
@@ -291,20 +319,36 @@ object ScreenTextReader {
     }
 
     /**
+     * The section of a web page the views collected now are in: the HTML id of the last heading
+     * before them, as headings come in the page ([RawNode.headingId]); null before the first, or
+     * after one without an id, whose section can't be linked to.
+     */
+    private class Sections {
+        var anchor: String? = null
+    }
+
+    /**
      * [source]: the app in front's window, whose views also go there; [inToolbar]: [node] is in its
-     * app bar; [labels]: which descriptions count; [web]: it's in a web page; [lines]: it's a line
-     * of the element with that number.
+     * app bar; [labels]: which descriptions count; [sections]: the window's, which [node]'s section
+     * is in, as far as it's been read; [web]: it's in a web page; [lines]: it's a line of the
+     * element with that number; [link]: it's in a web page's link to that address.
      */
     private fun collect(
-        node: RawNode, out: MutableList<Found>, source: ScreenSourceCollector?, inToolbar: Boolean, labels: Labels, web: Boolean = false, lines: Int? = null,
+        node: RawNode, out: MutableList<Found>, source: ScreenSourceCollector?, inToolbar: Boolean, labels: Labels, sections: Sections,
+        web: Boolean = false, lines: Int? = null, link: String? = null,
     ) {
+        if (node.className == ScreenSourceCollector.WEB_VIEW) sections.anchor = null
+        if (web && node.isHeading) sections.anchor = node.headingId
+        // Every address on the page tells what its address bar leaves out
+        if (web && source != null) node.extras[RawNode.CHROME_URL]?.let(source::address)
         // An element of a web page off screen can have what shows in it (see RawNode): not its
         // own text, but theirs
         if (!node.visible) {
-            if (web) for (child in node.children) collect(child, out, source, inToolbar, labels, web = true)
+            if (web) for (child in node.children) collect(child, out, source, inToolbar, labels, sections, web = true)
             return
         }
         val inWeb = web || node.className == ScreenSourceCollector.WEB_VIEW
+        val inLink = node.linkUrl ?: link
         val text = node.shownText
         // A link around an image named after its file is described by that name too
         val description = node.description?.takeIf { d ->
@@ -322,7 +366,7 @@ object ScreenTextReader {
             else -> null
         }
         // A link's description only repeats its pieces' text
-        if (hasText && childLines == null) out += Found(node, text?.takeIf { it.isNotBlank() }, description, lines)
+        if (hasText && childLines == null) out += Found(node, text?.takeIf { it.isNotBlank() }, description, lines, inLink, sections.anchor.takeIf { inWeb })
         var toolbar = inToolbar
         if (source != null) {
             val view = SourceNode(
@@ -331,7 +375,7 @@ object ScreenTextReader {
             toolbar = inToolbar || source.toolbar(view)
             source.visit(view, toolbar)
         }
-        for (child in node.children) collect(child, out, source, toolbar, labels, inWeb, childLines)
+        for (child in node.children) collect(child, out, source, toolbar, labels, sections, inWeb, childLines, inLink)
     }
 
     /** Plain text with nothing in it: not a link, a button or a field */
@@ -376,6 +420,7 @@ object ScreenTextReader {
         val joined = mutableListOf<BoxF?>()
         var selection: IntRange? = null
         val rubies = mutableListOf<Ruby>()
+        val links = mutableListOf<PageLink>()
         var bounds = lines[0].bounds
         for (piece in lines) {
             val line = if (piece.characters == null && piece.hasJapanese()) estimated(piece, size) else piece
@@ -390,11 +435,12 @@ object ScreenTextReader {
             // The first selected: a selection is in one view
             if (selection == null) selection = line.selection?.let { (it.first + text.length)..(it.last + text.length) }
             line.rubies.mapTo(rubies) { it.copy(start = it.start + text.length, end = it.end + text.length) }
+            line.links.mapTo(links) { it.copy(start = it.start + text.length, end = it.end + text.length) }
             text.append(line.text)
             joined += line.text.indices.map { line.characters?.getOrNull(it) }
             bounds = bounds.union(line.bounds)
         }
-        return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection, rubies = rubies))
+        return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection, rubies = rubies, links = links, anchor = lines[0].anchor))
     }
 
     /**
@@ -441,7 +487,7 @@ object ScreenTextReader {
     /**
      * One box per text and place: the first, or the first that knows where its characters are
      * (a web page's link has its text as a description, the text node inside it the positions),
-     * with the selection of either.
+     * with the selection and links of either.
      */
     private fun withoutDuplicates(blocks: List<ScreenBlock>): List<ScreenBlock> {
         val kept = LinkedHashMap<Pair<String, Box>, ScreenBlock>()
@@ -449,7 +495,7 @@ object ScreenTextReader {
             val key = block.text to block.bounds
             val other = kept[key]
             if (other == null) kept[key] = block
-            else if (other.characters == null && block.characters != null) kept[key] = block.copy(selection = block.selection ?: other.selection)
+            else if (other.characters == null && block.characters != null) kept[key] = block.copy(selection = block.selection ?: other.selection, links = block.links.ifEmpty { other.links })
             else if (other.selection == null && block.selection != null) kept[key] = other.copy(selection = block.selection)
         }
         return kept.values.toList()

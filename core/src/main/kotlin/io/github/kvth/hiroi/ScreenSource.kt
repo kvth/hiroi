@@ -90,7 +90,8 @@ class SourceNode(
 class ScreenSourceCollector {
     private var webTitle: String? = null
     private var toolbarTitle: String? = null
-    private var url: String? = null
+    private var addressBar: String? = null
+    private val links = mutableListOf<String>()
     private val pictures = mutableListOf<Box>()
     private var positionTime: String? = null
     private var seekBarTime: String? = null
@@ -106,7 +107,7 @@ class ScreenSourceCollector {
         // A browser's page (Chrome's, or a WebView in an app) is named after its <title>
         if (className == WEB_VIEW && webTitle == null) webTitle = text ?: description
         if (inToolbar && toolbarTitle == null && !node.editable && text != null) toolbarTitle = text
-        if (node.viewId in AddressBar.VIEW_IDS && url == null && text != null) url = AddressBar.url(text)
+        if (node.viewId in AddressBar.VIEW_IDS && addressBar == null && text != null && AddressBar.url(text) != null) addressBar = text
         if ("Image" in className && "Button" !in className && pictures.size < MAX_PICTURES && node.box.area > 0) pictures += node.box
         if (node.viewId in PLAYER_POSITION_IDS && positionTime == null && text != null) positionTime = PlaybackTime.first(text)
         if (("SeekBar" in className || "Slider" in className) && seekBarTime == null) {
@@ -115,10 +116,18 @@ class ScreenSourceCollector {
         if (elapsedTime == null && text != null) elapsedTime = PlaybackTime.elapsedOfTotal(text)
     }
 
+    /**
+     * An address on the page ([url]: a link's, an image's), shown or not: they say what the
+     * address bar leaves out of the page's own ([AddressBar.url]).
+     */
+    fun address(url: String) {
+        if (links.size < MAX_LINKS) links += url
+    }
+
     /** What was found, with the app window's [windowTitle] as the title if the views had none */
     fun result(windowTitle: String? = null) = ScreenSource(
         title = listOf(webTitle, toolbarTitle, windowTitle).firstNotNullOfOrNull(::title),
-        url = url,
+        url = addressBar?.let { AddressBar.url(it, links) },
         pictures = pictures.toList(),
         playbackTime = positionTime ?: seekBarTime ?: elapsedTime,
     )
@@ -139,6 +148,7 @@ class ScreenSourceCollector {
 
         private val CLASS_NAME = Regex("^[\\w$]+(\\.[\\w$]+)+$")
         private const val MAX_PICTURES = 500
+        private const val MAX_LINKS = 2000
     }
 }
 

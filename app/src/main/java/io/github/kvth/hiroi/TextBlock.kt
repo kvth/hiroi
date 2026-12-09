@@ -13,9 +13,10 @@ import io.github.kvth.hiroi.saved.Snapshot
  * that source text. [ocr] marks text read from the screenshot rather than from the app.
  * [selection]: the characters of the source text selected in the app, if any; [cursor]: where
  * the cursor is in it, if it's the field being typed in. [rubies]: the furigana a web page wrote
- * over the source text. [parts]: the boxes it was joined from by hand ([joinedWith]), in
- * the order they were; empty for a box as captured. [look]: how OCR's text looks in the
- * screenshot, to draw what was read over it alike.
+ * over the source text, [links] the links it made of it, and [anchor] the HTML id of the heading
+ * it's under. [parts]: the boxes it was joined from by hand ([joinedWith]), in the order they
+ * were; empty for a box as captured. [look]: how OCR's text looks in the screenshot, to draw what
+ * was read over it alike.
  */
 data class TextBlock(
     val text: String,
@@ -28,6 +29,8 @@ data class TextBlock(
     val cursor: Int? = null,
     val parts: List<TextBlock> = emptyList(),
     val look: TextLook? = null,
+    val links: List<PageLink> = emptyList(),
+    val anchor: String? = null,
 )
 
 /** The boxes as captured that this one is: its [TextBlock.parts], or itself */
@@ -36,8 +39,8 @@ fun TextBlock.captured(): List<TextBlock> = parts.ifEmpty { listOf(this) }
 /**
  * This box and [other] as one, joined by hand (a box long-pressed): [other]'s text after this
  * one's, with a space between only where both sides are Latin letters or digits, their
- * characters' positions and furigana with them, around both. Drawn and tapped as the boxes it
- * was joined from ([TextBlock.parts]); OCR's only if both are.
+ * characters' positions, furigana and links with them, around both, in this one's section if it
+ * has one. Drawn and tapped as the boxes it was joined from ([TextBlock.parts]); OCR's only if both are.
  */
 fun TextBlock.joinedWith(other: TextBlock): TextBlock {
     fun latin(c: Char?) = c != null && c.code < 0x80 && c.isLetterOrDigit()
@@ -52,12 +55,21 @@ fun TextBlock.joinedWith(other: TextBlock): TextBlock {
         ocr = ocr && other.ocr,
         rubies = textRubies() + other.textRubies().map { it.copy(start = it.start + otherStart, end = it.end + otherStart) },
         parts = captured() + other.captured(),
+        links = textLinks() + other.textLinks().map { it.copy(start = it.start + otherStart, end = it.end + otherStart) },
+        anchor = anchor ?: other.anchor,
     )
 }
 
 /** [rubies] over [text] itself */
 fun TextBlock.textRubies(): List<Ruby> =
     rubies.map { it.copy(start = it.start - textOffset, end = it.end - textOffset) }.filter { it.start >= 0 && it.end <= text.length }
+
+/** [links] over [text] itself: what's left of them there */
+fun TextBlock.textLinks(): List<PageLink> =
+    links.map { it.copy(start = maxOf(0, it.start - textOffset), end = minOf(text.length, it.end - textOffset)) }.filter { it.start < it.end }
+
+/** What the web page said about [text] itself: its furigana, links and section */
+fun TextBlock.pageMarkup() = PageMarkup(textRubies(), textLinks(), anchor)
 
 /** Screen rectangles of [text]'s characters [start] to [end], one per line; empty without character positions. */
 fun TextBlock.lineRects(start: Int, end: Int): List<RectF> {

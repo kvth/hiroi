@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.5.0
+
+- **Cards use a web page's furigana**: where a page wrote readings over its text (`<ruby>`, as Aozora Bunko and NHK News Web Easy do), `{sentence-furigana}` has the page's readings instead of guessed ones.
+- **New card markers** `{section-url}` and `{link-url}`: a link to the section of the page the word is in (its heading, such as *江戸時代#沿革* on Wikipedia), and a link to where the page's link the word is in goes. Each has a `-plain` version with just the address.
+- `{url}` read off Chrome's address bar has the `www.` that Chrome hides (*www.aozora.gr.jp*, not *aozora.gr.jp*), and `http://` for a page that isn't https.
+
 ## 3.4.0
 
 - **Cancel adding a card**: while a card is being made, its button reads "Adding… ✕" (or "Overwriting… ✕"); tap it again and the card isn't added, and the button is back as it was. A card already on its way to Anki when you tap still goes in, and says so.
