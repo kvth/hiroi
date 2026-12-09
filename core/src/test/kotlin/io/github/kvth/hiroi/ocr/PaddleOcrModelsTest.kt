@@ -15,6 +15,7 @@ import java.io.File
 import java.nio.FloatBuffer
 import java.text.Normalizer
 import java.util.zip.ZipFile
+import kotlin.math.abs
 import javax.imageio.ImageIO
 
 /**
@@ -80,6 +81,33 @@ class PaddleOcrModelsTest {
         val line = lines.first { "やっぱり" in it.text }
         val boxes = line.characters.filterNotNull()
         assertTrue(boxes.zipWithNext().all { (a, b) -> b.top >= a.top })
+    }
+
+    @Test
+    fun aLineKnowsItsColoursAndItsCharactersInk() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        // p4's banners: #fbb on #c33, #ddd on #222
+        val lines = ocr(models!!).read(picture("p4")!!)
+        fun near(expected: Int, actual: Int) = (0..2).all { abs(((expected shr (8 * it)) and 0xff) - ((actual shr (8 * it)) and 0xff)) <= 24 }
+        fun hex(c: Int) = "#%06x".format(c and 0xffffff)
+        for ((text, ink, background) in listOf(Triple("期間限定", 0xffbbbb, 0xcc3333), Triple("再生回数", 0xdddddd, 0x222222))) {
+            val look = lines.first { text in it.text }.look!!
+            assertTrue("$text: ink ${hex(look.ink)}", near(ink, look.ink))
+            assertTrue("$text: background ${hex(look.background)}", near(background, look.background))
+        }
+        // Rows and columns: almost every character's ink, inside where the character is, and a row's glyphs as tall as each other
+        val columns = ocr(models!!).read(picture("p6")!!).filter { japanese(it.text).isNotEmpty() }
+        for (line in lines.filter { japanese(it.text).isNotEmpty() } + columns) {
+            val look = line.look!!
+            val pairs = line.characters.zip(look.glyphs).filter { (cell, _) -> cell != null }
+            assertTrue("${line.text}: ${look.glyphs}", pairs.count { it.second != null } >= pairs.size * 0.9)
+            for ((cell, glyph) in pairs) if (glyph != null) {
+                assertTrue("${line.text}: $glyph outside $cell", glyph.left >= cell!!.left - 1 && glyph.right <= cell.right + 1 && glyph.top >= cell.top && glyph.bottom <= cell.bottom)
+            }
+        }
+        val row = lines.first { "再生回数" in it.text }
+        val heights = row.look!!.glyphs.take(4).map { it!!.height }
+        assertTrue("$heights of ${row.bounds.height}", heights.all { it in row.bounds.height * 0.4f..row.bounds.height * 0.95f })
     }
 
     @Test

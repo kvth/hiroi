@@ -14,7 +14,8 @@ import io.github.kvth.hiroi.saved.Snapshot
  * [selection]: the characters of the source text selected in the app, if any; [cursor]: where
  * the cursor is in it, if it's the field being typed in. [rubies]: the furigana a web page wrote
  * over the source text. [parts]: the boxes it was joined from by hand ([joinedWith]), in
- * the order they were; empty for a box as captured.
+ * the order they were; empty for a box as captured. [look]: how OCR's text looks in the
+ * screenshot, to draw what was read over it alike.
  */
 data class TextBlock(
     val text: String,
@@ -26,6 +27,7 @@ data class TextBlock(
     val rubies: List<Ruby> = emptyList(),
     val cursor: Int? = null,
     val parts: List<TextBlock> = emptyList(),
+    val look: TextLook? = null,
 )
 
 /** The boxes as captured that this one is: its [TextBlock.parts], or itself */

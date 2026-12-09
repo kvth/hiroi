@@ -64,4 +64,16 @@ class OcrBlocksTest {
     fun aSpaceGoesOnlyBetweenWordsInLatinScript() {
         assertEquals(listOf("Hello world"), texts(row("Hello", 40, 100), row("world", 40, 160)))
     }
+
+    @Test
+    fun aBlockKeepsItsLinesLooks() {
+        fun BoxF.ink() = BoxF(left + 4, top + 4, right - 4, bottom - 4)
+        fun looked(line: ScreenBlock, ink: Int) = line.copy(look = TextLook(ink, 0xFFFFFFFF.toInt(), line.characters!!.map { it?.ink() }))
+        val block = OcrBlocks.group(listOf(looked(row("Hello there", 40, 100), 0xFF222222.toInt()), looked(row("world", 40, 160), 0xFF000000.toInt()))).single()
+        assertEquals("Hello there world", block.text)
+        // Each character's ink where it is, none for the space put between; the colours of the longer line
+        assertEquals(block.characters!!.map { it?.ink() }, block.look!!.glyphs)
+        assertEquals(null, block.look!!.glyphs[11])
+        assertEquals(0xFF222222.toInt(), block.look!!.ink)
+    }
 }

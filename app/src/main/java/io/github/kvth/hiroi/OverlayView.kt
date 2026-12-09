@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import io.github.kvth.hiroi.marks.MarkStyle
+import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -37,6 +38,7 @@ class OverlayView(
     var blocks: List<TextBlock> = blocks
         set(value) {
             field = value
+            recognized.clear()
             selected = null
         }
 
@@ -186,6 +188,13 @@ class OverlayView(
         color = 0xFF1A1A1A.toInt()
         textAlign = Paint.Align.CENTER
     }
+    // OCR's text in its own colours ([RecognizedText]), each box's laid out once
+    private val recognizedText = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val recognizedBackground = Paint()
+    private val recognized = IdentityHashMap<TextBlock, RecognizedText?>()
+
+    /** A finger held outside the boxes: OCR's text isn't drawn, so the picture's own shows */
+    private var peeking = false
     private val markPaint = Paint()
     private val flaggedOutline = Paint(outline).apply { strokeWidth = 3 * dp }
     private val goneOutline = Paint(flaggedOutline).apply {
@@ -227,7 +236,7 @@ class OverlayView(
             canvas.drawBitmap(picture, -screenOffset[0].toFloat(), -screenOffset[1].toFloat(), null)
             canvas.restore()
         }
-        canvas.drawColor(0x33000000)
+        canvas.drawColor(DIM)
         // Zoomed in, the boxes go with the picture: not over the bars, which show the live screen
         if (zoomScale > 1f) canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
         val radius = 4 * dp
@@ -393,10 +402,31 @@ class OverlayView(
     }
 
     /**
-     * OCR text drawn over the picture where it was found, each character in its own box, so it's
-     * visible what was read (works for vertical text too, whose boxes run downwards).
+     * OCR text drawn over the picture where it was found, so it's visible what was read: as the
+     * text below looks ([RecognizedText]), dimmed as the screen around it is; else dark on white,
+     * each character in its own box (works for vertical text too, whose boxes run downwards).
+     * Not while a finger peeks at the picture.
      */
     private fun drawRecognizedText(canvas: Canvas, block: TextBlock) {
+        if (peeking) return
+        val text = if (recognized.containsKey(block)) recognized[block] else RecognizedText.of(block, recognizedText).also { recognized[block] = it }
+        if (text != null) {
+            canvas.save()
+            // Laid out in screen coordinates: drawn where the view shows those, zoomed in or not
+            canvas.translate(zoomX, zoomY)
+            canvas.scale(zoomScale, zoomScale)
+            canvas.translate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            recognizedBackground.color = text.background
+            canvas.drawRect(block.bounds, recognizedBackground)
+            for (line in text.lines) {
+                text.apply(recognizedText, line)
+                for (run in line.runs) canvas.drawText(run.text, run.x, run.y, recognizedText)
+            }
+            recognizedBackground.color = DIM
+            canvas.drawRect(block.bounds, recognizedBackground)
+            canvas.restore()
+            return
+        }
         val characters = block.characters
         val area = RectF(block.bounds).toView()
         canvas.drawRect(area, ocrBackground)
@@ -422,10 +452,23 @@ class OverlayView(
     private val downView = PointF() // where the finger came down, in the view
     private var zoomBefore = floatArrayOf(1f, 0f, 0f) // the zoom then: scale, x, y
 
-    /** A finger held still on a box: joins it onto the one shown ([onBlockLongPress]), and the touch is over */
+    /**
+     * A finger held still on a box: joins it onto the one shown ([onBlockLongPress]), and the
+     * touch is over. Outside the boxes, with OCR's text drawn, it peeks at the picture below
+     * until it's lifted.
+     */
     private var longPressed = false
     private val longPress = Runnable {
-        val block = blockAt(downX, downY) ?: return@Runnable
+        val block = blockAt(downX, downY)
+        if (block == null) {
+            // The boxes now, not the constructor's
+            if (this.blocks.none { it.captured().any(TextBlock::ocr) }) return@Runnable
+            longPressed = true
+            peeking = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            invalidate()
+            return@Runnable
+        }
         longPressed = true
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         onBlockLongPress(block)
@@ -445,8 +488,9 @@ class OverlayView(
     private enum class TwoFingers { UNDECIDED, SCROLL, ZOOM, NONE }
 
     /**
-     * A tap picks a box; a long press joins one onto it ([onBlockLongPress]); a drag moves the
-     * frozen screen about while it's zoomed in. A drag with two fingers scrolls the app below:
+     * A tap picks a box; a long press joins one onto it ([onBlockLongPress]), or outside the
+     * boxes shows the picture without OCR's text while held; a drag moves the frozen screen
+     * about while it's zoomed in. A drag with two fingers scrolls the app below:
      * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
      * in; a tap there is where it shows.
@@ -454,6 +498,10 @@ class OverlayView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         getLocationOnScreen(screenOffset)
+        if (peeking && (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+            peeking = false
+            invalidate()
+        }
         if (scrollTouch(event)) return true
         val x = ((event.x - zoomX) / zoomScale).toInt() + screenOffset[0]
         val y = ((event.y - zoomY) / zoomScale).toInt() + screenOffset[1]
@@ -611,6 +659,9 @@ class OverlayView(
         /** How far the frozen screen can be zoomed in; less than [MIN_ZOOM] when the fingers are lifted is back to as it was */
         const val MAX_ZOOM = 5f
         const val MIN_ZOOM = 1.1f
+
+        /** What the overlay dims the screen with */
+        const val DIM = 0x33000000
 
         /** Words underlined on their own, the next in the other colour: neither the boxes' blue nor the highlight's orange */
         val WORD_COLORS = intArrayOf(0xF02E9E5B.toInt(), 0xF09C27B0.toInt())

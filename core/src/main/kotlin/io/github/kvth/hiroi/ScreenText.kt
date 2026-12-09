@@ -10,6 +10,7 @@ import kotlin.math.ceil
  * source text. [ocr]: read from the screenshot rather than from the app. [selection]: the
  * characters of its source text selected in the app, if any; [cursor]: where the cursor is in
  * it, if it's the field being typed in. [rubies]: the furigana a web page wrote over its source text.
+ * [look]: how OCR's text looks in the screenshot.
  */
 data class ScreenBlock(
     val text: String,
@@ -20,9 +21,17 @@ data class ScreenBlock(
     val selection: IntRange? = null,
     val rubies: List<Ruby> = emptyList(),
     val cursor: Int? = null,
+    val look: TextLook? = null,
 ) {
     fun hasJapanese() = text.any(Japanese::isJapanese)
 }
+
+/**
+ * How text OCR read looks in the screenshot, so what was read can be drawn over it looking
+ * alike: the colour of its [ink] and of the [background] around it (ARGB), and where each
+ * character's ink is ([glyphs], indexed as the block's characters are; null where it has none).
+ */
+data class TextLook(val ink: Int, val background: Int, val glyphs: List<BoxF?>)
 
 /**
  * A view of the accessibility tree as it was captured, with what reading the screen takes from

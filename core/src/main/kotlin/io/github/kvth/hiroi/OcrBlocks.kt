@@ -113,18 +113,23 @@ object OcrBlocks {
         if (lines.size == 1) return lines[0]
         val text = StringBuilder()
         val characters = mutableListOf<BoxF?>()
+        val glyphs = mutableListOf<BoxF?>()
         var bounds = lines[0].bounds
         for (line in lines) {
             val first = line.text.firstOrNull() ?: continue
             if (text.isNotEmpty() && text.last().isLetterOrDigit() && first.isLetterOrDigit() && !Japanese.isJapanese(text.last()) && !Japanese.isJapanese(first)) {
                 text.append(' ')
                 characters += null
+                glyphs += null
             }
             text.append(line.text)
             characters += line.text.indices.map { line.characters?.getOrNull(line.textOffset + it) }
+            glyphs += line.text.indices.map { line.look?.glyphs?.getOrNull(line.textOffset + it) }
             bounds = bounds.union(line.bounds)
         }
-        return ScreenBlock(text.toString(), bounds, characters, ocr = lines.all { it.ocr })
+        // The colours of the line with the most text: a block's lines are alike
+        val look = lines.filter { it.look != null }.maxByOrNull { it.text.length }?.look?.copy(glyphs = glyphs)
+        return ScreenBlock(text.toString(), bounds, characters, ocr = lines.all { it.ocr }, look = look)
     }
 
     /** How many times thicker one line may be than another of the same block */

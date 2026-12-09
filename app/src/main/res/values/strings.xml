@@ -784,8 +784,8 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
     <string name="page_usage_summary">Example sentences to try Hiroi on</string>
     <string name="page_try">Try it</string>
 
-    <string name="hint_tap">Tap a word in a box, long-press another to join it, or scroll with two fingers · %d found. Tap this bar to shrink it.</string>
-    <string name="hint_tap_scanning">Tap a word in a box, long-press another to join it, or scroll with two fingers · %d found, looking for more in images… Tap this bar to shrink it.</string>
+    <string name="hint_tap">Tap a word in a box, long-press another to join it, scroll with two fingers, or hold outside the boxes to see the screen under OCR\'s text · %d found. Tap this bar to shrink it.</string>
+    <string name="hint_tap_scanning">Tap a word in a box, long-press another to join it, scroll with two fingers, or hold outside the boxes to see the screen under OCR\'s text · %d found, looking for more in images… Tap this bar to shrink it.</string>
     <string name="scroll_needs_service">Scrolling the app with two fingers needs Hiroi\'s accessibility service</string>
     <string name="scroll_saved_screen">A saved screen can\'t be scrolled</string>
     <string name="share">Share</string>

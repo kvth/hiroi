@@ -39,6 +39,7 @@ object PaddleScreenOcr {
                 Rect(line.bounds.left, line.bounds.top, line.bounds.right, line.bounds.bottom),
                 line.characters.map { it?.let { box -> RectF(box.left, box.top, box.right, box.bottom) } },
                 ocr = true,
+                look = line.look,
             )
         }
     }

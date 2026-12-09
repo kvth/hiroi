@@ -2,6 +2,7 @@ package io.github.kvth.hiroi.ocr
 
 import io.github.kvth.hiroi.Box
 import io.github.kvth.hiroi.BoxF
+import io.github.kvth.hiroi.TextLook
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -76,9 +77,10 @@ fun interface OcrModel {
 /**
  * A line OCR read: its [text], where it is, each of its characters' positions (a box for each
  * UTF-16 char of [text], null for spaces) and whether it's a column of [vertical] text.
- * [confidence]: the model's, 0 to 1, of its characters on average.
+ * [confidence]: the model's, 0 to 1, of its characters on average. [look]: its colours and its
+ * characters' ink, null if it has none.
  */
-class OcrLine(val text: String, val bounds: Box, val characters: List<BoxF?>, val vertical: Boolean, val confidence: Float)
+class OcrLine(val text: String, val bounds: Box, val characters: List<BoxF?>, val vertical: Boolean, val confidence: Float, val look: TextLook? = null)
 
 /**
  * PaddleOCR's PP-OCRv5 mobile models read a picture: [detector] finds the lines, as a map of how
@@ -201,15 +203,19 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             }
             edges[i] = best
         }
+        // Each character's ink, not a neighbouring line's strokes reaching into the box from above or below
+        ink.dropTouchingTopAndBottom()
         val text = StringBuilder()
         val characters = mutableListOf<BoxF?>()
+        val glyphs = mutableListOf<BoxF?>()
         read.forEachIndexed { i, character ->
             text.append(character.text)
             val position = if (character.text.isBlank()) null
             else BoxF(box.left + edges[i], box.top.toFloat(), box.left + edges[i + 1], box.bottom.toFloat())
-            repeat(character.text.length) { characters += position }
+            val glyph = if (position == null) null else ink.box(edges[i].toInt(), ceil(edges[i + 1]).toInt(), 0, crop.height, box)
+            repeat(character.text.length) { characters += position; glyphs += glyph }
         }
-        return OcrLine(text.toString(), box, characters, vertical = false, read.map { it.probability }.average().toFloat())
+        return OcrLine(text.toString(), box, characters, vertical = false, read.map { it.probability }.average().toFloat(), ink.look(glyphs))
     }
 
     /**
@@ -274,8 +280,10 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         }
         val (read, steps) = recognize(Picture(width, height, line))
         if (read.isEmpty()) return null
+        val cellGlyphs = cells.map { cell -> ink.box(x0, x1, cell.first().first, cell.last().last + 1, box) }
         val text = StringBuilder()
         val characters = mutableListOf<BoxF?>()
+        val glyphs = mutableListOf<BoxF?>()
         for (character in read) {
             val x = (character.first + character.last + 1) / 2f * width / steps
             val k = ((x - pad) / (glyph + gap)).toInt().coerceIn(0, cells.size - 1)
@@ -283,9 +291,9 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             text.append(value)
             val position = if (value.isBlank()) null
             else BoxF((box.left + x0).toFloat(), (box.top + cells[k].first().first).toFloat(), (box.left + x1).toFloat(), (box.top + cells[k].last().last + 1).toFloat())
-            repeat(value.length) { characters += position }
+            repeat(value.length) { characters += position; glyphs += if (position == null) null else cellGlyphs[k] }
         }
-        return OcrLine(text.toString(), box, characters, vertical = true, read.map { it.probability }.average().toFloat())
+        return OcrLine(text.toString(), box, characters, vertical = true, read.map { it.probability }.average().toFloat(), ink.look(glyphs))
     }
 
     /** A character the recognizer read, from step [first] to [last] along the line */
@@ -328,6 +336,9 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
     private class Ink(private val picture: Picture) {
         val background: Int
         val mask: BooleanArray
+        private val red: Int
+        private val green: Int
+        private val blue: Int
 
         init {
             val w = picture.width
@@ -336,9 +347,9 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             for (x in 0 until w) { edge[2 * x] = picture[x, 0]; edge[2 * x + 1] = picture[x, h - 1] }
             for (y in 0 until h) { edge[2 * w + 2 * y] = picture[0, y]; edge[2 * w + 2 * y + 1] = picture[w - 1, y] }
             fun median(shift: Int) = IntArray(edge.size) { (edge[it] shr shift) and 0xff }.apply { sort() }[edge.size / 2]
-            val red = median(16)
-            val green = median(8)
-            val blue = median(0)
+            red = median(16)
+            green = median(8)
+            blue = median(0)
             background = (0xff shl 24) or (red shl 16) or (green shl 8) or blue
             mask = BooleanArray(picture.pixels.size) { i ->
                 val p = picture.pixels[i]
@@ -347,13 +358,66 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         }
 
         /** Leaves out the ink that touches the left or right edge */
-        fun dropTouchingSides() {
+        fun dropTouchingSides() = drop((0 until picture.height).flatMap { y -> listOf(y * picture.width, y * picture.width + picture.width - 1) })
+
+        /** Leaves out the ink that touches the top or bottom edge */
+        fun dropTouchingTopAndBottom() = drop((0 until picture.width).flatMap { x -> listOf(x, (picture.height - 1) * picture.width + x) })
+
+        /** Where the ink is from column [x0] to [x1] and row [y0] to [y1] (ends excluded), on the picture [at] is a part of; null if there's none */
+        fun box(x0: Int, x1: Int, y0: Int, y1: Int, at: Box): BoxF? {
+            val w = picture.width
+            var left = Int.MAX_VALUE; var top = Int.MAX_VALUE; var right = -1; var bottom = -1
+            for (y in max(0, y0) until min(picture.height, y1)) for (x in max(0, x0) until min(w, x1)) {
+                if (!mask[y * w + x]) continue
+                left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
+            }
+            if (right < 0) return null
+            return BoxF((at.left + left).toFloat(), (at.top + top).toFloat(), (at.left + right + 1).toFloat(), (at.top + bottom + 1).toFloat())
+        }
+
+        /**
+         * The text's colours and its characters' ink ([glyphs]): the ink's is the median, channel
+         * by channel, of the half of its pixels least like the background (not those blending into
+         * it at a stroke's edge). Null without any ink.
+         */
+        fun look(glyphs: List<BoxF?>): TextLook? {
+            if (glyphs.all { it == null }) return null
+            val pixels = picture.pixels
+            fun distance(p: Int) = abs(((p shr 16) and 0xff) - red) + abs(((p shr 8) and 0xff) - green) + abs((p and 0xff) - blue)
+            val distances = IntArray(3 * 255 + 1)
+            var inked = 0
+            for (i in mask.indices) if (mask[i]) { distances[distance(pixels[i])]++; inked++ }
+            if (inked == 0) return null
+            // The median distance: half the ink is at least as far from the background
+            var threshold = distances.size - 1
+            var count = 0
+            while (threshold > 0 && count + distances[threshold] <= inked / 2) count += distances[threshold--]
+            val channels = Array(3) { IntArray(256) }
+            var strong = 0
+            for (i in mask.indices) {
+                if (!mask[i] || distance(pixels[i]) < threshold) continue
+                val p = pixels[i]
+                channels[0][(p shr 16) and 0xff]++
+                channels[1][(p shr 8) and 0xff]++
+                channels[2][p and 0xff]++
+                strong++
+            }
+            fun median(histogram: IntArray): Int {
+                var seen = 0
+                for (v in histogram.indices) { seen += histogram[v]; if (seen > strong / 2) return v }
+                return 255
+            }
+            val ink = (0xff shl 24) or (median(channels[0]) shl 16) or (median(channels[1]) shl 8) or median(channels[2])
+            return TextLook(ink, background, glyphs)
+        }
+
+        /** Leaves out the ink connected to the pixels [starts] */
+        private fun drop(starts: List<Int>) {
             val w = picture.width
             val h = picture.height
             val seen = BooleanArray(mask.size)
             val stack = IntArray(mask.size)
-            for (y in 0 until h) for (x in intArrayOf(0, w - 1)) {
-                val start = y * w + x
+            for (start in starts) {
                 if (!mask[start] || seen[start]) continue
                 var top = 0
                 stack[top++] = start
