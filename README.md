@@ -83,6 +83,8 @@ Results look like Yomitan's popup:
 
 A long result shows the first 70 lines of its definitions, fading out, then **Show more ▾** for the rest, so the next result is a short scroll away. **Show less ▴** collapses it again and keeps the button where it was. Results only a few lines longer than that show whole. *Results → Long results* sets the number of lines (10 to 200) or turns it off.
 
+To get past a result quickly, **tap its header** (beside the word, its reading, or the ▾ after its buttons): it folds to just that line, and a tap again unfolds it. Its buttons and its word's kanji do what they always do; opening a kanji's card unfolds the result.
+
 The looked-up word is also marked in the box on screen, where the app reports its character positions. Dictionaries imported before styles and images were supported need importing again to get them.
 
 **Kanji cards**: tapping a kanji in a word's headword (勉 in 勉強) opens its card under the word's tags, and tapping it again closes it; each kanji opens on its own. A card shows what the kanji dictionaries say of the kanji as one: their meanings by dictionary, the on and kun readings once with how often each is read so in words (JPDB Kanji's shares: *On ソン 68% · Kun そこ.なう・そこ.ねる 29%*), the readings only words have (*Also in words ぞん 1%*: 大損's), the strokes, grade and other numbers once, and the words written with the kanji. *Results → Kanji* switches to each kanji dictionary on its own, as Yomitan shows them.

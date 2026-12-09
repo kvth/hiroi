@@ -525,7 +525,7 @@ class ResultsHtml(
             // Long-pressed, the card's sentence is chosen first
             if (cards) append("<button class=\"card\" id=\"card$index\" data-index=\"$index\" onclick=\"hiroi({type: 'addCard', index: $index, marks: marks($index)})\" ")
                 .append("oncontextmenu=\"hiroi({type: 'editCard', index: $index, marks: marks($index)}); return false;\">＋ Anki</button>")
-            append("</div></div>")
+            append(FOLD_BUTTON).append("</div></div>")
             headwordTags(term)
             if (term.inflections.isNotEmpty()) inflections(index, term.inflections)
 
@@ -885,7 +885,7 @@ class ResultsHtml(
         append("<div class=\"entry kanji\"")
         if (tabs != null) append(" data-tabs=\"").append(Html.escape(tabs)).append('"')
         append("><div class=\"header\"><span class=\"character\" lang=\"ja\">")
-        append(Html.escape(kanji.character)).append("</span></div><div class=\"tags\">")
+        append(Html.escape(kanji.character)).append("</span>").append(FOLD_BUTTON).append("</div><div class=\"tags\">")
         for (tag in tags) tag(tag)
         // A kanji no dictionary has (only its parts are known) has no dictionary to name
         if (kanji.dictionary.isNotEmpty()) tag("dictionary", name(kanji.dictionary), details = dictionaryDetails(kanji.dictionary, kanji = true), title = true)
@@ -1119,6 +1119,9 @@ class ResultsHtml(
     }
 
     private companion object {
+        /** The ▾ at the end of a result's header that folds it to its header ([FOLDING]), as tapping the header does */
+        const val FOLD_BUTTON = "<button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>"
+
         /** How many of your words with a kanji its card shows before the rest are folded */
         const val DECK_WORDS = 12
 
@@ -1301,6 +1304,28 @@ class ResultsHtml(
               b.setAttribute('aria-expanded', open);
               if (!open) window.scrollBy(0, b.getBoundingClientRect().top - top);
             }
+        """.trimIndent().replace("\n", " ")
+
+        /**
+         * Folding a result to its header, to get past it to the next: a tap on its header (its ▾,
+         * or anywhere but its other buttons and its word's kanji) hides the rest of it, a tap
+         * again shows it. Opening a kanji's card in a folded result unfolds it. Not in a tile,
+         * whose word closes it. Folding scrolls back to the header if that's out of sight.
+         */
+        val FOLDING = """
+            function toggleFold(entry) {
+              var folded = entry.classList.toggle('folded');
+              entry.querySelectorAll(':scope > .header .fold').forEach(function (b) { b.setAttribute('aria-expanded', !folded); });
+              if (!folded) { collapsibleSoon(); return; }
+              var top = entry.getBoundingClientRect().top; if (top < 0) window.scrollBy(0, top);
+            }
+            document.addEventListener('click', function (e) {
+              var t = e.target;
+              if (!t.closest || !window.getSelection().isCollapsed) return;
+              var h = t.closest('.entry > .header');
+              if (!h || h.closest('.tile') || t.closest('button:not(.fold), .kanji-link')) return;
+              toggleFold(h.parentNode);
+            });
         """.trimIndent().replace("\n", " ")
 
         /** The lines more than --long-lines a result's definitions need before they're collapsed ([LONG_RESULTS]) */
@@ -1512,6 +1537,7 @@ class ResultsHtml(
             // A kanji of a headword opens its card in place of the word's other kanji's, or closes it
             // (every place the word has them says so); not the tile it's in
             append("function toggleKanji(b, e) { e.stopPropagation(); var k = document.getElementById(b.getAttribute('aria-controls')), open = k.hidden; ")
+            append("var folded = b.closest('.entry.folded'); if (open && folded) toggleFold(folded); ")
             append("k.parentNode.querySelectorAll('.kanji-card').forEach(function (c) { c.hidden = !(open && c === k); ")
             append("document.querySelectorAll('[aria-controls=\"' + c.id + '\"]').forEach(function (l) { l.setAttribute('aria-expanded', !c.hidden); }); }); }")
             // A tile opens into its result (and closes when its headword is tapped)
@@ -1533,6 +1559,7 @@ class ResultsHtml(
             append(TABS)
             append(COLLAPSIBLE)
             append(LONG_RESULTS)
+            append(FOLDING)
             append(STROKES)
             append(EXAMPLES)
             append(CONJUGATIONS)
@@ -1688,6 +1715,13 @@ class ResultsHtml(
         .headword .word { display: inline-block; }
         .actions { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; }
         .headword .separator { color: ${colors.secondary}; }
+        /* Folded (FOLDING): just the header, and the spellings above it */
+        .entry.folded > :not(.header):not(.spellings) { display: none; }
+        .fold { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; color: ${colors.secondary}; font: inherit; font-size: 1.2em; line-height: 1; }
+        .fold::after { content: "▾"; }
+        .entry.folded .fold::after { content: "▸"; }
+        .header > .fold { margin-left: auto; }
+        .tile .fold { display: none; }
         .tag.only .label { background: none; color: ${colors.text}; border: 1px solid ${colors.secondary}80; border-radius: 4px; font-weight: normal; }
         .entry.unchosen { display: none; }
         .spellings { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }

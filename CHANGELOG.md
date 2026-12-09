@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.6.0
+
+- **Fold a result**: tap a result's header (beside its word, or the ▾ after its buttons) to fold it to just that line and get to the next result quickly, in search and in the overlay; tap it again to unfold it. Tapping its word's kanji still opens their cards.
+
 ## 3.5.0
 
 - **Cards use a web page's furigana**: where a page wrote readings over its text (`<ruby>`, as Aozora Bunko and NHK News Web Easy do), `{sentence-furigana}` has the page's readings instead of guessed ones.

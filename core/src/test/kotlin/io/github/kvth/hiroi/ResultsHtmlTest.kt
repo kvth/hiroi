@@ -167,6 +167,18 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun aResultFoldsToItsHeader() {
+        // A ▾ last among the buttons, and a tap on the header (FOLDING) does the same
+        val actions = html.substringAfter("<div class=\"actions\">").substringBefore("</div>")
+        assertTrue(actions, actions.endsWith("＋ Anki</button><button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>"))
+        assertTrue(html, "function toggleFold(entry)" in html && ".entry.folded > :not(.header):not(.spellings) { display: none; }" in html)
+        // A kanji of the text too
+        val kanji = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
+            .document(LookupResult(0, 1, emptyList(), listOf(KanjiEntry("届", "カイ", "とど.く", "", listOf("deliver"), "KANJIDIC"))), null, emptyMap(), cards = false)
+        assertTrue(kanji, "<div class=\"header\"><span class=\"character\" lang=\"ja\">届</span><button class=\"fold\"" in kanji)
+    }
+
+    @Test
     fun headsTheSectionsOfASearch() {
         val result = LookupResult(0, 5, listOf(term, term), emptyList(), listOf(ResultSection(0, "Japanese: ほうせ"), ResultSection(1, "Meaning")))
         val sectioned = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(result, null, emptyMap(), cards = false)
