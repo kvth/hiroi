@@ -32,8 +32,10 @@ import io.github.kvth.hiroi.stats.WordComments
 import org.json.JSONObject
 import java.net.URI
 import java.util.Base64
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** What a lookup came to: a [Message] to show instead of results, or results [Found] */
 sealed interface Lookup {
@@ -57,6 +59,9 @@ sealed interface Lookup {
 
         /** The recording chosen in a result's audio menu, by index: what its card's {audio} gets. */
         val audio = HashMap<Int, AudioInfo>()
+
+        /** The cards being added, by index: set to cancel one (its button tapped again). */
+        val adding = ConcurrentHashMap<Int, AtomicBoolean>()
 
         /**
          * The script with the rest of the results (made after the first part shows), its
@@ -802,6 +807,7 @@ class LookupSession(
      */
     private fun editCard(index: Int, marks: List<MarkedGlossary.Mark>) {
         val found = shown ?: return
+        if (found.adding.containsKey(index)) return
         val term = found.result.terms.getOrNull(index)?.full() ?: return
         val text = found.text
         val start = found.result.start
@@ -833,14 +839,22 @@ class LookupSession(
      * Makes a note from result [index] with the card format, or overwrites the note it duplicates
      * if the format says so; its button then shows how it went. [marks]: what's marked of its
      * definitions, for {marked-glossary}; [edits] what was chosen by hand for it (＋ Anki
-     * long-pressed): its sentence, the picture and the rest.
+     * long-pressed): its sentence, the picture and the rest. While it's being made its button
+     * cancels it: the note isn't added unless it's on its way to Anki by then.
      */
     private fun addCard(index: Int, marks: List<MarkedGlossary.Mark>, edits: CardEdits = CardEdits()) {
         val found = shown ?: return
         if (index !in found.result.terms.indices) return
         val format = anki.cardFormat
         val overwrite = found.duplicates[index]?.firstOrNull()?.takeIf { format.checkForDuplicates && format.duplicateBehavior == "overwrite" }
-        setCard(index, if (overwrite != null) LookupText.ANKI_OVERWRITING else LookupText.ANKI_ADDING, false)
+        found.adding.remove(index)?.let { cancelled ->
+            cancelled.set(true)
+            setCard(index, cardLabel(found, index, overwrite != null), true)
+            return
+        }
+        val cancelled = AtomicBoolean()
+        found.adding[index] = cancelled
+        setCard(index, if (overwrite != null) LookupText.ANKI_OVERWRITING else LookupText.ANKI_ADDING, true)
         val data = cardData(found, index, marks, edits)
         // {screenshot} is the whole screen, {screenshot-region} just the box or region, {screenshot-box} where that is
         val screenshots = host.screenshots().chosen(edits.picture)
@@ -854,14 +868,16 @@ class LookupSession(
             val result = runCatching {
                 val creator = host.cardCreator(clipboard)
                 if (overwrite != null) {
-                    creator.overwrite(overwrite, data, screenshots.full, screenshots.region, picture)
+                    creator.overwrite(overwrite, data, screenshots.full, screenshots.region, picture, cancelled::get)
                 } else {
-                    creator.add(data, screenshots.full, screenshots.region, picture).also { history?.cardAdded(data.term.expression, data.term.reading) }
+                    creator.add(data, screenshots.full, screenshots.region, picture, cancelled::get)
+                        .also { history?.cardAdded(data.term.expression, data.term.reading) }
                 }
             }
+            if (result.exceptionOrNull() is CancellationException) return@execute
             result.exceptionOrNull()?.takeIf { it !is DuplicateNoteException }?.let { host.log("Adding a card failed", it) }
             val word = data.term.expression
-            host.onMain({ cardMade(found, index, word, overwrite != null, result) }, gone = { tellCard(word, overwrite != null, result, host::notice) })
+            host.onMain({ cardMade(found, index, word, overwrite != null, result, cancelled) }, gone = { tellCard(word, overwrite != null, result, host::notice) })
         }
     }
 
@@ -869,16 +885,26 @@ class LookupSession(
     private fun setCard(index: Int, label: LookupText, enabled: Boolean) =
         host.runScript("setCard($index, ${JSONObject.quote(host.text(label))}, $enabled)")
 
+    /** What [found]'s result [index]'s card button says before it's tapped */
+    private fun cardLabel(found: Lookup.Found, index: Int, overwrite: Boolean) = when {
+        overwrite -> LookupText.ANKI_OVERWRITE
+        found.duplicates[index].isNullOrEmpty() -> LookupText.ANKI_ADD
+        else -> LookupText.ANKI_ADD_AGAIN
+    }
+
     /**
      * Shows how adding [found]'s result [index]'s card went: on its button and over the results,
-     * or, if other results are shown by then, briefly with its [word].
+     * or, if other results are shown by then, briefly with its [word]. One [cancelled] too late
+     * is told of all the same, unless the card is being added again by then.
      */
-    private fun cardMade(found: Lookup.Found, index: Int, word: String, overwrite: Boolean, result: Result<CardCreator.Result>) {
+    private fun cardMade(found: Lookup.Found, index: Int, word: String, overwrite: Boolean, result: Result<CardCreator.Result>, cancelled: AtomicBoolean) {
+        found.adding.remove(index, cancelled)
         result.onSuccess { added ->
             val notes = found.notes.getOrPut(index) { mutableListOf() }
             if (added.noteId !in notes) notes += added.noteId
         }
         if (shown !== found) return tellCard(word, overwrite, result, host::toast)
+        if (found.adding.containsKey(index)) return
         result.fold(
             { added ->
                 // Fields whose templates failed show {marker-render-error}, as in Yomitan; say which.
@@ -891,7 +917,7 @@ class LookupSession(
                 if (error is DuplicateNoteException) {
                     setCard(index, LookupText.ANKI_DUPLICATE, false)
                 } else {
-                    setCard(index, if (overwrite) LookupText.ANKI_OVERWRITE else LookupText.ANKI_ADD, true)
+                    setCard(index, cardLabel(found, index, overwrite), true)
                     host.message(host.text(LookupText.ANKI_ADD_FAILED, error.message ?: error.javaClass.simpleName))
                 }
             },

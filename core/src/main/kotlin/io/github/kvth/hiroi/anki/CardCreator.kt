@@ -19,6 +19,7 @@ import java.net.URLEncoder
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
@@ -498,28 +499,44 @@ class CardCreator(
     /**
      * Adds the note; throws [DuplicateNoteException] if duplicates are prevented. [region] is the
      * screenshot of just the box or region, for {screenshot-region}; [picture] the picture the
-     * text is on, for {screenshot-picture}.
+     * text is on, for {screenshot-picture}. Throws [CancellationException] if [cancelled] says so
+     * before the note goes to Anki (media stored by then stays, unused).
      */
-    fun add(data: CardData, screenshot: Screenshot?, region: Screenshot? = null, picture: Screenshot? = null): Result {
+    fun add(
+        data: CardData,
+        screenshot: Screenshot?,
+        region: Screenshot? = null,
+        picture: Screenshot? = null,
+        cancelled: () -> Boolean = { false },
+    ): Result {
         if (format.preventDuplicates && !anki.canAddNote(duplicateCheckNote(data.term))) throw DuplicateNoteException()
-        val note = render(data, screenshot, region, picture)
+        val note = render(data, screenshot, region, picture, cancelled)
         val (fields, stylesChanged) = withoutStyles(edited(note.fields, data.edits))
+        if (cancelled()) throw CancellationException()
         return withNoteType(Result(anki.addNote(note(format, fields, data.edits)), note.errors, stylesChanged))
     }
 
     /**
      * Overwrites note [id] with the note [data] makes, as Yomitan does with duplicates: each field
      * by its overwrite mode (by default only where the existing note's field is empty), fields
-     * written by hand too. The note keeps its deck and tags.
+     * written by hand too. The note keeps its deck and tags. [cancelled] as for [add].
      */
-    fun overwrite(id: Long, data: CardData, screenshot: Screenshot?, region: Screenshot? = null, picture: Screenshot? = null): Result {
+    fun overwrite(
+        id: Long,
+        data: CardData,
+        screenshot: Screenshot?,
+        region: Screenshot? = null,
+        picture: Screenshot? = null,
+        cancelled: () -> Boolean = { false },
+    ): Result {
         val existing = anki.notesInfo(listOf(id)).singleOrNull()?.fields ?: throw AnkiException("Note $id is gone")
-        val note = render(data, screenshot, region, picture)
+        val note = render(data, screenshot, region, picture, cancelled)
         val (newFields, stylesChanged) = withoutStyles(edited(note.fields, data.edits))
         val fields = newFields
             .filterKeys { it in existing }
             .mapValues { (name, value) -> CardFormat.overwrite(format.overwriteMode(name), existing.getValue(name), value) }
             .filter { (name, value) -> value != existing[name] }
+        if (cancelled()) throw CancellationException()
         if (fields.isNotEmpty()) anki.updateNoteFields(id, fields)
         return withNoteType(Result(id, note.errors, stylesChanged))
     }
@@ -577,16 +594,20 @@ class CardCreator(
      * Both passes: the fields, and, if they need media, the fields again with the media stored.
      * {screenshot-region} and {screenshot-picture}, Hiroi's own, are stored first, if a field has them.
      * The word audio and the screenshot, the slow media, are made meanwhile if a field has their marker.
+     * Stops ([CancellationException]) between the steps if [cancelled].
      */
-    private fun render(data: CardData, screenshot: Screenshot?, region: Screenshot?, picture: Screenshot?): RenderedNote {
+    private fun render(data: CardData, screenshot: Screenshot?, region: Screenshot?, picture: Screenshot?, cancelled: () -> Boolean): RenderedNote {
         val fields = format.fields.values
         val recording = if (wordAudio && fields.any { "{audio}" in it }) background { recording(data) } else null
         val encoded = if (screenshot != null && fields.any { "{screenshot}" in it }) background { image(screenshot) } else null
         if (data.screenshotRegion == null) data.screenshotRegion = stored(region, AnkiMarkers.SCREENSHOT_REGION, "hiroi_screenshot_region")
         if (data.screenshotPicture == null) data.screenshotPicture = stored(picture, AnkiMarkers.SCREENSHOT_PICTURE, "hiroi_screenshot_picture")
+        if (cancelled()) throw CancellationException()
         storeExampleMedia(data)
+        if (cancelled()) throw CancellationException()
         val first = renderer.render(data, null, null)
         if (first.requirements.length() == 0) return first
+        if (cancelled()) throw CancellationException()
         return renderer.render(data, first.requirements, media(first.requirements, data, screenshot, recording, encoded))
     }
 

@@ -33,7 +33,9 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -251,6 +253,52 @@ class LookupSessionTest {
         assertEquals(1, history.stats("食べる")?.cards)
         assertEquals("read as the card was asked for", "コピーした", host.cardClipboard)
         assertTrue(host.scripts.none { it.startsWith("setCard(0, \"ANKI_ADDED\"") })
+    }
+
+    @Test
+    fun aCardButtonTappedAgainWhileTheCardIsMadeCancelsIt() {
+        import()
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"), checkForDuplicates = false)
+        anki.cardFormat = format
+        val added = AtomicInteger()
+        val ankiConnect = AnkiConnect(null) { body ->
+            val action = JSONObject(body).getString("action")
+            if (action == "addNote") added.incrementAndGet()
+            val result: Any = if (action == "addNote") 42 else JSONObject.NULL
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        // A card whose fields take until they're let go
+        val rendering = CountDownLatch(1)
+        val letGo = CountDownLatch(1)
+        val rendered = Semaphore(0)
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ ->
+                rendering.countDown()
+                letGo.await()
+                rendered.release()
+                RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray())
+            }, wordAudio = false)
+        }
+        session.show(lookUp("食べた") as Lookup.Found)
+        session.handle("""{"type": "addCard", "index": 0}""")
+        assertTrue(host.scripts.contains("setCard(0, \"ANKI_ADDING\", true)"))
+        assertTrue(rendering.await(10, TimeUnit.SECONDS))
+        // A long press meanwhile doesn't start another
+        session.handle("""{"type": "editCard", "index": 0}""")
+        assertEquals(null, host.cardEditing)
+        // Tapped again: the button is back at once, and the card never reaches Anki
+        session.handle("""{"type": "addCard", "index": 0}""")
+        assertEquals("setCard(0, \"ANKI_ADD\", true)", host.scripts.last())
+        letGo.countDown()
+        assertTrue(rendered.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(200)
+        assertEquals(0, added.get())
+        assertTrue(host.scripts.toString(), host.scripts.none { it.startsWith("setCard(0, \"ANKI_ADDED\"") })
+        assertEquals(0, history.stats("食べる")?.cards ?: 0)
+        // Tapped once more, it's added
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals(1, added.get())
     }
 
     @Test

@@ -527,13 +527,14 @@
     <string name="cards_unsupported">Not defined in the templates, these come out as {…-render-error}: %s</string>
     <string name="save">Save</string>
     <string name="anki_add">＋ Anki</string>
-    <string name="anki_adding">Adding…</string>
+    <!-- While a card is being added; tapping the button then cancels it -->
+    <string name="anki_adding">Adding… ✕</string>
     <string name="anki_added">✓ Added</string>
     <string name="anki_in_deck">✓ in Anki</string>
     <string name="anki_duplicate">Already in Anki</string>
     <string name="anki_add_again">＋ Anki again</string>
     <string name="anki_overwrite">Overwrite</string>
-    <string name="anki_overwriting">Overwriting…</string>
+    <string name="anki_overwriting">Overwriting… ✕</string>
     <string name="anki_overwritten">✓ Overwritten</string>
     <string name="anki_open">Open in Anki</string>
     <string name="anki_open_notes">Open in Anki (%d)</string>

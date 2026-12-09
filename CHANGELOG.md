@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.4.0
+
+- **Cancel adding a card**: while a card is being made, its button reads "Adding… ✕" (or "Overwriting… ✕"); tap it again and the card isn't added, and the button is back as it was. A card already on its way to Anki when you tap still goes in, and says so.
+
 ## 3.3.0
 
 - The results' language tabs show as flags: 🇺🇸 for English, 🇩🇪 for German, 🇯🇵 for Japanese (国語) and so on, instead of EN, DE and 国語. Tabs you named yourself keep their names.
