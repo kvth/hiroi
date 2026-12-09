@@ -141,19 +141,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/pause_media_hint" />
-
-            <Button
-                android:id="@+id/ocr_engine"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:ellipsize="end"
-                android:singleLine="true" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/ocr_engine_hint" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

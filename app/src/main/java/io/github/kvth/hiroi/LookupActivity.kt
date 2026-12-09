@@ -52,7 +52,6 @@ import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.MarkStyle
 import io.github.kvth.hiroi.marks.MarkedTextView
 import io.github.kvth.hiroi.marks.MarksActivity
-import io.github.kvth.hiroi.ocr.OcrEngine
 import io.github.kvth.hiroi.ocr.ScreenOcr
 import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.Snapshot
@@ -112,7 +111,6 @@ class LookupActivity : Activity() {
     private var dragging = false // the badge or the panel, which then stays where the finger has it
     private val scanner: ExecutorService = Executors.newSingleThreadExecutor() // OCR, apart from lookups
     private var scanning = false
-    private var scannedWith = OcrEngine.PADDLE // the OCR the screen is read with, kept when it's saved
     private var pendingTap: Pair<Int, Int>? = null // a tap outside the boxes while scanning
     private var pendingSave = false // Save tapped while scanning: saved once the scan is done
     private var shownScreenshot: Bitmap? = null // CaptureStore's when this screen was shown
@@ -1307,13 +1305,11 @@ class LookupActivity : Activity() {
         val appText = overlay.blocks
         val ignored = CaptureStore.ignored
         val check = CaptureStore.via == CaptureStore.VIA_ACCESSIBILITY && CaptureStore.replay?.reread != false
-        val engine = OcrEngine.chosen(this)
-        scannedWith = engine
         scanner.execute {
             val started = SystemClock.elapsedRealtime()
-            val scan = runCatching { ScreenOcr.scan(this, screenshot, appText, ignored, check, engine) }.onFailure { Log.e(TAG, "OCR failed", it) }
+            val scan = runCatching { ScreenOcr.scan(this, screenshot, appText, ignored, check) }.onFailure { Log.e(TAG, "OCR failed", it) }
                 .getOrDefault(ScreenOcr.Scan(appText, emptyList()))
-            Log.d(TAG, "OCR ($engine) took ${SystemClock.elapsedRealtime() - started} ms: ${scan.newLines.size} new lines, ${appText.size - scan.appText.size} app boxes not on screen")
+            Log.d(TAG, "OCR took ${SystemClock.elapsedRealtime() - started} ms: ${scan.newLines.size} new lines, ${appText.size - scan.appText.size} app boxes not on screen")
             runOnUiThread { if (generation == captureGeneration && !isDestroyed) scanDone(scan) }
         }
     }
@@ -1394,7 +1390,6 @@ class LookupActivity : Activity() {
             via = CaptureStore.via,
             ocrDone = !scanning,
             tree = CaptureStore.tree,
-            ocr = scannedWith,
         )
     }
 

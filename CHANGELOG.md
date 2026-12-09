@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.0.0
+
+- **Google ML Kit's OCR is gone**, and with it *Setup → OCR*: PaddleOCR reads the pictures. Profiles that had ML Kit chosen use PaddleOCR now, which finds lone characters, knows rarer kanji and reads vertical text far better. Saved screens ML Kit read keep its boxes. The on-device translation and the kanji writing page still use ML Kit.
+
 ## 2.11.0
 
 - **Pause videos while Hiroi is open** (in the setup screen, per profile, off by default): the video playing below pauses when the overlay opens and plays on when it closes, so you don't miss what's said while you look words up. Players that pause for other apps' sound do (YouTube, most video apps); muted videos keep playing. Music pauses too, so turn it on in a profile for your video apps.

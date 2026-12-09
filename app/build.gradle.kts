@@ -82,8 +82,8 @@ android {
         buildConfigField("String", "GIT_DATE", "\"$gitDate\"")
         // Instrumented tests (scripts/emulator.sh ocr-test): OCR on saved screens
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // ML Kit's OCR model and ONNX Runtime come with native code; only phones (arm64) and the
-        // emulator (x86_64).
+        // ONNX Runtime and ML Kit come with native code; only phones (arm64) and the emulator
+        // (x86_64).
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -129,15 +129,12 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
-    // The default OCR: PaddleOCR's models (in the assets, the root build.gradle.kts) run with ONNX
-    // Runtime. Both open source (Apache-2.0, MIT).
+    // OCR: PaddleOCR's models (in the assets, the root build.gradle.kts) run with ONNX Runtime.
+    // Both open source (Apache-2.0, MIT).
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
-    // The other OCR, Google's on-device Japanese recognizer with the model bundled. Closed source
-    // (Google APIs Terms of Service): fine for building it yourself, but see the README before
-    // distributing APKs.
-    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
     // On-device translation; its models (about 30 MB per language) are downloaded from Google on
-    // first use. Closed source too, like the OCR above.
+    // first use. Closed source (Google APIs Terms of Service): fine for building it yourself, but
+    // see the README before distributing APKs.
     implementation("com.google.mlkit:translate:17.0.3")
     // On-device handwriting recognition for the search page's pad; its Japanese model is
     // downloaded from Google on first use. Closed source too.

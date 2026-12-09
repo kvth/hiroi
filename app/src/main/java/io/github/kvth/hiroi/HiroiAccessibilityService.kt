@@ -258,7 +258,7 @@ class HiroiAccessibilityService : AccessibilityService() {
         takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
                 result.hardwareBuffer.use { buffer ->
-                    // A software copy: hardware bitmaps can't be read by ML Kit or kept after the buffer closes.
+                    // A software copy: hardware bitmaps' pixels can't be read, nor kept after the buffer closes.
                     CaptureStore.screenshot = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                         ?.copy(Bitmap.Config.ARGB_8888, false)
                 }

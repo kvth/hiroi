@@ -4,35 +4,20 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.RectF
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import io.github.kvth.hiroi.OcrBlocks
 import io.github.kvth.hiroi.OcrCheck
 import io.github.kvth.hiroi.TextBlock
 import io.github.kvth.hiroi.hasJapanese
 import io.github.kvth.hiroi.screenBlock
 import io.github.kvth.hiroi.textBlock
-import io.github.kvth.hiroi.japanese.Japanese
 import java.text.Normalizer
 
 /**
- * Reads text in a screenshot on the phone (bundled models, no network or Play Services), with the
- * [OcrEngine] chosen: PaddleOCR's models ([PaddleScreenOcr]) or ML Kit's Japanese recognizer.
- * Each line read becomes a [TextBlock] with a box per character, so tapping it works like tapping
- * app text.
+ * Reads text in a screenshot on the phone (bundled models, no network or Play Services) with
+ * PaddleOCR's models ([PaddleScreenOcr]). Each line read becomes a [TextBlock] with a box per
+ * character, so tapping it works like tapping app text.
  */
 object ScreenOcr {
-    private val recognizer by lazy { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) }
-
-    /** Blocks until it's read, so call it off the main thread. */
-    fun recognize(context: Context, screenshot: Bitmap, engine: OcrEngine): List<TextBlock> = when (engine) {
-        OcrEngine.PADDLE -> PaddleScreenOcr.recognize(context, screenshot)
-        OcrEngine.MLKIT -> Tasks.await(recognizer.process(InputImage.fromBitmap(screenshot, 0))).textBlocks.flatMap { it.lines }.mapNotNull(::toBlock)
-    }
 
     /** The app's boxes once OCR has checked them ([appText]), and the text OCR adds ([newLines]: its lines, put together into blocks) */
     class Scan(val appText: List<TextBlock>, val newLines: List<TextBlock>)
@@ -46,10 +31,10 @@ object ScreenOcr {
      * kana ([OcrCheck.isMisreadSymbol]), and not in an area left out
      * ([ignored]: Android's accessibility button, the status bar). Those left are put together
      * into the blocks they're lines of ([OcrBlocks]: a speech bubble's columns, a paragraph's
-     * rows). Read with [engine]. Blocks like [recognize].
+     * rows). Blocks until it's read, so call it off the main thread.
      */
-    fun scan(context: Context, screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>, check: Boolean, engine: OcrEngine): Scan {
-        val lines = recognize(context, screenshot, engine).filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
+    fun scan(context: Context, screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>, check: Boolean): Scan {
+        val lines = PaddleScreenOcr.recognize(context, screenshot).filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
         var app = appText
         var used = emptySet<Int>()
         if (check && !isBlack(screenshot)) {
@@ -74,34 +59,6 @@ object ScreenOcr {
             val pixel = picture.getPixel(picture.width * i / 10, picture.height * j / 10)
             Color.red(pixel) < 16 && Color.green(pixel) < 16 && Color.blue(pixel) < 16
         }
-    }
-
-    /**
-     * ML Kit's line: builds its text from its symbols (characters) rather than taking Line.text,
-     * so every character has its box. ML Kit splits lines into elements; a space goes between two
-     * elements only where both sides are Latin (words), never inside Japanese.
-     */
-    private fun toBlock(line: Text.Line): TextBlock? {
-        val bounds = line.boundingBox ?: return null
-        val text = StringBuilder()
-        val characters = mutableListOf<RectF?>()
-        for (element in line.elements) {
-            val symbols = element.symbols
-            if (symbols.isEmpty() || symbols.any { it.boundingBox == null }) {
-                return TextBlock(line.text, bounds, ocr = true) // no character boxes: tap opens the panel
-            }
-            val first = symbols.first().text.firstOrNull()
-            if (text.isNotEmpty() && first != null && !Japanese.isJapanese(text.last()) && !Japanese.isJapanese(first)) {
-                text.append(' ')
-                characters += null
-            }
-            for (symbol in symbols) {
-                text.append(symbol.text)
-                repeat(symbol.text.length) { characters += RectF(symbol.boundingBox) }
-            }
-        }
-        if (text.isBlank()) return null
-        return TextBlock(text.toString(), bounds, characters, ocr = true)
     }
 
     /**

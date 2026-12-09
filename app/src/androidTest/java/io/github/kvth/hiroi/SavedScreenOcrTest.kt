@@ -13,9 +13,9 @@ import java.io.File
 /**
  * OCR still reads the saved screens in core's test resources (captures/, as SavedScreenFixturesTest
  * reads their views) as it did when they were saved: the same lines in the same places, put
- * together into blocks as they are now ([OcrBlocks]), with the OCR they were saved with (ML Kit
- * or PaddleOCR). Only screens with a screenshot whose OCR was done when they were saved. Runs on a phone or the emulator, as ML Kit does: scripts/emulator.sh
- * ocr-test.
+ * together into blocks as they are now ([OcrBlocks]). Only screens with a screenshot whose OCR
+ * was done when they were saved, with PaddleOCR (not ML Kit, which Hiroi had before). Runs on a
+ * phone or the emulator: scripts/emulator.sh ocr-test.
  */
 @RunWith(AndroidJUnit4::class)
 class SavedScreenOcrTest {
@@ -34,12 +34,12 @@ class SavedScreenOcrTest {
             try {
                 val snapshot = SavedScreens(app).load(file)
                 val screenshot = snapshot.screenshot ?: continue
-                if (!snapshot.ocrDone) continue
+                if (!snapshot.ocrDone || snapshot.ocr != SavedScreens.OCR_PADDLE) continue
                 val appText = snapshot.blocks.filterNot { it.ocr }
                 // As the overlay reads it: the app's boxes checked by OCR, if read with the accessibility
-                // service, with the OCR it was saved with
+                // service
                 val check = snapshot.via == CaptureStore.VIA_ACCESSIBILITY
-                val now = ScreenOcr.scan(app, screenshot, appText, snapshot.ignored, check, snapshot.ocr).newLines
+                val now = ScreenOcr.scan(app, screenshot, appText, snapshot.ignored, check).newLines
                 // Saved before OCR's lines were put together into blocks, they're put together as now
                 val saved = OcrBlocks.group(snapshot.blocks.filter { it.ocr }.map { it.screenBlock() })
                 val comparison = BoxComparison.of(saved, now.map { it.screenBlock() })

@@ -160,10 +160,6 @@
     <string name="freeze_screen_hint">Hiroi shows the screen as it was when you triggered it, so a notification or toast that closes itself, a video or an animation stays where its text was. Apps that forbid screenshots stay live.</string>
     <string name="pause_media">Pause videos while Hiroi is open</string>
     <string name="pause_media_hint">A video (or music) that\'s playing pauses when Hiroi opens and plays on when it closes. Muted videos and players that don\'t pause for other sounds keep playing. It\'s for this profile, so a video app can pause while your music plays on in others.</string>
-    <string name="ocr_engine">OCR: %1$s</string>
-    <string name="ocr_engine_paddle">PaddleOCR</string>
-    <string name="ocr_engine_mlkit">Google ML Kit</string>
-    <string name="ocr_engine_hint">What reads the text in pictures, on the phone. PaddleOCR (the default) also finds a character standing alone, knows rarer kanji and reads vertical text with its small kana and punctuation. ML Kit is Google\'s recognizer, which Hiroi used before.</string>
     <string name="profiles_title">Profiles</string>
     <string name="profiles_hint">As in Yomitan, each profile has settings of its own: the dictionaries\' order and switches, results, audio, translation, Anki and card formats, marks and sharing. The dictionaries themselves are shared. Lookups use the default profile, or the one an app is listed in, so a game can have other dictionaries or another deck than a browser. The settings pages show the profile marked \"Settings shown\". Tap a profile for its menu.</string>
     <string name="profile_add">Add profile</string>
@@ -750,7 +746,7 @@ Copyright © 2026 Kevin Thomas. Hiroi is free software under the GNU General Pub
 From <a href="https://github.com/yomidevs/yomitan">Yomitan</a> (GPL-3.0-or-later, © 2023–2026 Yomitan Authors, 2020–2022 Yomichan Authors): the deinflection rules and the Anki note building, with <a href="https://github.com/yomidevs/yomitan-handlebars">yomitan-handlebars</a> and <a href="https://handlebarsjs.com">Handlebars</a> (MIT) and <a href="https://github.com/WebReflection/linkedom">linkedom</a> (ISC), and the fallback sounds; the bloop is by <a href="https://pixabay.com/sound-effects/error-8-206492/">UNIVERSFIELD</a> (Pixabay Content License).<br><br>
 The icon is 拾 from <a href="https://github.com/notofonts/noto-cjk">Noto Sans CJK JP</a> (SIL Open Font License). The kanji parts come from <a href="https://github.com/cjkvi/cjkvi-ids">cjkvi-ids</a>, based on the <a href="https://www.chise.org/ids/">CHISE IDS Database</a> (GPL-2.0-or-later). The example dictionary has entries from <a href="https://jitendex.org">Jitendex</a> (CC BY-SA 4.0, by Stephen Kraus, based on JMdict by the Electronic Dictionaries Research Group).<br><br>
 The example sentences on the phone are the <a href="https://www.edrdg.org/wiki/index.php/Tanaka_Corpus">Tanaka Corpus</a> as the EDRDG distributes it, from <a href="https://tatoeba.org">Tatoeba</a> (CC BY 2.0 FR), with Tatoeba\'s furigana.<br><br>
-The OCR and the on-device translation are Google\'s ML Kit, which is closed source (Google APIs Terms of Service).]]></string>
+The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s PP-OCRv5 models (Apache-2.0), run with <a href="https://onnxruntime.ai">ONNX Runtime</a> (MIT). The on-device translation and the kanji handwriting recognition are Google\'s ML Kit, which is closed source (Google APIs Terms of Service).]]></string>
     <string name="page_usage">How to use</string>
     <string name="page_usage_summary">Example sentences to try Hiroi on</string>
     <string name="page_try">Try it</string>
