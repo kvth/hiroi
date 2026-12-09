@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.InputType
 import android.text.Selection
 import android.text.Spannable
 import android.text.SpannableStringBuilder
@@ -28,9 +29,11 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -78,6 +81,12 @@ class LookupActivity : Activity() {
     private lateinit var panel: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var textView: MarkedTextView
+    private lateinit var editor: EditText // the panel's text being corrected, in its place
+    private var editing = false
+    private lateinit var editActions: List<View> // As read, Cancel, Done: the buttons while correcting
+    private lateinit var asRead: View
+    private var hiddenForEdit: List<View> = emptyList() // what showed before, and shows again after
+    private var editedAll: String? = null // all boxes' text as corrected, for translating and sharing it
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
     private lateinit var textActions: List<View>
@@ -205,12 +214,13 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * Back from results looked up in a definition to those they're from, from a box to the
-     * overview, from the full hint to the badge, else as usual
+     * Out of correcting the text, back from results looked up in a definition to those they're
+     * from, from a box to the overview, from the full hint to the badge, else as usual
      */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            editing -> endEdit()
             ::lookup.isInitialized && lookup.back() -> {}
             hasText -> showHint()
             hintExpanded -> shrinkHint()
@@ -247,8 +257,18 @@ class LookupActivity : Activity() {
             setLineSpacing(0f, 1.2f)
         }
         listenForWordTaps()
+        editor = EditText(this).apply {
+            textSize = 22f
+            setLineSpacing(0f, 1.2f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            visibility = View.GONE
+        }
         scroll = maxHeightScrollView(0.3f)
-        scroll.addView(textView)
+        scroll.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(textView)
+            addView(editor, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        })
         translation = TranslationStrip(this, ::translationSource)
         scopeRow = LinearLayout(this).apply { visibility = View.GONE }
 
@@ -297,6 +317,7 @@ class LookupActivity : Activity() {
         profileButton = icon(R.drawable.ic_profile, R.string.profile_button) { showProfileMenu() }
         // No box tapped: the badge, as when the overlay opened
         val overview = icon(R.drawable.ic_overview, R.string.overview) { showHint() }
+        val edit = icon(R.drawable.ic_edit, R.string.edit_text) { startEdit() }
         // Copies right away what the Share menu would start with
         val copy = action(R.string.copy) { shareScopes().let { (scopes, chosen) -> ShareMenu.copy(this, scopes[chosen].text) } }
         val share = action(R.string.share) { showShareMenu() }
@@ -304,9 +325,13 @@ class LookupActivity : Activity() {
         lookUp.setOnLongClickListener { lookUp(selectedOrAllText(), choose = true); true }
         action(R.string.all) { showAll() }
         val close = icon(R.drawable.ic_close, R.string.close) { finish() }
+        // While the text is corrected, instead of all those
+        asRead = action(R.string.edit_as_read) { restoreAsRead() }
+        editActions = listOf(asRead, action(R.string.edit_cancel) { endEdit() }, action(R.string.edit_done) { applyEdit() })
+        editActions.forEach { it.visibility = View.GONE }
         // In the colour of the words beside them
-        listOf(marksButton, furiganaButton, saveButton, compareButton, profileButton, overview, close).forEach { it.imageTintList = copy.textColors }
-        textActions = listOf(overview, copy, share, lookUp)
+        listOf(marksButton, furiganaButton, saveButton, compareButton, profileButton, overview, edit, close).forEach { it.imageTintList = copy.textColors }
+        textActions = listOf(overview, edit, copy, share, lookUp)
 
         // Dragged up or down, the panel stays there for the app; a long press puts it back away from the text
         val handle = FrameLayout(this).apply {
@@ -553,8 +578,9 @@ class LookupActivity : Activity() {
         scopeRow.visibility = View.VISIBLE
     }
 
-    /** The text of all boxes, a line each, the same line once where boxes repeat it. */
+    /** The text of all boxes, a line each, the same line once where boxes repeat it; as corrected, if it was. */
     private fun allBoxesText(): String {
+        editedAll?.let { return it }
         val lines = mutableListOf<String>()
         for (block in overlay.blocks) if (lines.lastOrNull() != block.text) lines += block.text
         return lines.joinToString("\n")
@@ -624,6 +650,8 @@ class LookupActivity : Activity() {
      * box it shows; else at the top or bottom, away from the text being read.
      */
     private fun panelY(): Float {
+        // Above the keyboard
+        if (editing) return 0f
         val auto = (if (panelAtTop) 0f else 1f) * panelRoom()
         val place = panelPlace ?: return auto
         val y = place * panelRoom()
@@ -1178,8 +1206,101 @@ class LookupActivity : Activity() {
         val word = lookedUp?.first?.takeIf { textView.text.toString() == shown.text }
         val joined = shown.joinedWith(block)
         overlay.join(shown, block, joined)
+        editedAll = null
         showBlock(joined, word)
         refreshMarks()
+    }
+
+    /**
+     * The panel's text as a field to correct it in (OCR read a character wrong, or the text has
+     * a typo), the cursor after the looked-up word, the keyboard up; Done puts it in the box
+     * ([applyEdit]). The panel goes to the top, above the keyboard, with only the text and the
+     * buttons for it while it's corrected.
+     */
+    private fun startEdit() {
+        if (!hasText || editing) return
+        editing = true
+        val text = textView.text.toString()
+        editor.setText(text)
+        editor.setSelection(lookedUp?.second?.takeIf { it <= text.length } ?: text.length)
+        val buttons = editActions.first().parent as ViewGroup
+        hiddenForEdit = (listOf(textView, scopeRow, translation.view, resultsScroll, resultsWebFrame) + (0 until buttons.childCount).map(buttons::getChildAt))
+            .filter { it.visibility == View.VISIBLE && it !in editActions }
+        hiddenForEdit.forEach { it.visibility = View.GONE }
+        editor.visibility = View.VISIBLE
+        editActions.forEach { it.visibility = View.VISIBLE }
+        asRead.visibility = if (canRestore()) View.VISIBLE else View.GONE
+        positionPanel()
+        editor.requestFocus()
+        editor.post { getSystemService(InputMethodManager::class.java).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
+    }
+
+    /** Out of correcting the text, as it was before */
+    private fun endEdit() {
+        if (!editing) return
+        editing = false
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(editor.windowToken, 0)
+        editor.clearFocus()
+        editor.visibility = View.GONE
+        editActions.forEach { it.visibility = View.GONE }
+        hiddenForEdit.forEach { it.visibility = View.VISIBLE }
+        hiddenForEdit = emptyList()
+        positionPanel()
+    }
+
+    /** Whether the panel's text was corrected, and can be put back as read */
+    private fun canRestore(): Boolean {
+        val block = shownBlock ?: return panelSource == R.string.scope_all && editedAll != null
+        return block.original != null || block.parts.any { it.original != null }
+    }
+
+    /**
+     * The text as corrected: the box's, as one with it ([editedTo]), which the panel then shows,
+     * with the word looked up again where it is now. All boxes' text is only corrected for
+     * translating and sharing it; the boxes stay as they are.
+     */
+    private fun applyEdit() {
+        val text = editor.text.toString()
+        val before = textView.text.toString()
+        endEdit()
+        if (text.isBlank() || text == before) return
+        val block = shownBlock ?: return showAllEdited(text)
+        showCorrected(block, block.editedTo(text))
+    }
+
+    /** The box shown as it was read, or all boxes' text as it is */
+    private fun restoreAsRead() {
+        endEdit()
+        val block = shownBlock ?: return showAllEdited(null)
+        val read = block.sources()
+        showCorrected(block, read.drop(1).fold(read.first()) { joined, part -> joined.joinedWith(part) })
+    }
+
+    /** [new] in [old]'s place, in the panel, with the word looked up in [old] looked up again where it is in it */
+    private fun showCorrected(old: TextBlock, new: TextBlock) {
+        val word = lookedUp?.first?.takeIf { textView.text.toString() == old.text }
+        overlay.replace(old, new)
+        editedAll = null
+        showBlock(new, word?.let { TextEdit.of(old.text, new.text).offset(it) }?.takeIf { it < new.text.length })
+        refreshMarks()
+    }
+
+    private fun showAllEdited(text: String?) {
+        editedAll = text
+        showAll()
+    }
+
+    /**
+     * A replayed screen's boxes corrected by hand when it was saved: corrected again, where one
+     * is shown as it was read then (its text, the app's or OCR's, where it was).
+     */
+    private fun correctAsSaved() {
+        val saved = CaptureStore.replay?.savedBlocks.orEmpty().filter { it.original != null }
+        for (corrected in saved) {
+            val read = corrected.original!!
+            val block = overlay.blocks.firstOrNull { !it.byHand() && it.text == read.text && it.ocr == read.ocr && Rect.intersects(it.bounds, read.bounds) } ?: continue
+            overlay.replace(block, block.editedTo(corrected.text))
+        }
     }
 
     /**
@@ -1212,6 +1333,7 @@ class LookupActivity : Activity() {
 
     /** [avoid]: the box the text is from, which the panel keeps off even when it was dragged somewhere for the app */
     private fun setPanelText(text: CharSequence, atTop: Boolean, isText: Boolean, avoid: Rect? = null) {
+        if (editing) endEdit()
         hasText = isText
         lookup.cancel()
         shownBlock = null
@@ -1309,7 +1431,11 @@ class LookupActivity : Activity() {
         comparing = false
         showComparison()
         val generation = ++captureGeneration
-        val screenshot = CaptureStore.screenshot ?: return keepRecent()
+        editedAll = null
+        val screenshot = CaptureStore.screenshot ?: return run {
+            correctAsSaved()
+            keepRecent()
+        }
         scanning = true
         val appText = overlay.blocks
         val ignored = CaptureStore.ignored
@@ -1327,6 +1453,8 @@ class LookupActivity : Activity() {
         scanning = false
         val changed = scan.newLines.isNotEmpty() || scan.appText != overlay.blocks
         overlay.showBlocks(scan.appText + scan.newLines)
+        correctAsSaved()
+        if (changed) editedAll = null
         if (changed) refreshMarks()
         if (pendingSave) {
             pendingSave = false

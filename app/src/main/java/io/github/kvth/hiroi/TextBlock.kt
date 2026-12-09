@@ -16,7 +16,8 @@ import io.github.kvth.hiroi.saved.Snapshot
  * over the source text, [links] the links it made of it, and [anchor] the HTML id of the heading
  * it's under. [parts]: the boxes it was joined from by hand ([joinedWith]), in the order they
  * were; empty for a box as captured. [look]: how OCR's text looks in the screenshot, to draw what
- * was read over it alike.
+ * was read over it alike. [original]: the box as it was before its text was corrected by hand
+ * ([editedTo]); null if it wasn't.
  */
 data class TextBlock(
     val text: String,
@@ -31,10 +32,70 @@ data class TextBlock(
     val look: TextLook? = null,
     val links: List<PageLink> = emptyList(),
     val anchor: String? = null,
+    val original: TextBlock? = null,
 )
 
 /** The boxes as captured that this one is: its [TextBlock.parts], or itself */
 fun TextBlock.captured(): List<TextBlock> = parts.ifEmpty { listOf(this) }
+
+/** The boxes as read from the screen that this one was made of: before they were joined and corrected by hand */
+fun TextBlock.sources(): List<TextBlock> = when {
+    parts.isNotEmpty() -> parts.flatMap { it.sources() }
+    original != null -> original.sources()
+    else -> listOf(this)
+}
+
+/** Whether this box was joined or corrected by hand, rather than as read from the screen */
+fun TextBlock.byHand() = parts.isNotEmpty() || original != null
+
+/**
+ * This box with its text corrected by hand to [newText] (the panel's Edit), [original] the box
+ * as it was read. What was known about its characters goes with them ([TextEdit]): where they
+ * are, how OCR saw them, the page's links over them, and its furigana over those left as they
+ * were. A character typed in place of others is where they were; one typed among them shares
+ * the place of the one before it. A box joined by hand has each of its boxes corrected as their
+ * part of the text says, and is joined again; one whose text is all gone is left out (only one
+ * left: that one corrected). Back as it was read when the text is.
+ */
+fun TextBlock.editedTo(newText: String): TextBlock {
+    val first = original ?: this
+    if (newText == first.text) return first
+    if (newText == text) return this
+    if (parts.isNotEmpty()) return joinedEditedTo(newText, first)
+    val edit = TextEdit.of(text, newText)
+    val vertical = isVertical()
+    fun places(all: List<BoxF?>?) = all?.let { list -> edit.places(text.indices.map { list.getOrNull(textOffset + it) }, vertical) }
+    return TextBlock(
+        text = newText,
+        bounds = bounds,
+        characters = places(characters?.map { it?.boxF() })?.takeIf { list -> list.any { it != null } }?.map { it?.rectF() },
+        ocr = ocr,
+        rubies = textRubies().mapNotNull { ruby -> edit.unchanged(ruby.start, ruby.end)?.let { ruby.copy(start = it.first, end = it.last + 1) } },
+        look = look?.let { it.copy(glyphs = places(it.glyphs).orEmpty()) },
+        links = textLinks().mapNotNull { link -> edit.span(link.start, link.end)?.let { link.copy(start = it.first, end = it.last + 1) } },
+        anchor = anchor,
+        original = first,
+    )
+}
+
+/** [editedTo] for a box joined by hand: each of its boxes gets the characters that are or take the place of its own */
+private fun TextBlock.joinedEditedTo(newText: String, first: TextBlock): TextBlock {
+    // Where each box's text starts in this one's: after the others', and the space joining put between
+    val starts = mutableListOf(0)
+    parts.drop(1).fold(parts.first()) { joined, part -> joined.joinedWith(part).also { starts += it.text.length - part.text.length } }
+    val edit = TextEdit.of(text, newText)
+    val texts = parts.map { StringBuilder() }
+    for (i in newText.indices) {
+        val origin = edit.origin(i) ?: 0
+        val part = starts.indexOfLast { it <= origin }.coerceAtLeast(0)
+        // A space joining put there, which joining them again puts back
+        if (edit.kept(i) && origin >= starts[part] + parts[part].text.length) continue
+        texts[part].append(newText[i])
+    }
+    val edited = parts.indices.filter { texts[it].isNotEmpty() }.map { parts[it].editedTo(texts[it].toString()) }
+    if (edited.size <= 1) return edited.singleOrNull() ?: this
+    return edited.drop(1).fold(edited.first()) { joined, part -> joined.joinedWith(part) }.copy(anchor = anchor, original = first)
+}
 
 /**
  * This box and [other] as one, joined by hand (a box long-pressed): [other]'s text after this

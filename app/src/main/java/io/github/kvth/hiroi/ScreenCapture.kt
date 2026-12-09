@@ -352,6 +352,10 @@ fun RectF.boxF() = BoxF(left, top, right, bottom)
 
 fun BoxF.rectF() = RectF(left, top, right, bottom)
 
-fun TextBlock.screenBlock() = ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection, rubies, cursor, look, links, anchor)
+/** A box corrected by hand as it was read, with the text it was corrected to ([ScreenBlock.edited]) */
+fun TextBlock.screenBlock(): ScreenBlock = original?.takeIf { parts.isEmpty() }?.let { it.screenBlock().copy(edited = text) }
+    ?: ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection, rubies, cursor, look, links, anchor)
 
-fun ScreenBlock.textBlock() = TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection, rubies, cursor, look = look, links = links, anchor = anchor)
+fun ScreenBlock.textBlock(): TextBlock =
+    TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection, rubies, cursor, look = look, links = links, anchor = anchor)
+        .let { block -> edited?.let(block::editedTo) ?: block }

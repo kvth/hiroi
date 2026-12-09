@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.7.0
+
+- **Correct a box's text**: ✎ in the panel turns its text into a field to fix a character OCR read wrong, or a typo in the text itself. **Done** puts it in the box: the word is looked up again, and the sentence, the translation, Share and Anki cards use the corrected text, while the box on screen shows it, outlined in purple. **As read** puts the box back as it was read. Corrections stay until the screen is read again, and a saved screen keeps them. With all boxes in the panel, the correction is only for translating and sharing that text.
+
 ## 3.6.0
 
 - **Fold a result**: tap a result's header (beside its word, or the ▾ after its buttons) to fold it to just that line and get to the next result quickly, in search and in the overlay; tap it again to unfold it. Tapping its word's kanji still opens their cards.

@@ -11,7 +11,8 @@ import kotlin.math.ceil
  * characters of its source text selected in the app, if any; [cursor]: where the cursor is in
  * it, if it's the field being typed in. [rubies]: the furigana a web page wrote over its source text,
  * [links]: the links it made of it, and [anchor]: the HTML id of the heading it's under, for a link
- * to its section. [look]: how OCR's text looks in the screenshot.
+ * to its section. [look]: how OCR's text looks in the screenshot. [edited]: the text as corrected
+ * by hand, if it was (the overlay's Edit); [text] is as it was read.
  */
 data class ScreenBlock(
     val text: String,
@@ -25,6 +26,7 @@ data class ScreenBlock(
     val look: TextLook? = null,
     val links: List<PageLink> = emptyList(),
     val anchor: String? = null,
+    val edited: String? = null,
 ) {
     fun hasJapanese() = text.any(Japanese::isJapanese)
 }

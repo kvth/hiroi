@@ -44,6 +44,7 @@ class ScreenJsonTest {
         val blocks = listOf(
             ScreenBlock("猫が", Box(0, 0, 100, 50), characters, textOffset = 2),
             ScreenBlock("写真の字", Box(0, 50, 100, 100), ocr = true),
+            ScreenBlock("末来の話", Box(0, 50, 100, 100), ocr = true, edited = "未来の話"),
             ScreenBlock("吾輩は猫である", Box(0, 100, 100, 150), selection = 3..3),
             ScreenBlock("寿司を食べ", Box(0, 2000, 1080, 2100), cursor = 5),
             ScreenBlock("今日は漢字", Box(0, 100, 100, 150), rubies = listOf(Ruby(3, 5, "かんじ"))),

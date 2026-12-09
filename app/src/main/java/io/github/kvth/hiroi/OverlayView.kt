@@ -44,18 +44,37 @@ class OverlayView(
 
     /**
      * Shows [all] boxes (the app's OCR checked, OCR's added) without losing the selection, if it's
-     * still there, nor the boxes joined by hand whose parts all still are.
+     * still there, nor the boxes joined or corrected by hand whose boxes as read all still are.
      */
     fun showBlocks(all: List<TextBlock>) {
         val keep = selected
         var shown = all
-        for (joined in blocks) {
-            if (joined.parts.isEmpty() || !joined.parts.all { it in shown }) continue
-            val at = shown.indexOf(joined.parts.first())
-            shown = shown.toMutableList().apply { set(at, joined); removeAll { it in joined.parts } }
+        for (made in blocks) {
+            if (!made.byHand()) continue
+            val sources = made.sources()
+            if (!sources.all { it in shown }) continue
+            val at = shown.indexOf(sources.first())
+            shown = shown.toMutableList().apply { set(at, made); removeAll { it !== made && it in sources } }
         }
         blocks = shown
         selected = keep?.takeIf { it in shown }
+    }
+
+    /**
+     * [old] replaced by [new] (its text corrected, or the correction undone), keeping the
+     * selection if it's still there: where [old] was, the boxes it takes in again gone, those of
+     * [old]'s it leaves out on their own.
+     */
+    fun replace(old: TextBlock, new: TextBlock) {
+        val keep = selected
+        val covered = new.sources()
+        blocks = blocks.toMutableList().apply {
+            val at = indexOfFirst { it === old }
+            if (at >= 0) set(at, new) else add(new)
+            removeAll { it !== new && it.sources().all { source -> source in covered } }
+            addAll(indexOfFirst { it === new } + 1, old.captured().filter { part -> part.sources().none { it in covered } })
+        }
+        selected = keep?.takeIf { it in blocks }
     }
 
     /** [first] and [second] replaced by [joined] ([TextBlock.joinedWith]), where [first] was, and it selected */
@@ -181,6 +200,9 @@ class OverlayView(
         color = 0xCC4A90FF.toInt()
     }
     private val ocrOutline = Paint(outline).apply { pathEffect = DashPathEffect(floatArrayOf(6 * dp, 4 * dp), 0f) }
+    // A box whose text was corrected by hand
+    private val editedOutline = Paint(outline).apply { color = EDITED }
+    private val editedOcrOutline = Paint(ocrOutline).apply { color = EDITED }
     private val fill = Paint().apply { color = 0x1A4A90FF }
     private val selectedFill = Paint().apply { color = 0x664A90FF }
     private val ocrBackground = Paint().apply { color = 0xEEFFFFFF.toInt() }
@@ -249,7 +271,7 @@ class OverlayView(
             rect.toView()
             if (block.ocr) drawRecognizedText(canvas, block)
             canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
-            canvas.drawRoundRect(rect, radius, radius, if (block.ocr) ocrOutline else outline)
+            canvas.drawRoundRect(rect, radius, radius, outlineOf(block.ocr, block.original != null))
         }
         for ((block, color) in flagged) {
             rect.set(block.bounds)
@@ -302,7 +324,7 @@ class OverlayView(
         }
         for (part in parts) if (part.ocr) drawRecognizedText(canvas, part)
         canvas.drawPath(shape, if (block === selected) selectedFill else fill)
-        canvas.drawPath(shape, if (parts.all { it.ocr }) ocrOutline else outline)
+        canvas.drawPath(shape, outlineOf(parts.all { it.ocr }, block.original != null || parts.any { it.original != null }))
         for (i in 1 until boxes.size) {
             if (shapeOf[i - 1] == shapeOf[i]) continue
             val (a, b) = boxes[i - 1] to boxes[i]
@@ -311,6 +333,12 @@ class OverlayView(
             val ay = b.centerY().coerceIn(a.top, a.bottom)
             canvas.drawLine(ax, ay, ax.coerceIn(b.left, b.right), ay.coerceIn(b.top, b.bottom), joinLine)
         }
+    }
+
+    /** A box's outline: dashed for OCR's, in another colour where its text was corrected by hand */
+    private fun outlineOf(ocr: Boolean, edited: Boolean) = when {
+        edited -> if (ocr) editedOcrOutline else editedOutline
+        else -> if (ocr) ocrOutline else outline
     }
 
     /** How far apart [a] and [b] are across and down; 0 where they overlap that way */
@@ -665,6 +693,9 @@ class OverlayView(
 
         /** Words underlined on their own, the next in the other colour: neither the boxes' blue nor the highlight's orange */
         val WORD_COLORS = intArrayOf(0xF02E9E5B.toInt(), 0xF09C27B0.toInt())
+
+        /** The outline of a box whose text was corrected by hand: neither the boxes' blue nor the comparison's colours */
+        const val EDITED = 0xCC8E24AA.toInt()
 
         /** A replayed screen's boxes compared with when it was saved: gone, new, read differently */
         const val GONE = 0xFFE53935.toInt()

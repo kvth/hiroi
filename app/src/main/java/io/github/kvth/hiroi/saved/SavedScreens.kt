@@ -90,13 +90,14 @@ data class Snapshot(
                 canvas.drawBitmap(original, Matrix().apply { setScale(scale, scale); postTranslate(dx, dy) }, Paint(Paint.FILTER_BITMAP_FLAG))
             }
         }
+        // A box corrected by hand along with the one it was read as
+        fun fitted(block: TextBlock): TextBlock = block.copy(
+            bounds = rect(block.bounds),
+            characters = block.characters?.map { it?.let { r -> RectF(x(r.left), y(r.top), x(r.right), y(r.bottom)) } },
+            original = block.original?.let(::fitted),
+        )
         return copy(
-            blocks = blocks.map { block ->
-                block.copy(
-                    bounds = rect(block.bounds),
-                    characters = block.characters?.map { it?.let { r -> RectF(x(r.left), y(r.top), x(r.right), y(r.bottom)) } },
-                )
-            },
+            blocks = blocks.map(::fitted),
             screenshot = picture, width = screenWidth, height = screenHeight,
             source = source.copy(pictures = source.pictures.map(::box)),
             ignored = ignored.map(::rect),
