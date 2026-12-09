@@ -442,6 +442,17 @@
     <string name="cards_templates_default">Fields are filled with Yomitan\'s default templates (%s).</string>
     <string name="cards_templates_custom">Fields are filled with your own templates (Yomitan %s).</string>
     <string name="cards_tags_hint">Tags (space separated)</string>
+    <string name="cards_tag_choices_hint">Tag buttons when adding by long press (space separated)</string>
+    <string name="cards_long_press">Long-press ＋ Anki: %d things to change…</string>
+    <string name="cards_long_press_title">Long-pressing ＋ Anki offers under More</string>
+    <string name="cards_long_press_default">Default</string>
+    <string name="cards_edit_translation">The sentence\'s translation</string>
+    <string name="cards_edit_hint">A hint, for {hint}</string>
+    <string name="cards_edit_picture">The picture</string>
+    <string name="cards_edit_tags">Tags</string>
+    <string name="cards_edit_deck">The deck</string>
+    <string name="cards_edit_field">Field %s</string>
+    <string name="cards_edit_unused">%1$s (no field has %2$s)</string>
     <string name="cards_check_duplicates">Check for duplicates (notes with the same first field)</string>
     <string name="cards_duplicate_behavior">If there is one: %s</string>
     <string name="cards_duplicate_new">add another note</string>
@@ -533,13 +544,35 @@
     <string name="comment_title">Comment on %s</string>
     <string name="comment_sample">Your comment on the word</string>
     <string name="comment_hint">Shown whenever you look the word up, and on its card as {comment}. Leave it empty to remove it.</string>
-    <string name="card_sentence_title">Sentence for %s</string>
+    <string name="card_sentence_title">Card for %s</string>
     <string name="card_sentence_message">Cut it shorter or correct it, then add the card. The word in bold stays as it is.</string>
     <string name="card_sentence_whole_text">Whole text</string>
     <string name="card_sentence_around_word">Sentence</string>
     <string name="card_sentence_add">Add card</string>
     <string name="card_sentence_word_only">Add with just the word</string>
     <string name="card_sentence_needs_word">The sentence needs %s in it, as it is</string>
+    <string name="card_edit_more">More ▾</string>
+    <string name="card_edit_less">Less ▴</string>
+    <string name="card_edit_translation">Translation</string>
+    <string name="card_edit_translating">Translating…</string>
+    <string name="card_edit_translation_failed">Couldn\'t translate (%s). Write one, or the card tries again.</string>
+    <string name="card_edit_hint">Hint</string>
+    <string name="card_edit_hint_hint">For this card only; ✎\'s comment is the word\'s</string>
+    <string name="card_edit_picture">Picture</string>
+    <!-- In the order of CardEdits.Picture: FORMAT, SCREEN, REGION, PICTURE, NONE -->
+    <string-array name="card_edit_pictures">
+        <item>As the card format has it</item>
+        <item>Whole screen</item>
+        <item>The box</item>
+        <item>The picture the text is on</item>
+        <item>None</item>
+    </string-array>
+    <string name="card_edit_tags">Tags</string>
+    <string name="card_edit_tags_add">Add tags</string>
+    <string name="card_edit_tags_add_hint">For this card (space separated)</string>
+    <string name="card_edit_deck">Deck: %s</string>
+    <string name="card_edit_decks_failed">Couldn\'t get Anki\'s decks: %s</string>
+    <string name="card_edit_field_empty">Empty</string>
     <string name="search_title">Search dictionaries</string>
     <string name="search_short">Search</string>
     <string name="search_label">Hiroi search</string>

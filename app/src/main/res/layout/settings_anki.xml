@@ -139,6 +139,19 @@
             android:importantForAutofill="no"
             android:inputType="text" />
 
+        <EditText
+            android:id="@+id/cards_tag_choices"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/cards_tag_choices_hint"
+            android:importantForAutofill="no"
+            android:inputType="text" />
+
+        <Button
+            android:id="@+id/cards_long_press"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
         <CheckBox
             android:id="@+id/cards_check_duplicates"
             android:layout_width="wrap_content"

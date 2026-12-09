@@ -10,6 +10,8 @@ import org.json.JSONObject
  * existing note, each field by its [overwriteModes] entry) or "new" (add another); [duplicateScope]
  * "collection", "deck" or "deck-root" (the top deck and its subdecks); [checkAllModels] to count
  * notes of other note types too. A duplicate is a note with the same first field, as in Anki.
+ * A long-pressed ＋ Anki's dialog offers [longPressEdits] under More ([edits]), with [tagChoices]
+ * as buttons.
  */
 data class CardFormat(
     val deck: String = "",
@@ -21,10 +23,34 @@ data class CardFormat(
     val duplicateScope: String = "collection",
     val checkAllModels: Boolean = false,
     val overwriteModes: Map<String, String> = emptyMap(),
+    /** What More offers ([EDITS], and [FIELD_EDIT] + a field's name), in this order; null for [defaultEdits] */
+    val longPressEdits: List<String>? = null,
+    /** The tags More offers as buttons */
+    val tagChoices: List<String> = DEFAULT_TAG_CHOICES,
 ) {
     val complete get() = deck.isNotEmpty() && model.isNotEmpty() && fields.values.any { it.isNotBlank() }
 
     val preventDuplicates get() = checkForDuplicates && duplicateBehavior == "prevent"
+
+    /** Whether a field has [marker] ("{hint}") */
+    fun uses(marker: String) = fields.values.any { marker in it }
+
+    /** What More offers: [longPressEdits], without fields the note type no longer has, or [defaultEdits] */
+    fun edits(): List<String> = longPressEdits?.filter { !it.startsWith(FIELD_EDIT) || it.removePrefix(FIELD_EDIT) in fields } ?: defaultEdits()
+
+    /**
+     * What More offers until it's chosen: the translation, the hint and the picture if a field
+     * has them, the tags, and the fields nothing fills (but the word's, flags such as Lapis's
+     * IsSentenceCard and fields for audio or pictures, where text makes no sense).
+     */
+    fun defaultEdits(): List<String> = buildList {
+        if (uses(AnkiMarkers.SENTENCE_TRANSLATION)) add(EDIT_TRANSLATION)
+        if (uses(HINT)) add(EDIT_HINT)
+        if (SCREENSHOT_MARKERS.any(::uses)) add(EDIT_PICTURE)
+        add(EDIT_TAGS)
+        fields.entries.drop(1).filter { (name, template) -> template.isBlank() && !isFlagField(name) && !isMediaField(name) }
+            .forEach { add(FIELD_EDIT + it.key) }
+    }
 
     /** How overwriting a duplicate treats [field]; Yomitan's default only fills it if it's empty. */
     fun overwriteMode(field: String) = overwriteModes[field]?.takeIf { it in OVERWRITE_MODES } ?: "coalesce"
@@ -40,6 +66,9 @@ data class CardFormat(
         .put("duplicateScope", duplicateScope)
         .put("checkAllModels", checkAllModels)
         .put("overwriteModes", JSONObject(overwriteModes as Map<*, *>))
+        // Null too, which says the format was saved since there's a {hint}
+        .put("longPressEdits", longPressEdits?.let(::JSONArray) ?: JSONObject.NULL)
+        .put("tagChoices", JSONArray(tagChoices))
         .toString()
 
     companion object {
@@ -47,10 +76,12 @@ data class CardFormat(
             val o = JSONObject(json)
             val fields = o.getJSONObject("fields")
             val order = o.optJSONArray("fieldOrder")?.let { a -> List(a.length()) { a.getString(it) } } ?: fields.keys().asSequence().toList()
+            val templates = order.filter { fields.has(it) }.associateWithTo(LinkedHashMap()) { fields.getString(it) }
             return CardFormat(
                 deck = o.optString("deck"),
                 model = o.optString("model"),
-                fields = order.filter { fields.has(it) }.associateWithTo(LinkedHashMap()) { fields.getString(it) },
+                // A format saved before {hint} gets it in its empty Hint field, which nothing filled
+                fields = if (o.has("longPressEdits")) templates else withHint(templates),
                 tags = o.optJSONArray("tags")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
                 checkForDuplicates = o.optBoolean("checkForDuplicates", true),
                 // Formats saved before Hiroi had Yomitan's options only knew "prevent" or not.
@@ -59,8 +90,46 @@ data class CardFormat(
                 duplicateScope = o.optString("duplicateScope").takeIf { it in DUPLICATE_SCOPES } ?: "collection",
                 checkAllModels = o.optBoolean("checkAllModels"),
                 overwriteModes = o.optJSONObject("overwriteModes")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } }.orEmpty(),
+                longPressEdits = o.optJSONArray("longPressEdits")?.let { a -> List(a.length()) { a.getString(it) } },
+                tagChoices = o.optJSONArray("tagChoices")?.let { a -> List(a.length()) { a.getString(it) } } ?: DEFAULT_TAG_CHOICES,
             )
         }
+
+        /** {hint}: Hiroi's own marker, the hint written for the card in the long-pressed ＋ Anki's dialog */
+        const val HINT = "{hint}"
+
+        const val EDIT_TRANSLATION = "translation"
+        const val EDIT_HINT = "hint"
+        const val EDIT_PICTURE = "picture"
+        const val EDIT_TAGS = "tags"
+        const val EDIT_DECK = "deck"
+
+        /** What More can offer besides fields, in the order it offers them */
+        val EDITS = listOf(EDIT_TRANSLATION, EDIT_HINT, EDIT_PICTURE, EDIT_TAGS, EDIT_DECK)
+
+        /** Before a field's name: More offers that field */
+        const val FIELD_EDIT = "field:"
+
+        /**
+         * The tag buttons a format starts with: jp-mining-note blurs the picture of a card tagged
+         * nsfw, and a note type of your own can do so with blur; a spoiler, a grammar point rather
+         * than a word, something to check later (the OCR, the reading), a name.
+         */
+        val DEFAULT_TAG_CHOICES = listOf("nsfw", "blur", "spoiler", "grammar", "check", "name")
+
+        private val SCREENSHOT_MARKERS = listOf("{screenshot}", AnkiMarkers.SCREENSHOT_REGION, AnkiMarkers.SCREENSHOT_PICTURE)
+
+        /** A field that's on or off, as Lapis's IsSentenceCard or ShowFurigana: any text turns it on */
+        fun isFlagField(name: String) = Regex("^(Is|Show)[A-Z]").containsMatchIn(name)
+
+        /** A field for audio or a picture, where typed text makes no sense */
+        fun isMediaField(name: String) = name.lowercase().let { n -> listOf("audio", "picture", "image", "screenshot", "photo").any { it in n } }
+
+        /** [fields] with {hint} in a field called Hint that's empty */
+        fun withHint(fields: Map<String, String>): Map<String, String> =
+            fields.mapValuesTo(LinkedHashMap()) { (name, template) -> if (isHintField(name) && template.isBlank()) HINT else template }
+
+        private fun isHintField(name: String) = name.lowercase().replace(Regex("[^a-z]"), "") == "hint"
 
         val DUPLICATE_BEHAVIORS = listOf("new", "prevent", "overwrite")
         val DUPLICATE_SCOPES = listOf("collection", "deck", "deck-root")
@@ -105,6 +174,8 @@ data class CardFormat(
                 n in setOf("expression", "word", "vocab", "vocabulary", "term", "front", "key") -> "{expression}"
                 // Hiroi's: the definitions marked in the results (Lapis's SelectionText shows it in place of the main one)
                 "marked" in n || "selection" in n || "selected" in n -> "{marked-glossary}"
+                // Hiroi's: the hint written for the card when adding it (jp-mining-note's and Lapis's Hint)
+                isHintField(name) -> HINT
                 // Hiroi's: the comment written on the word in the results
                 "comment" in n || n in setOf("note", "notes", "mynotes", "personalnotes", "memo") -> "{comment}"
                 "glossary" in n || "meaning" in n || "definition" in n || n == "back" -> "{glossary}"
@@ -152,12 +223,14 @@ object YomitanSettings {
                 val cardFormat = CardFormat(
                     deck = format.optString("deck"),
                     model = format.optString("model"),
-                    fields = names.associateWithTo(LinkedHashMap()) { name ->
-                        when (val field = fields.get(name)) {
-                            is JSONObject -> field.optString("value")
-                            else -> field.toString()
-                        }
-                    },
+                    fields = CardFormat.withHint(
+                        names.associateWithTo(LinkedHashMap()) { name ->
+                            when (val field = fields.get(name)) {
+                                is JSONObject -> field.optString("value")
+                                else -> field.toString()
+                            }
+                        },
+                    ),
                     tags = tags,
                     checkForDuplicates = anki.optBoolean("checkForDuplicates", true),
                     duplicateBehavior = anki.optString("duplicateBehavior").takeIf { it in CardFormat.DUPLICATE_BEHAVIORS } ?: "new",

@@ -74,8 +74,8 @@ class CardData(
     val examplesPerSource: Int = AnkiSettings.EXAMPLES_PER_SOURCE,
     /** How the sentence is cut out of [text] around the word, for {sentence} and the rest */
     val sentenceParsing: SentenceParsing = SentenceParsing(),
-    /** The sentence chosen by hand (＋ Anki long-pressed), in place of the one cut out of [text]; null for that one */
-    private val chosenSentence: CardSentence? = null,
+    /** What was chosen by hand for the card (＋ Anki long-pressed): its sentence, translation, hint, tags, fields… */
+    val edits: CardEdits = CardEdits(),
     /** The rows {conjugations} has ([ConjugationTable.CARD_ROWS]'s keys) */
     val conjugationRows: Set<String> = ConjugationTable.CARD_DEFAULT,
 ) {
@@ -119,12 +119,12 @@ class CardData(
 
     /** The card's sentence, for {sentence}, {cloze-prefix} and the rest: the one chosen by hand, else the one around the word in [text] */
     val sentence: CardSentence by lazy {
-        chosenSentence ?: YomitanNoteData.sentence(text, start, end, sentenceParsing).let { (from, to) -> CardSentence(text.substring(from, to), start - from) }
+        edits.sentence ?: YomitanNoteData.sentence(text, start, end, sentenceParsing).let { (from, to) -> CardSentence(text.substring(from, to), start - from) }
     }
 
-    /** The sentence's translation, made once for the card (both passes need it) */
+    /** The sentence's translation, made once for the card (both passes need it), unless it was written for it */
     val sentenceTranslation: Result<String> by lazy {
-        runCatching { translate(sentence.text.trim()) }
+        edits.translation?.let { Result.success(it) } ?: runCatching { translate(sentence.text.trim()) }
     }
 }
 
@@ -233,6 +233,7 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "playback-time" -> markerHtml(data.playbackTime)
             "hiroi-version" -> markerHtml(data.hiroiVersion)
             "comment" -> markerHtml(data.comment)
+            "hint" -> markerHtml(data.edits.hint)
             "word-link" -> Html.escape(wordLink(data.term.expression, data.term.reading))
             in AnkiMarkers.EXAMPLE_LIST_MARKERS -> exampleList(data, marker.removeSuffix("-sentences"), errors)
             else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()
@@ -502,18 +503,19 @@ class CardCreator(
     fun add(data: CardData, screenshot: Screenshot?, region: Screenshot? = null, picture: Screenshot? = null): Result {
         if (format.preventDuplicates && !anki.canAddNote(duplicateCheckNote(data.term))) throw DuplicateNoteException()
         val note = render(data, screenshot, region, picture)
-        val (fields, stylesChanged) = withoutStyles(note.fields)
-        return withNoteType(Result(anki.addNote(note(format, fields)), note.errors, stylesChanged))
+        val (fields, stylesChanged) = withoutStyles(edited(note.fields, data.edits))
+        return withNoteType(Result(anki.addNote(note(format, fields, data.edits)), note.errors, stylesChanged))
     }
 
     /**
      * Overwrites note [id] with the note [data] makes, as Yomitan does with duplicates: each field
-     * by its overwrite mode (by default only where the existing note's field is empty).
+     * by its overwrite mode (by default only where the existing note's field is empty), fields
+     * written by hand too. The note keeps its deck and tags.
      */
     fun overwrite(id: Long, data: CardData, screenshot: Screenshot?, region: Screenshot? = null, picture: Screenshot? = null): Result {
         val existing = anki.notesInfo(listOf(id)).singleOrNull()?.fields ?: throw AnkiException("Note $id is gone")
         val note = render(data, screenshot, region, picture)
-        val (newFields, stylesChanged) = withoutStyles(note.fields)
+        val (newFields, stylesChanged) = withoutStyles(edited(note.fields, data.edits))
         val fields = newFields
             .filterKeys { it in existing }
             .mapValues { (name, value) -> CardFormat.overwrite(format.overwriteMode(name), existing.getValue(name), value) }
@@ -558,6 +560,10 @@ class CardCreator(
         if (!format.checkAllModels) append("\"note:").append(AnkiBackend.escape(format.model)).append("\" ")
         append('"').append(AnkiBackend.escape(field)).append(':').append(AnkiBackend.escape(value)).append('"')
     }
+
+    /** [fields] with the text written by hand for some of them ([CardEdits.fields]) in place of the format's */
+    private fun edited(fields: Map<String, String>, edits: CardEdits): Map<String, String> =
+        fields.mapValues { (name, value) -> edits.fields[name]?.let(CardEdits::fieldHtml) ?: value }
 
     /** [fields] without the dictionaries' stylesheets, which go to [styles], if that's on; and whether they changed it. */
     private fun withoutStyles(fields: Map<String, String>): Pair<Map<String, String>, Boolean> {
@@ -691,12 +697,15 @@ class CardCreator(
         throw e.cause ?: e
     }
 
-    /** The note to add; its options give the duplicate scope as Yomitan does (deck-root: the top deck with its subdecks). */
-    private fun note(format: CardFormat, fields: Map<String, String>) = AnkiBackend.NewNote(
-        deck = format.deck,
+    /**
+     * The note to add, in the deck and with the tags [edits] add; its options give the duplicate
+     * scope as Yomitan does (deck-root: the top deck with its subdecks).
+     */
+    private fun note(format: CardFormat, fields: Map<String, String>, edits: CardEdits = CardEdits()) = AnkiBackend.NewNote(
+        deck = edits.deck ?: format.deck,
         model = format.model,
         fields = fields,
-        tags = format.tags,
+        tags = (format.tags + edits.tags).distinct(),
         allowDuplicate = !format.preventDuplicates,
         duplicateScope = if (format.duplicateScope == "collection") "collection" else "deck",
         scopeDeck = if (format.duplicateScope == "deck-root") rootDeck(format.deck) else format.deck,

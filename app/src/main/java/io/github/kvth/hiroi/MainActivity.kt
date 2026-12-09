@@ -1016,6 +1016,11 @@ class MainActivity : Activity() {
             setText(anki.cardFormat.tags.joinToString(" "))
             onChange { text -> anki.cardFormat = anki.cardFormat.copy(tags = text.split(Regex("\\s+")).filter { it.isNotEmpty() }) }
         }
+        findViewById<EditText>(R.id.cards_tag_choices).apply {
+            setText(anki.cardFormat.tagChoices.joinToString(" "))
+            onChange { text -> anki.cardFormat = anki.cardFormat.copy(tagChoices = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.distinct()) }
+        }
+        findViewById<Button>(R.id.cards_long_press).setOnClickListener { editLongPressEdits() }
         findViewById<CheckBox>(R.id.cards_check_duplicates).setOnCheckedChangeListener { _, checked ->
             anki.cardFormat = anki.cardFormat.copy(checkForDuplicates = checked)
             showDuplicateOptions()
@@ -1104,6 +1109,45 @@ class MainActivity : Activity() {
                     }
                     .show()
             }
+        }
+    }
+
+    /**
+     * What a long-pressed ＋ Anki's dialog offers under More: the translation, a hint, the picture,
+     * tags, the deck and each field, as checkboxes in that order (those checked first, in their
+     * order); Default goes back to what the format suggests ([CardFormat.defaultEdits]).
+     */
+    private fun editLongPressEdits() {
+        val format = anki.cardFormat
+        val chosen = format.edits()
+        val all = chosen + (CardFormat.EDITS + format.fields.keys.map { CardFormat.FIELD_EDIT + it }).filter { it !in chosen }
+        val checked = BooleanArray(all.size) { all[it] in chosen }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.cards_long_press_title)
+            .setMultiChoiceItems(all.map(::longPressEditLabel).toTypedArray(), checked) { _, which, on -> checked[which] = on }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                anki.cardFormat = anki.cardFormat.copy(longPressEdits = all.filterIndexed { i, _ -> checked[i] })
+                showAnkiChoices()
+            }
+            .setNeutralButton(R.string.cards_long_press_default) { _, _ ->
+                anki.cardFormat = anki.cardFormat.copy(longPressEdits = null)
+                showAnkiChoices()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** What [edit] is called in [editLongPressEdits], saying so where no field has its marker */
+    private fun longPressEditLabel(edit: String): String {
+        val format = anki.cardFormat
+        fun needs(label: Int, marker: String) = getString(label).let { if (format.uses(marker)) it else getString(R.string.cards_edit_unused, it, marker) }
+        return when (edit) {
+            CardFormat.EDIT_TRANSLATION -> needs(R.string.cards_edit_translation, AnkiMarkers.SENTENCE_TRANSLATION)
+            CardFormat.EDIT_HINT -> needs(R.string.cards_edit_hint, CardFormat.HINT)
+            CardFormat.EDIT_PICTURE -> getString(R.string.cards_edit_picture)
+            CardFormat.EDIT_TAGS -> getString(R.string.cards_edit_tags)
+            CardFormat.EDIT_DECK -> getString(R.string.cards_edit_deck)
+            else -> getString(R.string.cards_edit_field, edit.removePrefix(CardFormat.FIELD_EDIT))
         }
     }
 
@@ -1617,6 +1661,10 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.cards_deck).text = getString(R.string.cards_deck, format.deck.ifEmpty { none })
         findViewById<Button>(R.id.cards_model).text = getString(R.string.cards_model, format.model.ifEmpty { none })
         findViewById<Button>(R.id.cards_fields).isEnabled = format.fields.isNotEmpty()
+        findViewById<Button>(R.id.cards_long_press).apply {
+            text = getString(R.string.cards_long_press, format.edits().size)
+            isEnabled = format.fields.isNotEmpty()
+        }
         showCardStatus(
             if (!format.complete) {
                 getString(R.string.cards_incomplete)

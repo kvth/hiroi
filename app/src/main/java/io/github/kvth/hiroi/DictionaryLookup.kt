@@ -8,28 +8,23 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.text.InputType
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.StyleSpan
-import android.view.Gravity
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.Toast
 import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.KnownWords
 import io.github.kvth.hiroi.anki.AnkiDroidApi
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
-import io.github.kvth.hiroi.anki.CardSentence
+import io.github.kvth.hiroi.anki.CardEditDialog
+import io.github.kvth.hiroi.anki.CardEditing
+import io.github.kvth.hiroi.anki.CardEdits
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.OfflineExamples
 import io.github.kvth.hiroi.anki.Screenshots
@@ -282,71 +277,7 @@ class DictionaryLookup(
             input.requestFocus()
         }
 
-        override fun editSentence(text: String, sentence: Pair<Int, Int>, word: Pair<Int, Int>, onDone: (CardSentence) -> Unit) {
-            val wordText = text.substring(word.first, word.second)
-            // Marks the word, and follows it as the text around it is changed; gone if it's deleted
-            val bold = StyleSpan(Typeface.BOLD)
-            val input = EditText(activity).apply {
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                minLines = 2
-                maxLines = 10
-            }
-            var whole = false
-            fun show() {
-                val (from, to) = if (whole) 0 to text.length else sentence
-                input.setText(SpannableStringBuilder(text.substring(from, to)).apply {
-                    setSpan(bold, word.first - from, word.second - from, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                })
-            }
-            show()
-            // A dialog has only three buttons, so the word alone as the sentence is one under the text
-            val wordOnly = Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
-                setText(R.string.card_sentence_word_only)
-                isAllCaps = false
-            }
-            val pad = (20 * activity.resources.displayMetrics.density).toInt()
-            val builder = AlertDialog.Builder(activity)
-                .setTitle(activity.getString(R.string.card_sentence_title, wordText))
-                .setMessage(R.string.card_sentence_message)
-                .setView(LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(pad, 0, pad, 0)
-                    addView(input)
-                    addView(wordOnly, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.END })
-                })
-                .setPositiveButton(R.string.card_sentence_add, null)
-                .setNegativeButton(android.R.string.cancel, null)
-            // The whole text the sentence was cut out of, and back, unless it's all of it
-            val cut = sentence.first > 0 || sentence.second < text.length
-            if (cut) builder.setNeutralButton(R.string.card_sentence_whole_text, null)
-            val dialog = builder.create()
-            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
-            dialog.setOnShowListener {
-                // Neither button closes the dialog by itself: the one switches the text, the other first checks the word is still there
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { button ->
-                    whole = !whole
-                    (button as Button).setText(if (whole) R.string.card_sentence_around_word else R.string.card_sentence_whole_text)
-                    show()
-                }
-                wordOnly.setOnClickListener {
-                    dialog.dismiss()
-                    onDone(CardSentence(wordText, 0))
-                }
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val edited = input.text
-                    val start = edited.getSpanStart(bold)
-                    val end = edited.getSpanEnd(bold)
-                    if (start < 0 || edited.substring(start, end) != wordText) {
-                        Toast.makeText(activity, activity.getString(R.string.card_sentence_needs_word, wordText), Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    val leading = edited.length - edited.trimStart().length
-                    dialog.dismiss()
-                    onDone(CardSentence(edited.toString().trim(), start - leading))
-                }
-            }
-            dialog.show()
-        }
+        override fun editCard(editing: CardEditing, onDone: (CardEdits) -> Unit) = CardEditDialog(activity, anki, editing, onDone).show()
     }
 
     /** The clipboard's text, for {clipboard-text}; Hiroi is in the foreground, so it may read it. */

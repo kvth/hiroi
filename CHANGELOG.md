@@ -9,6 +9,18 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.1.0
+
+- **More in the long-press dialog of ＋ Anki**: under the sentence, **More ▾** opens what else you can change for this one card (it stays open next time if you leave it so):
+  - **Translation**: the sentence's translation, filled in as the dialog opens (and again when you change the sentence), to correct before adding. The card takes it as it is instead of translating again.
+  - **Hint**: a hint for this card only, for the new card marker `{hint}`. The ✎ comment is the word's and goes on all its cards; the hint is for this sentence, such as "said sarcastically". A field called *Hint* (Lapis's, jp-mining-note's) that was empty gets `{hint}`.
+  - **Picture**: as the card format has it, the whole screen, the box, the picture the text is on, or none (for a spoiler).
+  - **Tags**: buttons that add a tag to this card: nsfw, blur, spoiler, grammar, check and name to start with, and **+** for others.
+  - **Fields** nothing fills, such as Lapis's *MiscInfo*: what you write replaces the field's value. On-or-off fields (*IsSentenceCard*) are checkboxes.
+  - **Deck**: another deck for this card (off unless you turn it on).
+
+  What More offers is set for each card format in *Anki → Cards*: **Long-press ＋ Anki: … things to change**, and the tag buttons next to the tags. Overwriting a duplicate note keeps its deck and tags.
+
 ## 3.0.0
 
 - **Google ML Kit's OCR is gone**, and with it *Setup → OCR*: PaddleOCR reads the pictures. Profiles that had ML Kit chosen use PaddleOCR now, which finds lone characters, knows rarer kanji and reads vertical text far better. Saved screens ML Kit read keep its boxes. The on-device translation and the kanji writing page still use ML Kit.

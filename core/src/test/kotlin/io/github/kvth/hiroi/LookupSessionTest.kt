@@ -3,12 +3,16 @@ package io.github.kvth.hiroi
 import io.github.kvth.hiroi.anki.AnkiConnect
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.CardCreator
+import io.github.kvth.hiroi.anki.CardEditing
+import io.github.kvth.hiroi.anki.CardEdits
 import io.github.kvth.hiroi.anki.CardFormat
 import io.github.kvth.hiroi.anki.CardSentence
 import io.github.kvth.hiroi.anki.RenderedNote
+import io.github.kvth.hiroi.anki.Screenshot
 import io.github.kvth.hiroi.anki.ScreenshotBox
 import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.anki.YomitanNoteData
+import io.github.kvth.hiroi.anki.hiroiMarkers
 import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.WordAudio
@@ -64,7 +68,9 @@ class LookupSessionTest {
         /** The screenshots a card gets */
         var screenshots = Screenshots()
         override fun screenshots() = screenshots
-        override fun translate(sentence: String) = throw UnsupportedOperationException()
+        /** Translates for the card's dialog */
+        var translations: (String) -> String = { throw UnsupportedOperationException() }
+        override fun translate(sentence: String) = translations(sentence)
         /** Makes the cards, if the test has Anki */
         var creator: (() -> CardCreator)? = null
         /** The clipboard's text, and what the last card was made with */
@@ -90,12 +96,12 @@ class LookupSessionTest {
             edited?.let(onDone)
         }
 
-        /** What the sentence editor was opened with (text, sentence, word), and the sentence it gives back (null: cancelled) */
-        var sentenceEditing: Triple<String, Pair<Int, Int>, Pair<Int, Int>>? = null
-        var sentenceChosen: CardSentence? = null
-        override fun editSentence(text: String, sentence: Pair<Int, Int>, word: Pair<Int, Int>, onDone: (CardSentence) -> Unit) {
-            sentenceEditing = Triple(text, sentence, word)
-            sentenceChosen?.let(onDone)
+        /** What the card's dialog was opened with, and what it gives back (null: cancelled) */
+        var cardEditing: CardEditing? = null
+        var cardEdits: CardEdits? = null
+        override fun editCard(editing: CardEditing, onDone: (CardEdits) -> Unit) {
+            cardEditing = editing
+            cardEdits?.let(onDone)
         }
 
         /** Waits until a script the page got [matches] */
@@ -265,12 +271,15 @@ class LookupSessionTest {
         }
         session.show(lookUp("猫だ。昨日食べたよ", 5) as Lookup.Found)
         // Cancelled: no card
-        session.handle("""{"type": "editSentence", "index": 0}""")
-        assertEquals(Triple("猫だ。昨日食べたよ", 3 to 9, 5 to 8), host.sentenceEditing)
+        session.handle("""{"type": "editCard", "index": 0}""")
+        val editing = host.cardEditing!!
+        assertEquals(Triple("猫だ。昨日食べたよ", 3 to 9, 5 to 8), Triple(editing.text, editing.sentence, editing.word))
+        assertEquals("食べた", editing.wordText)
+        assertEquals(format, editing.format)
         assertTrue(host.scripts.none { it.startsWith("setCard(") })
         // Chosen: the card has it, the word where it says
-        host.sentenceChosen = CardSentence("食べた", 0)
-        session.handle("""{"type": "editSentence", "index": 0}""")
+        host.cardEdits = CardEdits(CardSentence("食べた", 0))
+        session.handle("""{"type": "editCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
         assertEquals("食べた", context!!.getJSONObject("sentence").getString("text"))
         assertEquals(0, context!!.getJSONObject("sentence").getInt("offset"))
@@ -281,6 +290,47 @@ class LookupSessionTest {
         host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
         assertEquals("昨日食べたよ", context!!.getJSONObject("sentence").getString("text"))
         assertEquals(2, context!!.getJSONObject("sentence").getInt("offset"))
+    }
+
+    @Test
+    fun aCardsDialogTranslatesAndTheCardGetsWhatMoreChose() {
+        import()
+        val format = CardFormat(
+            deck = "Mining", model = "Vocab", fields = linkedMapOf("Word" to "{expression}", "Hint" to "{hint}", "Picture" to "{screenshot-region}"),
+            checkForDuplicates = false,
+        )
+        anki.cardFormat = format
+        val requests = java.util.Collections.synchronizedList(ArrayList<JSONObject>())
+        val ankiConnect = AnkiConnect(null) { body ->
+            val request = JSONObject(body).also { requests += it }
+            val result: Any = when (request.getString("action")) {
+                "addNote" -> 42
+                "storeMediaFile" -> request.getJSONObject("params").getString("filename")
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ -> RenderedNote(hiroiMarkers(format.fields, data).first.mapValues { it.value.replace("{expression}", data.term.expression) }, emptyList(), JSONArray()) }, wordAudio = false)
+        }
+        val screen = Screenshot { _, _ -> byteArrayOf(1) }
+        host.screenshots = Screenshots(screen, screen)
+        host.translations = { "I ate it ($it)" }
+        session.show(lookUp("猫だ。昨日食べたよ", 5) as Lookup.Found)
+        session.handle("""{"type": "editCard", "index": 0}""")
+        // The dialog translates away from the main thread
+        val translated = CompletableFuture<Result<String>>()
+        host.cardEditing!!.translate("昨日食べた") { translated.complete(it) }
+        assertEquals("I ate it (昨日食べた)", translated.get(10, TimeUnit.SECONDS).getOrThrow())
+
+        host.cardEdits = CardEdits(hint = "a hint", tags = listOf("blur"), picture = CardEdits.Picture.NONE)
+        session.handle("""{"type": "editCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        val note = requests.last { it.getString("action") == "addNote" }.getJSONObject("params").getJSONObject("note")
+        assertEquals(mapOf("Word" to "食べる", "Hint" to "a hint", "Picture" to ""), note.getJSONObject("fields").toMap())
+        assertEquals(listOf("hiroi", "blur"), note.getJSONArray("tags").toList())
+        // No picture: none stored
+        assertTrue(requests.none { it.getString("action") == "storeMediaFile" })
     }
 
     @Test

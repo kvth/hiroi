@@ -189,6 +189,57 @@ class CardCreatorTest {
     }
 
     @Test
+    fun aCardGetsWhatWasChosenForItByHand() {
+        val edits = CardEdits(
+            hint = "said <sarcastically>\n{really}",
+            tags = listOf("nsfw", "hiroi", "check"),
+            deck = "Mining::Manga",
+            fields = mapOf("Meaning" to "my <own>\nmeaning", "Gone" to "no such field"),
+        )
+        val data = CardData(term("届く"), "届く", 0, 2, selection = "選択", edits = edits)
+        creator().add(data, null)
+        val note = requests.last { it.getString("action") == "addNote" }.getJSONObject("params").getJSONObject("note")
+        // The field's text in place of the format's, as HTML; no field the note type hasn't
+        assertEquals(mapOf("Word" to "届く", "Meaning" to "my &lt;own&gt;<br>meaning", "Notes" to "選択"), note.getJSONObject("fields").toMap())
+        assertEquals("Mining::Manga", note.getString("deckName"))
+        assertEquals(listOf("hiroi", "nsfw", "check"), note.getJSONArray("tags").toList())
+        // {hint}, with no marker left in it
+        assertEquals("said &lt;sarcastically&gt;<br>&#123;really}", hiroiMarkers(mapOf("Hint" to "{hint}"), data).first["Hint"])
+        assertEquals("", hiroiMarkers(mapOf("Hint" to "{hint}"), card("届く")).first["Hint"])
+
+        // Overwriting: by the field's mode, as the format's value would; deck and tags stay the note's
+        creator(format.copy(overwriteModes = mapOf("Meaning" to "overwrite"))).overwrite(7, CardData(term("食べる"), "食べる", 0, 3, selection = "選択", edits = edits), null)
+        assertEquals(
+            mapOf("Meaning" to "my &lt;own&gt;<br>meaning", "Notes" to "選択"),
+            requests.last().getJSONObject("params").getJSONObject("note").getJSONObject("fields").toMap(),
+        )
+    }
+
+    @Test
+    fun aTranslationWrittenForTheCardIsntTranslatedAgain() {
+        val data = CardData(term("雨"), "雨が降る。", 0, 1, translate = { error("not asked for") }, edits = CardEdits(translation = "It <rains>."))
+        assertEquals(mapOf("Back" to "It &lt;rains&gt;.") to null, hiroiMarkers(mapOf("Back" to "{sentence-translation}"), data))
+    }
+
+    @Test
+    fun theScreenshotMarkersAllGetThePictureChosen() {
+        val full = Screenshot { _, _ -> byteArrayOf(1) }
+        val region = Screenshot { _, _ -> byteArrayOf(2) }
+        val picture = Screenshot { _, _ -> byteArrayOf(3) }
+        val box = ScreenshotBox(1, 2, 3, 4, 10, 10)
+        val pictureBox = ScreenshotBox(0, 0, 1, 1, 5, 5)
+        val screenshots = Screenshots(full, region, picture, box, pictureBox)
+        fun Screenshots.all() = listOf(this.full, this.region, this.picture, this.box, this.pictureBox)
+        assertEquals(screenshots.all(), screenshots.chosen(CardEdits.Picture.FORMAT).all())
+        assertEquals(listOf(null, null, null, null, null), screenshots.chosen(CardEdits.Picture.NONE).all())
+        assertEquals(listOf(full, full, full, box, box), screenshots.chosen(CardEdits.Picture.SCREEN).all())
+        assertEquals(listOf(region, region, region, null, null), screenshots.chosen(CardEdits.Picture.REGION).all())
+        assertEquals(listOf(picture, picture, picture, pictureBox, pictureBox), screenshots.chosen(CardEdits.Picture.PICTURE).all())
+        // No picture under the text: the whole screen
+        assertEquals(listOf(full, full, full, box, box), Screenshots(full, region, null, box).chosen(CardEdits.Picture.PICTURE).all())
+    }
+
+    @Test
     fun sentenceTranslationOnlyWhenAFieldHasIt() {
         val asked = mutableListOf<String>()
         val text = "昨日は晴れ。明日は雨が降る。"

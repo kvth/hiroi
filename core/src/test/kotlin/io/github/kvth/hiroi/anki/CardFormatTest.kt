@@ -129,5 +129,54 @@ class CardFormatTest {
         )
         // Hiroi's comment on the word
         assertEquals(listOf("{comment}", "{comment}", "{comment}", ""), CardFormat.guessTemplates(listOf("Comment", "My Comments", "Notes", "Footnote")).values.toList())
+        // The hint written for the card (jp-mining-note's Hint, not its HintNotHidden)
+        assertEquals(listOf("{hint}", ""), CardFormat.guessTemplates(listOf("Hint", "HintNotHidden")).values.toList())
+    }
+
+    @Test
+    fun keepsWhatTheLongPressOffersAndItsTags() {
+        val format = CardFormat(
+            deck = "D", model = "M", fields = linkedMapOf("Word" to "{expression}", "Hint" to "{hint}"),
+            longPressEdits = listOf("hint", "field:Hint"), tagChoices = listOf("blur", "nsfw"),
+        )
+        assertEquals(format, CardFormat.fromJson(format.toJson()))
+        // Left to the defaults: still so once stored
+        val defaults = format.copy(longPressEdits = null)
+        assertEquals(defaults, CardFormat.fromJson(defaults.toJson()))
+        assertEquals(CardFormat.DEFAULT_TAG_CHOICES, CardFormat.fromJson("""{"deck":"D","model":"M","fields":{}}""").tagChoices)
+        // A field the note type no longer has isn't offered
+        assertEquals(listOf("hint"), format.copy(fields = linkedMapOf("Word" to "{expression}")).edits())
+    }
+
+    @Test
+    fun aHintFieldGetsTheHintOnceButStaysAsSetAfter() {
+        // Saved before {hint}: the empty Hint gets it, a Hint with something in it keeps that
+        val old = CardFormat.fromJson("""{"deck":"D","model":"M","fields":{"Word":"{expression}","Hint":""},"fieldOrder":["Word","Hint"]}""")
+        assertEquals(mapOf("Word" to "{expression}", "Hint" to "{hint}"), old.fields)
+        assertEquals("{comment}", CardFormat.fromJson("""{"deck":"D","model":"M","fields":{"Hint":"{comment}"}}""").fields["Hint"])
+        // Emptied since: stays empty
+        val emptied = old.copy(fields = linkedMapOf("Word" to "{expression}", "Hint" to ""))
+        assertEquals("", CardFormat.fromJson(emptied.toJson()).fields["Hint"])
+        // Imported from Yomitan, where there's no {hint}
+        val imported = YomitanSettings.cardFormats(export.replace("\"PAGraphs\"", "\"Hint\": {\"value\": \"\"}, \"PAGraphs\"")).first().format
+        assertEquals("{hint}", imported.fields["Hint"])
+    }
+
+    @Test
+    fun offersWhatTheFormatHasAndTheFieldsNothingFillsByDefault() {
+        // Lapis as modified for Hiroi, in short
+        val fields = linkedMapOf(
+            "Expression" to "{expression}", "Sentence" to "{sentence}", "SentenceAudio" to "", "Picture" to "", "screenshot" to "{screenshot-picture}",
+            "MiscInfo" to "", "Hint" to "{hint}", "MainDefinition" to "", "DefinitionPicture" to "", "IsSentenceCard" to "", "ShowFurigana" to "",
+            "sentence-translation" to "{sentence-translation}", "sentence-context" to "",
+        )
+        assertEquals(
+            listOf("translation", "hint", "picture", "tags", "field:MiscInfo", "field:MainDefinition", "field:sentence-context"),
+            CardFormat(deck = "D", model = "Lapis", fields = fields).edits(),
+        )
+        // Nothing but the tags for a format without those markers; never the word's field
+        assertEquals(listOf("tags"), CardFormat(deck = "D", model = "Basic", fields = linkedMapOf("Front" to "", "Back" to "{glossary}")).edits())
+        assertTrue(CardFormat.isFlagField("IsClickCard"))
+        assertFalse(CardFormat.isFlagField("Island"))
     }
 }

@@ -60,6 +60,11 @@ class AnkiSettings(
         get() = prefs.getBoolean("compact_tags", false)
         set(value) = prefs.edit().putBoolean("compact_tags", value).apply()
 
+    /** Whether a long-pressed ＋ Anki's dialog opens with More open, as it was left */
+    var cardEditsOpen: Boolean
+        get() = prefs.getBoolean("card_edits_open", false)
+        set(value) = prefs.edit().putBoolean("card_edits_open", value).apply()
+
     /** Fill {audio} with word audio from JapanesePod101, as Yomitan's default audio source does. */
     var wordAudio: Boolean
         get() = prefs.getBoolean("word_audio", true)

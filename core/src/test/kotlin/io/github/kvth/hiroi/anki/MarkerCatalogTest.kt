@@ -42,7 +42,8 @@ class MarkerCatalogTest {
         assertEquals("marked-glossary", MarkerCatalog.suggestions("MarkedDefinition", available).first())
         assertEquals("conjugations", MarkerCatalog.suggestions("Conjugations", available).first())
         assertTrue("conjugations" in MarkerCatalog.suggestions("Conjugation", available))
-        assertEquals(emptyList<String>(), MarkerCatalog.suggestions("Hint", available))
+        // The hint written for the card, and the comment on the word, which is like it
+        assertEquals(listOf("hint", "comment"), MarkerCatalog.suggestions("Hint", available))
         // Only markers that can be used
         assertEquals(listOf("glossary"), MarkerCatalog.suggestions("Meaning", listOf("glossary", "expression")))
     }
