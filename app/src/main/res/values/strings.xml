@@ -215,7 +215,7 @@
     <string name="settings_imported_missing">Settings imported. Not installed here (import them to use their order): %1$s</string>
     <string name="settings_failed">Failed: %1$s</string>
     <string name="translation_title">Translation</string>
-    <string name="translation_hint">The panel and the search page offer a translation of what you read: the sentence of the word you looked up, the text you selected, or all of it. Long-press the translation for other services. Cards can have it too, with {sentence-translation}.</string>
+    <string name="translation_hint">The panel and the search page offer a translation of what you read: the sentence of the word you looked up, the text you selected, or all of it. Long-press the translation for other services. 文A in the overlay\'s full hint translates the whole screen, drawn over the text as Google Lens does. Cards can have it too, with {sentence-translation}.</string>
     <string name="translation_target">Translate into: %1$s</string>
     <string name="translation_services">Services: %1$s</string>
     <string name="translation_services_title">Translation services</string>
@@ -921,6 +921,11 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
         <item quantity="other">%d boxes</item>
     </plurals>
     <string name="chip_marked">%s marked</string>
+    <string name="chip_translating">translating…</string>
+    <string name="chip_translated">translated</string>
+    <string name="translate_screen">Translate the screen</string>
+    <string name="translate_screen_off">Show the screen as it is</string>
+    <string name="translate_screen_failed">Couldn\'t translate some boxes: %1$s</string>
     <string name="hint_none_scanning">Looking for Japanese text in images…</string>
     <string name="copy">Copy</string>
     <string name="look_up">Look up</string>

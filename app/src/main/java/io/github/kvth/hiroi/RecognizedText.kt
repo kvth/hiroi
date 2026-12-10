@@ -165,7 +165,7 @@ class RecognizedText private constructor(val ink: Int, val background: Int, val 
         private fun median(values: List<Float>) = values.sorted()[values.size / 2]
 
         /** [ink], or black or white (whichever stands out more) if it's too like [background] to read */
-        private fun readable(ink: Int, background: Int): Int {
+        fun readable(ink: Int, background: Int): Int {
             fun lightness(c: Int) = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
             if (abs(lightness(ink) - lightness(background)) >= MIN_CONTRAST) return ink or 0xFF000000.toInt()
             return if (lightness(background) > 128) Color.BLACK else Color.WHITE

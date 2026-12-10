@@ -11,11 +11,14 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowManager
 import io.github.kvth.hiroi.marks.MarkStyle
+import io.github.kvth.hiroi.translation.ScreenTranslation
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -39,6 +42,7 @@ class OverlayView(
         set(value) {
             field = value
             recognized.clear()
+            translated.clear()
             selected = null
         }
 
@@ -182,6 +186,26 @@ class OverlayView(
             invalidate()
         }
 
+    /**
+     * The screen translated, as Google Lens does it: each box's text (by its text) translated,
+     * drawn over it ([TranslatedText]), but the box tapped's, which shows as it is. Marks,
+     * furigana and words underlined don't show under translations. Null: the screen as it is.
+     */
+    var translations: Map<String, String>? = null
+        set(value) {
+            field = value
+            translated.clear()
+            invalidate()
+        }
+
+    /** The frozen screen with pixels that can be read (the screenshot's can't), for the colours of the app's text under translations */
+    var translationScreen: Bitmap? = null
+        set(value) {
+            field = value
+            translated.clear()
+            invalidate()
+        }
+
     /** How marks look: a background of [opacity] percent, or an underline. */
     var markStyle = MarkStyle()
         set(value) {
@@ -214,8 +238,11 @@ class OverlayView(
     private val recognizedText = Paint(Paint.ANTI_ALIAS_FLAG)
     private val recognizedBackground = Paint()
     private val recognized = IdentityHashMap<TextBlock, RecognizedText?>()
+    // Each box's translation laid out, once per box and translation
+    private val translated = IdentityHashMap<TextBlock, List<TranslatedText>>()
+    private val translatedBackground = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    /** A finger held outside the boxes: OCR's text isn't drawn, so the picture's own shows */
+    /** A finger held outside the boxes: OCR's text and translations aren't drawn, so the picture's own shows */
     private var peeking = false
     private val markPaint = Paint()
     private val flaggedOutline = Paint(outline).apply { strokeWidth = 3 * dp }
@@ -269,7 +296,9 @@ class OverlayView(
             }
             rect.set(block.bounds)
             rect.toView()
-            if (block.ocr) drawRecognizedText(canvas, block)
+            val translation = translationOf(block)
+            if (translation != null) drawTranslated(canvas, translation)
+            else if (block.ocr) drawRecognizedText(canvas, block)
             canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
             canvas.drawRoundRect(rect, radius, radius, outlineOf(block.ocr, block.original != null))
         }
@@ -286,13 +315,14 @@ class OverlayView(
         }
         for (mark in marks) {
             for (line in mark.lines) {
+                if (underTranslation(line)) continue
                 rect.set(line)
                 rect.toView()
                 markStyle.draw(canvas, rect, mark.color, markPaint, dp)
             }
         }
-        for ((i, word) in words.withIndex()) drawWord(canvas, word, WORD_COLORS[i % WORD_COLORS.size])
-        for (reading in readings) drawReading(canvas, reading)
+        for ((i, word) in words.withIndex()) if (word.lines.none(::underTranslation)) drawWord(canvas, word, WORD_COLORS[i % WORD_COLORS.size])
+        for (reading in readings) if (reading.lines.none(::underTranslation)) drawReading(canvas, reading)
         for (line in highlight) {
             rect.set(line)
             rect.toView()
@@ -314,15 +344,13 @@ class OverlayView(
         val shape = Path()
         fun add(path: Path) = shape.op(path, Path.Op.UNION)
         for (box in boxes) add(Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) })
-        // Which shape each box ends up in, as the boxes near each other join theirs
-        val shapeOf = IntArray(boxes.size) { it }
         for (i in boxes.indices) for (j in i + 1 until boxes.size) {
-            if (!near(boxes[i], boxes[j], gap)) continue
             bridge(boxes[i], boxes[j], gap, radius)?.let { add(Path().apply { addRect(it, Path.Direction.CW) }) }
-            val (from, to) = shapeOf[j] to shapeOf[i]
-            for (k in shapeOf.indices) if (shapeOf[k] == from) shapeOf[k] = to
         }
-        for (part in parts) if (part.ocr) drawRecognizedText(canvas, part)
+        val shapeOf = shapes(boxes, gap)
+        val translation = translationOf(block)
+        if (translation != null) drawTranslated(canvas, translation)
+        else for (part in parts) if (part.ocr) drawRecognizedText(canvas, part)
         canvas.drawPath(shape, if (block === selected) selectedFill else fill)
         canvas.drawPath(shape, outlineOf(parts.all { it.ocr }, block.original != null || parts.any { it.original != null }))
         for (i in 1 until boxes.size) {
@@ -333,6 +361,57 @@ class OverlayView(
             val ay = b.centerY().coerceIn(a.top, a.bottom)
             canvas.drawLine(ax, ay, ax.coerceIn(b.left, b.right), ay.coerceIn(b.top, b.bottom), joinLine)
         }
+    }
+
+    /** Which shape each of [boxes] is in, as the boxes near each other ([near]) join theirs: the first box's of the shape */
+    private fun shapes(boxes: List<RectF>, gap: Float): IntArray {
+        val shapeOf = IntArray(boxes.size) { it }
+        for (i in boxes.indices) for (j in i + 1 until boxes.size) {
+            if (!near(boxes[i], boxes[j], gap)) continue
+            val (from, to) = shapeOf[j] to shapeOf[i]
+            for (k in shapeOf.indices) if (shapeOf[k] == from) shapeOf[k] = to
+        }
+        return shapeOf
+    }
+
+    /**
+     * [block]'s translation laid out over its text, if it has one and shows it: not the box
+     * tapped, nor while a finger peeks at the picture. Boxes joined by hand that are one shape
+     * get it all, over them; those apart (speech bubbles) a piece each, as much as their text is
+     * of the whole ([ScreenTranslation.split]).
+     */
+    private fun translationOf(block: TextBlock): List<TranslatedText>? {
+        if (peeking || block === selected) return null
+        val text = translations?.get(block.text)?.takeIf { it.isNotBlank() } ?: return null
+        translated[block]?.let { return it }
+        val room = RectF(context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds)
+        val sp = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, resources.displayMetrics)
+        val parts = block.captured()
+        val shapeOf = shapes(parts.map { RectF(it.bounds) }, JOIN_GAP * dp)
+        val groups = parts.indices.groupBy { shapeOf[it] }.values.map { group -> group.map(parts::get) }
+        val pieces = ScreenTranslation.split(text, groups.map { group -> group.sumOf { it.text.length } })
+        return groups.zip(pieces).filter { (_, piece) -> piece.isNotEmpty() }
+            .map { (group, piece) -> TranslatedText.of(group, piece, translationScreen, room, dp, sp) }
+            .also { translated[block] = it }
+    }
+
+    /** Translations over the text, laid out in screen coordinates: drawn where the view shows those, dimmed as the screen around them is */
+    private fun drawTranslated(canvas: Canvas, translation: List<TranslatedText>) {
+        canvas.save()
+        canvas.translate(zoomX, zoomY)
+        canvas.scale(zoomScale, zoomScale)
+        canvas.translate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+        for (text in translation) text.draw(canvas, translatedBackground, DIM)
+        canvas.restore()
+    }
+
+    /** Whether [line] (in screen coordinates) is in a box whose translation shows over it, and so hides what's drawn there */
+    private fun underTranslation(line: RectF): Boolean {
+        val shown = translations ?: return false
+        if (peeking) return false
+        val x = line.centerX().toInt()
+        val y = line.centerY().toInt()
+        return blocks.any { block -> block !== selected && shown.containsKey(block.text) && block.captured().any { it.bounds.contains(x, y) } }
     }
 
     /** A box's outline: dashed for OCR's, in another colour where its text was corrected by hand */
@@ -490,7 +569,7 @@ class OverlayView(
         val block = blockAt(downX, downY)
         if (block == null) {
             // The boxes now, not the constructor's
-            if (this.blocks.none { it.captured().any(TextBlock::ocr) }) return@Runnable
+            if (translations == null && this.blocks.none { it.captured().any(TextBlock::ocr) }) return@Runnable
             longPressed = true
             peeking = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)

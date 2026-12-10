@@ -9,6 +9,13 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/**
+ * How the text in [picture] (a box of it cut out of the screen) looks, as OCR finds it for what it
+ * reads: the colour of its ink and of the background around it, with no glyphs. Null without any
+ * ink (a box of one colour).
+ */
+fun textColors(picture: Picture): TextLook? = PaddleOcr.colors(picture)?.let { (ink, background) -> TextLook(ink, background, emptyList()) }
+
 /** A picture as ARGB pixels, row by row */
 class Picture(val width: Int, val height: Int, val pixels: IntArray) {
     init {
@@ -375,13 +382,19 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             return BoxF((at.left + left).toFloat(), (at.top + top).toFloat(), (at.left + right + 1).toFloat(), (at.top + bottom + 1).toFloat())
         }
 
+        /** The text's colours and its characters' ink ([glyphs]) ([colors]); null without any ink */
+        fun look(glyphs: List<BoxF?>): TextLook? {
+            if (glyphs.all { it == null }) return null
+            val (ink, background) = colors() ?: return null
+            return TextLook(ink, background, glyphs)
+        }
+
         /**
-         * The text's colours and its characters' ink ([glyphs]): the ink's is the median, channel
+         * The text's colours, its ink's and the [background]'s: the ink's is the median, channel
          * by channel, of the half of its pixels least like the background (not those blending into
          * it at a stroke's edge). Null without any ink.
          */
-        fun look(glyphs: List<BoxF?>): TextLook? {
-            if (glyphs.all { it == null }) return null
+        fun colors(): Pair<Int, Int>? {
             val pixels = picture.pixels
             fun distance(p: Int) = abs(((p shr 16) and 0xff) - red) + abs(((p shr 8) and 0xff) - green) + abs((p and 0xff) - blue)
             val distances = IntArray(3 * 255 + 1)
@@ -408,7 +421,7 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
                 return 255
             }
             val ink = (0xff shl 24) or (median(channels[0]) shl 16) or (median(channels[1]) shl 8) or median(channels[2])
-            return TextLook(ink, background, glyphs)
+            return ink to background
         }
 
         /** Leaves out the ink connected to the pixels [starts] */
@@ -440,6 +453,9 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
     }
 
     companion object {
+        /** [picture]'s ink's colour and its background's ([Ink.colors]) */
+        internal fun colors(picture: Picture) = Ink(picture).colors()
+
         const val SIDE = 960
         private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
         private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)

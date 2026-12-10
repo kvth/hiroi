@@ -66,7 +66,10 @@ import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.share.ShareMenu
 import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.get
+import io.github.kvth.hiroi.translation.ScreenTranslation
+import io.github.kvth.hiroi.translation.TranslationSettings
 import io.github.kvth.hiroi.translation.TranslationStrip
+import io.github.kvth.hiroi.translation.Translations
 import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -95,7 +98,17 @@ class LookupActivity : Activity() {
     private lateinit var saveButton: ImageButton
     private lateinit var compareButton: ImageButton
     private lateinit var profileButton: ImageButton
+    private lateinit var translateButton: ImageButton
     private var comparing = false // a replayed screen's boxes outlined against those saved with it
+
+    // Translate: every box's text translated over it, as Google Lens does ([refreshScreenTranslation])
+    private var screenTranslating = false
+    private val screenTranslator: ExecutorService = Executors.newFixedThreadPool(SCREEN_TRANSLATIONS_AT_ONCE)
+    private val screenTranslations = HashMap<String, String>() // a box's text and its translation, while the overlay is open
+    private val translatingTexts = HashSet<String>() // being translated
+    private val untranslated = HashSet<String>() // no service had a translation, until Translate is tapped again
+    private var screenTranslationTold = false // that it couldn't translate, or is downloading, once per Translate
+    private var translationScreenOf: Bitmap? = null // the frozen screen the overlay has a copy of with readable pixels
 
     private lateinit var lookup: DictionaryLookup
     private lateinit var resultsWebFrame: FrameLayout
@@ -147,6 +160,8 @@ class LookupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         profile = ActiveProfile.use(Profiles(this).forApp(CaptureStore.sourcePackage))
+        screenTranslating = keepTranslating
+        keepTranslating = false
         rememberApp()
         loadPlaces()
         // Edge-to-edge is the default from Android 15 on, but still has to be requested on 14.
@@ -231,6 +246,7 @@ class LookupActivity : Activity() {
     override fun onDestroy() {
         lookup.close()
         translation.close()
+        screenTranslator.shutdownNow()
         scanner.shutdownNow()
         saver.shutdown() // a save under way finishes
         marker.shutdownNow()
@@ -312,6 +328,7 @@ class LookupActivity : Activity() {
         // The hint's: icons, as words didn't fit beside All on a phone
         marksButton = icon(R.drawable.ic_marks, R.string.marks_button) { showMarksMenu() }
         furiganaButton = icon(R.drawable.ic_furigana, R.string.furigana_button) { showFuriganaMenu() }
+        translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }
         saveButton = icon(R.drawable.ic_saved_screens, R.string.save_screen) { saveScreen() }
         compareButton = icon(R.drawable.ic_compare, R.string.compare) { toggleCompare() }
         profileButton = icon(R.drawable.ic_profile, R.string.profile_button) { showProfileMenu() }
@@ -330,7 +347,7 @@ class LookupActivity : Activity() {
         editActions = listOf(asRead, action(R.string.edit_cancel) { endEdit() }, action(R.string.edit_done) { applyEdit() })
         editActions.forEach { it.visibility = View.GONE }
         // In the colour of the words beside them
-        listOf(marksButton, furiganaButton, saveButton, compareButton, profileButton, overview, edit, close).forEach { it.imageTintList = copy.textColors }
+        listOf(marksButton, furiganaButton, translateButton, saveButton, compareButton, profileButton, overview, edit, close).forEach { it.imageTintList = copy.textColors }
         textActions = listOf(overview, edit, copy, share, lookUp)
 
         // Dragged up or down, the panel stays there for the app; a long press puts it back away from the text
@@ -722,15 +739,33 @@ class LookupActivity : Activity() {
         val profiles = Profiles(this)
         val profileName = profiles.list().takeIf { it.size > 1 }?.let { getString(R.string.profile_subtitle, profiles.get(profile.profile)?.name) }
         setPanelText(withCoverage(listOfNotNull(hint, replay, profileName, comparisonText()).joinToString("\n")), atTop = hintAtTop(), isText = false)
+        updateBadge()
+        placeBadge()
+    }
+
+    /** The badge with the boxes now, how much of them is marked, and whether images are read or boxes translated */
+    private fun updateBadge() {
+        val count = overlay.blocks.size
         val stats = markStats?.takeIf { marksAvailable && it.total > 0 }
         badge.show(
             percent = stats?.let { percent(it.rules.sumOf { rule -> rule.chars }, it.total) },
             boxes = count,
             segments = stats?.let { s -> s.rules.map { OverlayBadge.Segment(it.color, it.chars.toFloat() / s.total) } }.orEmpty(),
-            scanning = scanning,
+            scanning = scanning || translatingTexts.isNotEmpty(),
         )
         badge.contentDescription = badgeText(count)
-        placeBadge()
+    }
+
+    /** [button], which switches something on and off, shown [on] in a circle of the accent colour, saying what a tap does */
+    private fun showToggle(button: ImageButton, on: Boolean, offLabel: Int, onLabel: Int) {
+        button.contentDescription = getString(if (on) onLabel else offLabel)
+        button.tooltipText = button.contentDescription
+        button.background = if (on) {
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x33000000)
+            }
+        } else themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
     }
 
     /** The hint in short, for TalkBack: the boxes found (or that there are none yet) and how much of their text is marked. */
@@ -746,6 +781,7 @@ class LookupActivity : Activity() {
         if (marksAvailable && stats != null && stats.total > 0) {
             parts += getString(R.string.chip_marked, percent(stats.rules.sumOf { it.chars }, stats.total))
         }
+        if (screenTranslating) parts += getString(if (translatingTexts.isNotEmpty()) R.string.chip_translating else R.string.chip_translated)
         return parts.joinToString(" · ")
     }
 
@@ -826,6 +862,7 @@ class LookupActivity : Activity() {
      */
     private fun refreshMarks() {
         refreshReadings()
+        refreshScreenTranslation()
         val generation = ++markGeneration
         val blocks = overlay.blocks
         val app = CaptureStore.sourcePackage
@@ -1353,15 +1390,9 @@ class LookupActivity : Activity() {
         saveButton.visibility = if (!isText && CaptureStore.replay == null) View.VISIBLE else View.GONE
         compareButton.visibility = if (!isText && CaptureStore.replay != null) View.VISIBLE else View.GONE
         profileButton.visibility = if (!isText && sourceApp() != null) View.VISIBLE else View.GONE
-        // On while comparing, in a circle of the accent colour
-        compareButton.contentDescription = getString(if (comparing) R.string.compare_off else R.string.compare)
-        compareButton.tooltipText = compareButton.contentDescription
-        compareButton.background = if (comparing) {
-            GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x33000000)
-            }
-        } else themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
+        translateButton.visibility = if (!isText) View.VISIBLE else View.GONE
+        showToggle(compareButton, comparing, R.string.compare, R.string.compare_off)
+        showToggle(translateButton, screenTranslating, R.string.translate_screen, R.string.translate_screen_off)
         markPanel()
         // After the word tapped is looked up, which is posted next: its lookup needn't wait for these
         textView.post { textView.post { panelReadings() } }
@@ -1393,6 +1424,8 @@ class LookupActivity : Activity() {
             CaptureStore.replay != null -> Toast.makeText(this, R.string.scroll_saved_screen, Toast.LENGTH_SHORT).show()
             service == null -> Toast.makeText(this, R.string.scroll_needs_service, Toast.LENGTH_LONG).show()
             else -> {
+                // The screen scrolled to is translated too
+                keepTranslating = screenTranslating
                 service.scrollAndShow(scroll)
                 finish()
                 @Suppress("DEPRECATION")
@@ -1528,6 +1561,93 @@ class LookupActivity : Activity() {
             ocrDone = !scanning,
             tree = CaptureStore.tree,
         )
+    }
+
+    /**
+     * Translate, in the hint: every box's text translated and drawn over it, as Google Lens does
+     * ([refreshScreenTranslation]), or the screen as it is again. Either way the hint shrinks to
+     * the badge, so the screen shows. Boxes no service could translate are tried again.
+     */
+    private fun toggleScreenTranslation() {
+        screenTranslating = !screenTranslating
+        untranslated.clear()
+        screenTranslationTold = false
+        hintExpanded = false
+        refreshScreenTranslation()
+        showHint()
+    }
+
+    /**
+     * While the screen is translated: the boxes' texts not translated yet sent to the translation
+     * services, in their order (a few at a time), each drawn over its box as soon as it's back.
+     * Translations are kept while the overlay is open, for boxes read again, joined or corrected.
+     */
+    private fun refreshScreenTranslation() {
+        if (!screenTranslating) {
+            overlay.translations = null
+            return
+        }
+        val services = TranslationSettings(this).services.filter { it.inPlace }
+        if (services.isEmpty()) {
+            screenTranslating = false
+            overlay.translations = null
+            Toast.makeText(this, R.string.translation_no_services, Toast.LENGTH_LONG).show()
+            return
+        }
+        readableScreen()
+        if (overlay.translations != screenTranslations) overlay.translations = HashMap(screenTranslations)
+        val texts = overlay.blocks.map { it.text }.distinct().filter { it !in screenTranslations && it !in translatingTexts && it !in untranslated }
+        for (text in texts) {
+            translatingTexts += text
+            screenTranslator.execute {
+                val result = runCatching {
+                    Translations(this).translate(ScreenTranslation.source(text), services) {
+                        runOnUiThread { tellOnce(getString(R.string.translation_downloading)) }
+                    }
+                }
+                runOnUiThread { if (!isDestroyed) screenTranslated(text, result) }
+            }
+        }
+        if (texts.isNotEmpty()) updateBadge()
+    }
+
+    /** A box's text translated, or not by any service: drawn over the boxes with that text, or left as it is */
+    private fun screenTranslated(text: String, result: Result<Translations.Translated>) {
+        translatingTexts -= text
+        result.fold(
+            { screenTranslations[text] = it.text },
+            { error ->
+                Log.w(TAG, "Couldn't translate a box", error)
+                untranslated += text
+                tellOnce(getString(R.string.translate_screen_failed, error.message ?: error.javaClass.simpleName))
+            },
+        )
+        if (screenTranslating) overlay.translations = HashMap(screenTranslations)
+        updateBadge()
+    }
+
+    /** [message] as a toast, the first time this Translate has something to say */
+    private fun tellOnce(message: String) {
+        if (isDestroyed || screenTranslationTold) return
+        screenTranslationTold = true
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * The frozen screen with pixels that can be read (Android's screenshot is a hardware bitmap),
+     * for the colours of the app's text under its translation: copied once a screen, off the main
+     * thread, before the translations it's for.
+     */
+    private fun readableScreen() {
+        val frozen = overlay.frozen
+        if (frozen === translationScreenOf) return
+        translationScreenOf = frozen
+        overlay.translationScreen = null
+        if (frozen == null) return
+        screenTranslator.execute {
+            val copy = runCatching { if (frozen.config == Bitmap.Config.HARDWARE) frozen.copy(Bitmap.Config.ARGB_8888, false) else frozen }.getOrNull()
+            runOnUiThread { if (!isDestroyed && overlay.frozen === frozen) overlay.translationScreen = copy }
+        }
     }
 
     private fun toggleCompare() {
@@ -1680,6 +1800,13 @@ class LookupActivity : Activity() {
         /** Pause the video or music playing while the overlay is open ([MediaPause]) */
         const val KEY_PAUSE_MEDIA = "pause_media"
         private const val KEY_DICTIONARY = "dictionary_component"
+
+        /** How many boxes' texts Translate sends to the services at once */
+        private const val SCREEN_TRANSLATIONS_AT_ONCE = 3
+
+        /** Translate was on when the app below was scrolled, so the overlay opening again translates the screen too */
+        @Volatile
+        private var keepTranslating = false
 
         /** How many boxes of each kind of difference the comparison lists by their text */
         private const val MAX_LISTED = 10

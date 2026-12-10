@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.8.0
+
+- **Translate the screen**, as Google Lens does: the **文A** icon beside Furigana (tap the round button for it) translates every box and draws the translation over its text, on its background and in its colour, as big as the text it covers, so the screen reads in your language. It uses the translation services set up, in their order. Tap a box to see its own text and look words up in it; hold a finger outside the boxes to see the screen without translations, and tap **文A** again for the original.
+
 ## 3.7.0
 
 - **Correct a box's text**: ✎ in the panel turns its text into a field to fix a character OCR read wrong, or a typo in the text itself. **Done** puts it in the box: the word is looked up again, and the sentence, the translation, Share and Anki cards use the corrected text, while the box on screen shows it, outlined in purple. **As read** puts the box back as it was read. Corrections stay until the screen is read again, and a saved screen keeps them. With all boxes in the panel, the correction is only for translating and sharing that text.
