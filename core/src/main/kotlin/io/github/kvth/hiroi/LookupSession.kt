@@ -259,6 +259,7 @@ class LookupSession(
         colors, { settings.aliases }, { kanjiParts }, { kanjiStrokes }, dictionaries::summaries, settings::look, exampleSources = { anki.exampleSources },
         collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary }, deckWords = host::deckWords, kanjiRule = host::kanjiRule,
         headwordMarks = { settings.headwordMarks(dictionaries.enabledDictionaries().map { it.title }) },
+        existingForms = dictionaries::existingForms,
     )
 
     /** The dictionaries whose styles the results page has, or are on their way to it */

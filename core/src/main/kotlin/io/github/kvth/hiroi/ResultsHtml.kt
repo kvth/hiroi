@@ -63,6 +63,11 @@ class ResultsHtml(
     private val kanjiByDictionary: () -> Boolean = { false },
     /** How dictionaries write their word in their definitions, those that do ([DictionarySettings.headwordMarks]), read for each page */
     private val headwordMarks: () -> Map<String, HeadwordMark> = { emptyMap() },
+    /**
+     * Which of some forms are the dictionaries' words ([io.github.kvth.hiroi.dictionary.DictionaryStore.existingForms]): where a
+     * dictionary's mark and the text around it are a word with an entry of its own, that's a link to it ([HeadwordMark.fill])
+     */
+    private val existingForms: ((Collection<String>) -> Set<String>)? = null,
     /** The example sentence sources a result's "Examples" asks ([examples]); none: no such row */
     private val exampleSources: () -> List<String> = { emptyList() },
     /** Your words in Anki with a kanji, each with its marks' colour, for its card's "In your deck" ([deckWordsRow]) */
@@ -846,7 +851,7 @@ class ResultsHtml(
         if (dictionaryTag) tag("dictionary", name(entry.dictionary), details = dictionaryDetails(entry.dictionary), title = true)
         append("</div><div class=\"glossary\" lang=\"en\" data-dictionary=\"").append(Html.escape(entry.dictionary)).append("\">")
         // Each item with its place in the glossary, for marking part of it (MARKS)
-        val glossary = marksOf[entry.dictionary]?.fill(entry.glossary, entry.expression, term != null && HeadwordMark.inflects(term, entry.expression)) ?: entry.glossary
+        val glossary = marksOf[entry.dictionary]?.fill(entry.glossary, entry.expression, term != null && HeadwordMark.inflects(term, entry.expression), existingForms) ?: entry.glossary
         val items = JSONArray(glossary).let { array -> (0 until array.length()).map { it to StructuredHtml.item(array.get(it)) { path -> media(entry.dictionary, path) } } }
             .filter { it.second.isNotEmpty() }
         if (items.size == 1) {

@@ -1,8 +1,10 @@
 package io.github.kvth.hiroi.dictionary
 
+import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.Japanese
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 
 /**
  * How a dictionary writes its own word in its definitions, to keep them short: 和独大辞典 has
@@ -52,6 +54,15 @@ enum class HeadwordMark(val id: String, private val marks: String) {
         /** Kana a word that conjugates can end in: 高い, 歩く, 食べる, and older Japanese's けがらふ */
         private const val ENDINGS = "いうくぐすずつぬふぶむる"
 
+        /** How many characters before a mark a word with it can start at: 複式～ */
+        private const val BEFORE = 3
+
+        /** How many characters after a mark a word with it is looked for in */
+        private const val AFTER = 10
+
+        /** Prefixes written in kana that go before a word: お～, ご～ */
+        private const val PREFIXES = "おご"
+
         /** Numerals on both sides of a ～ make it a range (二～三, 一五六二～一六一一) */
         private const val NUMERALS = "0123456789０１２３４５６７８９〇一二三四五六七八九十百千万"
     }
@@ -61,11 +72,16 @@ enum class HeadwordMark(val id: String, private val marks: String) {
      * stands for, or the part of it before the kana that follow ([STEM]; [inflects]: the word
      * conjugates, [HeadwordMark.inflects]), in a bold span. An item of plain text that has one
      * becomes structured content, its line breaks <br>. The glossary itself if it has none.
+     *
+     * With [existing], where the word there and the Japanese written around it are a word of its
+     * own (和独大辞典's ～義務 under 記帳: 記帳義務, 複式～ 複式記帳), that is a link to it, as a
+     * dictionary's links to other words are, so the results show which have an entry. [existing]
+     * says which of some forms are a dictionary's words ([DictionaryStore.existingForms]).
      */
-    fun fill(glossary: String, word: String, inflects: Boolean = false): String {
+    fun fill(glossary: String, word: String, inflects: Boolean = false, existing: ((Collection<String>) -> Set<String>)? = null): String {
         if (this == NONE || word.isEmpty() || marks.none { it in glossary || glossary.contains(escaped(it), ignoreCase = true) }) return glossary
         val items = runCatching { JSONArray(glossary) }.getOrNull() ?: return glossary
-        val filler = Filler(word, inflects)
+        val filler = Filler(word, inflects, existing)
         val out = JSONArray()
         for (i in 0 until items.length()) {
             val item = items.get(i)
@@ -91,7 +107,7 @@ enum class HeadwordMark(val id: String, private val marks: String) {
     private fun escaped(mark: Char) = "\\u%04x".format(mark.code)
 
     /** Fills a glossary's text in the order it reads, knowing whether it's in 「」 or 〔〕 so far */
-    private inner class Filler(private val word: String, private val inflects: Boolean) {
+    private inner class Filler(private val word: String, private val inflects: Boolean, private val existing: ((Collection<String>) -> Set<String>)?) {
         var filled = false
         private var quotes = 0
         private var brackets = 0
@@ -144,6 +160,8 @@ enum class HeadwordMark(val id: String, private val marks: String) {
             }
             var any = false
             var i = 0
+            // Where the text in plain starts
+            var from = 0
             while (i < text.length) {
                 val c = text[i]
                 when (c) {
@@ -159,16 +177,63 @@ enum class HeadwordMark(val id: String, private val marks: String) {
                     continue
                 }
                 val (shown, length) = replaced
-                flush()
-                out.put(JSONObject().put("tag", "span").put("style", JSONObject().put("fontWeight", "bold")).put("content", shown))
+                val bold = JSONObject().put("tag", "span").put("style", JSONObject().put("fontWeight", "bold")).put("content", shown)
+                val found = existing?.let { compound(it, text, from, i, shown, i + length) }
+                if (found == null) {
+                    flush()
+                    out.put(bold)
+                    i += length
+                } else {
+                    // The word's characters before the mark come out of plain, into the link
+                    val (before, after) = found
+                    plain.setLength(plain.length - before.length)
+                    flush()
+                    val content = JSONArray()
+                    if (before.isNotEmpty()) content.put(before)
+                    content.put(bold)
+                    if (after.isNotEmpty()) content.put(after)
+                    val query = URLEncoder.encode(before + shown + after, "UTF-8").replace("+", "%20")
+                    out.put(JSONObject().put("tag", "a").put("href", "?query=$query&wildcards=off").put("content", content))
+                    i += length + after.length
+                }
                 any = true
-                i += length
+                from = i
             }
             if (!any) return null
             flush()
             filled = true
             return out
         }
+
+        /**
+         * The Japanese around the mark at [at] in [text] (from [from] on, up to [end]), [shown]
+         * in its place, that is a word with an entry of its own, as [existing] says: what of it
+         * comes before the mark and after it; null if there's no such word, or only the [word]
+         * itself (歩いて under 歩く). The one that starts farthest back, the longest from there.
+         * Kana before the mark aren't part of it (の～, を～), but for a prefix (お～).
+         */
+        private fun compound(existing: (Collection<String>) -> Set<String>, text: String, from: Int, at: Int, shown: String, end: Int): Pair<String, String>? {
+            var start = at
+            while (start > from && at - start < BEFORE && (prefixes(text[start - 1]) || start == at && text[start - 1] in PREFIXES)) start--
+            var stop = end
+            while (stop < text.length && stop - end < AFTER && Japanese.isJapanese(text[stop]) && text[stop] !in marks) stop++
+            val before = text.substring(start, at)
+            val filled = before + shown + text.substring(end, stop)
+            val marked = before.length + shown.length
+            for (s in 0..before.length) {
+                // From the mark on, it has to take more than the word; from before it, all of it
+                val sources = (filled.length downTo marked + if (s == before.length) 1 else 0).map { filled.substring(s, it) }
+                // Text that can be the word conjugated is that (食べてみる 食べて, 歩き), not another word
+                val forms = sources.associateWith { source -> Deinflector.deinflect(source).map { it.text }.takeIf { word !in it }.orEmpty() }
+                val found = existing(forms.values.flatten().toSet())
+                val source = sources.firstOrNull { source -> forms.getValue(source).any { it in found } } ?: continue
+                return before.substring(s) to filled.substring(marked, s + source.length)
+            }
+            return null
+        }
+
+        /** Whether [c] can start a word with the word before its mark: kanji or katakana (複式～, オフィス～) */
+        private fun prefixes(c: Char) = Japanese.isKanji(c) || c in 'ァ'..'ヺ' || c == 'ー' || c == '々'
 
         /** What the mark at [at] in [text] stands for, and how many characters it takes there (with 大辞泉's ・); null if it isn't the word */
         private fun replacement(text: String, at: Int): Pair<String, Int>? {

@@ -91,6 +91,26 @@ class HeadwordMarkTest {
     }
 
     @Test
+    fun wordsWithAnEntryOfTheirOwnAreLinks() {
+        val entries = setOf("記帳", "記帳義務", "複式記帳", "義務", "複式", "歩く", "気", "気が付く", "お気に入り", "入り")
+        val existing = { forms: Collection<String> -> forms.filterTo(HashSet()) { it in entries } }
+        fun link(query: String, html: String) = "<span class=\"link\" data-query=\"$query\">$html</span>"
+        fun html(mark: HeadwordMark, glossary: String, word: String) =
+            JSONArray(mark.fill(glossary, word, existing = existing)).let { items -> (0 until items.length()).joinToString(" | ") { StructuredHtml.item(items.get(it)) } }
+        val wadoku = JSONArray().put("△ ～係 ~gakari der Buchhalter\n～義務 ~gimu die Buchführungspflicht\n▽ 複式～ fukushiki~").toString()
+        assertEquals(
+            "△ ${bold("記帳")}係 ~gakari der Buchhalter<br>${link("記帳義務", "${bold("記帳")}義務")} ~gimu die Buchführungspflicht<br>▽ ${link("複式記帳", "複式${bold("記帳")}")} fukushiki~",
+            html(HeadwordMark.WORD, wadoku, "記帳"),
+        )
+        // The word itself conjugated isn't another word
+        assertEquals("語釈。<span>「${bold("歩")}いて帰る」</span>", html(HeadwordMark.STEM, example("「―・いて帰る」"), "歩く"))
+        // A word conjugated, a prefix in kana, and not kana before it otherwise
+        assertEquals("${link("気が付いた", "${bold("気")}が付いた")} | ${link("お気に入り", "お${bold("気")}に入り")} | すぐ${bold("気")}", html(HeadwordMark.WORD, JSONArray().put("～が付いた").put("お～に入り").put("すぐ～").toString(), "気"))
+        // Cards don't look
+        assertEquals("${bold("記帳")}義務", HeadwordMark.WORD.html(JSONArray().put("～義務").toString(), "記帳"))
+    }
+
+    @Test
     fun wordClassesSayWhetherAWordConjugates() {
         assertEquals(true, HeadwordMark.inflects(listOf("v5k")))
         assertEquals(true, HeadwordMark.inflects(listOf("v1", "vt")))

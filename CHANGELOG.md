@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.10.0
+
+- **See which ～ words have an entry**: where a dictionary writes its word as ～ or ― (和独大辞典, 新和英, 大辞泉, 漢検漢字辞典) and the word filled in there makes a word with an entry of its own, that word is a link: 記帳義務 under 記帳, 気が短い under 気, 複式記帳 for 複式～. Tap it to look up the whole word. Words that are only the headword conjugated (歩いて under 歩く) stay plain bold.
+
 ## 3.9.0
 
 - **Translate page**, on the home screen (and the launcher icon's long-press menu): type or paste text and it's translated as you type, Japanese into your language or your language into Japanese, whichever you typed. ⇄ translates the translation back, *Every service's translation* shows each service's side by side, and Copy and Share send it on. Japanese can be read aloud (🔊) and its words looked up with furigana (📖). What you translated is kept under *Recent*.
