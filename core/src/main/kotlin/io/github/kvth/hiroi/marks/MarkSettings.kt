@@ -71,6 +71,15 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         get() = prefs.getBoolean("split_words", false)
         set(value) = prefs.edit().putBoolean("split_words", value).apply()
 
+    /**
+     * Which boxes over the screen show their marks: [ON_SCREEN_ALL], [ON_SCREEN_NOT_OCR] (not the
+     * boxes OCR read, so its text drawn over the picture shows as it is) or [ON_SCREEN_TAPPED];
+     * either way the box tapped shows its own, and the panel always does.
+     */
+    var onScreen: String
+        get() = prefs.getString("on_screen", null)?.takeIf { it in ON_SCREEN_MODES } ?: ON_SCREEN_ALL
+        set(value) = prefs.edit().putString("on_screen", value).apply()
+
     var style: String
         get() = prefs.getString("style", null)?.takeIf { it in STYLES } ?: "background"
         set(value) = prefs.edit().putString("style", value).apply()
@@ -195,6 +204,11 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         const val FURIGANA_UNKNOWN = "unknown"
         const val FURIGANA_ALL = "all"
         val FURIGANA_MODES = listOf(FURIGANA_OFF, FURIGANA_UNKNOWN, FURIGANA_ALL)
+
+        const val ON_SCREEN_ALL = "all"
+        const val ON_SCREEN_NOT_OCR = "not_ocr"
+        const val ON_SCREEN_TAPPED = "tapped"
+        val ON_SCREEN_MODES = listOf(ON_SCREEN_ALL, ON_SCREEN_NOT_OCR, ON_SCREEN_TAPPED)
 
         val STYLES = listOf("background", "underline")
         val SYNC_MINUTES = listOf(1, 5, 15, 60, 0)

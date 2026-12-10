@@ -818,8 +818,10 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * The hint plus how much of the screen's Japanese text is marked, in characters, as AnkiMark's
-     * popup shows it for a page: in total, and per rule with its number of different words (notes).
+     * The hint plus, in one line, how much of the screen's Japanese text is marked, in characters,
+     * as AnkiMark's popup shows it for a page: in total with its number of different words
+     * (notes), then each rule's share after its colour and name, and the words marked as looked up
+     * often.
      */
     private fun withCoverage(hint: String): CharSequence {
         val stats = markStats
@@ -841,19 +843,22 @@ class LookupActivity : Activity() {
                     for (rule in stats.rules) {
                         out.append("  ")
                         swatch(rule.color)
-                        out.append(getString(R.string.marks_rule_count, rule.name, rule.words, percent(rule.chars, stats.total)))
+                        out.append(getString(R.string.marks_rule_share, shortName(rule.name), percent(rule.chars, stats.total)))
                     }
                 }
             }
         }
         // The words you keep looking up that aren't in Anki, whether Anki is set up or not
         stats?.lookedUp?.let { lookedUp ->
-            out.append('\n')
+            out.append(if (marksAvailable) "  " else "\n")
             swatch(lookedUp.color)
-            out.append(resources.getQuantityString(R.plurals.marks_looked_up_count, lookedUp.words, lookedUp.min, lookedUp.words))
+            out.append(getString(R.string.marks_looked_up_short, lookedUp.words))
         }
         return out
     }
+
+    /** A rule's name cut short, so its share stays on the line: a name of your own may be long */
+    private fun shortName(name: String) = if (name.length <= RULE_NAME_MAX) name else name.take(RULE_NAME_MAX - 1).trimEnd() + "…"
 
     private fun percent(part: Int, total: Int): String {
         val p = part * 100.0 / total
@@ -861,15 +866,15 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * Per enabled rule: its colour, the Japanese characters it marks and its number of different
-     * words; [lookedUp]: the words marked as looked up often (not in Anki), if any.
+     * Per enabled rule that marks any: its name, colour and the Japanese characters it marks;
+     * [lookedUp]: the words marked as looked up often (not in Anki), if any.
      */
     private class MarkStats(val total: Int, val unique: Int, val rules: List<RuleStats>, val lookedUp: LookedUpStats?)
 
-    private class RuleStats(val name: String, val color: Int, val chars: Int, val words: Int)
+    private class RuleStats(val name: String, val color: Int, val chars: Int)
 
-    /** The words marked as looked up at least [min] times */
-    private class LookedUpStats(val min: Int, val color: Int, val words: Int)
+    /** The words marked as looked up often enough ([MarkSettings.lookedUpMin]) */
+    private class LookedUpStats(val color: Int, val words: Int)
 
     /**
      * Finds the words from Anki in every box (off the main thread: the word list may need
@@ -903,22 +908,24 @@ class LookupActivity : Activity() {
                             notes.getOrPut(rule) { HashSet() } += m.entry.noteId
                         }
                         val lines = block.lineRects(m.start, m.end)
-                        if (lines.isNotEmpty()) marks += OverlayView.Mark(lines, colors[rule] ?: continue)
+                        if (lines.isNotEmpty()) marks += OverlayView.Mark(lines, colors[rule] ?: continue, block)
                     }
                 }
                 stats = MarkStats(
                     total = blocks.sumOf { block -> block.text.count(Japanese::isJapanese) },
                     unique = notes.values.flatten().toSet().size,
-                    rules = rules.filter { (chars[it.id] ?: 0) > 0 }.map { RuleStats(it.name, it.argb, chars.getValue(it.id), notes.getValue(it.id).size) },
-                    lookedUp = lookedUp.takeIf { it.isNotEmpty() }?.let { LookedUpStats(settings.lookedUpMin, colors.getValue(MarkSettings.LOOKED_UP), it.size) },
+                    rules = rules.filter { (chars[it.id] ?: 0) > 0 }.map { RuleStats(it.name, it.argb, chars.getValue(it.id)) },
+                    lookedUp = lookedUp.takeIf { it.isNotEmpty() }?.let { LookedUpStats(colors.getValue(MarkSettings.LOOKED_UP), it.size) },
                 )
             }
             val style = MarkStyle.of(settings)
+            val onScreen = settings.onScreen
             runOnUiThread {
                 if (generation != markGeneration || isDestroyed) return@runOnUiThread
                 marksAvailable = available
                 markStats = stats
                 overlay.markStyle = style
+                overlay.marksOnScreen = onScreen
                 overlay.marks = marks
                 if (hasText) markPanel() else showHint()
             }
@@ -1143,18 +1150,60 @@ class LookupActivity : Activity() {
             .show()
     }
 
-    /** Switches for the marks, like AnkiMark's popup: everywhere, and for the app the text came from. */
+    /**
+     * Switches for the marks, like AnkiMark's popup: everywhere, and for the app the text came
+     * from; then which boxes over the screen show theirs ([MarkSettings.onScreen]).
+     */
     private fun showMarksMenu() {
         val settings = MarkSettings(this)
         val app = CaptureStore.sourcePackage
-        val items = listOfNotNull(getString(R.string.marks_on), app?.let { getString(R.string.marks_on_in, appLabel(it)) })
-        val checked = booleanArrayOf(settings.enabled, app == null || app !in settings.excludedApps)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.marks_button)
-            .setMultiChoiceItems(items.toTypedArray(), checked.copyOf(items.size)) { _, which, on ->
-                if (which == 0) settings.enabled = on else settings.setOffFor(app!!, !on)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * dp).toInt()
+            setPadding(pad, (8 * dp).toInt(), pad, 0)
+        }
+        content.addView(CheckBox(this).apply {
+            setText(R.string.marks_on)
+            isChecked = settings.enabled
+            setOnCheckedChangeListener { _, on ->
+                settings.enabled = on
                 refreshMarks()
             }
+        })
+        if (app != null) content.addView(CheckBox(this).apply {
+            text = getString(R.string.marks_on_in, appLabel(app))
+            isChecked = app !in settings.excludedApps
+            setOnCheckedChangeListener { _, on ->
+                settings.setOffFor(app, !on)
+                refreshMarks()
+            }
+        })
+        content.addView(TextView(this).apply {
+            setText(R.string.marks_on_screen)
+            setPadding(0, (12 * dp).toInt(), 0, 0)
+        })
+        val labels = mapOf(
+            MarkSettings.ON_SCREEN_ALL to R.string.marks_on_screen_all,
+            MarkSettings.ON_SCREEN_NOT_OCR to R.string.marks_on_screen_not_ocr,
+            MarkSettings.ON_SCREEN_TAPPED to R.string.marks_on_screen_tapped,
+        )
+        val group = RadioGroup(this)
+        for ((mode, label) in labels) {
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                setText(label)
+                isChecked = settings.onScreen == mode
+                setOnCheckedChangeListener { _, on ->
+                    if (!on) return@setOnCheckedChangeListener
+                    settings.onScreen = mode
+                    this@LookupActivity.overlay.marksOnScreen = mode
+                }
+            })
+        }
+        content.addView(group)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.marks_button)
+            .setView(content)
             .setNeutralButton(R.string.marks_sync) { _, _ -> syncMarks() }
             .setNegativeButton(R.string.marks_settings) { _, _ -> startActivity(Intent(this, MarksActivity::class.java).putExtra(MarksActivity.EXTRA_PROFILE, profile.profile).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .setPositiveButton(R.string.done, null)
@@ -1840,6 +1889,9 @@ class LookupActivity : Activity() {
 
         /** How many boxes of each kind of difference the comparison lists by their text */
         private const val MAX_LISTED = 10
+
+        /** The characters of a rule's name in the hint's line of marks, … included */
+        private const val RULE_NAME_MAX = 10
 
         /** The capture last kept among the recent screens, so it's kept once */
         @Volatile

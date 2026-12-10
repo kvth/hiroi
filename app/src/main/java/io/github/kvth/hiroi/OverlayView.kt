@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.MarkStyle
 import io.github.kvth.hiroi.translation.ScreenTranslation
 import java.util.IdentityHashMap
@@ -103,10 +104,17 @@ class OverlayView(
             invalidate()
         }
 
-    /** A word marked in its rule's [color] (from Anki, see marks/), one rectangle per line. */
-    class Mark(val lines: List<RectF>, val color: Int)
+    /** A word marked in its rule's [color] (from Anki, see marks/), one rectangle per line, in [block]. */
+    class Mark(val lines: List<RectF>, val color: Int, val block: TextBlock)
 
     var marks: List<Mark> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** Which boxes show their [marks] ([MarkSettings.onScreen]); the [selected] one always does */
+    var marksOnScreen = MarkSettings.ON_SCREEN_ALL
         set(value) {
             field = value
             invalidate()
@@ -120,7 +128,12 @@ class OverlayView(
     var frozen: Bitmap? = null
         set(value) {
             // Another screen isn't zoomed in where this one was
-            if (value !== field) setZoom(1f, 0f, 0f)
+            if (value !== field) {
+                setZoom(1f, 0f, 0f)
+                // OCR's text was taken out of the other's picture
+                recognized.clear()
+                frozenPixels = null
+            }
             field = value
             invalidate()
         }
@@ -242,6 +255,13 @@ class OverlayView(
     private val translated = IdentityHashMap<TextBlock, List<TranslatedText>>()
     private val translatedBackground = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    /** [frozen] as a bitmap whose pixels can be read (a screenshot is a hardware one), for OCR's text to be taken out of */
+    private var frozenPixels: Bitmap? = null
+        get() {
+            if (field == null) field = frozen?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+            return field
+        }
+
     /** A finger held outside the boxes: OCR's text and translations aren't drawn, so the picture's own shows */
     private var peeking = false
     private val markPaint = Paint()
@@ -289,6 +309,11 @@ class OverlayView(
         // Zoomed in, the boxes go with the picture: not over the bars, which show the live screen
         if (zoomScale > 1f) canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
         val radius = 4 * dp
+        // OCR's text taken out of the picture first, so no box's covers another's text drawn over it; not under a translation, which has its own
+        for (block in blocks) {
+            if (translationOf(block) != null) continue
+            for (part in block.parts.ifEmpty { listOf(block) }) if (part.ocr) drawRecognizedText(canvas, part, background = true)
+        }
         for (block in blocks) {
             if (block.parts.isNotEmpty()) {
                 drawJoined(canvas, block, radius)
@@ -298,7 +323,7 @@ class OverlayView(
             rect.toView()
             val translation = translationOf(block)
             if (translation != null) drawTranslated(canvas, translation)
-            else if (block.ocr) drawRecognizedText(canvas, block)
+            else if (block.ocr) drawRecognizedText(canvas, block, background = false)
             canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
             canvas.drawRoundRect(rect, radius, radius, outlineOf(block.ocr, block.original != null))
         }
@@ -315,7 +340,7 @@ class OverlayView(
         }
         for (mark in marks) {
             for (line in mark.lines) {
-                if (underTranslation(line)) continue
+                if (underTranslation(line) || !showsMark(mark.block, line)) continue
                 rect.set(line)
                 rect.toView()
                 markStyle.draw(canvas, rect, mark.color, markPaint, dp)
@@ -329,6 +354,17 @@ class OverlayView(
             canvas.drawRect(rect, highlightFill)
             canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
         }
+    }
+
+    /**
+     * Whether a mark's [line] in [block] is drawn, as [marksOnScreen] says: in a box joined by
+     * hand, a line is OCR's where it's in one of its boxes OCR read.
+     */
+    private fun showsMark(block: TextBlock, line: RectF): Boolean = when {
+        marksOnScreen == MarkSettings.ON_SCREEN_ALL || block === selected -> true
+        marksOnScreen == MarkSettings.ON_SCREEN_TAPPED -> false
+        block.parts.isEmpty() -> !block.ocr
+        else -> block.parts.none { it.ocr && it.bounds.contains(line.centerX().toInt(), line.centerY().toInt()) }
     }
 
     /**
@@ -350,7 +386,7 @@ class OverlayView(
         val shapeOf = shapes(boxes, gap)
         val translation = translationOf(block)
         if (translation != null) drawTranslated(canvas, translation)
-        else for (part in parts) if (part.ocr) drawRecognizedText(canvas, part)
+        else for (part in parts) if (part.ocr) drawRecognizedText(canvas, part, background = false)
         canvas.drawPath(shape, if (block === selected) selectedFill else fill)
         canvas.drawPath(shape, outlineOf(parts.all { it.ocr }, block.original != null || parts.any { it.original != null }))
         for (i in 1 until boxes.size) {
@@ -510,30 +546,27 @@ class OverlayView(
 
     /**
      * OCR text drawn over the picture where it was found, so it's visible what was read: as the
-     * text below looks ([RecognizedText]), dimmed as the screen around it is; else dark on white,
+     * text below looks, on the picture with that text taken out ([RecognizedText]; that first, for
+     * all the boxes, with [background]), dimmed as the screen around it is; else dark on white,
      * each character in its own box (works for vertical text too, whose boxes run downwards).
      * Not while a finger peeks at the picture.
      */
-    private fun drawRecognizedText(canvas: Canvas, block: TextBlock) {
+    private fun drawRecognizedText(canvas: Canvas, block: TextBlock, background: Boolean) {
         if (peeking) return
-        val text = if (recognized.containsKey(block)) recognized[block] else RecognizedText.of(block, recognizedText).also { recognized[block] = it }
+        val text = if (recognized.containsKey(block)) recognized[block] else RecognizedText.of(block, recognizedText, frozenPixels, DIM).also { recognized[block] = it }
         if (text != null) {
             canvas.save()
             // Laid out in screen coordinates: drawn where the view shows those, zoomed in or not
             canvas.translate(zoomX, zoomY)
             canvas.scale(zoomScale, zoomScale)
             canvas.translate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
-            recognizedBackground.color = text.background
-            canvas.drawRect(block.bounds, recognizedBackground)
-            for (line in text.lines) {
-                text.apply(recognizedText, line)
-                for (run in line.runs) canvas.drawText(run.text, run.x, run.y, recognizedText)
-            }
-            recognizedBackground.color = DIM
-            canvas.drawRect(block.bounds, recognizedBackground)
+            // All of it within its box, dimmed as the screen around it is
+            canvas.clipRect(block.bounds)
+            if (background) text.drawBackground(canvas, recognizedBackground, block.bounds) else text.drawText(canvas, recognizedText)
             canvas.restore()
             return
         }
+        if (background) return
         val characters = block.characters
         val area = RectF(block.bounds).toView()
         canvas.drawRect(area, ocrBackground)

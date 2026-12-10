@@ -4,6 +4,7 @@ import io.github.kvth.hiroi.japanese.Japanese
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * OCR's lines put together into the blocks they're lines of, as an app's text is: a speech
@@ -16,7 +17,8 @@ import kotlin.math.min
  * furigana beside its column, at half the size), the same direction, close together (a bubble's
  * columns are less than a character apart, paragraphs and bubbles further) and lined up (a
  * bubble's columns start at the same height or are centred, a wrapped paragraph's rows start
- * at the same place or are centred).
+ * at the same place or are centred), turned alike (a sign photographed at a slant) and in alike
+ * colours (a sign's lines in blue and in red are two).
  */
 object OcrBlocks {
     fun group(lines: List<ScreenBlock>): List<ScreenBlock> {
@@ -44,6 +46,12 @@ object OcrBlocks {
         }
         val thickness = if (vertical == true) box.width else if (vertical == false) box.height else min(box.width, box.height)
         val size = characters.map { min(it.width, it.height) }.sorted().getOrNull(characters.size / 2)?.takeIf { characters.size >= 3 } ?: (thickness * 0.8f)
+
+        /** How far its rows are turned ([TextLook.angle]), if it has enough characters to say */
+        val slant = pieces.firstNotNullOfOrNull { it.look }?.angle?.takeIf { characters.size >= 3 }
+
+        /** How its text looks ([TextLook]), if OCR said */
+        val look = pieces.firstNotNullOfOrNull { it.look }
     }
 
     /** [lines] in groups: those that [linked] links, directly or through others, in a group, in the order they came */
@@ -68,6 +76,8 @@ object OcrBlocks {
      */
     private fun direction(a: Line, b: Line): Boolean? {
         if (a.vertical != null && b.vertical != null && a.vertical != b.vertical) return null
+        if (a.slant != null && b.slant != null && abs(a.slant - b.slant) > SAME_SLANT) return null
+        if (a.look != null && b.look != null && !alike(a.look, b.look)) return null
         fun ratio(x: Float, y: Float) = max(x, y) / max(1f, min(x, y))
         if (min(ratio(a.size, b.size), ratio(a.thickness, b.thickness)) > SAME_SIZE) return null
         return a.vertical ?: b.vertical
@@ -106,6 +116,12 @@ object OcrBlocks {
         }
     }
 
+    /** Whether two lines' text looks like one block's: in alike colours, outlined or not alike */
+    private fun alike(a: TextLook, b: TextLook): Boolean {
+        val distance = sqrt((0..2).sumOf { val d = ((a.ink shr 8 * it) and 0xff) - ((b.ink shr 8 * it) and 0xff); d * d }.toDouble())
+        return distance <= SAME_INK && (a.outline == null) == (b.outline == null)
+    }
+
     private fun overlap(a0: Float, a1: Float, b0: Float, b1: Float) = max(0f, min(a1, b1) - max(a0, b0))
 
     /** [lines] as one block, in that order: a space only between two words in Latin script, never inside Japanese */
@@ -131,6 +147,12 @@ object OcrBlocks {
         val look = lines.filter { it.look != null }.maxByOrNull { it.text.length }?.look?.copy(glyphs = glyphs)
         return ScreenBlock(text.toString(), bounds, characters, ocr = lines.all { it.ocr }, look = look)
     }
+
+    /** How far one line's colour may be from another's of the same block (red, green and blue as a distance) */
+    private const val SAME_INK = 75
+
+    /** How many degrees one line may be turned from another of the same block */
+    private const val SAME_SLANT = 5f
 
     /** How many times thicker one line may be than another of the same block */
     private const val SAME_SIZE = 1.4f

@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.11.0
+
+- The text OCR read looks more like the text below it, as in Google Lens: the picture behind it shows through, with the text taken out and filled in from around it (a photo, gradient or screentone stays one instead of turning into a flat box), bold text is drawn bold, outlined subtitles keep their outline (white text with a black outline, not black text), text with a soft shadow keeps it, and text photographed at a slant (a sign) is drawn at its slant.
+- OCR reads text at a slant better: a row turned by 2.5° to 30° is read turned upright, which finds characters it missed before (捨 on a sign photographed at an angle). Lines in clearly different colours, or turned differently, stay in boxes of their own.
+- Marks can be kept off the screen: **Marks** in the overlay has *On the screen*, to mark words in every box, in all but the boxes OCR read (so its text drawn over the picture isn't covered), or only in the box you tap. The box tapped shows its marks either way, and the panel always does.
+- The overlay's hint sums up the marks in one short line: how much is marked and how many words, then each rule's name and share after its colour and the words looked up often (42% marked · 30 words ■ Mature 20% ■ Learning 14% ■ New 8% ■ 5 looked up), without each rule's word count, which ran over several lines on a phone.
+
 ## 3.10.0
 
 - **See which ～ words have an entry**: where a dictionary writes its word as ～ or ― (和独大辞典, 新和英, 大辞泉, 漢検漢字辞典) and the word filled in there makes a word with an entry of its own, that word is a link: 記帳義務 under 記帳, 気が短い under 気, 複式記帳 for 複式～. Tap it to look up the whole word. Words that are only the headword conjugated (歩いて under 歩く) stay plain bold.

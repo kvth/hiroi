@@ -4,10 +4,14 @@ import io.github.kvth.hiroi.Box
 import io.github.kvth.hiroi.BoxF
 import io.github.kvth.hiroi.TextLook
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * How the text in [picture] (a box of it cut out of the screen) looks, as OCR finds it for what it
@@ -65,11 +69,72 @@ class Picture(val width: Int, val height: Int, val pixels: IntArray) {
         return Picture(w, h, out)
     }
 
+    /** The colour at ([x], [y]) between pixels, mixed from the four nearest; beyond the edges, the edge's */
+    fun at(x: Float, y: Float): Int {
+        val fx = (x - 0.5f).coerceIn(0f, width - 1f)
+        val fy = (y - 0.5f).coerceIn(0f, height - 1f)
+        val x0 = fx.toInt()
+        val y0 = fy.toInt()
+        val x1 = min(x0 + 1, width - 1)
+        val y1 = min(y0 + 1, height - 1)
+        val wx = fx - x0
+        val wy = fy - y0
+        val a = pixels[y0 * width + x0]
+        val b = pixels[y0 * width + x1]
+        val c = pixels[y1 * width + x0]
+        val d = pixels[y1 * width + x1]
+        fun mix(shift: Int): Int {
+            val top = ((a shr shift) and 0xff) * (1 - wx) + ((b shr shift) and 0xff) * wx
+            val bottom = ((c shr shift) and 0xff) * (1 - wx) + ((d shr shift) and 0xff) * wx
+            return (top * (1 - wy) + bottom * wy + 0.5f).toInt().coerceIn(0, 255)
+        }
+        return (0xff shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    }
+
     /** Turned a quarter to the left (counter-clockwise): the top row becomes the left column, read upwards */
     fun turnedLeft(): Picture {
         val out = IntArray(width * height)
         for (y in 0 until height) for (x in 0 until width) out[(width - 1 - x) * height + y] = pixels[y * width + x]
         return Picture(height, width, out)
+    }
+}
+
+/**
+ * Where a line's picture is cut from: its pixel (x, y) is the screenshot's at ([x0], [y0]) plus
+ * x along the line and y across it, the line turned by [angle] (radians, clockwise on the screen),
+ * [width] by [height] pixels.
+ */
+internal class Frame(val x0: Float, val y0: Float, val angle: Double, val width: Int, val height: Int) {
+    private val cos = cos(angle).toFloat()
+    private val sin = sin(angle).toFloat()
+
+    fun x(x: Float, y: Float) = x0 + x * cos - y * sin
+    fun y(x: Float, y: Float) = y0 + x * sin + y * cos
+
+    /** The screenshot's box around the part of the line's picture from ([left], [top]) to ([right], [bottom]) */
+    fun bounds(left: Float, top: Float, right: Float, bottom: Float): BoxF {
+        val xs = floatArrayOf(x(left, top), x(right, top), x(left, bottom), x(right, bottom))
+        val ys = floatArrayOf(y(left, top), y(right, top), y(left, bottom), y(right, bottom))
+        return BoxF(xs.min(), ys.min(), xs.max(), ys.max())
+    }
+
+    /** [box] of the line's picture on the screenshot: as it is upright, centred where it is */
+    fun upright(box: BoxF): BoxF {
+        val cx = x(box.centerX, box.centerY)
+        val cy = y(box.centerX, box.centerY)
+        return BoxF(cx - box.width / 2, cy - box.height / 2, cx + box.width / 2, cy + box.height / 2)
+    }
+
+    /** The line's picture, cut out of [picture] */
+    fun cut(picture: Picture): Picture {
+        if (angle == 0.0 && x0 == floor(x0) && y0 == floor(y0)) return picture.crop(Box(x0.toInt(), y0.toInt(), x0.toInt() + width, y0.toInt() + height))
+        val out = IntArray(width * height)
+        for (y in 0 until height) for (x in 0 until width) out[y * width + x] = picture.at(x(x + 0.5f, y + 0.5f), y(x + 0.5f, y + 0.5f))
+        return Picture(width, height, out)
+    }
+
+    companion object {
+        fun of(box: Box) = Frame(box.left.toFloat(), box.top.toFloat(), 0.0, box.width, box.height)
     }
 }
 
@@ -106,6 +171,8 @@ class OcrLine(val text: String, val bounds: Box, val characters: List<BoxF?>, va
  *   characters' positions.
  * - A line's characters' positions are where the recognizer read them, between them where the
  *   picture has least ink ([readRow]).
+ * - A row at a slant (a sign in a photo) is read from a picture of it turned upright, as
+ *   PaddleOCR's own pipeline does; its look ([TextLooks]) says how far it's turned.
  *
  * [characters] is the build's ocr/characters.txt (the root build.gradle.kts): the recognizer's
  * characters in its order, one a line, "+" before those it may read, "-" before the others.
@@ -122,13 +189,30 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         allowed = BooleanArray(classes.size) { i -> i == 0 || i == classes.size - 1 || lines[i - 1][0] == '+' }
     }
 
-    fun read(picture: Picture): List<OcrLine> =
-        merge(detect(picture)).sortedWith(compareBy({ it.top }, { it.left }))
-            .mapNotNull { box -> if (box.height >= box.width * VERTICAL) readColumn(picture, box) else readRow(picture, box) }
+    fun read(picture: Picture): List<OcrLine> {
+        val found = detect(picture)
+        val slanted = found.filter { it.slant != null }
+        val upright = merge(found.filter { it.slant == null }.map { it.box }).map { Found(it, null) }
+        return (upright + slanted).sortedWith(compareBy({ it.box.top }, { it.box.left }))
+            .mapNotNull { (box, slant) ->
+                when {
+                    slant != null -> readRow(picture, slant)
+                    box.height >= box.width * VERTICAL -> readColumn(picture, box)
+                    else -> readRow(picture, Frame.of(box))
+                }
+            }
             .filter { it.confidence >= MIN_CONFIDENCE && it.text.isNotBlank() }
+    }
 
-    /** The lines' boxes: the pixels the detector takes for text, by the patches they make, grown as PaddleOCR grows them */
-    internal fun detect(picture: Picture): List<Box> {
+    /** A line the detector found: the [box] around it, and if it's a row at a slant, the picture of it turned upright */
+    internal data class Found(val box: Box, val slant: Frame?)
+
+    /**
+     * The lines: the pixels the detector takes for text, by the patches they make, grown as
+     * PaddleOCR grows them. A patch much longer than thick, at a slant (its pixels' main axis),
+     * is a row turned by that much.
+     */
+    internal fun detect(picture: Picture): List<Found> {
         val scale = min(1.0, side / max(picture.width, picture.height).toDouble())
         val w = max(32, (picture.width * scale / 32).roundToInt() * 32)
         val h = max(32, (picture.height * scale / 32).roundToInt() * 32)
@@ -144,7 +228,8 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         val probability = detector.run(input, longArrayOf(1, 3, h.toLong(), w.toLong())).values
         val seen = BooleanArray(w * h)
         val stack = IntArray(w * h)
-        val boxes = mutableListOf<Box>()
+        val members = IntArray(w * h)
+        val boxes = mutableListOf<Found>()
         val sx = picture.width / w.toDouble()
         val sy = picture.height / h.toDouble()
         for (start in 0 until w * h) {
@@ -157,6 +242,7 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             var count = 0
             while (top > 0) {
                 val i = stack[--top]
+                members[count] = i
                 val x = i % w
                 val y = i / w
                 left = min(left, x); right = max(right, x); up = min(up, y); down = max(down, y)
@@ -178,14 +264,55 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
                 ((right + 1 + grow) * sx).toInt().coerceAtMost(picture.width),
                 ((down + 1 + grow) * sy).toInt().coerceAtMost(picture.height),
             )
-            if (box.width >= 5 && box.height >= 5) boxes += box
+            if (box.width >= 5 && box.height >= 5) boxes += Found(box, slant(picture, members, count, w, sx, sy))
         }
         return boxes
     }
 
-    /** One line of horizontal text: its characters where the recognizer read them */
-    private fun readRow(picture: Picture, box: Box): OcrLine? {
-        val crop = picture.crop(box)
+    /**
+     * The row a patch of the detector's ([members], [count] of them, in a map [w] wide, each
+     * [sx] by [sy] of the picture's pixels) is, turned upright, if it's at a slant: much longer
+     * than thick, and turned by [MIN_SLANT] to [MAX_SLANT]. Grown as PaddleOCR grows a line.
+     */
+    private fun slant(picture: Picture, members: IntArray, count: Int, w: Int, sx: Double, sy: Double): Frame? {
+        if (count < 20) return null
+        var mx = 0.0; var my = 0.0
+        for (k in 0 until count) { mx += (members[k] % w + 0.5) * sx; my += (members[k] / w + 0.5) * sy }
+        mx /= count; my /= count
+        var xx = 0.0; var yy = 0.0; var xy = 0.0
+        for (k in 0 until count) {
+            val dx = (members[k] % w + 0.5) * sx - mx
+            val dy = (members[k] / w + 0.5) * sy - my
+            xx += dx * dx; yy += dy * dy; xy += dx * dy
+        }
+        val angle = 0.5 * atan2(2 * xy, xx - yy)
+        val degrees = Math.toDegrees(abs(angle))
+        if (degrees < MIN_SLANT || degrees > MAX_SLANT) return null
+        val c = cos(angle)
+        val s = sin(angle)
+        var u0 = Double.MAX_VALUE; var u1 = -Double.MAX_VALUE; var v0 = Double.MAX_VALUE; var v1 = -Double.MAX_VALUE
+        for (k in 0 until count) {
+            val dx = (members[k] % w + 0.5) * sx - mx
+            val dy = (members[k] / w + 0.5) * sy - my
+            val u = dx * c + dy * s
+            val v = -dx * s + dy * c
+            u0 = min(u0, u); u1 = max(u1, u); v0 = min(v0, v); v1 = max(v1, v)
+        }
+        val length = u1 - u0 + sx
+        val thickness = v1 - v0 + sy
+        if (length < thickness * LONG) return null
+        val grow = length * thickness * UNCLIP / (2.0 * (length + thickness))
+        val left = u0 - sx / 2 - grow
+        val top = v0 - sy / 2 - grow
+        val width = (length + 2 * grow).roundToInt()
+        val height = (thickness + 2 * grow).roundToInt()
+        if (width < 5 || height < 5) return null
+        return Frame((mx + left * c - top * s).toFloat(), (my + left * s + top * c).toFloat(), angle, width, height)
+    }
+
+    /** One line of horizontal text, cut out of [picture] as [frame] says: its characters where the recognizer read them */
+    private fun readRow(picture: Picture, frame: Frame): OcrLine? {
+        val crop = frame.cut(picture)
         val (read, steps) = recognize(crop)
         if (read.isEmpty()) return null
         val ink = Ink(crop)
@@ -214,15 +341,22 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         ink.dropTouchingTopAndBottom()
         val text = StringBuilder()
         val characters = mutableListOf<BoxF?>()
-        val glyphs = mutableListOf<BoxF?>()
+        val cells = mutableListOf<IntArray?>()
         read.forEachIndexed { i, character ->
             text.append(character.text)
-            val position = if (character.text.isBlank()) null
-            else BoxF(box.left + edges[i], box.top.toFloat(), box.left + edges[i + 1], box.bottom.toFloat())
-            val glyph = if (position == null) null else ink.box(edges[i].toInt(), ceil(edges[i + 1]).toInt(), 0, crop.height, box)
-            repeat(character.text.length) { characters += position; glyphs += glyph }
+            val position = if (character.text.isBlank()) null else frame.bounds(edges[i], 0f, edges[i + 1], crop.height.toFloat())
+            val cell = if (position == null) null else intArrayOf(edges[i].toInt(), ceil(edges[i + 1]).toInt(), 0, crop.height)
+            repeat(character.text.length) { characters += position; cells += cell }
         }
-        return OcrLine(text.toString(), box, characters, vertical = false, read.map { it.probability }.average().toFloat(), ink.look(glyphs))
+        val look = TextLooks.measure(crop, ink.mask, ink.dropped, ink.background, cells, sides = false)?.let { look ->
+            look.copy(glyphs = look.glyphs.map { it?.let(frame::upright) }, angle = Math.toDegrees(frame.angle).toFloat())
+        }
+        val all = frame.bounds(0f, 0f, crop.width.toFloat(), crop.height.toFloat())
+        val bounds = Box(
+            all.left.toInt().coerceAtLeast(0), all.top.toInt().coerceAtLeast(0),
+            ceil(all.right).toInt().coerceAtMost(picture.width), ceil(all.bottom).toInt().coerceAtMost(picture.height),
+        )
+        return OcrLine(text.toString(), bounds, characters, vertical = false, read.map { it.probability }.average().toFloat(), look)
     }
 
     /**
@@ -287,10 +421,9 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         }
         val (read, steps) = recognize(Picture(width, height, line))
         if (read.isEmpty()) return null
-        val cellGlyphs = cells.map { cell -> ink.box(x0, x1, cell.first().first, cell.last().last + 1, box) }
         val text = StringBuilder()
         val characters = mutableListOf<BoxF?>()
-        val glyphs = mutableListOf<BoxF?>()
+        val glyphCells = mutableListOf<IntArray?>()
         for (character in read) {
             val x = (character.first + character.last + 1) / 2f * width / steps
             val k = ((x - pad) / (glyph + gap)).toInt().coerceIn(0, cells.size - 1)
@@ -298,9 +431,13 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             text.append(value)
             val position = if (value.isBlank()) null
             else BoxF((box.left + x0).toFloat(), (box.top + cells[k].first().first).toFloat(), (box.left + x1).toFloat(), (box.top + cells[k].last().last + 1).toFloat())
-            repeat(value.length) { characters += position; glyphs += if (position == null) null else cellGlyphs[k] }
+            val cell = if (position == null) null else intArrayOf(x0, x1, cells[k].first().first, cells[k].last().last + 1)
+            repeat(value.length) { characters += position; glyphCells += cell }
         }
-        return OcrLine(text.toString(), box, characters, vertical = true, read.map { it.probability }.average().toFloat(), ink.look(glyphs))
+        val look = TextLooks.measure(crop, ink.mask, ink.dropped, ink.background, glyphCells, sides = true)?.let { look ->
+            look.copy(glyphs = look.glyphs.map { it?.let { g -> BoxF(box.left + g.left, box.top + g.top, box.left + g.right, box.top + g.bottom) } })
+        }
+        return OcrLine(text.toString(), box, characters, vertical = true, read.map { it.probability }.average().toFloat(), look)
     }
 
     /** A character the recognizer read, from step [first] to [last] along the line */
@@ -343,6 +480,9 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
     private class Ink(private val picture: Picture) {
         val background: Int
         val mask: BooleanArray
+
+        /** The ink left out as not the line's ([dropTouchingSides], [dropTouchingTopAndBottom]) */
+        val dropped = BooleanArray(picture.pixels.size)
         private val red: Int
         private val green: Int
         private val blue: Int
@@ -369,25 +509,6 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
 
         /** Leaves out the ink that touches the top or bottom edge */
         fun dropTouchingTopAndBottom() = drop((0 until picture.width).flatMap { x -> listOf(x, (picture.height - 1) * picture.width + x) })
-
-        /** Where the ink is from column [x0] to [x1] and row [y0] to [y1] (ends excluded), on the picture [at] is a part of; null if there's none */
-        fun box(x0: Int, x1: Int, y0: Int, y1: Int, at: Box): BoxF? {
-            val w = picture.width
-            var left = Int.MAX_VALUE; var top = Int.MAX_VALUE; var right = -1; var bottom = -1
-            for (y in max(0, y0) until min(picture.height, y1)) for (x in max(0, x0) until min(w, x1)) {
-                if (!mask[y * w + x]) continue
-                left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
-            }
-            if (right < 0) return null
-            return BoxF((at.left + left).toFloat(), (at.top + top).toFloat(), (at.left + right + 1).toFloat(), (at.top + bottom + 1).toFloat())
-        }
-
-        /** The text's colours and its characters' ink ([glyphs]) ([colors]); null without any ink */
-        fun look(glyphs: List<BoxF?>): TextLook? {
-            if (glyphs.all { it == null }) return null
-            val (ink, background) = colors() ?: return null
-            return TextLook(ink, background, glyphs)
-        }
 
         /**
          * The text's colours, its ink's and the [background]'s: the ink's is the median, channel
@@ -438,6 +559,7 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
                 while (top > 0) {
                     val i = stack[--top]
                     mask[i] = false
+                    dropped[i] = true
                     val cx = i % w
                     val cy = i / w
                     for (dy in -1..1) for (dx in -1..1) {
@@ -473,6 +595,11 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         /** A glyph this much of the column's width or less is small kana or punctuation */
         private const val SMALL = 0.75
         private const val INK = 60
+        /** A row turned this many degrees or more is read turned upright, up to this many */
+        private const val MIN_SLANT = 2.5
+        private const val MAX_SLANT = 30.0
+        /** A row at a slant is at least this many times as long as it's thick */
+        private const val LONG = 3.0
 
         /** Characters read as their forms for vertical text */
         private val VERTICAL_FORMS = mapOf("︙" to "…", "︰" to "‥", "﹁" to "「", "﹂" to "」", "﹃" to "『", "﹄" to "』", "︵" to "（", "︶" to "）")

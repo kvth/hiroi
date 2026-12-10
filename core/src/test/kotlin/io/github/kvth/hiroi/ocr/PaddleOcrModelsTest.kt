@@ -94,6 +94,14 @@ class PaddleOcrModelsTest {
             val look = lines.first { text in it.text }.look!!
             assertTrue("$text: ink ${hex(look.ink)}", near(ink, look.ink))
             assertTrue("$text: background ${hex(look.background)}", near(background, look.background))
+            assertEquals("$text: outline", null, look.outline)
+        }
+        // Its subtitles: white and yellow, outlined in black, about 6 pixels wide
+        for ((text, ink) in listOf("こんな所で" to 0xffffff, "おすすめ" to 0xffff00)) {
+            val look = lines.first { text in it.text }.look!!
+            assertTrue("$text: ink ${hex(look.ink)}", near(ink, look.ink))
+            assertTrue("$text: outline ${look.outline?.let(::hex)}", look.outline != null && near(0x000000, look.outline!!))
+            assertTrue("$text: outline ${look.outlineWidth} wide", look.outlineWidth in 3f..9f)
         }
         // Rows and columns: almost every character's ink, inside where the character is, and a row's glyphs as tall as each other
         val columns = ocr(models!!).read(picture("p6")!!).filter { japanese(it.text).isNotEmpty() }
@@ -108,6 +116,25 @@ class PaddleOcrModelsTest {
         val row = lines.first { "再生回数" in it.text }
         val heights = row.look!!.glyphs.take(4).map { it!!.height }
         assertTrue("$heights of ${row.bounds.height}", heights.all { it in row.bounds.height * 0.4f..row.bounds.height * 0.95f })
+    }
+
+    @Test
+    fun aRowAtASlantIsReadTurnedUpright() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        // p1's paragraphs as a photo of them would have them, turned 8° clockwise
+        val page = picture("p1")!!
+        val turned = turned(page, 8.0)
+        val expected = truth("p1")
+        val lines = ocr(models!!).read(turned).filter { japanese(it.text).size >= 5 }
+        val read = lines.flatMap { japanese(it.text) }.groupingBy { it }.eachCount().toMutableMap()
+        val hits = expected.count { c -> (read[c] ?: 0).let { if (it > 0) { read[c] = it - 1; true } else false } }
+        assertTrue("$hits of ${expected.size}: ${lines.map { it.text }}", hits >= expected.size * 0.9)
+        for (line in lines) assertEquals("${line.text}: turned", 8f, line.look!!.angle, 1.5f)
+        // Each glyph where its character is: upright boxes centred inside the turned characters' boxes
+        for (line in lines) for ((cell, glyph) in line.characters.zip(line.look!!.glyphs)) {
+            if (cell == null || glyph == null) continue
+            assertTrue("${line.text}: $glyph outside $cell", glyph.centerX in cell.left..cell.right && glyph.centerY in cell.top..cell.bottom)
+        }
     }
 
     @Test
@@ -187,6 +214,28 @@ class PaddleOcrModelsTest {
             }
         }
         return PaddleOcr(model("det.onnx"), model("rec.onnx"), File(dir, "characters.txt").readText())
+    }
+
+    /** The Japanese characters ocr/truth.json says [name] has */
+    private fun truth(name: String) = JSONObject(javaClass.getResource("/ocr/truth.json")!!.readText()).getJSONArray(name).let { list ->
+        (0 until list.length()).flatMap { japanese(list.getString(it)) }
+    }
+
+    /** [picture] turned [degrees] clockwise about its middle, white where it has nothing */
+    private fun turned(picture: Picture, degrees: Double): Picture {
+        val r = Math.toRadians(degrees)
+        val c = kotlin.math.cos(r).toFloat()
+        val s = kotlin.math.sin(r).toFloat()
+        val cx = picture.width / 2f
+        val cy = picture.height / 2f
+        val out = IntArray(picture.pixels.size) { i ->
+            val dx = i % picture.width + 0.5f - cx
+            val dy = i / picture.width + 0.5f - cy
+            val x = dx * c + dy * s + cx
+            val y = -dx * s + dy * c + cy
+            if (x < 0 || y < 0 || x >= picture.width || y >= picture.height) 0xffffffff.toInt() else picture.at(x, y)
+        }
+        return Picture(picture.width, picture.height, out)
     }
 
     /** A page in ocr/, or a saved screen's screenshot in captures/ */
