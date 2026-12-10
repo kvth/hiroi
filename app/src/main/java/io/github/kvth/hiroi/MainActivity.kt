@@ -9,6 +9,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -117,6 +118,7 @@ import io.github.kvth.hiroi.settings.remove
 import io.github.kvth.hiroi.share.FileTransfer
 import io.github.kvth.hiroi.share.ShareTargets
 import io.github.kvth.hiroi.translation.OnDeviceTranslation
+import io.github.kvth.hiroi.translation.OnlineTranslation
 import io.github.kvth.hiroi.translation.TargetLanguage
 import io.github.kvth.hiroi.translation.TranslationServices
 import io.github.kvth.hiroi.translation.TranslationSettings
@@ -577,6 +579,8 @@ class MainActivity : Activity() {
                 if (shown == Page.CHANGELOG) showChangelog()
                 if (shown == Page.DICTIONARIES) checkForUpdatesWeekly()
                 if (shown == Page.PROFILES) showProfiles()
+                // Asked of DeepL only when the page is opened
+                if (shown == Page.TRANSLATION) showDeepLUsage()
                 findViewById<ScrollView>(shown.view).scrollTo(0, 0)
             }
         }
@@ -595,6 +599,14 @@ class MainActivity : Activity() {
         main.removeAllViews()
         main.addView(homeCard(R.drawable.ic_search, getString(R.string.search_title), getString(R.string.home_search_summary)) {
             startActivity(SearchActivity.intent(this))
+        })
+        val translation = TranslationSettings(this)
+        val translator = translation.services.firstOrNull { it.inPlace }?.let { TranslationServices.label(this, it, withDetail = false) }
+        main.addView(homeCard(
+            R.drawable.ic_translate, getString(R.string.translate_title),
+            getString(R.string.home_translate_summary, TargetLanguage.of(translation.pageLanguage).name, translator ?: getString(R.string.sort_none)),
+        ) {
+            startActivity(TranslateActivity.intent(this))
         })
         main.addView(homeCard(R.drawable.ic_kanji_writing, getString(R.string.kanji_title), getString(R.string.home_kanji_summary)) {
             startActivity(KanjiActivity.intent(this))
@@ -2641,7 +2653,27 @@ class MainActivity : Activity() {
             )
         }
         showServices()
-        services.setOnClickListener { TranslationServices.edit(this, settings) { showServices() } }
+        services.setOnClickListener {
+            TranslationServices.edit(this, settings) {
+                showServices()
+                showDeepLUsage()
+            }
+        }
+        val formality = findViewById<Button>(R.id.translation_formality)
+        val formalities = TranslationSettings.FORMALITIES
+        val formalityLabels = listOf(R.string.translation_formality_default, R.string.translation_formality_more, R.string.translation_formality_less)
+        fun showFormality() { formality.text = getString(R.string.translation_formality, getString(formalityLabels[formalities.indexOf(settings.formality)])) }
+        showFormality()
+        formality.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.translation_formality_title)
+                .setSingleChoiceItems(formalityLabels.map(::getString).toTypedArray(), formalities.indexOf(settings.formality)) { dialog, which ->
+                    settings.formality = formalities[which]
+                    showFormality()
+                    dialog.dismiss()
+                }
+                .show()
+        }
         findViewById<CheckBox>(R.id.translation_auto).apply {
             isChecked = settings.auto
             setOnCheckedChangeListener { _, checked -> settings.auto = checked }
@@ -2649,6 +2681,25 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.translation_model_download).setOnClickListener { modelAction(R.string.translation_model_downloading) { OnDeviceTranslation.download(it) } }
         findViewById<Button>(R.id.translation_model_delete).setOnClickListener { modelAction(R.string.translation_model_deleting) { OnDeviceTranslation.deleteModels() } }
         showModel()
+    }
+
+    /** How much of the month's characters the DeepL key (the first one set up) has used, if there is one */
+    private fun showDeepLUsage() {
+        val view = findViewById<TextView>(R.id.translation_deepl_usage)
+        val key = TranslationSettings(this).services.firstOrNull { it.type == "deepl" && it.key.isNotBlank() }?.key
+        view.visibility = if (key == null) View.GONE else View.VISIBLE
+        if (key == null) return
+        view.text = getString(R.string.translation_deepl_usage_checking)
+        translationWorker.execute {
+            val usage = runCatching { OnlineTranslation().deeplUsage(key) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                view.text = usage.fold(
+                    { getString(R.string.translation_deepl_usage, "%,d".format(it.used), "%,d".format(it.limit), if (it.limit > 0) (it.used * 100 / it.limit).toInt() else 0) },
+                    { getString(R.string.translation_deepl_usage_failed, it.message ?: it.javaClass.simpleName) },
+                )
+            }
+        }
     }
 
     /** Whether ML Kit's model for the target language is on the phone. */
@@ -3127,6 +3178,12 @@ class MainActivity : Activity() {
 
     private fun setStatus(id: Int, enabled: Boolean) {
         findViewById<TextView>(id).setText(if (enabled) R.string.status_on else R.string.status_off)
+    }
+
+    /** Settings pages other screens open */
+    object Pages {
+        /** Translation's settings (from the Translate page) */
+        fun translation(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_PAGE, Page.TRANSLATION.name)
     }
 
     private companion object {

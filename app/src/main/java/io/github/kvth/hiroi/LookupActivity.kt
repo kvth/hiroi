@@ -194,6 +194,9 @@ class LookupActivity : Activity() {
         setIntent(intent)
         // A screen from an app with another profile: its settings, from the start
         if (Profiles(this).forApp(CaptureStore.sourcePackage) != profile.profile) return recreate()
+        // A picture to translate, opened over the overlay
+        if (keepTranslating) screenTranslating = true
+        keepTranslating = false
         rememberApp()
         loadPlaces()
         place()
@@ -215,7 +218,7 @@ class LookupActivity : Activity() {
         super.onResume()
         profile.resume()
         // Not over a saved screen: the video playing then isn't the one it's from
-        if (CaptureStore.replay == null && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, false)) MediaPause.hold(this) else MediaPause.release(this)
+        if (!CaptureStore.notLive && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, false)) MediaPause.hold(this) else MediaPause.release(this)
     }
 
     override fun onStop() {
@@ -285,7 +288,7 @@ class LookupActivity : Activity() {
             addView(textView)
             addView(editor, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
-        translation = TranslationStrip(this, ::translationSource)
+        translation = TranslationStrip(this, ::translationContext, ::translationSource)
         scopeRow = LinearLayout(this).apply { visibility = View.GONE }
 
         resultsList = LinearLayout(this).apply {
@@ -526,6 +529,18 @@ class LookupActivity : Activity() {
     /** What the translation strip translates, in the scope chosen ([scopeTexts]). Nothing while the panel shows the hint. */
     private fun translationSource(): String? =
         if (!hasText) null else scopeTexts().getValue(translateScope).takeIf { it.isNotEmpty() }
+
+    /** The text what the strip translates is in, for DeepL: a sentence's the panel's text, the panel's all boxes' */
+    private fun translationContext(): String? {
+        if (!hasText) return null
+        val texts = scopeTexts()
+        val around = when (translateScope) {
+            TranslateScope.SENTENCE -> texts.getValue(TranslateScope.PANEL)
+            TranslateScope.PANEL -> texts.getValue(TranslateScope.ALL)
+            TranslateScope.ALL -> return null
+        }
+        return around.takeIf { it != texts[translateScope] }?.take(TRANSLATION_CONTEXT_MAX)
+    }
 
     /** How the sentence around the looked-up word is cut out, as the profile's sentence parsing says */
     private fun sentenceParsing() = DictionarySettings(this).sentenceParsing
@@ -1422,6 +1437,7 @@ class LookupActivity : Activity() {
         val service = HiroiAccessibilityService.instance
         when {
             CaptureStore.replay != null -> Toast.makeText(this, R.string.scroll_saved_screen, Toast.LENGTH_SHORT).show()
+            CaptureStore.picture -> Toast.makeText(this, R.string.scroll_picture, Toast.LENGTH_SHORT).show()
             service == null -> Toast.makeText(this, R.string.scroll_needs_service, Toast.LENGTH_LONG).show()
             else -> {
                 // The screen scrolled to is translated too
@@ -1442,8 +1458,8 @@ class LookupActivity : Activity() {
      * one: apps that forbid screenshots give that, and there the live screen is better.
      */
     private fun frozenScreen(): Bitmap? {
-        // A saved screen is always shown: the app it's from isn't there
-        if (CaptureStore.replay == null && !profilePreferences(PREFS).getBoolean(KEY_FREEZE, true)) return null
+        // A saved screen or a picture is always shown: there's no app below
+        if (!CaptureStore.notLive && !profilePreferences(PREFS).getBoolean(KEY_FREEZE, true)) return null
         val picture = CaptureStore.screenshot ?: return null
         val screen = windowManager.currentWindowMetrics.bounds
         if (picture.width != screen.width() || picture.height != screen.height()) return null
@@ -1534,7 +1550,7 @@ class LookupActivity : Activity() {
      * OCR is done, not a replayed one.
      */
     private fun keepRecent() {
-        if (CaptureStore.replay != null || lastKept === CaptureStore.blocks) return
+        if (CaptureStore.notLive || lastKept === CaptureStore.blocks) return
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(SavedScreens.KEEP_RECENT, false)) return
         lastKept = CaptureStore.blocks
         val snapshot = snapshot()
@@ -1596,16 +1612,24 @@ class LookupActivity : Activity() {
         }
         readableScreen()
         if (overlay.translations != screenTranslations) overlay.translations = HashMap(screenTranslations)
-        val texts = overlay.blocks.map { it.text }.distinct().filter { it !in screenTranslations && it !in translatingTexts && it !in untranslated }
-        for (text in texts) {
-            translatingTexts += text
+        val all = overlay.blocks.map { it.text }.distinct()
+        val texts = all.filter { it !in screenTranslations && it !in translatingTexts && it !in untranslated }
+        // DeepL: several boxes in one request, with the screen's text around them, which it doesn't count
+        val deepl = services.first().type == "deepl"
+        val context = if (deepl) all.joinToString("\n") { ScreenTranslation.source(it) }.take(TRANSLATION_CONTEXT_MAX) else null
+        for (chunk in texts.chunked(if (deepl) DEEPL_BOXES_AT_ONCE else 1)) {
+            translatingTexts += chunk
             screenTranslator.execute {
-                val result = runCatching {
-                    Translations(this).translate(ScreenTranslation.source(text), services) {
+                val sources = chunk.associateWith { ScreenTranslation.source(it) }
+                val results = runCatching {
+                    Translations(this).translateAll(sources.values.toList(), services, context = context) {
                         runOnUiThread { tellOnce(getString(R.string.translation_downloading)) }
                     }
                 }
-                runOnUiThread { if (!isDestroyed) screenTranslated(text, result) }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    for ((text, source) in sources) screenTranslated(text, results.fold({ it.getValue(source) }, { Result.failure(it) }))
+                }
             }
         }
         if (texts.isNotEmpty()) updateBadge()
@@ -1804,6 +1828,12 @@ class LookupActivity : Activity() {
         /** How many boxes' texts Translate sends to the services at once */
         private const val SCREEN_TRANSLATIONS_AT_ONCE = 3
 
+        /** How many boxes' texts go to DeepL in one request: the first are back soon, with few requests */
+        private const val DEEPL_BOXES_AT_ONCE = 10
+
+        /** At most this much of the text around what's translated goes to DeepL with it */
+        private const val TRANSLATION_CONTEXT_MAX = 4000
+
         /** Translate was on when the app below was scrolled, so the overlay opening again translates the screen too */
         @Volatile
         private var keepTranslating = false
@@ -1817,7 +1847,7 @@ class LookupActivity : Activity() {
 
         /** Whether the overlay is open showing the screen frozen as it was, which a new trigger keeps. */
         fun keepsFrozen(context: Context) = showing && CaptureStore.screenshot != null &&
-            (CaptureStore.replay != null || context.profilePreferences(PREFS).getBoolean(KEY_FREEZE, true))
+            (CaptureStore.notLive || context.profilePreferences(PREFS).getBoolean(KEY_FREEZE, true))
 
         /** True while the overlay is on screen; captures then skip Hiroi's own windows. */
         @Volatile
@@ -1826,5 +1856,11 @@ class LookupActivity : Activity() {
 
         fun intent(context: Context): Intent =
             Intent(context, LookupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        /** The overlay on a picture ([CaptureStore.showPicture]), with Translate on: OCR reads it, each box is translated over it */
+        fun translatePicture(context: Context) {
+            keepTranslating = true
+            context.startActivity(intent(context))
+        }
     }
 }

@@ -2,6 +2,7 @@ package io.github.kvth.hiroi.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.kvth.hiroi.translation.TranslationHistory
 
 /** The settings group [name] of [profile] (the one in use by default), kept in its SharedPreferences file ([Profiles.file]) */
 fun Context.preferences(name: String, profile: Int = activeProfile()): KeyValueStore = PreferencesStore(profilePreferences(name, profile))
@@ -22,6 +23,9 @@ fun RecentApps(context: Context) = RecentApps(PreferencesStore(context.getShared
 
 /** The searches made on the search page, kept in a settings file of their own */
 fun SearchHistory(context: Context) = SearchHistory(PreferencesStore(context.getSharedPreferences(SearchHistory.PREFS, Context.MODE_PRIVATE)))
+
+/** What was translated on the Translate page, kept in a settings file of its own */
+fun TranslationHistory(context: Context) = TranslationHistory(PreferencesStore(context.getSharedPreferences(TranslationHistory.PREFS, Context.MODE_PRIVATE)))
 
 /** The profile settings are read for now: the overlay's, the settings pages', else the default one ([ActiveProfile]) */
 fun Context.activeProfile(): Int = ActiveProfile.current { Profiles(this).default }

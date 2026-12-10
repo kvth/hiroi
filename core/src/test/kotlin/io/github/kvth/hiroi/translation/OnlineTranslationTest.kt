@@ -99,4 +99,63 @@ class OnlineTranslationTest {
             OnlineTranslation(FakeHttp(200, "  ")).translate(TranslationService("custom", "https://example.com/?q={text}"), "猫", "en")
         }
     }
+
+    @Test
+    fun deeplTakesManyTextsAtOnceWithTheirContext() {
+        val http = FakeHttp(200, """{"translations":[{"text":"Good morning."},{"text":""},{"text":" It's sunny. "}]}""")
+        val translations = OnlineTranslation(http).translateAll(
+            TranslationService("deepl", key = "k:fx"), listOf("おはよう。", "…", "晴れだ。"), "en",
+            context = "おはよう。\n晴れだ。", formality = TranslationSettings.FORMALITY_MORE,
+        )
+        // In their order; one with nothing stays empty, the others trimmed
+        assertEquals(listOf("Good morning.", "", "It's sunny."), translations)
+        val body = JSONObject(http.sent.single().body!!)
+        assertEquals(3, body.getJSONArray("text").length())
+        assertEquals("おはよう。\n晴れだ。", body.getString("context"))
+        assertEquals("prefer_more", body.getString("formality"))
+        // As many translations as texts, or none
+        assertThrows(TranslationException::class.java) {
+            OnlineTranslation(FakeHttp(200, """{"translations":[{"text":"A"}]}""")).translateAll(TranslationService("deepl", key = "k"), listOf("あ", "い"), "en")
+        }
+        // More than DeepL takes at once: several requests
+        val many = object : Http {
+            var requests = 0
+            override fun request(url: String, headers: Map<String, String>, body: String?): HttpResponse {
+                requests++
+                val texts = JSONObject(body!!).getJSONArray("text")
+                return HttpResponse(200, JSONObject().put("translations", org.json.JSONArray(List(texts.length()) { JSONObject().put("text", "t") })).toString())
+            }
+        }
+        assertEquals(120, OnlineTranslation(many).translateAll(TranslationService("deepl", key = "k"), List(120) { "あ" }, "en").size)
+        assertEquals(3, many.requests)
+    }
+
+    @Test
+    fun intoJapaneseFromAnotherLanguage() {
+        val http = FakeHttp(200, """{"translations":[{"text":"猫が好きです。"}]}""")
+        OnlineTranslation(http).translate(TranslationService("deepl", key = "k"), "I like cats.", "ja", source = "en", formality = TranslationSettings.FORMALITY_LESS)
+        val body = JSONObject(http.sent.single().body!!)
+        assertEquals("EN", body.getString("source_lang"))
+        assertEquals("JA", body.getString("target_lang"))
+        assertEquals("prefer_less", body.getString("formality"))
+        // DeepL tells the language itself; neither context nor formality unless there are some
+        val auto = JSONObject(OnlineTranslation.deeplBody(listOf("Hallo"), "ja", source = "", context = " "))
+        assertTrue(!auto.has("source_lang") && !auto.has("context") && !auto.has("formality"))
+        assertEquals("zh-Hans", JSONObject(OnlineTranslation.libreBody("我喜欢猫", "ja", "", source = "zh")).getString("source"))
+        assertEquals("auto", JSONObject(OnlineTranslation.libreBody("Hallo", "ja", "", source = "")).getString("source"))
+        assertEquals("https://example.com/?sl=de&tl=ja", OnlineTranslation.customUrl("https://example.com/?sl={source}&tl={target}", "Hallo", "ja", source = "de"))
+    }
+
+    @Test
+    fun deeplUsage() {
+        val http = FakeHttp(200, """{"character_count":180118,"character_limit":500000}""")
+        val usage = OnlineTranslation(http).deeplUsage("k:fx")
+        assertEquals(180118L, usage.used)
+        assertEquals(500000L, usage.limit)
+        val sent = http.sent.single()
+        assertEquals("https://api-free.deepl.com/v2/usage", sent.url)
+        assertNull(sent.body) // a GET
+        assertEquals("DeepL-Auth-Key k:fx", sent.headers["Authorization"])
+        assertThrows(TranslationException::class.java) { OnlineTranslation(FakeHttp(403, "")).deeplUsage("k") }
+    }
 }

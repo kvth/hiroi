@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
@@ -11,15 +12,17 @@ import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.kvth.hiroi.R
+import io.github.kvth.hiroi.TranslateActivity
 import java.util.concurrent.Executors
 
 /**
  * A line under the text being read that translates it: "文A Translate" until tapped (or right
  * away, with automatic translation), then the translation. What it translates comes from
- * [source] at that moment (null hides the strip). Long-press: other services, a translation
- * app, copying the translation. A long translation scrolls within a few lines.
+ * [source] at that moment (null hides the strip), and DeepL gets the text it's in from
+ * [context]. Long-press: other services, the Translate page, a translation app, copying the
+ * translation. A long translation scrolls within a few lines.
  */
-class TranslationStrip(private val activity: Activity, private val source: () -> String?) {
+class TranslationStrip(private val activity: Activity, private val context: () -> String? = { null }, private val source: () -> String?) {
     private val dp = activity.resources.displayMetrics.density
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -93,12 +96,13 @@ class TranslationStrip(private val activity: Activity, private val source: () ->
             return
         }
         val generation = ++generation
+        val around = context()
         shownFor = text
         translation = null
         show(activity.getString(R.string.translation_translating), secondary)
         worker.execute {
             val result = runCatching {
-                Translations(activity).translate(text, list) {
+                Translations(activity).translate(text, list, context = around) {
                     activity.runOnUiThread { if (generation == this.generation) show(activity.getString(R.string.translation_downloading), secondary) }
                 }
             }
@@ -128,6 +132,9 @@ class TranslationStrip(private val activity: Activity, private val source: () ->
             items += activity.getString(R.string.translation_with, TranslationServices.label(activity, service, withDetail = false)) to {
                 translate(text, auto = false, services = listOf(service))
             }
+        }
+        items += activity.getString(R.string.translation_open_page) to {
+            activity.startActivity(TranslateActivity.intent(activity, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         items += activity.getString(R.string.translation_send_to_app) to { Translations.sendToApp(activity, text, choose = true) }
         translation?.let { translated -> items += activity.getString(R.string.translation_copy) to { copy(translated) } }

@@ -30,6 +30,19 @@
             android:ellipsize="end"
             android:singleLine="true" />
 
+        <TextView
+            android:id="@+id/translation_deepl_usage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/translation_formality"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:singleLine="true" />
+
         <CheckBox
             android:id="@+id/translation_auto"
             android:layout_width="wrap_content"

@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.9.0
+
+- **Translate page**, on the home screen (and the launcher icon's long-press menu): type or paste text and it's translated as you type, Japanese into your language or your language into Japanese, whichever you typed. ⇄ translates the translation back, *Every service's translation* shows each service's side by side, and Copy and Share send it on. Japanese can be read aloud (🔊) and its words looked up with furigana (📖). What you translated is kept under *Recent*.
+- **More ways to translate**: select text in any app and pick **Hiroi translate** (for text you're writing, **Replace** puts the translation in its place); share text with Hiroi translate; or pick Hiroi as the phone's translation app. **🖼 Picture**, or a picture shared, opens in the overlay: OCR reads it and every box is translated over it, as 文A does with the screen. Long-press a translation in the overlay for *Open in Translate*.
+- **DeepL** translates better: it gets the text around what it translates (a sentence's box, the rest of the screen), which it doesn't count against your characters, and the screen's boxes go to it ten at a time instead of one by one. *Translation* has a choice of how formal it is (です・ます or plain Japanese, Sie or du…) and shows how much of the month's characters your key has used.
+
 ## 3.8.0
 
 - **Translate the screen**, as Google Lens does: the **文A** icon beside Furigana (tap the round button for it) translates every box and draws the translation over its text, on its background and in its colour, as big as the text it covers, so the screen reads in your language. It uses the translation services set up, in their order. Tap a box to see its own text and look words up in it; hold a finger outside the boxes to see the screen without translations, and tap **文A** again for the original.

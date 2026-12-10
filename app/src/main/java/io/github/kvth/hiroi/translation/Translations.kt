@@ -13,46 +13,94 @@ import android.widget.Toast
 import io.github.kvth.hiroi.R
 
 /**
- * Translates Japanese with the services set up, in their order, until one has a translation.
+ * Translates with the services set up, in their order, until one has a translation: Japanese,
+ * or into Japanese on the Translate page.
  * Translations are kept for a while, so tapping a sentence again (or a card made from it) asks
  * no service again. Blocks; call it off the main thread.
  */
-class Translations(private val context: Context, private val online: OnlineTranslation = OnlineTranslation()) {
+class Translations(context: Context, private val online: OnlineTranslation = OnlineTranslation()) {
+    private val appContext = context
     private val settings = TranslationSettings(context)
 
     class Translated(val text: String, val service: TranslationService)
 
     /**
-     * [text] in [target] from the first of [services] that has a translation ("app" doesn't
-     * count); [onDownload] is called before ML Kit downloads its models. Throws
-     * [TranslationException] with each service's reason when none has one.
+     * [text] from [source] in [target] by the first of [services] that has a translation ("app"
+     * doesn't count); DeepL also gets the [context] it's in. [onDownload] is called before ML Kit
+     * downloads its models. Throws [TranslationException] with each service's reason when none has one.
      */
     fun translate(
         text: String,
         services: List<TranslationService> = settings.services,
         target: String = settings.target,
+        source: String = TargetLanguage.JAPANESE,
+        context: String? = null,
         onDownload: () -> Unit = {},
-    ): Translated {
-        val errors = mutableListOf<String>()
+    ): Translated = translateAll(listOf(text), services, target, source, context, onDownload).getValue(text).getOrThrow()
+
+    /**
+     * Each of [texts] by the first of [services] that has a translation for it: DeepL translates
+     * those it's given in one request, the other services one at a time. A text no service could
+     * translate has a [TranslationException] with each one's reason.
+     */
+    fun translateAll(
+        texts: List<String>,
+        services: List<TranslationService> = settings.services,
+        target: String = settings.target,
+        source: String = TargetLanguage.JAPANESE,
+        context: String? = null,
+        onDownload: () -> Unit = {},
+    ): Map<String, Result<Translated>> {
+        val formality = settings.formality
+        val done = HashMap<String, Translated>()
+        val errors = HashMap<String, MutableList<String>>()
+        var left = texts.distinct()
         for (service in services.filter { it.inPlace }) {
-            val key = listOf(service.type, service.url, target, text).joinToString("\u0000")
-            synchronized(cache) { cache[key] }?.let { return Translated(it, service) }
-            try {
-                val translation = when (service.type) {
-                    "mlkit" -> {
-                        if (!OnDeviceTranslation.isReady(target)) onDownload()
-                        OnDeviceTranslation.translate(text, target)
-                    }
-                    else -> online.translate(service, text, target)
-                }
-                synchronized(cache) { cache[key] = translation }
-                return Translated(translation, service)
-            } catch (e: Exception) {
-                Log.w(TAG, "${service.type} couldn't translate", e)
-                errors += "${TranslationServices.label(context, service, withDetail = false)}: ${e.message ?: e.javaClass.simpleName}"
+            if (left.isEmpty()) break
+            // DeepL's translation may differ with the text around it and the formality asked for
+            val extra = if (service.type == "deepl") listOf(context.orEmpty(), formality) else emptyList()
+            fun key(text: String) = (listOf(service.type, service.url, source, target, text) + extra).joinToString("\u0000")
+            val asked = left.filter { text -> synchronized(cache) { cache[key(text)] }?.let { done[text] = Translated(it, service) } == null }
+            fun failed(text: String, e: Throwable) {
+                errors.getOrPut(text) { mutableListOf() } += "${TranslationServices.label(appContext, service, withDetail = false)}: ${e.message ?: e.javaClass.simpleName}"
             }
+            fun translated(text: String, translation: String) {
+                if (translation.isEmpty()) return failed(text, TranslationException("Empty translation"))
+                synchronized(cache) { cache[key(text)] = translation }
+                done[text] = Translated(translation, service)
+            }
+            if (service.type == "deepl") {
+                try {
+                    online.translateAll(service, asked, target, source, context, formality).forEachIndexed { i, translation -> translated(asked[i], translation) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "${service.type} couldn't translate", e)
+                    asked.forEach { failed(it, e) }
+                }
+            } else {
+                for (text in asked) {
+                    try {
+                        translated(
+                            text,
+                            when (service.type) {
+                                "mlkit" -> {
+                                    if (!OnDeviceTranslation.isReady(target, source)) onDownload()
+                                    OnDeviceTranslation.translate(text, target, source = source).trim()
+                                }
+                                else -> online.translate(service, text, target, source)
+                            },
+                        )
+                    } catch (e: Exception) {
+                        Log.w(TAG, "${service.type} couldn't translate", e)
+                        failed(text, e)
+                    }
+                }
+            }
+            left = left.filter { it !in done }
         }
-        throw TranslationException(errors.joinToString("\n").ifEmpty { context.getString(R.string.translation_no_services) })
+        return texts.associateWith { text ->
+            done[text]?.let { Result.success(it) }
+                ?: Result.failure(TranslationException(errors[text]?.joinToString("\n") ?: appContext.getString(R.string.translation_no_services)))
+        }
     }
 
     companion object {

@@ -38,41 +38,90 @@ fun interface Http {
     }
 }
 
-/** The services that translate over the network: DeepL, LibreTranslate and custom URLs. */
+/** What DeepL's API Free or Pro key has used of its characters this month ([OnlineTranslation.deeplUsage]) */
+class DeepLUsage(val used: Long, val limit: Long)
+
+/**
+ * The services that translate over the network: DeepL, LibreTranslate and custom URLs. Text goes
+ * from [source] (Japanese, another language, or "" for the service to tell) into [target].
+ */
 class OnlineTranslation(private val http: Http = Http.DEFAULT) {
 
-    /** [text] (Japanese) in [target] by [service]; throws [TranslationException] when there's none. */
-    fun translate(service: TranslationService, text: String, target: String): String {
-        val response = try {
-            when (service.type) {
-                "deepl" -> {
-                    if (service.key.isBlank()) throw TranslationException("No DeepL API key")
-                    http.request(deeplUrl(service.key), mapOf("Authorization" to "DeepL-Auth-Key ${service.key.trim()}"), deeplBody(text, target))
-                }
-                "libretranslate" -> http.request(libreUrl(service.url), emptyMap(), libreBody(text, target, service.key))
-                "custom" -> http.request(customUrl(service.url, text, target), emptyMap(), null)
-                else -> throw TranslationException("Not an online service: ${service.type}")
+    /**
+     * [text] in [target] by [service]; throws [TranslationException] when there's none. DeepL
+     * also takes the text around it as [context] (which it doesn't count), and a [formality].
+     */
+    fun translate(
+        service: TranslationService,
+        text: String,
+        target: String,
+        source: String = TargetLanguage.JAPANESE,
+        context: String? = null,
+        formality: String = TranslationSettings.FORMALITY_DEFAULT,
+    ): String = translateAll(service, listOf(text), target, source, context, formality).single().ifEmpty { throw TranslationException("Empty translation") }
+
+    /**
+     * Each of [texts] in [target], in their order (empty where the service had nothing): DeepL
+     * takes them all in one request, the others one at a time. Throws [TranslationException] when
+     * the service gives no answer.
+     */
+    fun translateAll(
+        service: TranslationService,
+        texts: List<String>,
+        target: String,
+        source: String = TargetLanguage.JAPANESE,
+        context: String? = null,
+        formality: String = TranslationSettings.FORMALITY_DEFAULT,
+    ): List<String> = when (service.type) {
+        "deepl" -> {
+            if (service.key.isBlank()) throw TranslationException("No DeepL API key")
+            texts.chunked(DEEPL_MAX_TEXTS).flatMap { chunk ->
+                val body = send(service.type) { http.request(deeplUrl(service.key), deeplAuth(service.key), deeplBody(chunk, target, source, context, formality)) }
+                answer(body) { deeplTranslations(it) }.also { if (it.size != chunk.size) throw TranslationException("DeepL sent ${it.size} translations for ${chunk.size} texts") }
             }
+        }
+        "libretranslate" -> texts.map { text ->
+            answer(send(service.type) { http.request(libreUrl(service.url), emptyMap(), libreBody(text, target, service.key, source)) }) { JSONObject(it).getString("translatedText") }
+        }
+        "custom" -> texts.map { text ->
+            answer(send(service.type) { http.request(customUrl(service.url, text, target, source), emptyMap(), null) }) { customTranslation(it) }
+        }
+        else -> throw TranslationException("Not an online service: ${service.type}")
+    }.map { it.trim() }
+
+    /** How much of its characters DeepL's [key] has used this month */
+    fun deeplUsage(key: String): DeepLUsage {
+        if (key.isBlank()) throw TranslationException("No DeepL API key")
+        val body = send("deepl") { http.request(deeplUrl(key, "usage"), deeplAuth(key), null) }
+        return answer(body) { JSONObject(it).let { o -> DeepLUsage(o.getLong("character_count"), o.getLong("character_limit")) } }
+    }
+
+    /** The answer's body to a [request], or why there's none */
+    private fun send(type: String, request: () -> HttpResponse): String {
+        val response = try {
+            request()
         } catch (e: java.io.IOException) {
             throw TranslationException(e.message ?: e.javaClass.simpleName, e)
         }
-        if (response.code !in 200..299) throw TranslationException(httpError(service.type, response))
-        val translation = try {
-            when (service.type) {
-                "deepl" -> deeplTranslation(response.body)
-                "libretranslate" -> JSONObject(response.body).getString("translatedText")
-                else -> customTranslation(response.body)
-            }
-        } catch (e: org.json.JSONException) {
-            throw TranslationException("Unexpected answer: ${response.body.take(200)}", e)
-        }
-        return translation.trim().ifEmpty { throw TranslationException("Empty translation") }
+        if (response.code !in 200..299) throw TranslationException(httpError(type, response))
+        return response.body
+    }
+
+    private fun <T> answer(body: String, read: (String) -> T): T = try {
+        read(body)
+    } catch (e: org.json.JSONException) {
+        throw TranslationException("Unexpected answer: ${body.take(200)}", e)
     }
 
     companion object {
+        /** At most this many texts in one request to DeepL, as its API allows */
+        const val DEEPL_MAX_TEXTS = 50
+
         /** DeepL API Free keys end in ":fx" and have their own server. */
-        fun deeplUrl(key: String) =
-            if (key.trim().endsWith(":fx")) "https://api-free.deepl.com/v2/translate" else "https://api.deepl.com/v2/translate"
+        fun deeplUrl(key: String, endpoint: String = "translate") =
+            if (key.trim().endsWith(":fx")) "https://api-free.deepl.com/v2/$endpoint" else "https://api.deepl.com/v2/$endpoint"
+
+        private fun deeplAuth(key: String) = mapOf("Authorization" to "DeepL-Auth-Key ${key.trim()}")
 
         /** DeepL's codes: English and Portuguese need a variant, Chinese its script. */
         fun deeplTarget(code: String) = when (code) {
@@ -82,14 +131,33 @@ class OnlineTranslation(private val http: Http = Http.DEFAULT) {
             else -> code.uppercase()
         }
 
-        fun deeplBody(text: String, target: String): String = JSONObject()
-            .put("text", JSONArray().put(text))
-            .put("source_lang", "JA")
+        /**
+         * [texts] from [source] (none: DeepL tells the language) into [target], with the [context]
+         * they're in, and the [formality] asked for: "prefer_", so languages without one don't
+         * make it an error.
+         */
+        fun deeplBody(
+            texts: List<String>,
+            target: String,
+            source: String = TargetLanguage.JAPANESE,
+            context: String? = null,
+            formality: String = TranslationSettings.FORMALITY_DEFAULT,
+        ): String = JSONObject()
+            .put("text", JSONArray(texts))
+            .apply { if (source.isNotBlank()) put("source_lang", source.uppercase()) }
             .put("target_lang", deeplTarget(target))
+            .apply { context?.trim()?.takeIf { it.isNotEmpty() }?.let { put("context", it) } }
+            .apply {
+                when (formality) {
+                    TranslationSettings.FORMALITY_MORE -> put("formality", "prefer_more")
+                    TranslationSettings.FORMALITY_LESS -> put("formality", "prefer_less")
+                }
+            }
             .toString()
 
-        fun deeplTranslation(body: String): String =
-            JSONObject(body).getJSONArray("translations").let { list -> List(list.length()) { list.getJSONObject(it).getString("text") } }.joinToString("\n")
+        /** DeepL's translations, in the order of the texts sent */
+        fun deeplTranslations(body: String): List<String> =
+            JSONObject(body).getJSONArray("translations").let { list -> List(list.length()) { list.getJSONObject(it).getString("text") } }
 
         /** A server's address, or its /translate endpoint as it is. */
         fun libreUrl(url: String): String {
@@ -98,20 +166,22 @@ class OnlineTranslation(private val http: Http = Http.DEFAULT) {
             return if (base.endsWith("/translate")) base else "$base/translate"
         }
 
-        fun libreBody(text: String, target: String, key: String): String = JSONObject()
+        fun libreBody(text: String, target: String, key: String, source: String = TargetLanguage.JAPANESE): String = JSONObject()
             .put("q", text)
-            .put("source", "ja")
-            .put("target", if (target == "zh") "zh-Hans" else target)
+            .put("source", libreCode(source.ifBlank { "auto" }))
+            .put("target", libreCode(target))
             .put("format", "text")
             .apply { if (key.isNotBlank()) put("api_key", key.trim()) }
             .toString()
 
-        /** A custom URL with {text}, {source} and {target} filled in (URL-encoded). */
-        fun customUrl(template: String, text: String, target: String): String =
+        private fun libreCode(code: String) = if (code == "zh") "zh-Hans" else code
+
+        /** A custom URL with {text}, {source} and {target} filled in (URL-encoded); {source} is "auto" for the service to tell. */
+        fun customUrl(template: String, text: String, target: String, source: String = TargetLanguage.JAPANESE): String =
             Regex("\\{(text|source|target)\\}").replace(template.trim()) { m ->
                 val value = when (m.groupValues[1]) {
                     "text" -> text
-                    "source" -> "ja"
+                    "source" -> source.ifBlank { "auto" }
                     else -> target
                 }
                 URLEncoder.encode(value, "UTF-8").replace("+", "%20")

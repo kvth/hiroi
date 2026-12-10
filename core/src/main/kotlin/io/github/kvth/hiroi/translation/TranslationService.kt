@@ -44,6 +44,9 @@ data class TargetLanguage(val code: String, val name: String) {
         )
 
         fun of(code: String) = ALL.firstOrNull { it.code == code } ?: ALL.first()
+
+        /** The language translated from, or into on the Translate page */
+        const val JAPANESE = "ja"
     }
 }
 

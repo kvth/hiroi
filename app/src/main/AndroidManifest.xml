@@ -118,6 +118,30 @@
             </intent-filter>
         </activity>
 
+        <!-- Translate, as DeepL's app: "Hiroi translate" in other apps' text selection menu, Android's
+             Translate, and text or a picture shared -->
+        <activity
+            android:name=".TranslateActivity"
+            android:exported="true"
+            android:label="@string/translate_label"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.TRANSLATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- The kanji by JLPT level, by radicals, written by hand -->
         <activity
             android:name=".KanjiActivity"

@@ -207,9 +207,18 @@ object CaptureStore {
     var replay: Replay? = null
         private set
 
+    /** A picture opened from the Translate page ([showPicture]), not a screen: shown as a saved screen is */
+    @Volatile
+    var picture = false
+        private set
+
+    /** The overlay shows a saved screen or a picture, with no app below it to scroll or pause */
+    val notLive get() = replay != null || picture
+
     /** [raw] boxes as the overlay shows them ([ScreenTextReader.boxes]) */
     fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList(), via: String = VIA_ACCESSIBILITY, tree: RawScreen? = null) {
         replay = null
+        picture = false
         this.via = via
         this.tree = tree
         this.ignored = ignored
@@ -219,6 +228,7 @@ object CaptureStore {
     /** A saved screen, to replay: the app's boxes as [replay] says, OCR reads the screenshot again. */
     fun restore(snapshot: Snapshot, replay: Replay) {
         this.replay = replay
+        picture = false
         via = snapshot.via
         tree = snapshot.tree
         ignored = snapshot.ignored
@@ -227,6 +237,21 @@ object CaptureStore {
         sourcePackage = snapshot.sourcePackage
         assistUrl = snapshot.assistUrl
         screenshot = snapshot.screenshot
+        onClosed = null
+    }
+
+    /** A picture fitted to the screen ([Snapshot.fitted]), with no boxes: OCR reads it */
+    fun showPicture(fitted: Snapshot) {
+        replay = null
+        picture = true
+        via = VIA_ACCESSIBILITY
+        tree = null
+        ignored = emptyList()
+        blocks = emptyList()
+        source = ScreenSource()
+        sourcePackage = null
+        assistUrl = null
+        screenshot = fitted.screenshot
         onClosed = null
     }
 

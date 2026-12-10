@@ -40,7 +40,7 @@ Other text only for screen readers, such as Instagram's 「いいね！」の数
 
 ## The app
 
-Hiroi's home screen leads to what you use it for: **Search dictionaries** ([Search](#search)), **Lookups**, the words you looked up and the cards you added ([Lookups](#lookups)), and **Saved screens** ([Saved screens](#saved-screens)). Everything else is under **Settings**: setup, dictionaries, profiles, results, audio, translation, Anki, marks, sharing, the settings backup, *How to use*, *What's new* and *About*. Until the accessibility service is on, the home screen also has the setup steps below.
+Hiroi's home screen leads to what you use it for: **Search dictionaries** ([Search](#search)), **Translate** ([Translate page](#translate-page)), **Lookups**, the words you looked up and the cards you added ([Lookups](#lookups)), and **Saved screens** ([Saved screens](#saved-screens)). Everything else is under **Settings**: setup, dictionaries, profiles, results, audio, translation, Anki, marks, sharing, the settings backup, *How to use*, *What's new* and *About*. Until the accessibility service is on, the home screen also has the setup steps below.
 
 ## Setup on the phone
 
@@ -324,7 +324,7 @@ In the overlay, **Sentence · Box · All** above that line switch what it transl
 
 **Translate the whole screen**, as Google Lens does: tap the round button for the full hint, then the **文A** icon. Every box's text is translated and drawn over it, where the text was: on its background and in its colour (white on a dark picture stays white on dark), as big as its characters at most, filling the room the text took, so the screen reads in your language. OCR's boxes take the colours OCR found; the app's own text takes them from the screen as it was frozen (dark on white on a live screen). A translation that doesn't fit gets smaller, and then more room: a column of vertical text wider, other text taller. Each box is translated as one text, its lines run on, with the services below (three boxes at a time), and drawn as soon as it's back; the round button spins until all are. Boxes joined by hand are translated as one; where they're apart (speech bubbles), each gets its share of the translation. Tap a box to read it as it is: that box shows its own text while the panel has it, for lookups as usual, and the others stay translated. Hold a finger outside the boxes to see the screen without translations; tap **文A** again for the original. Marks, furigana and words underlined don't show under translations. Translate stays on when you scroll the app below with two fingers, and translations are kept while the overlay is open, so boxes read again or joined only send what's new.
 
-Tap it to translate, or turn on *Translate automatically* (*Translation* in the setup screen). The translation language can be picked there, English by default. Long-press the translation to use another service, send the text to a translation app, or copy the translation.
+Tap it to translate, or turn on *Translate automatically* (*Translation* in the setup screen). The translation language can be picked there, English by default. Long-press the translation to use another service, open the text on the [Translate page](#translate-page), send it to a translation app, or copy the translation.
 
 The **services** are tried in their order until one has a translation:
 
@@ -333,12 +333,25 @@ The **services** are tried in their order until one has a translation:
 | ML Kit (on this phone) | The default. Google's on-device translation: its models (about 30 MB per language) are downloaded once, on first use or with *Download* in the setup screen, and after that translating needs no network. Quality is fair. |
 | DeepL | DeepL's API with your own key (API Free: 500,000 characters a month; keys ending in `:fx` go to the free server). Very good translations. |
 | LibreTranslate | A [LibreTranslate](https://libretranslate.com) server, e.g. your own, with an API key if it wants one. |
-| Custom URL | A URL with `{text}`, `{source}` (`ja`) and `{target}` filled in. Its answer is the translation: plain text, or JSON with it in `translatedText`, `translation`, `text` or `result` (also in a list or one level down). |
+| Custom URL | A URL with `{text}`, `{source}` (`ja`, or on the Translate page the language translated from) and `{target}` filled in. Its answer is the translation: plain text, or JSON with it in `translatedText`, `translation`, `text` or `result` (also in a list or one level down). |
 | Send to a translation app | Opens Google Translate, DeepL or any app that takes Android's *translate* or *process text* intent. You pick the app once; long-press to pick another. As the first service, a tap sends the text there instead of translating it in Hiroi. |
 
 Except with ML Kit, the text you translate goes to that service. Translations are cached while Hiroi runs, so tapping the same sentence again sends nothing. API keys stay on the phone: they're left out of Android's backups.
 
 **On cards:** `{sentence-translation}` in a field (it's in the field editor's **{…}** menu) puts the translation of the card's sentence there, with the same services. It's translated only for card formats that use it. If no service has a translation, the field stays empty and Hiroi says why.
+
+**DeepL** gets more than the text: the text around it as context, which DeepL doesn't count against your characters (a sentence's box, a box's other boxes, the rest of the screen for 文A, up to 4,000 characters), so a pronoun or a speech bubble's half-sentence comes out right more often. 文A sends it ten boxes in one request. *DeepL's formality* (*Translation*) asks for more or less formal translations where the language has the difference: Japanese (です・ます or the plain form), German, French, Spanish, Italian, Dutch, Polish, Portuguese and Russian. *Translation* also shows how much of the month's characters your DeepL key has used, asked of DeepL when the page opens.
+
+### Translate page
+
+**Translate** on the home screen (or in the launcher icon's long-press menu) is a translator of its own, as DeepL's app is, between Japanese and one other language (the language at the top, the panel's at first). It translates as you type, once you pause: text with kana (or kanji, unless the other language is Chinese) from Japanese, anything else into Japanese, so the same box goes both ways. With the services in their order, as above; *Every service's translation* (with more than one service) shows each one's at once, to compare. Below a translation: **Copy**, **Share**, and for Japanese, **🔊** (the phone's Japanese voice) and **📖** (the search page with the text, its words with furigana, tap one to look it up). **⇄** puts the translation in the box, translating it back. **📋 Paste** translates what's copied. What you translate is kept under *Recent* (on the phone, at most 100), shown while the box is empty: tap one to see it again (no service is asked), long-press to remove it.
+
+Text from other apps comes to it in several ways:
+- **Hiroi translate** in any app's text selection menu. Where the text can be edited (a message you're writing), **Replace** puts the translation in place of the selection: write in English, select it, *Hiroi translate*, *Replace*, and it's Japanese.
+- **Share** text with *Hiroi translate*.
+- Android's **translate** action: apps that offer to translate with the phone's translation app can pick Hiroi.
+- **🖼 Picture**, or a picture shared with *Hiroi translate*: it opens in the overlay, fitted to the screen, OCR reads it and every box is translated over it as [Translate the whole screen](#translation) does, for a photo of a menu or a manga page. Tap a box for its own text and look its words up, as on a screen; Back closes it.
+- In the overlay, long-press a translation for **Open in Translate**.
 
 ## OCR
 

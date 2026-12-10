@@ -20,36 +20,36 @@ object OnDeviceTranslation {
     private const val TRANSLATE_TIMEOUT_S = 30L
     private const val DOWNLOAD_TIMEOUT_S = 600L
 
-    /** The open translator, kept for the next sentence: loading the models takes a moment. */
-    private var open: Pair<String, Translator>? = null
+    /** The open translator and its languages, kept for the next sentence: loading the models takes a moment. */
+    private var open: Pair<Pair<String, String>, Translator>? = null
 
     @Synchronized
-    private fun translator(target: String): Translator {
-        open?.let { (code, translator) -> if (code == target) return translator else translator.close() }
-        val language = TranslateLanguage.fromLanguageTag(target) ?: throw TranslationException("ML Kit can't translate into $target")
-        val options = TranslatorOptions.Builder().setSourceLanguage(TranslateLanguage.JAPANESE).setTargetLanguage(language).build()
-        return MlKit.getClient(options).also { open = target to it }
+    private fun translator(source: String, target: String): Translator {
+        open?.let { (languages, translator) -> if (languages == source to target) return translator else translator.close() }
+        fun language(code: String) = TranslateLanguage.fromLanguageTag(code) ?: throw TranslationException("ML Kit can't translate $code")
+        val options = TranslatorOptions.Builder().setSourceLanguage(language(source)).setTargetLanguage(language(target)).build()
+        return MlKit.getClient(options).also { open = (source to target) to it }
     }
 
     /** The languages whose models are on the phone (English always is). */
     fun downloaded(): Set<String> = await(RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java), TRANSLATE_TIMEOUT_S)
         .mapTo(HashSet()) { it.language } + TranslateLanguage.ENGLISH
 
-    /** Whether Japanese → [target] works without downloading. */
-    fun isReady(target: String): Boolean = downloaded().containsAll(setOf(TranslateLanguage.JAPANESE, target))
+    /** Whether [source] (Japanese by default) → [target] works without downloading. */
+    fun isReady(target: String, source: String = TranslateLanguage.JAPANESE): Boolean = downloaded().containsAll(setOf(source, target))
 
-    /** Downloads the models Japanese → [target] needs, if they aren't there yet. */
-    fun download(target: String) {
-        await(translator(target).downloadModelIfNeeded(DownloadConditions.Builder().build()), DOWNLOAD_TIMEOUT_S)
+    /** Downloads the models [source] → [target] needs, if they aren't there yet. */
+    fun download(target: String, source: String = TranslateLanguage.JAPANESE) {
+        await(translator(source, target).downloadModelIfNeeded(DownloadConditions.Builder().build()), DOWNLOAD_TIMEOUT_S)
     }
 
-    /** [text] in [target]; downloads the models first if needed (unless not [allowDownload]). */
-    fun translate(text: String, target: String, allowDownload: Boolean = true): String {
-        if (!isReady(target)) {
+    /** [text] from [source] in [target]; downloads the models first if needed (unless not [allowDownload]). */
+    fun translate(text: String, target: String, allowDownload: Boolean = true, source: String = TranslateLanguage.JAPANESE): String {
+        if (!isReady(target, source)) {
             if (!allowDownload) throw TranslationException("The on-device model isn't downloaded")
-            download(target)
+            download(target, source)
         }
-        return await(translator(target).translate(text), TRANSLATE_TIMEOUT_S)
+        return await(translator(source, target).translate(text), TRANSLATE_TIMEOUT_S)
     }
 
     /** Deletes the downloaded models (all but English, which is built in). */
