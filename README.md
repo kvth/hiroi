@@ -21,10 +21,13 @@ The screenshots are from the emulator (`scripts/emulator.sh`), on Hiroi's exampl
 |---|---|
 | **Long-press the power button** | Make Hiroi the *digital assistant app*, then set the power button to open the voice assistant. On many phones this is under Settings → Additional settings → Power button. Gesture navigation can also open the assistant by swiping up from a bottom corner. |
 | **Accessibility button / shortcut** | Once the service is on, Android shows the accessibility button: a floating button with gesture navigation, a nav-bar icon with buttons. You can also set the shortcut to *hold both volume keys*. |
+| **Camera, or a picture** | **Camera** on the home screen (or the launcher icon's long-press menu) reads text through the camera, and **Open a picture** a picture from the phone, in the same overlay: see [Camera and pictures](#camera-and-pictures). |
 
 With the keyboard open, Hiroi hides it before it reads the screen. Opening the overlay would close the keyboard anyway, and the app below would then move its text to where the keyboard was, away from the boxes. So Hiroi reads the screen once the app has moved its text, and opens the keyboard again on the same field when the overlay closes.
 
 The screen stays as it was at that moment while the overlay is open: Hiroi shows the screenshot it took then behind the boxes, so a notification or toast that closes itself, a video or an animation doesn't take its text away (only the status and navigation bars stay live). Triggering Hiroi again with the overlay open keeps that moment. It can be turned off in the setup screen; apps that forbid screenshots stay live either way.
+
+The screen shows as it is behind the boxes, not dimmed, so a page zoomed into (a manga in mokuro's reader) looks as it does without Hiroi. **Dim the screen behind the boxes**, in the setup screen, darkens it a little so the boxes stand out; OCR's text and translations drawn over the picture are darkened with it, so they still match it.
 
 **Pause videos while Hiroi is open**, in the setup screen, pauses the video playing below when the overlay opens and plays it on when the overlay closes, so you don't miss what's said while you look words up. Hiroi takes the phone's audio for the moment it's open (audio focus, as a voice assistant does), and players pause for that: YouTube, and the many players built on ExoPlayer. A muted video (Instagram's reels until you turn the sound on) has no sound to give up and keeps playing, and so do the few players that ignore other apps' sound. It's off by default, and per [profile](#profiles): music would pause too, so turn it on in a profile for your video apps.
 
@@ -350,8 +353,22 @@ Text from other apps comes to it in several ways:
 - **Hiroi translate** in any app's text selection menu. Where the text can be edited (a message you're writing), **Replace** puts the translation in place of the selection: write in English, select it, *Hiroi translate*, *Replace*, and it's Japanese.
 - **Share** text with *Hiroi translate*.
 - Android's **translate** action: apps that offer to translate with the phone's translation app can pick Hiroi.
-- **🖼 Picture**, or a picture shared with *Hiroi translate*: it opens in the overlay, fitted to the screen, OCR reads it and every box is translated over it as [Translate the whole screen](#translation) does, for a photo of a menu or a manga page. Tap a box for its own text and look its words up, as on a screen; Back closes it.
+- **🖼 Picture**, **📷** (the [camera](#camera-and-pictures), in Translate), or a picture shared with *Hiroi translate*: it opens in the overlay, fitted to the screen, OCR reads it and every box is translated over it as [Translate the whole screen](#translation) does, for a photo of a menu or a manga page. Tap a box for its own text and look its words up, as on a screen; Back closes it.
 - In the overlay, long-press a translation for **Open in Translate**.
+
+## Camera and pictures
+
+**Camera**, on the home screen (or in the launcher icon's long-press menu), reads text through the phone's camera, as Google Lens does. What the camera sees fills the screen; the shutter takes a photo, which opens in the overlay as a screen does, cropped to what the screen showed, so the boxes are where you saw the text. OCR reads it, and then:
+- with **Aあ Text**, tap a box and look its words up, make cards, correct it, as on a screen;
+- with **文A Translate**, every box is translated over the photo ([Translate the whole screen](#translation)); tap a box for its own text.
+
+The camera remembers which was chosen last (the Translate page's 📷 always starts in Translate). Pinch to zoom, tap to focus, and **⚡** switches the flash between off, auto and on. Closing the overlay goes back to the camera for the next photo; the camera is off while the overlay is open. Hiroi asks for the camera the first time; without it, the page says so, with a button to allow it.
+
+**🖼** on the camera, or **Open a picture** in the launcher icon's long-press menu, opens a picture from the phone the same way, as Text or Translate.
+
+A photo or picture is fitted to the screen for OCR and the overlay, as a saved screen from another phone is. One bigger than the screen also keeps up to twice the screen's pixels (at most 4096 on a side), which the overlay draws while you pinch it bigger, so small text stays sharp instead of being enlarged.
+
+With *Save photos and pictures opened in Hiroi* (on *Saved screens*, on at first), each one goes under [Saved screens](#saved-screens) once OCR has read it, if it found any text: named *Camera* or after its file, saved lossily (WebP, quality 90, since a photo saved losslessly takes megabytes). **Save** in the overlay saves it again in its place, with the text you corrected.
 
 ## OCR
 
@@ -381,6 +398,8 @@ Hiroi used Google ML Kit's Japanese recognizer before. Compared on the same phon
 
 The overlay's **Save** button (on the full hint: tap the round button in the corner) keeps the screen as Hiroi captured it: the screenshot, the boxes from the app with their characters' positions, the boxes OCR found (it waits for OCR to finish), and what the app showed about where its text is from (title, address, pictures, playback time). It also keeps the windows and views the app's boxes were read from, so they can be read again. *Saved screens* on the main screen lists them. Tapping one opens the overlay on it again over the screenshot: Hiroi reads the app's views as it reads screens now, and OCR the screenshot, so a change to either shows (the hint says when the app's boxes are more or fewer than when it was saved). Long-press for the boxes exactly as they were saved. *Compare* on the overlay's full hint outlines what differs from when it was saved: boxes gone since dashed in red, new ones in green, those read differently in orange; the hint counts them, for the app's boxes and OCR's, and lists their texts. Lookups, cards, marks and the translation work as they did. Boxes corrected with ✎ before saving are corrected again wherever they are read the same as then; *Compare* compares the text as read. A screen saved on a phone held the other way, or on another phone, is scaled to fit.
 
+Photos taken with Hiroi's camera and pictures opened in it are saved here by themselves (*Save photos and pictures opened in Hiroi*, on at first), as [Camera and pictures](#camera-and-pictures) says.
+
 With *Keep the last 5 screens the overlay opens on* (at the bottom of *Saved screens*, off by default), every screen the overlay opens on goes under *Recent* there once OCR is done, the oldest of the five making way, so a screen where something went wrong can still be saved afterwards: *Keep* moves it to the saved ones. Turning it off deletes them.
 
 Ticked screens can be exported: one as its own file, several as a zip of them. *Import…* takes either, several files at once. A saved screen is a zip, named after when it was saved and the app (`…_Kindle.hiroi.zip`), with:
@@ -388,7 +407,7 @@ Ticked screens can be exported: one as its own file, several as a zip of them. *
 - `blocks.json`: the boxes, each with its text, where it is, its characters' positions if known, and whether OCR found it
 - `source.json`: the title, address, pictures and playback time, and the areas left out (Android's accessibility button; the status and navigation bars, for OCR)
 - `tree.json`: every window and its views as the accessibility service captured them: class, ID, text, description, state, where it is, whether it's visible, editable, clickable or a hint, where its characters are, and the views in it. Not for screens captured with the assistant.
-- `screenshot.webp` (lossless) and `thumbnail.jpg`
+- `screenshot.webp` (lossless; lossy for a photo or picture opened in Hiroi) and `thumbnail.jpg`
 
 That makes them good for bug reports, and for checking a change to the capture or OCR on the same screen again. Reading the views is plain Kotlin in `core` (`ScreenTextReader`), so a saved screen put into `core/src/test/resources/captures/` becomes a test: `SavedScreenFixturesTest` checks that Hiroi still reads its views into the boxes it saved, and `SavedScreenOcrTest` (instrumented, `scripts/emulator.sh ocr-test`) that the OCR it was saved with still reads its screenshot into the lines it saved. They hold everything that was on screen, so look at one before you share it.
 

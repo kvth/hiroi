@@ -27,8 +27,8 @@ import java.io.OutputStream
 import java.util.concurrent.Executors
 
 /**
- * The screens saved from the overlay (its Save button), and the last ones it opened on if those
- * are kept: tapping one opens the overlay on it again; ticked ones can be exported or deleted;
+ * The screens saved from the overlay (its Save button) or by themselves (pictures opened in
+ * Hiroi), and the last ones it opened on if those are kept: tapping one opens the overlay on it again; ticked ones can be exported or deleted;
  * exports can be imported.
  */
 class SavedScreensActivity : Activity() {
@@ -93,6 +93,12 @@ class SavedScreensActivity : Activity() {
         content.addView(empty)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(list)
+        content.addView(CheckBox(this).apply {
+            setText(R.string.saved_screens_save_pictures)
+            isChecked = prefs.getBoolean(SavedScreens.SAVE_PICTURES, true)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(SavedScreens.SAVE_PICTURES, on).apply() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
+        content.addView(TextView(this).apply { setText(R.string.saved_screens_save_pictures_hint) })
         content.addView(CheckBox(this).apply {
             text = getString(R.string.saved_screens_keep_recent, SavedScreens.RECENT)
             isChecked = prefs.getBoolean(SavedScreens.KEEP_RECENT, false)

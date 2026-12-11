@@ -184,6 +184,11 @@ class MainActivity : Activity() {
             isChecked = prefs.getBoolean(LookupActivity.KEY_FREEZE, true)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_FREEZE, checked).apply() }
         }
+        findViewById<CheckBox>(R.id.dim_screen).apply {
+            val prefs = profilePreferences(LookupActivity.PREFS)
+            isChecked = prefs.getBoolean(LookupActivity.KEY_DIM, false)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_DIM, checked).apply() }
+        }
         findViewById<CheckBox>(R.id.pause_media).apply {
             val prefs = profilePreferences(LookupActivity.PREFS)
             isChecked = prefs.getBoolean(LookupActivity.KEY_PAUSE_MEDIA, false)
@@ -587,10 +592,10 @@ class MainActivity : Activity() {
     }
 
     /**
-     * The home screen: what Hiroi is used for, in cards (search, the lookups, the saved screens),
-     * What's new after an update, and Settings. Until the accessibility service is on, the setup
-     * steps come before Settings, with the pages that are steps too (dictionaries, Anki, trying
-     * it) and their numbers.
+     * The home screen: what Hiroi is used for, in cards (search, translate, the camera, the
+     * lookups, the saved screens), What's new after an update, and Settings. Until the
+     * accessibility service is on, the setup steps come before Settings, with the pages that are
+     * steps too (dictionaries, Anki, trying it) and their numbers.
      */
     private fun showHome() {
         val ready = accessibilityServiceEnabled()
@@ -607,6 +612,9 @@ class MainActivity : Activity() {
             getString(R.string.home_translate_summary, TargetLanguage.of(translation.pageLanguage).name, translator ?: getString(R.string.sort_none)),
         ) {
             startActivity(TranslateActivity.intent(this))
+        })
+        main.addView(homeCard(R.drawable.ic_camera, getString(R.string.camera_title), getString(R.string.home_camera_summary)) {
+            startActivity(CameraActivity.intent(this))
         })
         main.addView(homeCard(R.drawable.ic_kanji_writing, getString(R.string.kanji_title), getString(R.string.home_kanji_summary)) {
             startActivity(KanjiActivity.intent(this))

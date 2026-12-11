@@ -20,7 +20,7 @@ import io.github.kvth.hiroi.ocr.textColors
  */
 class TranslatedText private constructor(val area: RectF, private val layout: StaticLayout, private val background: Int, private val radius: Float) {
 
-    /** The background over the text, and the translation on it, in the middle, then [dim] over both as over the rest of the screen */
+    /** The background over the text, and the translation on it, in the middle, then [dim] over both as over the rest of the screen (if it's dimmed) */
     fun draw(canvas: Canvas, fill: Paint, dim: Int) {
         fill.color = background
         canvas.drawRoundRect(area, radius, radius, fill)
@@ -28,6 +28,7 @@ class TranslatedText private constructor(val area: RectF, private val layout: St
         canvas.translate(area.left + (area.width() - layout.width) / 2, area.top + (area.height() - layout.height) / 2)
         layout.draw(canvas)
         canvas.restore()
+        if (dim == 0) return
         fill.color = dim
         canvas.drawRoundRect(area, radius, radius, fill)
     }

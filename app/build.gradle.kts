@@ -139,6 +139,11 @@ dependencies {
     // On-device handwriting recognition for the search page's pad; its Japanese model is
     // downloaded from Google on first use. Closed source too.
     implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
+    // The camera page: CameraX (Apache-2.0), at the newest that builds with compileSdk 35. The page
+    // is a plain Activity with a lifecycle of its own (LifecycleRegistry) for it.
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
+    implementation("androidx.lifecycle:lifecycle-runtime:2.8.7")
     testImplementation("junit:junit:4.13.2")
     // android.jar only has stubs of org.json; unit tests need the real thing.
     testImplementation("org.json:json:20240303")

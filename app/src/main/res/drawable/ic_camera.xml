@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Camera: a body with a lens -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:tint="?android:attr/textColorPrimary"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M4,7.5H7.5L9.2,5H14.8L16.5,7.5H20A1.5,1.5 0,0 1,21.5 9V18.5A1.5,1.5 0,0 1,20 20H4A1.5,1.5 0,0 1,2.5 18.5V9A1.5,1.5 0,0 1,4 7.5ZM12,10A3.5,3.5 0,1 0,12 17A3.5,3.5 0,1 0,12 10Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -10,6 +10,10 @@
     <!-- AnkiDroid's API for other apps, to use AnkiDroid on the phone directly (Anki settings) -->
     <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
 
+    <!-- The camera page, to read text through the camera as Google Lens does -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+
     <!-- To pick apps the marks are off for -->
     <queries>
         <intent>
@@ -141,6 +145,13 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <!-- The camera: a photo opens in the overlay, looked up or translated; also picks a picture to open -->
+        <activity
+            android:name=".CameraActivity"
+            android:exported="false"
+            android:label="@string/camera_title"
+            android:theme="@style/Theme.Hiroi.Camera" />
 
         <!-- The kanji by JLPT level, by radicals, written by hand -->
         <activity

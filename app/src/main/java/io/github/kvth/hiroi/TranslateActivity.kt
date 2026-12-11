@@ -6,9 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,7 +16,6 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
-import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -34,7 +31,6 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.kvth.hiroi.audio.AudioPlayer
 import io.github.kvth.hiroi.audio.AudioSettings
-import io.github.kvth.hiroi.saved.Snapshot
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.activeProfile
 import io.github.kvth.hiroi.translation.TargetLanguage
@@ -44,7 +40,6 @@ import io.github.kvth.hiroi.translation.TranslationServices
 import io.github.kvth.hiroi.translation.TranslationSettings
 import io.github.kvth.hiroi.translation.Translations
 import java.util.concurrent.Executors
-import kotlin.math.roundToInt
 
 /**
  * Translate, as DeepL's app does: text typed, pasted, selected in another app ("Hiroi translate"
@@ -52,8 +47,9 @@ import kotlin.math.roundToInt
  * Android's Translate, between Japanese and one other language, either way as the text tells
  * ([TranslateDirection]), translated once typing pauses. With the services in their order, or
  * each one's translation at once. Japanese can be heard and its words looked up (on the search
- * page, with furigana). A picture opens in the overlay, read with OCR and translated over each
- * box as the screen is. What was translated is kept to go back to ([TranslationHistory]).
+ * page, with furigana). A picture, picked or photographed, opens in the overlay, read with OCR
+ * and translated over each box as the screen is. What was translated is kept to go back to
+ * ([TranslationHistory]).
  */
 class TranslateActivity : Activity() {
     private lateinit var input: EditText
@@ -148,6 +144,10 @@ class TranslateActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             addView(small(getString(R.string.translate_paste)) { paste() })
             addView(small(getString(R.string.translate_picture)) { pickPicture() })
+            addView(small("📷") { startActivity(CameraActivity.intent(this@TranslateActivity, translate = true)) }.apply {
+                contentDescription = getString(R.string.camera_title)
+                tooltipText = contentDescription
+            })
             addView(View(this@TranslateActivity), LinearLayout.LayoutParams(0, 0, 1f))
             addView(listen)
             addView(lookUp)
@@ -554,42 +554,8 @@ class TranslateActivity : Activity() {
         if (requestCode == REQUEST_PICTURE && resultCode == RESULT_OK) data?.data?.let(::openPicture)
     }
 
-    /**
-     * [uri]'s picture in the overlay, fitted to the screen as a saved screen is: OCR reads it and
-     * Translate draws each box's translation over it, as on a screen.
-     */
-    private fun openPicture(uri: Uri) {
-        val screen = windowManager.currentWindowMetrics.bounds
-        Toast.makeText(this, R.string.translate_picture_opening, Toast.LENGTH_SHORT).show()
-        worker.execute {
-            val fitted = runCatching {
-                val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
-                    // Pixels OCR can read; no bigger than the screen shows it
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    val scale = minOf(screen.width().toFloat() / info.size.width, screen.height().toFloat() / info.size.height)
-                    if (scale < 1f) decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1), (info.size.height * scale).roundToInt().coerceAtLeast(1))
-                }
-                Snapshot(
-                    blocks = emptyList(), screenshot = picture.copy(Bitmap.Config.ARGB_8888, false), width = picture.width, height = picture.height,
-                    source = ScreenSource(), ignored = emptyList(), sourcePackage = null, appLabel = null, assistUrl = null,
-                    via = CaptureStore.VIA_ACCESSIBILITY, ocrDone = false,
-                ).fitted(screen.width(), screen.height())
-            }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                fitted.fold(
-                    { snapshot ->
-                        CaptureStore.showPicture(snapshot)
-                        LookupActivity.translatePicture(this)
-                    },
-                    { error ->
-                        Log.w(TAG, "Couldn't open the picture", error)
-                        Toast.makeText(this, getString(R.string.translate_picture_unreadable, error.message ?: error.javaClass.simpleName), Toast.LENGTH_LONG).show()
-                    },
-                )
-            }
-        }
-    }
+    /** [uri]'s picture in the overlay: OCR reads it and Translate draws each box's translation over it, as on a screen */
+    private fun openPicture(uri: Uri) = Pictures.open(this, uri, translate = true, worker)
 
     private fun small(text: String, onClick: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
         this.text = text
@@ -606,7 +572,6 @@ class TranslateActivity : Activity() {
     private fun themeColor(attr: Int): Int = obtainStyledAttributes(intArrayOf(attr)).run { getColor(0, Color.GRAY).also { recycle() } }
 
     companion object {
-        private const val TAG = "HiroiTranslate"
         private const val REQUEST_PICTURE = 1
 
         /** Translated once typing pauses this long */

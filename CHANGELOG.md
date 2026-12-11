@@ -9,6 +9,14 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.13.0
+
+- **Camera**, on the home screen (and the launcher icon's long-press menu): point it at Japanese and take a photo, and it opens in the overlay as a screen does, cropped to what you saw: tap a word to look it up (**Aあ Text**), or have every box translated over the photo (**文A Translate**), whichever you chose last. Pinch to zoom, tap to focus, ⚡ for the flash. Closing the overlay goes back to the camera for the next one. The Translate page has 📷 too.
+- **Open a picture** (🖼 on the camera, or the launcher's long-press menu) opens a picture from the phone the same way.
+- Photos and pictures zoom in sharper: zoomed in the overlay (pinched or double-tapped), a picture bigger than the screen is drawn from its own pixels (up to twice the screen's) rather than enlarged.
+- Photos and pictures opened in Hiroi are **saved under Saved screens** once OCR has read them (if it found text), named Camera or after their file, so you can open them again later. *Save photos and pictures opened in Hiroi* on that page turns it off. Save in the overlay saves one again in its place, with the text you corrected.
+- **The screen isn't dimmed** behind the overlay any more, so a page you zoom into (a manga in mokuro's reader) looks as it does without Hiroi. *Dim the screen behind the boxes* (Settings → Setup) brings the dimming back.
+
 ## 3.12.0
 
 - A tap outside the boxes no longer closes the overlay, which was easy to do by mistake: it goes back to the overview (or shrinks the full hint to the round button) and stops there. Close the overlay with the **✕** beside the round button, the ✕ in the panel, or Back.

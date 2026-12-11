@@ -25,7 +25,7 @@ import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** Dims the screen and outlines every captured text block; reports which block was tapped. */
+/** Outlines every captured text block, on the screen dimmed if [dim] says; reports which block was tapped. */
 @SuppressLint("ViewConstructor")
 class OverlayView(
     context: Context,
@@ -142,6 +142,23 @@ class OverlayView(
             invalidate()
         }
 
+    /** A bigger copy of the [frozen] picture (one opened in Hiroi), drawn instead while it's zoomed in */
+    var detail: PictureDetail? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** The colour over the screen, OCR's text and translations ([DIM]), so the boxes stand out; 0 for none */
+    var dim: Int = DIM
+        set(value) {
+            if (value == field) return
+            field = value
+            // OCR's text and translations are laid out in their colours dimmed
+            recognized.clear()
+            invalidate()
+        }
+
     /**
      * The frozen screen pinched bigger: drawn [zoomScale] times as big, moved by [zoomX] and
      * [zoomY], with its boxes; Hiroi's own picture, so neither the app nor OCR need do anything.
@@ -254,6 +271,8 @@ class OverlayView(
     // OCR's text in its own colours ([RecognizedText]), each box's laid out once
     private val recognizedText = Paint(Paint.ANTI_ALIAS_FLAG)
     private val recognizedBackground = Paint()
+    // The frozen screen smoothed, not in blocks of pixels, zoomed in
+    private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val recognized = IdentityHashMap<TextBlock, RecognizedText?>()
     // Each box's translation laid out, once per box and translation
     private val translated = IdentityHashMap<TextBlock, List<TranslatedText>>()
@@ -306,10 +325,13 @@ class OverlayView(
             canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
             canvas.translate(zoomX, zoomY)
             canvas.scale(zoomScale, zoomScale)
-            canvas.drawBitmap(picture, -screenOffset[0].toFloat(), -screenOffset[1].toFloat(), null)
+            canvas.translate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+            canvas.drawBitmap(picture, 0f, 0f, smooth)
+            // Zoomed in, a picture opened in Hiroi from its bigger copy, over the one fitted to the screen
+            detail?.takeIf { zoomScale > 1f }?.let { canvas.drawBitmap(it.bitmap, null, it.area, smooth) }
             canvas.restore()
         }
-        canvas.drawColor(DIM)
+        if (dim != 0) canvas.drawColor(dim)
         // Zoomed in, the boxes go with the picture: not over the bars, which show the live screen
         if (zoomScale > 1f) canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
         val radius = 4 * dp
@@ -441,7 +463,7 @@ class OverlayView(
         canvas.translate(zoomX, zoomY)
         canvas.scale(zoomScale, zoomScale)
         canvas.translate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
-        for (text in translation) text.draw(canvas, translatedBackground, DIM)
+        for (text in translation) text.draw(canvas, translatedBackground, dim)
         canvas.restore()
     }
 
@@ -557,7 +579,7 @@ class OverlayView(
      */
     private fun drawRecognizedText(canvas: Canvas, block: TextBlock, background: Boolean) {
         if (peeking) return
-        val text = if (recognized.containsKey(block)) recognized[block] else RecognizedText.of(block, recognizedText, frozenPixels, DIM).also { recognized[block] = it }
+        val text = if (recognized.containsKey(block)) recognized[block] else RecognizedText.of(block, recognizedText, frozenPixels, dim).also { recognized[block] = it }
         if (text != null) {
             canvas.save()
             // Laid out in screen coordinates: drawn where the view shows those, zoomed in or not
@@ -849,7 +871,7 @@ class OverlayView(
         /** How far a double tap zooms the frozen screen in */
         const val DOUBLE_TAP_ZOOM = 2.5f
 
-        /** What the overlay dims the screen with */
+        /** What the overlay dims the screen with, if that's on ([LookupActivity.KEY_DIM]) */
         const val DIM = 0x33000000
 
         /** Words underlined on their own, the next in the other colour: neither the boxes' blue nor the highlight's orange */

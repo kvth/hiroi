@@ -72,6 +72,8 @@ import io.github.kvth.hiroi.translation.ScreenTranslation
 import io.github.kvth.hiroi.translation.TranslationSettings
 import io.github.kvth.hiroi.translation.TranslationStrip
 import io.github.kvth.hiroi.translation.Translations
+import java.io.File
+import java.lang.ref.WeakReference
 import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -173,7 +175,7 @@ class LookupActivity : Activity() {
         lookup = DictionaryLookup(
             this,
             // The page's or book's title, else the app's name (a saved screen's may be from another phone)
-            { CaptureStore.source.title ?: CaptureStore.replay?.saved?.appLabel ?: appLabel(CaptureStore.sourcePackage) },
+            { CaptureStore.source.title ?: CaptureStore.replay?.saved?.appLabel ?: CaptureStore.pictureLabel ?: appLabel(CaptureStore.sourcePackage) },
             { CaptureStore.screenshot },
             ::selectedText,
             { CaptureStore.source.copy(url = CaptureStore.pageUrl) },
@@ -183,7 +185,7 @@ class LookupActivity : Activity() {
         }
         setContentView(buildContent())
         shownScreenshot = CaptureStore.screenshot
-        overlay.frozen = frozenScreen()
+        showScreen()
         startScan()
         if (!showSelection() && !showCursorWord()) showHint()
         KnownWords.listeners += onKnownWordsChanged
@@ -197,15 +199,16 @@ class LookupActivity : Activity() {
         setIntent(intent)
         // A screen from an app with another profile: its settings, from the start
         if (Profiles(this).forApp(CaptureStore.sourcePackage) != profile.profile) return recreate()
-        // A picture to translate, opened over the overlay
+        // A picture opened over the overlay, translated or not
         if (keepTranslating) screenTranslating = true
+        else if (CaptureStore.picture) screenTranslating = false
         keepTranslating = false
         rememberApp()
         loadPlaces()
         place()
         overlay.blocks = CaptureStore.blocks
         shownScreenshot = CaptureStore.screenshot
-        overlay.frozen = frozenScreen()
+        showScreen()
         startScan()
         if (!showSelection() && !showCursorWord()) showHint()
         refreshMarks()
@@ -263,7 +266,7 @@ class LookupActivity : Activity() {
             CaptureStore.onClosed?.invoke()
             CaptureStore.onClosed = null
             // ~10 MB; not a new capture's, which a scroll of the app below has taken by now (scrollApp)
-            if (shownScreenshot == null || CaptureStore.screenshot === shownScreenshot) CaptureStore.screenshot = null
+            if (shownScreenshot == null || CaptureStore.screenshot === shownScreenshot) CaptureStore.releasePixels()
         }
         super.onDestroy()
     }
@@ -1538,6 +1541,13 @@ class LookupActivity : Activity() {
         return false
     }
 
+    /** The screen frozen (or the picture), with the picture's bigger copy to zoom into, dimmed if that's on */
+    private fun showScreen() {
+        overlay.dim = if (profilePreferences(PREFS).getBoolean(KEY_DIM, false)) OverlayView.DIM else 0
+        overlay.frozen = frozenScreen()
+        overlay.detail = CaptureStore.pictureDetail.takeIf { overlay.frozen != null }
+    }
+
     /**
      * The screenshot taken when Hiroi was triggered, to show while the overlay is open (unless
      * that's turned off). Not one of a different screen size (the phone turned since), nor a black
@@ -1619,8 +1629,19 @@ class LookupActivity : Activity() {
     private fun saveNow() {
         val snapshot = snapshot()
         val app = applicationContext
+        val picture = CaptureStore.screenshot?.takeIf { CaptureStore.picture }
+        // Not saved by itself as well (savePicture)
+        if (picture != null && savedPicture?.picture?.get() !== picture) savedPicture = SavedPicture(picture, null)
         saver.execute {
-            val message = runCatching { SavedScreens(app).save(snapshot) }.fold(
+            // A picture saved already (by itself, or with Save before): saved again in its place
+            val previous = picture?.let { p -> savedPicture?.takeIf { it.picture.get() === p }?.file }
+            val message = runCatching {
+                SavedScreens(app).save(snapshot).also { saved ->
+                    if (picture == null) return@also
+                    previous?.delete()
+                    savedPicture = SavedPicture(picture, saved.file)
+                }
+            }.fold(
                 { app.resources.getQuantityString(R.plurals.save_screen_saved, it.boxes, it.boxes) },
                 { error ->
                     Log.e(TAG, "Saving the screen failed", error)
@@ -1636,12 +1657,31 @@ class LookupActivity : Activity() {
      * OCR is done, not a replayed one.
      */
     private fun keepRecent() {
+        if (CaptureStore.picture) return savePicture()
         if (CaptureStore.notLive || lastKept === CaptureStore.blocks) return
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(SavedScreens.KEEP_RECENT, false)) return
         lastKept = CaptureStore.blocks
         val snapshot = snapshot()
         val app = applicationContext
         saver.execute { runCatching { SavedScreens(app, recent = true).save(snapshot) }.onFailure { Log.w(TAG, "Keeping the screen failed", it) } }
+    }
+
+    /**
+     * Saves a picture opened in Hiroi (picked, shared or photographed) among the saved screens, if
+     * that's on: once, when OCR is done, if it found text. Save saves it again in its place.
+     */
+    private fun savePicture() {
+        val picture = CaptureStore.screenshot ?: return
+        if (savedPicture?.picture?.get() === picture || overlay.blocks.isEmpty()) return
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(SavedScreens.SAVE_PICTURES, true)) return
+        savedPicture = SavedPicture(picture, null)
+        val snapshot = snapshot()
+        val app = applicationContext
+        saver.execute {
+            runCatching { SavedScreens(app).save(snapshot) }
+                .onSuccess { saved -> if (savedPicture?.picture?.get() === picture) savedPicture = SavedPicture(picture, saved.file) }
+                .onFailure { Log.w(TAG, "Saving the picture failed", it) }
+        }
     }
 
     /** The screen as captured, with the boxes OCR found so far, to save */
@@ -1657,11 +1697,13 @@ class LookupActivity : Activity() {
             source = CaptureStore.source,
             ignored = CaptureStore.ignored,
             sourcePackage = CaptureStore.sourcePackage,
-            appLabel = CaptureStore.sourcePackage?.let(::appLabel),
+            appLabel = CaptureStore.pictureLabel ?: CaptureStore.sourcePackage?.let(::appLabel),
             assistUrl = CaptureStore.assistUrl,
             via = CaptureStore.via,
             ocrDone = !scanning,
             tree = CaptureStore.tree,
+            // A photo's pixels take several megabytes saved losslessly, a screen's few
+            lossy = CaptureStore.picture,
         )
     }
 
@@ -1907,6 +1949,9 @@ class LookupActivity : Activity() {
         /** Show the screen as it was when Hiroi was triggered, not the live one */
         const val KEY_FREEZE = "freeze_screen"
 
+        /** Dim the screen behind the boxes, so they stand out */
+        const val KEY_DIM = "dim_screen"
+
         /** Pause the video or music playing while the overlay is open ([MediaPause]) */
         const val KEY_PAUSE_MEDIA = "pause_media"
         private const val KEY_DICTIONARY = "dictionary_component"
@@ -1937,6 +1982,14 @@ class LookupActivity : Activity() {
         @Volatile
         private var lastKept: Any? = null
 
+        /** The picture saved last and its file (null while it's being saved), which saving it again replaces */
+        private class SavedPicture(picture: Bitmap, val file: File?) {
+            val picture = WeakReference(picture)
+        }
+
+        @Volatile
+        private var savedPicture: SavedPicture? = null
+
         /** Whether the overlay is open showing the screen frozen as it was, which a new trigger keeps. */
         fun keepsFrozen(context: Context) = showing && CaptureStore.screenshot != null &&
             (CaptureStore.notLive || context.profilePreferences(PREFS).getBoolean(KEY_FREEZE, true))
@@ -1949,9 +2002,9 @@ class LookupActivity : Activity() {
         fun intent(context: Context): Intent =
             Intent(context, LookupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        /** The overlay on a picture ([CaptureStore.showPicture]), with Translate on: OCR reads it, each box is translated over it */
-        fun translatePicture(context: Context) {
-            keepTranslating = true
+        /** The overlay on a picture ([CaptureStore.showPicture]): OCR reads it, and with [translate] each box is translated over it */
+        fun showPicture(context: Context, translate: Boolean) {
+            keepTranslating = translate
             context.startActivity(intent(context))
         }
     }

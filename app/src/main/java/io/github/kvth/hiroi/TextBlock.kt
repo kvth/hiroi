@@ -207,9 +207,19 @@ object CaptureStore {
     var replay: Replay? = null
         private set
 
-    /** A picture opened from the Translate page ([showPicture]), not a screen: shown as a saved screen is */
+    /** A picture opened in Hiroi ([showPicture]: picked, shared or photographed), not a screen: shown as a saved screen is */
     @Volatile
     var picture = false
+        private set
+
+    /** What the [picture] is (the file's name, or Camera), as an app's name is for a screen */
+    @Volatile
+    var pictureLabel: String? = null
+        private set
+
+    /** The [picture] bigger than fitted to the screen, to draw zoomed in; null if it isn't */
+    @Volatile
+    var pictureDetail: PictureDetail? = null
         private set
 
     /** The overlay shows a saved screen or a picture, with no app below it to scroll or pause */
@@ -219,6 +229,8 @@ object CaptureStore {
     fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList(), via: String = VIA_ACCESSIBILITY, tree: RawScreen? = null) {
         replay = null
         picture = false
+        pictureLabel = null
+        pictureDetail = null
         this.via = via
         this.tree = tree
         this.ignored = ignored
@@ -229,6 +241,8 @@ object CaptureStore {
     fun restore(snapshot: Snapshot, replay: Replay) {
         this.replay = replay
         picture = false
+        pictureLabel = null
+        pictureDetail = null
         via = snapshot.via
         tree = snapshot.tree
         ignored = snapshot.ignored
@@ -241,9 +255,11 @@ object CaptureStore {
     }
 
     /** A picture fitted to the screen ([Snapshot.fitted]), with no boxes: OCR reads it */
-    fun showPicture(fitted: Snapshot) {
+    fun showPicture(fitted: Snapshot, label: String?, detail: PictureDetail?) {
         replay = null
         picture = true
+        pictureLabel = label
+        pictureDetail = detail
         via = VIA_ACCESSIBILITY
         tree = null
         ignored = emptyList()
@@ -253,6 +269,12 @@ object CaptureStore {
         assistUrl = null
         screenshot = fitted.screenshot
         onClosed = null
+    }
+
+    /** The screenshot and the picture's bigger copy let go of, once the overlay showing them closes */
+    fun releasePixels() {
+        screenshot = null
+        pictureDetail = null
     }
 
     const val VIA_ACCESSIBILITY = "accessibility"

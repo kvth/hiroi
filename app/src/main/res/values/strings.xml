@@ -158,6 +158,8 @@
     <string name="audio_menu_none">%s (none)</string>
     <string name="freeze_screen">Freeze the screen while Hiroi is open</string>
     <string name="freeze_screen_hint">Hiroi shows the screen as it was when you triggered it, so a notification or toast that closes itself, a video or an animation stays where its text was. Apps that forbid screenshots stay live.</string>
+    <string name="dim_screen">Dim the screen behind the boxes</string>
+    <string name="dim_screen_hint">Darkens the screen a little while Hiroi is open, so the boxes stand out. Off, the screen (or a manga page you zoom into) shows as it is.</string>
     <string name="pause_media">Pause videos while Hiroi is open</string>
     <string name="pause_media_hint">A video (or music) that\'s playing pauses when Hiroi opens and plays on when it closes. Muted videos and players that don\'t pause for other sounds keep playing. It\'s for this profile, so a video app can pause while your music plays on in others.</string>
     <string name="profiles_title">Profiles</string>
@@ -289,6 +291,21 @@
     <string name="translate_picture_opening">Reading the picture…</string>
     <string name="translate_picture_unreadable">Couldn\'t open the picture: %1$s</string>
     <string name="translate_picture_failed">No app to pick a picture with</string>
+    <string name="camera_title">Camera</string>
+    <string name="camera_shutter">Take a photo</string>
+    <string name="camera_close">Close</string>
+    <string name="camera_text">Aあ Text</string>
+    <string name="camera_translate">文A Translate</string>
+    <string name="camera_flash_off">⚡ Off</string>
+    <string name="camera_flash_auto">⚡ Auto</string>
+    <string name="camera_flash_on">⚡ On</string>
+    <string name="camera_none">This phone has no camera. 🖼 opens a picture instead.</string>
+    <string name="camera_permission">Hiroi needs the camera to read text through it. Photos stay on the phone. 🖼 opens a picture without it.</string>
+    <string name="camera_allow">Allow the camera</string>
+    <string name="camera_open_settings">Allow it in the phone\'s settings</string>
+    <string name="camera_failed">Couldn\'t take the photo: %1$s</string>
+    <string name="picture_title">Open a picture</string>
+    <string name="picture_short">Picture</string>
     <string name="translate_intro">Japanese is translated into the language above, and that language into Japanese, as you type, with the services set up in Translation (⚙). ⇄ translates the translation back. 🔊 reads Japanese aloud and 📖 opens its words in the search, with furigana.\n\nOther ways in: select text in any app and pick \"Hiroi translate\" (Replace then puts the translation in its place, for writing in Japanese); share text or a picture with Hiroi translate; or pick Hiroi as the phone\'s translation app. A picture opens in the overlay, read with OCR and translated over each box, as 文A does with the screen.</string>
     <string name="updates_check">Check for updates</string>
     <string name="updates_checking">Checking for updates…</string>
@@ -784,6 +801,7 @@
     </plurals>
     <string name="home_search_summary">Type or paste Japanese, romaji or English</string>
     <string name="home_translate_summary">日本語 ⇄ %1$s with %2$s: typed, pasted, selected in an app, or in a picture</string>
+    <string name="home_camera_summary">Point it at Japanese, or open a picture: tap a word to look it up, or have it all translated over the picture</string>
     <string name="page_setup">Setup</string>
     <string name="page_setup_summary">Accessibility service %1$s, assistant app %2$s</string>
     <string name="page_dictionaries">Dictionaries</string>
@@ -884,6 +902,8 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
     <string name="saved_screens_keep_failed">Couldn\'t keep it: %1$s</string>
     <string name="saved_screens_keep_recent">Keep the last %d screens the overlay opens on</string>
     <string name="saved_screens_keep_recent_hint">So a screen where something went wrong can still be looked at and saved afterwards: each time the overlay opens, its screen goes under Recent here (once OCR is done), and the oldest of the %d goes. Keep moves one to the saved ones. They hold whatever was on screen; turning this off deletes them.</string>
+    <string name="saved_screens_save_pictures">Save photos and pictures opened in Hiroi</string>
+    <string name="saved_screens_save_pictures_hint">A photo taken with Hiroi\'s camera, or a picture opened or shared with it, is saved here once OCR has read it (if it found text), named Camera or after its file. Save in the overlay saves it again in its place, with the text you corrected.</string>
     <string name="saved_screens_title">Saved screens</string>
     <string name="stats_title">Lookups</string>
     <string name="page_stats_none">How often you look up each word, and the cards you add</string>
@@ -925,7 +945,7 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
         <item quantity="one">%d screen saved from the overlay, to look at again</item>
         <item quantity="other">%d screens saved from the overlay, to look at again</item>
     </plurals>
-    <string name="saved_screens_hint">Screens saved with the overlay\'s Save button (tap the box count in the corner to see it): the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. In the overlay, Compare (on the full hint) outlines what differs from when it was saved. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
+    <string name="saved_screens_hint">Screens saved with the overlay\'s Save button (tap the box count in the corner to see it), and photos and pictures opened in Hiroi: the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. In the overlay, Compare (on the full hint) outlines what differs from when it was saved. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
     <string name="saved_screens_none">No saved screens yet.</string>
     <string name="saved_screens_unknown_app">Unknown app</string>
     <plurals name="saved_screens_boxes">

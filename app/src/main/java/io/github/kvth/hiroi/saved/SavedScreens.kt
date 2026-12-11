@@ -58,6 +58,8 @@ data class Snapshot(
     val ocrDone: Boolean,
     val tree: RawScreen? = null,
     val ocr: String = SavedScreens.OCR_PADDLE,
+    /** Saved with lossy compression: a photo, which takes megabytes saved losslessly */
+    val lossy: Boolean = false,
 ) {
     /**
      * The app's boxes, where the text is from and the areas left out as Hiroi reads [tree] now,
@@ -169,7 +171,10 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
             json(SOURCE, ScreenJson.source(snapshot.source, snapshot.ignored.map { it.box() }))
             snapshot.tree?.let { json(TREE, ScreenJson.tree(it)) }
             snapshot.screenshot?.let { picture ->
-                entry(SCREENSHOT) { picture.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, SCREENSHOT_EFFORT, it) }
+                entry(SCREENSHOT) {
+                    if (snapshot.lossy) picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, PICTURE_QUALITY, it)
+                    else picture.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, SCREENSHOT_EFFORT, it)
+                }
                 val width = minOf(THUMBNAIL_WIDTH, picture.width)
                 val thumbnail = Bitmap.createScaledBitmap(picture, width, picture.height * width / picture.width, true)
                 entry(THUMBNAIL) { thumbnail.compress(Bitmap.CompressFormat.JPEG, 80, it) }
@@ -346,6 +351,9 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
         /** The setting (in LookupActivity's preferences) to keep the last [RECENT] screens the overlay opened on */
         const val KEEP_RECENT = "keep_recent_screens"
         const val RECENT = 5
+
+        /** The setting (in LookupActivity's preferences) to save every picture opened in Hiroi once OCR has read it */
+        const val SAVE_PICTURES = "save_pictures"
         private const val CAPTURE = "capture.json"
         private const val BLOCKS = "blocks.json"
         private const val SOURCE = "source.json"
@@ -356,6 +364,9 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
 
         /** Lossless either way; lower is faster and a bit bigger */
         private const val SCREENSHOT_EFFORT = 30
+
+        /** A picture's quality, saved lossily ([Snapshot.lossy]) */
+        private const val PICTURE_QUALITY = 90
         private val FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
     }
 }
