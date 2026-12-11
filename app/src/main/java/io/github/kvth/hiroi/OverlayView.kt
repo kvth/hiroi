@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -37,6 +38,8 @@ class OverlayView(
     private val onScroll: (AppScroll) -> Boolean = { false },
     /** A box long-pressed, to join it onto the one shown */
     private val onBlockLongPress: (TextBlock) -> Unit = {},
+    /** Two taps outside the boxes, which zoom the frozen screen: the first wasn't meant as a tap of its own */
+    private val onDoubleTap: () -> Unit = {},
 ) : View(context) {
 
     var blocks: List<TextBlock> = blocks
@@ -129,6 +132,7 @@ class OverlayView(
         set(value) {
             // Another screen isn't zoomed in where this one was
             if (value !== field) {
+                zoomAnimation?.cancel()
                 setZoom(1f, 0f, 0f)
                 // OCR's text was taken out of the other's picture
                 recognized.clear()
@@ -591,6 +595,10 @@ class OverlayView(
     private var dragging = false
     private val downView = PointF() // where the finger came down, in the view
     private var zoomBefore = floatArrayOf(1f, 0f, 0f) // the zoom then: scale, x, y
+    private val doubleTapSlop = ViewConfiguration.get(context).scaledDoubleTapSlop
+    private var lastEmptyTap = 0L // when the last tap outside the boxes was lifted, for a double tap
+    private val lastEmptyTapAt = PointF() // and where, in the view
+    private var zoomAnimation: ValueAnimator? = null
 
     /**
      * A finger held still on a box: joins it onto the one shown ([onBlockLongPress]), and the
@@ -633,7 +641,7 @@ class OverlayView(
      * about while it's zoomed in. A drag with two fingers scrolls the app below:
      * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
-     * in; a tap there is where it shows.
+     * in; a tap there is where it shows. Two taps outside the boxes zoom it in there, or back out.
      */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -652,6 +660,7 @@ class OverlayView(
                 dragging = false
                 longPressed = false
                 downView.set(event.x, event.y)
+                zoomAnimation?.cancel()
                 zoomBefore = floatArrayOf(zoomScale, zoomX, zoomY)
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
@@ -669,7 +678,22 @@ class OverlayView(
                     longPressed = false
                 } else if (!dragging) {
                     val hit = blockAt(x, y)
-                    if (hit != null) onBlockTap(hit, x, y) else onEmptyTap(x, y)
+                    when {
+                        hit != null -> {
+                            lastEmptyTap = 0L
+                            onBlockTap(hit, x, y)
+                        }
+                        isDoubleTap(event) -> {
+                            lastEmptyTap = 0L
+                            onDoubleTap()
+                            toggleZoom(event.x, event.y)
+                        }
+                        else -> {
+                            lastEmptyTap = event.eventTime
+                            lastEmptyTapAt.set(event.x, event.y)
+                            onEmptyTap(x, y)
+                        }
+                    }
                 }
             }
             MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
@@ -747,6 +771,28 @@ class OverlayView(
         setZoom(newScale, focus.x - pictureX * newScale, focus.y - pictureY * newScale)
     }
 
+    /** This tap outside the boxes soon after another near it, on Hiroi's own picture (the live screen is the app's) */
+    private fun isDoubleTap(event: MotionEvent): Boolean =
+        frozen != null && event.eventTime - lastEmptyTap <= ViewConfiguration.getDoubleTapTimeout() &&
+            hypot(event.x - lastEmptyTapAt.x, event.y - lastEmptyTapAt.y) <= doubleTapSlop
+
+    /** Zoomed in [DOUBLE_TAP_ZOOM] times with what's at ([x], [y]) in the view staying there, or back out if it's zoomed in */
+    private fun toggleZoom(x: Float, y: Float) {
+        val from = floatArrayOf(zoomScale, zoomX, zoomY)
+        val scale = if (zoomScale > 1f) 1f else DOUBLE_TAP_ZOOM
+        val toX = (x - (x - zoomX) / zoomScale * scale).coerceIn(width * (1 - scale), 0f)
+        val toY = (y - (y - zoomY) / zoomScale * scale).coerceIn(height * (1 - scale), 0f)
+        zoomAnimation?.cancel()
+        zoomAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 200
+            addUpdateListener {
+                val f = it.animatedFraction
+                setZoom(from[0] + (scale - from[0]) * f, from[1] + (toX - from[1]) * f, from[2] + (toY - from[2]) * f)
+            }
+            start()
+        }
+    }
+
     private fun setZoom(scale: Float, x: Float, y: Float) {
         zoomScale = scale
         zoomX = x.coerceIn(width * (1 - scale), 0f)
@@ -799,6 +845,9 @@ class OverlayView(
         /** How far the frozen screen can be zoomed in; less than [MIN_ZOOM] when the fingers are lifted is back to as it was */
         const val MAX_ZOOM = 5f
         const val MIN_ZOOM = 1.1f
+
+        /** How far a double tap zooms the frozen screen in */
+        const val DOUBLE_TAP_ZOOM = 2.5f
 
         /** What the overlay dims the screen with */
         const val DIM = 0x33000000

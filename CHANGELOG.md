@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.12.0
+
+- A tap outside the boxes no longer closes the overlay, which was easy to do by mistake: it goes back to the overview (or shrinks the full hint to the round button) and stops there. Close the overlay with the **✕** beside the round button, the ✕ in the panel, or Back.
+- **Double-tap to zoom**: two taps outside the boxes zoom in on the screen as Hiroi shows it, there; two more zoom back out. Pinching still works as before.
+
 ## 3.11.0
 
 - The text OCR read looks more like the text below it, as in Google Lens: the picture behind it shows through, with the text taken out and filled in from around it (a photo, gradient or screentone stays one instead of turning into a flat box), bold text is drawn bold, outlined subtitles keep their outline (white text with a black outline, not black text), text with a soft shadow keeps it, and text photographed at a slant (a sign) is drawn at its slant.
