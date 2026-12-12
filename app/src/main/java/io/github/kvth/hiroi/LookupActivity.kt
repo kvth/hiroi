@@ -8,7 +8,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Insets
@@ -39,7 +38,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.CheckBox
 import android.widget.RadioButton
@@ -129,7 +127,6 @@ class LookupActivity : Activity() {
     private var hasText = false
     private lateinit var root: FrameLayout
     private lateinit var badge: OverlayBadge // the hint in short, until a box is tapped
-    private lateinit var badgeClose: ImageButton // closes the overlay while the badge shows, beside it
     private var hintExpanded = false // the hint as the full bar (with the Marks button) instead of the badge
     private val places by lazy { OverlayPlaces(this) }
     private var badgePlace: Pair<Float, Float>? = null // dragged to, for the app; null: where it hides the least
@@ -441,7 +438,6 @@ class LookupActivity : Activity() {
                     val room = room()
                     x = (startX + dx).coerceIn(room.left.toFloat(), (room.right - width).toFloat())
                     y = (startY + dy).coerceIn(room.top.toFloat(), (room.bottom - height).toFloat())
-                    placeBadgeClose()
                 },
                 onDrop = {
                     dragging = false
@@ -451,24 +447,6 @@ class LookupActivity : Activity() {
             )
         }
         root.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.LEFT))
-        // A tap outside the boxes doesn't close the overlay, it was too easily done by mistake
-        badgeClose = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_close)
-            contentDescription = getString(R.string.close)
-            tooltipText = contentDescription
-            imageTintList = ColorStateList.valueOf(themeColor(android.R.attr.textColorSecondary))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(themeColor(android.R.attr.colorBackground))
-            }
-            val pad = (8 * dp).toInt()
-            setPadding(pad, pad, pad, pad)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            elevation = 8 * dp
-            setOnClickListener { finish() }
-        }
-        val closeSize = (BADGE_CLOSE_DP * dp).toInt()
-        root.addView(badgeClose, FrameLayout.LayoutParams(closeSize, closeSize, Gravity.TOP or Gravity.LEFT))
         place()
 
         root.setOnApplyWindowInsetsListener { _, insets ->
@@ -739,23 +717,13 @@ class LookupActivity : Activity() {
         val (x, y) = badgeXY()
         badge.x = x
         badge.y = y
-        placeBadgeClose()
-    }
-
-    /** The badge's ✕ beside it, on the side towards the middle of the screen */
-    private fun placeBadgeClose() {
-        val size = OverlayBadge.SIZE_DP * dp
-        val closeSize = BADGE_CLOSE_DP * dp
-        val room = room()
-        badgeClose.x = badge.x + (size - closeSize) / 2
-        badgeClose.y = if (badge.y + size / 2 < room.exactCenterY()) badge.y + size + 8 * dp else badge.y - 8 * dp - closeSize
     }
 
     private fun setBadgePlace(place: Pair<Float, Float>?) {
         badgePlace = place
         CaptureStore.sourcePackage?.let { places.setBadge(it, place) }
         val (x, y) = badgeXY()
-        badge.animate().x(x).y(y).setDuration(150).setUpdateListener { placeBadgeClose() }.start()
+        badge.animate().x(x).y(y).setDuration(150).start()
     }
 
     /** The panel while a box's text (or the full hint) shows, else the badge. */
@@ -763,7 +731,6 @@ class LookupActivity : Activity() {
         val full = hasText || hintExpanded
         panel.visibility = if (full) View.VISIBLE else View.GONE
         badge.visibility = if (full) View.GONE else View.VISIBLE
-        badgeClose.visibility = badge.visibility
     }
 
     private fun showHint() {
@@ -1507,7 +1474,8 @@ class LookupActivity : Activity() {
 
     /**
      * Outside every box: remembered while images are still being scanned, else back to the
-     * overview, or the full hint to the badge. It doesn't close the overlay: ✕ does.
+     * overview, or the full hint to the badge. It doesn't close the overlay, which was too easily
+     * done by mistake: Back from the overview does, or the panel's ✕.
      */
     private fun onEmptyTap(x: Int, y: Int) {
         when {
@@ -1974,9 +1942,6 @@ class LookupActivity : Activity() {
 
         /** The characters of a rule's name in the hint's line of marks, … included */
         private const val RULE_NAME_MAX = 10
-
-        /** The size of the ✕ beside the badge */
-        private const val BADGE_CLOSE_DP = 36
 
         /** The capture last kept among the recent screens, so it's kept once */
         @Volatile

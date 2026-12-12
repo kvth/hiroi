@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.15.0
+
+- The **✕** beside the round button is gone, so it no longer covers the screen. Close the overlay with Back from the overview (with gesture navigation, a swipe in from either edge of the screen) or the ✕ in the panel.
+
 ## 3.14.2
 
 - In mokuro's reader, Hiroi opened right after you turn a page reads the page's own text again, instead of sometimes leaving its lines apart in the wrong places, or out, and OCR reading the picture there: the browser takes a moment to report a page's new text, so Hiroi reads a web page a second time and goes on once two reads are the same.
