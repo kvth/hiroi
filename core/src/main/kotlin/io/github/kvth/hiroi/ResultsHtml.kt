@@ -229,6 +229,8 @@ class ResultsHtml(
         private val lookups: (word: String) -> WordStats? = { null },
         /** Each word's comment ([io.github.kvth.hiroi.stats.WordComments]), shown under its header; null: no comments, nor a ✎ button to write one */
         private val comments: ((word: String, reading: String) -> String?)? = null,
+        /** Whether Anki is asked for the notes each card would duplicate: the card buttons wait for its answer, hidden, until the page's cardsChecked() */
+        private val checkingCards: Boolean = false,
     ) {
         private val tabs = tabs?.takeIf { it.shown }
 
@@ -542,8 +544,9 @@ class ResultsHtml(
             if (!hasNote) append(" style=\"display:none\"")
             append(">Open in Anki</button>")
             // Long-pressed, the card's sentence is chosen first
-            if (cards) append("<button class=\"card\" id=\"card$index\" data-index=\"$index\" onclick=\"hiroi({type: 'addCard', index: $index, marks: marks($index)})\" ")
-                .append("oncontextmenu=\"hiroi({type: 'editCard', index: $index, marks: marks($index)}); return false;\">＋ Anki</button>")
+            if (cards) append("<button class=\"card").append(if (checkingCards) " checking\" disabled" else "\"")
+                .append(" id=\"card$index\" data-index=\"$index\" onclick=\"hiroi({type: 'addCard', index: $index, marks: marks($index)})\" ")
+                .append("oncontextmenu=\"if (!this.disabled) hiroi({type: 'editCard', index: $index, marks: marks($index)}); return false;\">＋ Anki</button>")
             append(FOLD_BUTTON).append("</div></div>")
             headwordTags(term)
             if (term.inflections.isNotEmpty()) inflections(index, term.inflections)
@@ -1552,11 +1555,14 @@ class ResultsHtml(
             append("function setComment(i, text) { var c = document.getElementById('comment' + i); if (c) { c.textContent = text; c.hidden = !text; } }")
             // Anki was asked (inAnki() marked the words it has): the other words' tags show, or none and why
             append("function ankiChecked(error) { document.querySelectorAll('.tag.asking').forEach(function (t) { if (error) t.remove(); else t.classList.remove('asking'); }); ")
-            append("if (error) { var e = document.createElement('div'); e.className = 'error'; e.textContent = error; document.body.insertBefore(e, document.body.firstChild); } }")
+            append("if (error && !document.getElementById('ankiError')) { var e = document.createElement('div'); e.id = 'ankiError'; e.className = 'error'; e.textContent = error; document.body.insertBefore(e, document.body.firstChild); } }")
             // A note with the same first field exists: the add button says what it would do, "Open in Anki" how many there are.
             append("function duplicate(i, label, enabled, open) { var b = document.getElementById('card' + i); ")
             append("if (b) { b.textContent = label; b.disabled = !enabled; b.className = 'card duplicate'; } ")
             append("var o = document.getElementById('open' + i); if (o) { o.style.display = ''; o.textContent = open; } }")
+            // Anki said which notes the cards would duplicate: the buttons waiting for it show, as duplicate() says for those in [dup] (by index: label, enabled, open)
+            append("function cardsChecked(dup) { document.querySelectorAll('.card.checking').forEach(function (b) { var i = +b.dataset.index; ")
+            append("b.classList.remove('checking'); if (dup[i]) duplicate(i, dup[i][0], dup[i][1], dup[i][2]); else b.disabled = false; }); }")
             // A result in the page that stays loaded (Page.show), with the dictionaries' styles it doesn't have yet
             append("var styled = {};")
             append("function addStyles(sheets) { for (var name in sheets) { if (styled[name]) continue; styled[name] = true; ")
@@ -1814,6 +1820,7 @@ class ResultsHtml(
         .audio.loading { opacity: 0.4; }
         .audio.none { opacity: 0.4; filter: grayscale(1); }
         .card.duplicate { border-style: dashed; }
+        .card.checking { visibility: hidden; }
         .inflections { color: ${colors.secondary}; font-size: 0.85em; font-style: italic; }
         .inflection { padding: 2px 0; text-decoration: underline dotted; text-underline-offset: 3px; }
         .inflection[aria-expanded="true"] { color: ${colors.accent}; text-decoration-style: solid; }

@@ -42,17 +42,25 @@ class AnkiDroidApi(context: Context) : AnkiBackend {
 
     /** One search per note, with Anki's own duplicate search ([duplicateSearch]). */
     override fun canAddNotes(notes: List<AnkiBackend.NewNote>): List<Boolean> = notes.map { note ->
-        val model = model(note.model)
-        val first = note.fields[model.fields.first()].orEmpty()
         when {
-            first.isBlank() -> false
+            firstField(note).isBlank() -> false
             note.allowDuplicate -> true
-            else -> {
-                val ids = if (note.checkAllModels) models.map { it.id } else listOf(model.id)
-                val deck = note.scopeDeck.takeIf { note.duplicateScope == "deck" }
-                findNotes(duplicateSearch(first, ids, deck, note.checkChildren)).isEmpty()
-            }
+            else -> duplicatesOf(note).isEmpty()
         }
+    }
+
+    /** The same one search per note, which finds the notes too: no second search for those it would duplicate. */
+    override fun duplicateNotes(notes: List<AnkiBackend.NewNote>, search: (AnkiBackend.NewNote) -> String): List<List<Long>> =
+        notes.map { if (firstField(it).isBlank()) emptyList() else duplicatesOf(it) }
+
+    private fun firstField(note: AnkiBackend.NewNote) = note.fields[model(note.model).fields.first()].orEmpty()
+
+    /** The notes [note] would duplicate by its options (whether or not it allows duplicates) */
+    private fun duplicatesOf(note: AnkiBackend.NewNote): List<Long> {
+        val model = model(note.model)
+        val ids = if (note.checkAllModels) models.map { it.id } else listOf(model.id)
+        val deck = note.scopeDeck.takeIf { note.duplicateScope == "deck" }
+        return findNotes(duplicateSearch(firstField(note), ids, deck, note.checkChildren))
     }
 
     /**

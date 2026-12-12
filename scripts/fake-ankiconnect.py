@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 """A stand-in for AnkiConnect with a small Japanese deck, for trying Hiroi's Anki
 check and marks in the emulator (scripts/emulator.sh fake-anki). Answers deckNames,
-findNotes, notesInfo and notesModTime on 127.0.0.1:8765.
+findNotes, notesInfo, notesModTime and canAddNotes on 127.0.0.1:8765; canAddNotes
+(the duplicate check of a card format) after FAKE_ANKI_DELAY seconds, if set.
 
 Words with notes: 食べる, 届く, 友達, 教える (in HTML) and 使う (with furigana),
-all in the deck "Japanese::Core" with the fields Word and Meaning. Their cards are
+all in the deck "Japanese::Core" with the note type Japanese and the fields Word and Meaning. Their cards are
 mature (食べる, 友達), learning (届く, 教える) or new (使う), so the default mark
 rules give them different colours.
 
-Searches: AND, OR and parentheses over deck:, Field:*text*, is:new, is:due (none),
+Searches: AND, OR and parentheses over deck:, note:, Field:text, Field:*text*, is:new, is:due (none),
 is:suspended (none), prop:ivl / prop:lapses comparisons, each optionally negated
 with -. Anything else is an invalid search, as Anki would report it.
 """
 import json
 import operator
+import os
 import re
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # id: (deck, fields, interval in days (0 = new), lapses)
 NOTES = {
@@ -26,6 +29,18 @@ NOTES = {
     5: ("Japanese::Core", {"Word": "使う[つかう]", "Meaning": "to use"}, 0, 0),
     6: ("Default", {"Front": "設定", "Back": "setting"}, 0, 0),
 }
+
+DELAY = float(os.environ.get("FAKE_ANKI_DELAY") or 0)
+
+
+def model(note):
+    return "Basic" if note[0] == "Default" else "Japanese"
+
+
+def plain(value):
+    """A field's text as Anki's duplicate check compares it: without HTML and furigana"""
+    return re.sub(r"\[[^\]]*\]", "", re.sub(r"<[^>]*>", "", value)).strip()
+
 
 COMPARE = {">=": operator.ge, "<=": operator.le, ">": operator.gt, "<": operator.lt, "=": operator.eq, "!=": operator.ne}
 
@@ -89,6 +104,8 @@ def term_matches(note, term):
     if term.startswith("deck:"):
         name = unescape(term[5:])
         return deck == name or deck.startswith(name + "::")
+    if term.startswith("note:"):
+        return model(note) == unescape(term[5:])
     if term == "is:new":
         return ivl == 0
     if term in ("is:due", "is:suspended"):
@@ -100,6 +117,9 @@ def term_matches(note, term):
     field = re.fullmatch(r"((?:[^:\\]|\\.)+):\*((?:[^\\]|\\.)*)\*", term)
     if field:
         return unescape(field.group(2)) in fields.get(unescape(field.group(1)), "")
+    field = re.fullmatch(r"((?:[^:\\]|\\.)+):((?:[^\\*]|\\.)*)", term)
+    if field:
+        return unescape(field.group(2)) == fields.get(unescape(field.group(1)))
     raise SearchError(f"Invalid search: {term}")
 
 
@@ -107,9 +127,34 @@ def find_notes(query):
     return [i for i, note in NOTES.items() if matches(note, query)]
 
 
+def can_add(new):
+    """Whether a new note can be added: not a duplicate of one with the same first field, by its options"""
+    first = plain(next(iter(new["fields"].values()), ""))
+    options = new.get("options", {})
+    if not first:
+        return False
+    if options.get("allowDuplicate"):
+        return True
+    scope = options.get("duplicateScopeOptions", {})
+    deck = scope.get("deckName") or new["deckName"]
+    for note in NOTES.values():
+        if not scope.get("checkAllModels") and model(note) != new["modelName"]:
+            continue
+        if options.get("duplicateScope") == "deck" and not (note[0] == deck or scope.get("checkChildren") and note[0].startswith(deck + "::")):
+            continue
+        if plain(next(iter(note[1].values()))) == first:
+            return False
+    return True
+
+
+def can_add_notes(notes):
+    time.sleep(DELAY)
+    return [can_add(note) for note in notes]
+
+
 def notes_info(ids):
     return [
-        {"noteId": i, "modelName": "Basic", "tags": [], "mod": 1,
+        {"noteId": i, "modelName": model(NOTES[i]), "tags": [], "mod": 1,
          "fields": {name: {"value": value, "order": order} for order, (name, value) in enumerate(NOTES[i][1].items())}}
         for i in ids if i in NOTES
     ]
@@ -125,6 +170,7 @@ class Handler(BaseHTTPRequestHandler):
             "findNotes": lambda: find_notes(params["query"]),
             "notesInfo": lambda: notes_info(params["notes"]),
             "notesModTime": lambda: [{"noteId": i, "mod": 1} for i in params["notes"] if i in NOTES],
+            "canAddNotes": lambda: can_add_notes(params["notes"]),
         }
         action = actions.get(request.get("action"))
         try:
@@ -143,4 +189,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

@@ -291,6 +291,90 @@ class LookupSessionTest {
         assertTrue(host.scripts.none { it.startsWith("setCard(0, \"ANKI_ADDED\"") })
     }
 
+    /** Anki whose duplicate check (canAddNotes) is [canAdd] for each note, after [answer]; findNotes finds note 7 */
+    private fun duplicateChecking(format: CardFormat, answer: () -> Unit = {}, canAdd: () -> Any = { JSONArray().put(false) }) {
+        anki.cardFormat = format
+        val ankiConnect = AnkiConnect(null) { body ->
+            val result: Any = when (JSONObject(body).getString("action")) {
+                "canAddNotes" -> {
+                    answer()
+                    canAdd()
+                }
+                "findNotes" -> JSONArray().put(7)
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = { CardCreator(format, ankiConnect, { _, _, _ -> error("no cards here") }, wordAudio = false) }
+    }
+
+    @Test
+    fun cardButtonsWaitHiddenForTheDuplicateCheckAskedWhileThePageIsMade() {
+        import()
+        val asked = CountDownLatch(1)
+        val letGo = CountDownLatch(1)
+        duplicateChecking(CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"), duplicateBehavior = "prevent"), answer = {
+            asked.countDown()
+            letGo.await()
+        })
+        val found = lookUp("食べた") as Lookup.Found
+        // Anki is asked before the results show, and their button waits for it, hidden and not to be tapped
+        assertTrue(asked.await(10, TimeUnit.SECONDS))
+        assertTrue(found.script, "class=\\\"card checking\\\" disabled id=\\\"card0\\\"" in found.script)
+        session.show(found)
+        assertTrue(host.scripts.none { it.startsWith("cardsChecked(") })
+        // 食べる has a note: its button says so, and can't be tapped (prevent)
+        letGo.countDown()
+        host.await { it.startsWith("cardsChecked(") }
+        assertTrue(host.scripts.toString(), host.scripts.contains("duplicate(0, \"ANKI_DUPLICATE\", false, \"ANKI_OPEN\")"))
+        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertEquals(listOf(7L), found.duplicates[0])
+        // Without duplicates the button shows as it is
+        host.scripts.clear()
+        duplicateChecking(CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}")), canAdd = { JSONArray().put(true) })
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.await { it.startsWith("cardsChecked(") }
+        assertEquals("cardsChecked({})", host.scripts.last())
+        assertTrue(host.scripts.none { it.startsWith("duplicate(") })
+    }
+
+    @Test
+    fun cardButtonsShowWhenTheDuplicateCheckFailsOrIsntDone() {
+        import()
+        duplicateChecking(CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}")), canAdd = { error("Anki is gone") })
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.await { it.startsWith("cardsChecked(") }
+        assertEquals("cardsChecked({})", host.scripts.last())
+        // Not checked, they don't wait
+        duplicateChecking(CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"), checkForDuplicates = false))
+        val found = lookUp("食べた") as Lookup.Found
+        assertTrue(found.script, "class=\\\"card\\\" id=\\\"card0\\\"" in found.script)
+        assertEquals(null, found.duplicateCheck)
+    }
+
+    @Test
+    fun anAnkiCheckForResultsAlreadyReplacedIsDropped() {
+        import()
+        val checks = AtomicInteger()
+        val asked = CountDownLatch(1)
+        val letGo = CountDownLatch(1)
+        duplicateChecking(CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}")), answer = {
+            if (checks.incrementAndGet() == 1) {
+                asked.countDown()
+                letGo.await()
+            }
+        })
+        // The first lookup's check holds Anki while two more come: the second one's is dropped, the third one's done
+        lookUp("食べた")
+        assertTrue(asked.await(10, TimeUnit.SECONDS))
+        val second = lookUp("猫") as Lookup.Found
+        val third = lookUp("食べる") as Lookup.Found
+        letGo.countDown()
+        assertEquals(listOf(listOf(7L)), third.duplicateCheck!!.get(10, TimeUnit.SECONDS))
+        assertEquals(null, second.duplicateCheck!!.get(10, TimeUnit.SECONDS))
+        assertEquals(2, checks.get())
+    }
+
     @Test
     fun aCardButtonTappedAgainWhileTheCardIsMadeCancelsIt() {
         import()

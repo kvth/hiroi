@@ -19,7 +19,8 @@
 #   yomitan <settings.json>  hand a Yomitan settings export to Hiroi to take a card format from
 #   fake-anki                serve a small fake AnkiConnect deck on the emulator's 127.0.0.1:8765,
 #                            where Hiroi looks by default (scripts/fake-ankiconnect.py); then pick
-#                            the deck Japanese::Core and the field Word in Hiroi's Anki section
+#                            the deck Japanese::Core and the field Word in Hiroi's Anki section;
+#                            with FAKE_ANKI_DELAY=<seconds>, its duplicate check takes that long
 #   settings                 open the Settings app (Japanese text to try Hiroi on)
 #   app                      open Hiroi at its example sentences (How to use)
 #   trigger                  open the Hiroi overlay on the current screen, as long-pressing power does
@@ -273,7 +274,7 @@ cmd_fake_anki() {
   require_running
   podman cp scripts/fake-ankiconnect.py "$CONTAINER:/tmp/fake-ankiconnect.py"
   podman exec "$CONTAINER" pkill -f fake-ankiconnect.py >/dev/null 2>&1 || true
-  podman exec -d "$CONTAINER" python3 /tmp/fake-ankiconnect.py >/dev/null
+  podman exec -d -e FAKE_ANKI_DELAY="${FAKE_ANKI_DELAY:-0}" "$CONTAINER" python3 /tmp/fake-ankiconnect.py >/dev/null
   # The phone's 127.0.0.1:8765 then reaches the fake server in the container.
   adb reverse tcp:8765 tcp:8765 >/dev/null
   echo "==> Fake AnkiConnect on the emulator's 127.0.0.1:8765 (deck Japanese::Core, field Word)"

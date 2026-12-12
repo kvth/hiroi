@@ -30,10 +30,12 @@ import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
 import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.WordComments
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.util.Base64
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,6 +61,18 @@ sealed interface Lookup {
     ) : Lookup {
         /** Each result's existing notes with the same first field (Yomitan's duplicate check), by index. */
         val duplicates = HashMap<Int, List<Long>>()
+
+        /**
+         * Anki's answers, asked for as soon as the words are found, while the page is made: the
+         * notes each result would duplicate (null if the check failed), and which words have a
+         * note in the deck. Null where Anki isn't asked.
+         */
+        @Volatile var duplicateCheck: CompletableFuture<List<List<Long>>?>? = null
+        @Volatile var deckCheck: CompletableFuture<AnkiStatus?>? = null
+
+        /** Whether the page has the duplicate check's answer (its card buttons wait for it), and the deck check's */
+        @Volatile var cardsChecked = false
+        @Volatile var deckStatus: AnkiStatus? = null
 
         /** The recording chosen in a result's audio menu, by index: what its card's {audio} gets. */
         val audio = HashMap<Int, AudioInfo>()
@@ -247,6 +261,15 @@ class LookupSession(
 
     /** Adds the cards, apart from the lookups: the cards it's adding when the results close are still added ([close]) */
     private val cardWorker = Executors.newSingleThreadExecutor()
+
+    /**
+     * Asks Anki about the words found ([checkDuplicates], [checkDeck]), apart from the lookups,
+     * so it needn't wait for the rest of the results to be made, nor for the next lookup.
+     */
+    private val ankiWorker = Executors.newSingleThreadExecutor()
+
+    /** Counts the lookups that replace the results (not those from a definition): Anki isn't asked about words whose results were replaced */
+    @Volatile private var lookupNumber = 0
     val translator = Translator(dictionaries, { settings.frequencySort(dictionaries) }, { settings.grouping() }, { settings.kinds(dictionaries) }) { settings.options() }
     private val styles by lazy { dictionaries.styles() } // read on the lookup thread
     private var generation = 0
@@ -369,7 +392,11 @@ class LookupSession(
         markup: PageMarkup = PageMarkup(),
         search: (post: (Lookup) -> Unit) -> LookupResult?,
     ) {
-        if (!nested) clearStack()
+        if (!nested) {
+            clearStack()
+            lookupNumber++
+        }
+        val lookup = lookupNumber
         val generation = ++generation
         fun post(outcome: Lookup) = host.onMain {
             if (generation == this.generation) onResult(outcome)
@@ -392,14 +419,19 @@ class LookupSession(
                                 average = settings.averageFrequencies,
                                 occurrenceBased = dictionaries.enabledDictionaries().filter { it.frequencyMode == "occurrence-based" }.mapTo(HashSet()) { it.title },
                             )
-                            // Anki is asked once the results show (checkAnki), so they needn't wait for it
+                            // Anki is asked now, while the page is made; its Anki tags and card buttons wait for the answers, hidden
+                            val duplicateCheck = checkDuplicates(result.terms, lookup)
+                            val deckCheck = checkDeck(result.terms, lookup)
                             val results = html.Page(
                                 result, AnkiStatus.ASKING.takeIf { anki.enabled }, styles, anki.cardFormat.complete, frequencies,
                                 dictionaries::findMedia, audioSettings.enabled, pageStyles::contains, tabs(), settings.pitchAccents(), dictionaries::findTags, anki.compactTags,
-                                lookups = { history?.stats(it) }, comments = comments?.let { it::get },
+                                lookups = { history?.stats(it) }, comments = comments?.let { it::get }, checkingCards = duplicateCheck != null,
                             ).also { page = it }
                             val script = results.show(FIRST_PART)
-                            Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup)
+                            Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup).also {
+                                it.duplicateCheck = duplicateCheck
+                                it.deckCheck = deckCheck
+                            }
                         }
                     }
                 }
@@ -436,6 +468,7 @@ class LookupSession(
     /** Drops the lookup in progress, and the shown results' buttons. */
     fun cancel() {
         generation++
+        lookupNumber++
         shown = null
         clearStack()
     }
@@ -447,6 +480,9 @@ class LookupSession(
         found.restShown = true
         pageStyles += found.restStyles
         host.runScript(rest)
+        // Its Anki tags and card buttons, if Anki answered before it came
+        if (found.cardsChecked) showCardChecks(found, all = false)
+        if (found.deckStatus != null) showDeckCheck(found)
     }
 
     private fun clearStack() {
@@ -575,10 +611,12 @@ class LookupSession(
         host.runScript("popResults()")
         useLastTab()
         showRest(parent)
-        // Anki's answers that came while they weren't shown, and comments changed since
+        // Anki's answers that came while they weren't shown (or changed by cards added since), and comments changed since
         showComments(parent)
-        checkAnki(parent)
-        checkDuplicates(parent)
+        val terms = parent.result.terms
+        parent.duplicateCheck = checkDuplicates(terms, lookupNumber)
+        parent.deckCheck = checkDeck(terms, lookupNumber)
+        showAnki(parent)
         return true
     }
 
@@ -592,8 +630,7 @@ class LookupSession(
         host.runScript(found.script)
         useLastTab()
         if (back != null) host.runScript("backBar(${JSONObject.quote(back)})")
-        checkAnki(found)
-        checkDuplicates(found)
+        showAnki(found)
         if (audioSettings.enabled && audioSettings.autoPlay && found.result.terms.isNotEmpty()) playAudio(0)
     }
 
@@ -736,59 +773,93 @@ class LookupSession(
     // ---- Anki -------------------------------------------------------------------------------
 
     /**
-     * Asks Anki which of the results' words have a note in the deck, after the results are
-     * shown (and the rest of them added: the same worker makes it), and tags them.
+     * Looks for notes each of [terms] would duplicate, on the Anki thread, as soon as they're
+     * found: their card buttons wait for it ([showAnki]). Null if duplicates aren't checked; the
+     * answer is null if the check failed, or was dropped as lookup [lookup] was replaced by then.
      */
-    private fun checkAnki(found: Lookup.Found) {
-        if (!anki.enabled) return
-        val terms = found.result.terms
-        worker.execute {
-            val status = ankiStatus(terms) ?: return@execute
-            host.onMain {
-                if (shown !== found) return@onMain
-                for ((i, term) in terms.withIndex()) {
-                    val ids = status.notes[term.expression].orEmpty()
-                    if (ids.isEmpty()) continue
-                    val notes = found.notes.getOrPut(i) { mutableListOf() }
-                    notes += ids.filter { it !in notes }
-                    host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
-                }
-                host.runScript("ankiChecked(${status.error?.let(JSONObject::quote) ?: "null"})")
-            }
+    private fun checkDuplicates(terms: List<TermGroup>, lookup: Int): CompletableFuture<List<List<Long>>?>? {
+        val format = anki.cardFormat
+        if (!format.complete || !format.checkForDuplicates || terms.isEmpty()) return null
+        return CompletableFuture.supplyAsync({
+            if (lookup != lookupNumber) null
+            else runCatching { host.cardCreator().duplicates(terms) }.onFailure { host.log("Duplicate check failed", it) }.getOrNull()
+        }, ankiWorker)
+    }
+
+    /** Asks Anki which of [terms] have a note in the deck, on the Anki thread after [checkDuplicates], as it does */
+    private fun checkDeck(terms: List<TermGroup>, lookup: Int): CompletableFuture<AnkiStatus?>? {
+        if (!anki.enabled || terms.isEmpty()) return null
+        return CompletableFuture.supplyAsync({ if (lookup != lookupNumber) null else ankiStatus(terms) }, ankiWorker)
+    }
+
+    /** Shows Anki's answers about [found]'s words in the page once they come (at once if they have), while it's shown */
+    private fun showAnki(found: Lookup.Found) {
+        found.duplicateCheck?.thenAccept { duplicates ->
+            host.onMain { if (shown === found) duplicatesChecked(found, duplicates) }
+        }
+        found.deckCheck?.thenAccept { status ->
+            host.onMain { if (shown === found && status != null) deckChecked(found, status) }
         }
     }
 
     /**
-     * Looks for notes each result would duplicate, after the results are shown, and changes their
-     * buttons as Yomitan does: "Already in Anki" (prevent), "Overwrite" or "＋ Anki again" (add
-     * another), with "Open in Anki" on the existing notes.
+     * Changes the buttons of [found]'s results that would duplicate a note as Yomitan does:
+     * "Already in Anki" (prevent), "Overwrite" or "＋ Anki again" (add another), with "Open in
+     * Anki" on the existing notes; the other card buttons show. They show too if the check
+     * failed ([duplicates] null), as a card is checked again as it's added.
      */
-    private fun checkDuplicates(found: Lookup.Found) {
-        val format = anki.cardFormat
-        if (!format.complete || !format.checkForDuplicates) return
-        val terms = found.result.terms
-        worker.execute {
-            val duplicates = runCatching { host.cardCreator().duplicates(terms) }
-                .onFailure { host.log("Duplicate check failed", it) }
-                .getOrNull() ?: return@execute
-            host.onMain {
-                if (shown !== found) return@onMain
-                for ((i, ids) in duplicates.withIndex()) {
-                    if (ids.isEmpty()) continue
-                    found.duplicates[i] = ids
-                    val notes = found.notes.getOrPut(i) { mutableListOf() }
-                    notes += ids.filter { it !in notes }
-                    val (label, enabled) = when (format.duplicateBehavior) {
-                        "prevent" -> LookupText.ANKI_DUPLICATE to false
-                        "overwrite" -> LookupText.ANKI_OVERWRITE to true
-                        else -> LookupText.ANKI_ADD_AGAIN to true
-                    }
-                    val open = if (notes.size > 1) host.text(LookupText.ANKI_OPEN_NOTES, notes.size) else host.text(LookupText.ANKI_OPEN)
-                    host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
-                    host.runScript("duplicate($i, ${JSONObject.quote(host.text(label))}, $enabled, ${JSONObject.quote(open)})")
-                }
-            }
+    private fun duplicatesChecked(found: Lookup.Found, duplicates: List<List<Long>>?) {
+        for ((i, ids) in duplicates.orEmpty().withIndex()) {
+            if (ids.isEmpty()) continue
+            found.duplicates[i] = ids
+            val notes = found.notes.getOrPut(i) { mutableListOf() }
+            notes += ids.filter { it !in notes }
         }
+        found.cardsChecked = true
+        showCardChecks(found, all = true)
+    }
+
+    /**
+     * The duplicate check's answer on [found]'s card buttons: with [all], on each one (but those
+     * of cards being added), else only on those still waiting for it (the rest of the results,
+     * added to the page after it came).
+     */
+    private fun showCardChecks(found: Lookup.Found, all: Boolean) {
+        val format = anki.cardFormat
+        val (label, enabled) = when (format.duplicateBehavior) {
+            "prevent" -> LookupText.ANKI_DUPLICATE to false
+            "overwrite" -> LookupText.ANKI_OVERWRITE to true
+            else -> LookupText.ANKI_ADD_AGAIN to true
+        }
+        val buttons = JSONObject()
+        for (i in found.duplicates.keys.sorted()) {
+            val notes = found.notes[i].orEmpty()
+            val open = if (notes.size > 1) host.text(LookupText.ANKI_OPEN_NOTES, notes.size) else host.text(LookupText.ANKI_OPEN)
+            buttons.put(i.toString(), JSONArray().put(host.text(label)).put(enabled).put(open))
+            host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
+            if (all && !found.adding.containsKey(i)) host.runScript("duplicate($i, ${JSONObject.quote(host.text(label))}, $enabled, ${JSONObject.quote(open)})")
+        }
+        host.runScript("cardsChecked($buttons)")
+    }
+
+    /** Tags [found]'s words that have a note in the deck by [status], and shows the others' tags (or none and why) */
+    private fun deckChecked(found: Lookup.Found, status: AnkiStatus) {
+        for ((i, term) in found.result.terms.withIndex()) {
+            val ids = status.notes[term.expression].orEmpty()
+            if (ids.isEmpty()) continue
+            val notes = found.notes.getOrPut(i) { mutableListOf() }
+            notes += ids.filter { it !in notes }
+        }
+        found.deckStatus = status
+        showDeckCheck(found)
+    }
+
+    /** The deck check's answer on [found]'s Anki tags, those of the rest of the results too once they're in the page */
+    private fun showDeckCheck(found: Lookup.Found) {
+        for ((i, notes) in found.notes) {
+            if (notes.isNotEmpty()) host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
+        }
+        host.runScript("ankiChecked(${found.deckStatus?.error?.let(JSONObject::quote) ?: "null"})")
     }
 
     /**
@@ -1136,6 +1207,7 @@ class LookupSession(
      */
     fun close() {
         worker.shutdownNow()
+        ankiWorker.shutdownNow()
         cardWorker.shutdown()
         audioWorker.shutdownNow()
         exampleWorker.shutdownNow()

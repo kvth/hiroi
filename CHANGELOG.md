@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.14.1
+
+- **＋ Anki waits until Anki has answered** whether the word already has a note, instead of showing first and changing to *Already in Anki* a moment later, so a card can't be added twice by tapping it too soon. Anki is asked as soon as the word is found, while the results are drawn, rather than after the rest of the results and any lookups after it, so the button and the *in Anki* tag show sooner. With AnkiDroid, it's one search per word instead of two.
+
 ## 3.14.0
 
 - **Words with it**: every result has a **Words with 勉強 ▸** row under its definitions, which shows the other words that start with the word, end with it or have it inside, the commonest first, as a kanji's card lists the words written with it. Tap one to look it up; **All ›** shows all of a line's words with their definitions.

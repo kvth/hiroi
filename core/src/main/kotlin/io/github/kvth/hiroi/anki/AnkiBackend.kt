@@ -43,6 +43,15 @@ interface AnkiBackend {
 
     fun canAddNote(note: NewNote): Boolean = canAddNotes(listOf(note)).single()
 
+    /**
+     * The notes each of [notes] would duplicate by its options (none for one that can be added):
+     * canAddNotes for all at once, then [search] for each one that can't be added.
+     */
+    fun duplicateNotes(notes: List<NewNote>, search: (NewNote) -> String): List<List<Long>> {
+        val canAdd = canAddNotes(notes)
+        return notes.mapIndexed { i, note -> if (canAdd[i]) emptyList() else findNotes(search(note)) }
+    }
+
     /** Adds [note] and returns its id. */
     fun addNote(note: NewNote): Long
 

@@ -595,8 +595,7 @@ class CardCreator(
     fun duplicates(terms: List<TermGroup>): List<List<Long>> {
         if (!format.complete || !format.checkForDuplicates || terms.isEmpty()) return terms.map { emptyList() }
         val first = format.fields.keys.first()
-        val canAdd = anki.canAddNotes(terms.map { duplicateCheckNote(it) })
-        return terms.mapIndexed { i, term -> if (canAdd[i]) emptyList() else anki.findNotes(duplicateQuery(first, term.expression)) }
+        return anki.duplicateNotes(terms.map { duplicateCheckNote(it) }) { duplicateQuery(first, it.fields.getValue(first)) }
     }
 
     /** What the duplicate check compares: the headword in the first field, as Yomitan does. */
