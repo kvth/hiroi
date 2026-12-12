@@ -295,6 +295,43 @@ class TranslatorTest {
     }
 
     @Test
+    fun findsTheWordsAWordStartsEndsOrIsInside() {
+        val store = object : DictionaryStore by store {
+            val terms = listOf(
+                term("勉強", "べんきょう", "vs"),
+                term("勉強会", "べんきょうかい", ""),
+                term("勉強家", "べんきょうか", "", score = 5),
+                term("不勉強", "ふべんきょう", ""),
+                term("猛勉強", "もうべんきょう", ""),
+                term("不勉強者", "ふべんきょうしゃ", ""),
+                term("勉強勉強", "べんきょうべんきょう", ""),
+                term("試験勉強会", "しけんべんきょうかい", ""),
+                term("勉", "べん", ""),
+            )
+
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermsByAffix(affix: String, suffix: Boolean, limit: Int) =
+                terms.filter { t -> listOf(t.expression, t.reading).any { if (suffix) it.endsWith(affix) else it.startsWith(affix) } }
+                    .sortedBy { it.expression.length }.take(limit)
+            override fun findTermsMatching(wildcard: Wildcard, limit: Int) =
+                terms.filter { t -> wildcard.matches(t.expression) || wildcard.matches(t.reading) }.sortedBy { it.expression.length }.take(limit)
+        }
+        val words = Translator(store).wordsWith("勉強", 2)
+        // The commonest first (★, then the one with the most to say), one more than asked for when there are more; not the word itself
+        assertEquals(listOf("勉強家", "勉強勉強", "勉強会"), words.starting.map { it.expression })
+        assertEquals("べんきょうか", words.starting.first().reading)
+        // A word once, where it's first: 勉強勉強 starts with it and ends with it
+        assertEquals(setOf("不勉強", "猛勉強"), words.ending.mapTo(HashSet()) { it.expression })
+        // Neither at the start nor the end
+        assertEquals(setOf("不勉強者", "試験勉強会"), words.inside.mapTo(HashSet()) { it.expression })
+        // As written, not by reading
+        assertTrue(Translator(store).wordsWith("ふべん", 5).starting.isEmpty())
+        // Nothing for one kana, which too many words have
+        assertTrue(Translator(store).wordsWith("べ", 5).starting.isEmpty())
+        assertEquals(2, Translator(store).wordsWith("勉", 1).starting.size)
+    }
+
+    @Test
     fun theCommonestCompletionsComeFirst() {
         // Without a frequency list, by score (★), then by how much a word's definitions say, then the shortest; with one, by its ranks
         val store = object : DictionaryStore by store {

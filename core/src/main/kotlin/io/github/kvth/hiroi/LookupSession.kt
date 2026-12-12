@@ -9,6 +9,7 @@ import io.github.kvth.hiroi.anki.DuplicateNoteException
 import io.github.kvth.hiroi.anki.ExampleCorpus
 import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.Furigana
+import io.github.kvth.hiroi.anki.Html
 import io.github.kvth.hiroi.anki.MarkedGlossary
 import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.anki.YomitanNoteData
@@ -505,6 +506,33 @@ class LookupSession(
         }
     }
 
+    /**
+     * Puts the other words with [word] in them in its "Words with" rows, which the page asked for
+     * as one was opened ([Translator.wordsWith]); saying first that suffix search is being prepared,
+     * if it is, as that takes a while once on big dictionaries.
+     */
+    private fun showWordsWith(word: String) {
+        fun set(html: String) = host.onMain { host.runScript("setWordsWith(${JSONObject.quote(word)}, ${JSONObject.quote(html)})") }
+        worker.execute {
+            if (!dictionaries.suffixSearchReady()) set(Html.escape(host.text(LookupText.SEARCH_PREPARING_SUFFIX)))
+            val started = now()
+            val words = runCatching { html.wordsWith(word, translator.wordsWith(word, WORDS_WITH), WORDS_WITH) }
+                .onFailure { host.log("Finding words with $word failed", it) }.getOrNull() ?: return@execute
+            host.log("Finding words with $word took ${now() - started} ms")
+            set(words)
+        }
+    }
+
+    /**
+     * A wildcard search ([Wildcard]) from a result's "Words with" ("All ›"), shown as a word looked
+     * up in a definition is ([lookUpIn]): in place of the results shown, with a bar back to them.
+     */
+    private fun lookUpWildcardIn(query: String) {
+        val parent = shown ?: return
+        val wildcard = Wildcard.parse(query) ?: return
+        find("for $query", wildcard.literal, { showNested(parent, it) }, nested = true) { translator.lookUpWildcard(wildcard) }
+    }
+
     /** [character]'s kanji entries, or the card of its parts if there are none but [kanjiParts] has it; on the lookup thread */
     private fun kanjiCard(character: String): LookupResult {
         val result = translator.lookUpKanji(character)
@@ -584,6 +612,8 @@ class LookupSession(
             "lookUpIn" -> lookUpIn(m.optString("text"), m.optInt("offset"))
             "lookUpKanji" -> lookUpKanji(m.optString("character"))
             "kanjiStrokes" -> showStrokes(m.optString("character"))
+            "wordsWith" -> showWordsWith(m.optString("word"))
+            "wildcardIn" -> lookUpWildcardIn(m.optString("query"))
             "examples" -> showExamples(m.optString("word"), m.optString("reading"))
             "examplePage" -> showExamplePage(m.optString("word"), m.optString("reading"), m.optString("particle").ifEmpty { null }, m.optBoolean("before"), m.optInt("from"))
             "playExample" -> playExample(m.optString("url"))
@@ -1124,6 +1154,9 @@ class LookupSession(
         /** How many of each group of the phone's examples a result shows at first, and adds with each "More" */
         const val FIRST_IN_GROUP = 2
         const val PAGE_IN_GROUP = 10
+
+        /** How many words with a word in them a result's "Words with" shows in each line before "All ›" */
+        const val WORDS_WITH = 12
 
         /** A map that keeps its last [max] entries, the least recently used going first */
         fun <V> lru(max: Int) = object : LinkedHashMap<String, V>(16, 0.75f, true) {

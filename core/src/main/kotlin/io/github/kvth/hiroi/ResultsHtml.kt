@@ -22,6 +22,7 @@ import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.WordStats
 import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
+import io.github.kvth.hiroi.dictionary.WordsWith
 import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.KanjiLevels
@@ -437,6 +438,7 @@ class ResultsHtml(
             append("</ol><button class=\"long-toggle\" aria-expanded=\"false\" onclick=\"toggleLong(this)\"></button>")
             if (whole && term.more.isNotEmpty()) more(index, term)
             conjugationsRow(term)
+            wordsWithRow(term)
             if (examplesShown) examplesRow(term)
             append("</div>")
             return whole
@@ -456,6 +458,18 @@ class ResultsHtml(
             found?.let { append(" · <span class=\"form-looked-up\">").append(Html.escape(it.name)).append("</span>") }
             append("</summary>")
             append(ConjugationTable.html(tables, listOfNotNull(found?.text), card = false, pairs = ConjugationTable.pairs(term, tables))).append("</details>")
+        }
+
+        /**
+         * A closed "Words with 勉強" row: opening it asks Hiroi for the other words with [term]'s
+         * word in them (wordsWithOpened), which come as [wordsWith] (setWordsWith). None for a
+         * word of one kana ([WordsWith.searched]).
+         */
+        private fun StringBuilder.wordsWithRow(term: TermGroup) {
+            if (!WordsWith.searched(term.expression)) return
+            append("<details class=\"words-with\" data-word=\"").append(Html.escape(term.expression)).append("\" ontoggle=\"wordsWithOpened(this)\">")
+            append("<summary><span class=\"kanji-label\">Words with</span> <span lang=\"ja\">").append(Html.escape(term.expression))
+            append("</span></summary><div class=\"words-with-body\">…</div></details>")
         }
 
         /** Result [index]'s [comment], which a tap edits as ✎ does; hidden without one, until setComment() gives it one */
@@ -1003,6 +1017,28 @@ class ResultsHtml(
     }
 
     /**
+     * What opening [word]'s "Words with" shows ([wordsWithRow]), as HTML: the [words] that start
+     * with it (勉強…), end with it (…勉強) and have it inside (…勉強…), in a line each, those
+     * without any left out; a tap on one looks it up, as a word in a definition. A line with more
+     * than [limit] shows that many and "All ›", which searches them all ([WILDCARDS]).
+     */
+    fun wordsWith(word: String, words: WordsWith, limit: Int): String {
+        val html = StringBuilder()
+        for ((pattern, list) in listOf("$word*" to words.starting, "*$word" to words.ending, "**$word**" to words.inside)) {
+            if (list.isEmpty()) continue
+            html.append("<div class=\"words-with-line\" lang=\"ja\"><span class=\"kanji-label\">")
+                .append(Html.escape(pattern.replace("**", "…").replace("*", "…"))).append("</span> ")
+            for (headword in list.take(limit)) {
+                html.append("<span class=\"word-with\" data-query=\"").append(Html.escape(headword.expression)).append("\">")
+                    .append(Html.escape(headword.expression)).append("</span> ")
+            }
+            if (list.size > limit) html.append("<span class=\"words-with-all\" role=\"button\" lang=\"en\" data-wildcard=\"").append(Html.escape(pattern)).append("\">All ›</span>")
+            html.append("</div>")
+        }
+        return html.ifEmpty { html.append("<div class=\"words-with-line\">No other words have it.</div>") }.toString()
+    }
+
+    /**
      * What a result's "Examples" shows, as HTML: Immersion Kit's first example, if it has one,
      * and the others hidden, shown one by one with "More examples" (moreExamples), taking turns
      * between the sources ([results], in order); nothing if no source has one. A source that
@@ -1147,8 +1183,8 @@ class ResultsHtml(
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
               if (toggleMark(e)) return;
-              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .kanji-deck, .example-sentence, .verb-pair');
-              if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes')) return;
+              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .kanji-deck, .example-sentence, .verb-pair, .words-with-body');
+              if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes, .words-with-all')) return;
               var kanji = t.closest('[data-kanji]');
               if (kanji) { hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
               var link = t.closest('[data-query]');
@@ -1349,6 +1385,28 @@ class ResultsHtml(
               var info = name.closest('tr').nextElementSibling, show = info.hidden;
               info.hidden = !show; name.setAttribute('aria-expanded', show ? 'true' : 'false');
             }
+        """.trimIndent()
+
+        /**
+         * A result's "Words with" ([wordsWithRow]): opened the first time, it asks Hiroi for the
+         * words, and setWordsWith() puts them in each of that word's rows. A word in it tapped is
+         * looked up ([NESTED_LOOKUP]); "All ›" searches all of a line's words (a wildcard search),
+         * shown as a word in a definition is.
+         */
+        val WORDS_WITH = """
+            function wordsWithOpened(d) {
+              if (d.open && !d.dataset.asked) { d.dataset.asked = '1'; hiroi({type: 'wordsWith', word: d.dataset.word}); }
+            }
+            function setWordsWith(word, html) {
+              document.querySelectorAll('.words-with').forEach(function (d) {
+                if (d.dataset.word !== word) return;
+                d.dataset.asked = '1'; d.querySelector('.words-with-body').innerHTML = html;
+              });
+            }
+            document.addEventListener('click', function (e) {
+              var all = e.target.closest && e.target.closest('.words-with-all');
+              if (all) hiroi({type: 'wildcardIn', query: all.dataset.wildcard});
+            });
         """.trimIndent()
 
         /**
@@ -1568,6 +1626,7 @@ class ResultsHtml(
             append(STROKES)
             append(EXAMPLES)
             append(CONJUGATIONS)
+            append(WORDS_WITH)
         }
 
 
@@ -1593,7 +1652,7 @@ class ResultsHtml(
         .tab .flag { font-size: 1.15em; line-height: 1; }
         .tab .count { font-size: 0.8em; font-weight: normal; opacity: 0.75; }
         /* 漢字: each word with its kanji, open, instead of its definitions */
-        .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos, .kanji-tab .conjugations { display: none; }
+        .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos, .kanji-tab .conjugations, .kanji-tab .words-with { display: none; }
         .kanji-tab .kanji-card[hidden] { display: flex; }
         /* Long results (LONG_RESULTS): the first lines of the definitions, fading out, and a button for the rest */
         .entry > .long-toggle { display: none; }
@@ -1681,6 +1740,16 @@ class ResultsHtml(
         .conjugation-table tr.form-info > td { padding: 0 0 6px; border-top: none; color: ${colors.secondary}; font-size: 0.9em; }
         .conjugation-table tr.form-info + tr > * { border-top: 1px solid ${colors.secondary}26; }
         .verb-pair { margin-top: 4px; color: ${colors.secondary}; font-size: 0.9em; }
+        .words-with { margin-top: 4px; font-size: 0.9em; }
+        .words-with > summary { display: inline; cursor: pointer; list-style: none; }
+        .words-with > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; }
+        .words-with > summary::after { content: " ▸"; color: ${colors.accent}; }
+        .words-with[open] > summary::after { content: " ▾"; }
+        .words-with-body { color: ${colors.secondary}; }
+        .words-with-line { margin-top: 4px; }
+        .words-with-line .kanji-label { font-size: 0.85em; margin-right: 4px; }
+        .word-with { color: ${colors.text}; font-size: 1.1em; cursor: pointer; margin-right: 6px; white-space: nowrap; }
+        .words-with-all { color: ${colors.accent}; cursor: pointer; white-space: nowrap; }
         .conjugations .guessed { color: ${colors.secondary}; font-size: 0.85em; font-style: italic; }
         .verb-pair .pair-word { color: ${colors.accent}; font-size: 1.1em; cursor: pointer; }
         .conjugation-more { margin-top: 6px; }

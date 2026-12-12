@@ -13,6 +13,7 @@ import io.github.kvth.hiroi.dictionary.TagInfo
 import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.TermMeta
+import io.github.kvth.hiroi.dictionary.WordsWith
 import io.github.kvth.hiroi.japanese.KanjiLevels
 import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
@@ -228,9 +229,10 @@ class ResultsHtmlTest {
             "Full entry: 1 more definition · Jitendex</button><ol class=\"definitions more\" id=\"more0\" start=\"2\" hidden>")
         val rest = sectioned.indexOf("5-dan</span>")
         assertTrue(sectioned, matching in 0 until toggle && toggle < rest)
-        // Inside the result, which closes after it (and its conjugations)
+        // Inside the result, which closes after it (and its conjugations and words with it)
         assertTrue(sectioned, sectioned.indexOf("</ol><details class=\"conjugations\"", rest) > rest)
-        assertTrue(sectioned, sectioned.indexOf("</table></details></details></details></div></div></div>", rest) > rest)
+        assertTrue(sectioned, sectioned.indexOf("</table></details></details></details><details class=\"words-with\"", rest) > rest)
+        assertTrue(sectioned, sectioned.indexOf("…</div></details></div></div></div>", rest) > rest)
         // The tile's gloss is from what was found
         assertTrue(sectioned, "<div class=\"tile-gloss\">to arrive; to reach</div>" in sectioned)
         // Its styles are on the page
@@ -248,6 +250,30 @@ class ResultsHtmlTest {
             LookupResult(0, 6, listOf(term.copy(inflections = listOf("no such step"))), emptyList()), null, emptyMap(), cards = false,
         )
         assertTrue("a step without a description stays plain", "<div class=\"inflections\">« no such step</div>" in unknown)
+    }
+
+    @Test
+    fun aResultHasTheWordsWithItsWordInThem() {
+        // A closed row, which asks for them when opened
+        assertTrue(html, "<details class=\"words-with\" data-word=\"${term.expression}\" ontoggle=\"wordsWithOpened(this)\"><summary>" +
+            "<span class=\"kanji-label\">Words with</span> <span lang=\"ja\">${term.expression}</span></summary><div class=\"words-with-body\">…</div></details>" in html)
+        val results = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
+        val words = results.wordsWith(
+            "勉強",
+            WordsWith(listOf(Headword("勉強会", "べんきょうかい"), Headword("勉強家", "べんきょうか")), emptyList(), listOf(Headword("不勉強者", "ふべんきょうしゃ"))),
+            limit = 1,
+        )
+        // A line each, words to look up; past the limit, "All ›" for the wildcard search; none without words
+        assertEquals(
+            "<div class=\"words-with-line\" lang=\"ja\"><span class=\"kanji-label\">勉強…</span> <span class=\"word-with\" data-query=\"勉強会\">勉強会</span> " +
+                "<span class=\"words-with-all\" role=\"button\" lang=\"en\" data-wildcard=\"勉強*\">All ›</span></div>" +
+                "<div class=\"words-with-line\" lang=\"ja\"><span class=\"kanji-label\">…勉強…</span> <span class=\"word-with\" data-query=\"不勉強者\">不勉強者</span> </div>",
+            words,
+        )
+        assertEquals("<div class=\"words-with-line\">No other words have it.</div>", results.wordsWith("勉強", WordsWith(emptyList(), emptyList(), emptyList()), 1))
+        // None for one kana
+        val kana = results.document(LookupResult(0, 1, listOf(term.copy(expression = "の", reading = "の")), emptyList()), null, emptyMap(), cards = false)
+        assertFalse(kana, "words-with\" data-word" in kana)
     }
 
     @Test

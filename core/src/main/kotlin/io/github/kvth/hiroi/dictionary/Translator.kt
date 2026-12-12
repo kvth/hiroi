@@ -247,6 +247,16 @@ data class LookupResult(
  */
 data class ResultSection(val first: Int, val title: String, val words: List<String> = emptyList(), val count: Int = -1, val tiles: Boolean = true)
 
+/** The words with a word in them ([Translator.wordsWith]): those [starting] with it, [ending] with it, and with it [inside] */
+data class WordsWith(val starting: List<Headword>, val ending: List<Headword>, val inside: List<Headword>) {
+    companion object {
+        /** Whether other words are searched for with [word] in them: kanji and kana, more than one kana (too many words have one) */
+        fun searched(word: String): Boolean =
+            word.isNotEmpty() && word.all { Japanese.isKanji(it) || Japanese.isKanaOnly(it.toString()) } &&
+                (word.length > 1 || Japanese.isKanji(word[0]))
+    }
+}
+
 /**
  * Yomitan-style lookup: the longest dictionary word, as written or deinflected, starting at a
  * position. [frequencySort] gives the frequency dictionary to sort by, if any.
@@ -541,13 +551,9 @@ class Translator(
         val shown = found?.terms.orEmpty().mapTo(HashSet()) { it.expression to it.reading }
         // The commonest by the frequency list results are sorted by, else by the dictionaries' scores (★), then the
         // one with the most to say (十分 before 十一, both ★ in JMdict), then the shortest
-        val sort = frequencySort()
         val completions = lookUpWildcard(typed, suffix = false).terms
             .filter { (it.expression to it.reading) !in shown && it.expression != typed && it.reading != typed }
-            .sortedWith(
-                compareBy<TermGroup> { frequencyOrder(it, sort) }.thenByDescending { t -> t.entries.maxOf { it.score } }
-                    .thenByDescending { t -> t.entries.sumOf { it.glossary.length } }.thenBy { it.expression.length },
-            )
+            .sortedWith(commonestFirst())
             .take(MAX_COMPLETIONS)
         if (completions.isEmpty()) return found
         val base = found ?: LookupResult(start, text.length, emptyList(), emptyList())
@@ -561,12 +567,44 @@ class Translator(
     }
 
     /**
+     * The commonest first: by the frequency list results are sorted by, else by the dictionaries'
+     * scores (★), then the one with the most to say (十分 before 十一, both ★ in JMdict), then the shortest
+     */
+    private fun commonestFirst(): Comparator<TermGroup> {
+        val sort = frequencySort()
+        return compareBy<TermGroup> { frequencyOrder(it, sort) }.thenByDescending { t -> t.entries.maxOf { it.score } }
+            .thenByDescending { t -> t.entries.sumOf { it.glossary.length } }.thenBy { it.expression.length }
+    }
+
+    /**
+     * The other words with [word] in them, as written (by reading, する would have 鋭い), for a result's "Words with" row:
+     * those that start with it, end with it and have it inside (neither at the start nor the end),
+     * up to [limit] each (one more if there are more), the commonest first ([commonestFirst]) of
+     * those a wildcard search finds; each word once, in the first of these it's in. None for a
+     * word of one kana, which too many words have ([WordsWith.searched]).
+     */
+    fun wordsWith(word: String, limit: Int): WordsWith {
+        if (!WordsWith.searched(word)) return WordsWith(emptyList(), emptyList(), emptyList())
+        val seen = HashSet<String>()
+        fun words(terms: List<TermGroup>, fits: (String) -> Boolean): List<Headword> = terms
+            .filter { t -> t.expression != word && fits(t.expression) }
+            .sortedWith(commonestFirst())
+            .filter { it.expression !in seen }
+            .distinctBy { it.expression }
+            .take(limit + 1)
+            .onEach { seen += it.expression }
+            .map { Headword(it.expression, it.reading) }
+        val starting = words(lookUpWildcard(word, suffix = false).terms) { it.startsWith(word) }
+        val ending = words(lookUpWildcard(word, suffix = true).terms) { it.endsWith(word) }
+        val inside = words(lookUpWildcard(Wildcard("**$word**")).terms) { it.indexOf(word, 1).let { i -> i > 0 && i + word.length < it.length } }
+        return WordsWith(starting, ending, inside)
+    }
+
+    /**
      * Whether [typed] is what a word may be the start of: kanji and kana, not too long (a
      * sentence is no word's start), and more than one kana (too many words start with one).
      */
-    private fun completes(typed: String): Boolean =
-        typed.length in 1..MAX_COMPLETED && typed.all { Japanese.isKanji(it) || Japanese.isKanaOnly(it.toString()) } &&
-            (typed.length > 1 || Japanese.isKanji(typed[0]))
+    private fun completes(typed: String): Boolean = typed.length <= MAX_COMPLETED && WordsWith.searched(typed)
 
     /**
      * Whether the first of [terms] is a common word, as the frequency dictionary results are
