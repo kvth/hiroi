@@ -23,7 +23,8 @@ import io.github.kvth.hiroi.japanese.Japanese
  * the status and navigation bars, which OCR leaves out.
  * [raw]: the windows and views it was read from, for a saved screen; null from the assistant.
  * [unbuiltPages]: the WebViews shown with nothing of their page in them yet, which the service
- * waits for before the overlay opens (HiroiAccessibilityService.awaitPage).
+ * waits for before the overlay opens (HiroiAccessibilityService.awaitPage); [showsPage]: a web
+ * page with its views is shown, which the service reads again until it's the same.
  */
 class Capture(
     val blocks: List<TextBlock>,
@@ -31,6 +32,7 @@ class Capture(
     val ignored: List<Rect> = emptyList(),
     val raw: RawScreen? = null,
     val unbuiltPages: List<AccessibilityNodeInfo> = emptyList(),
+    val showsPage: Boolean = false,
 )
 
 /**
@@ -40,9 +42,9 @@ class Capture(
  */
 object AccessibilityCapture {
     fun capture(service: AccessibilityService): Capture {
-        val (raw, unbuilt) = snapshot(service)
+        val (raw, unbuilt, built) = snapshot(service)
         val text = ScreenTextReader.read(raw)
-        return Capture(text.blocks.map(ScreenBlock::textBlock), text.source, text.ignored.map(Box::rect), raw, unbuilt)
+        return Capture(text.blocks.map(ScreenBlock::textBlock), text.source, text.ignored.map(Box::rect), raw, unbuilt, built)
     }
 
     /**
@@ -58,9 +60,10 @@ object AccessibilityCapture {
      * where the characters of visible Japanese text are. An invisible view's children are left
      * out, except in a web page where nothing else shows ([walkChildren]), and the heading before
      * what shows of one ([headingAbove]). With them, the WebViews still without their page's views
-     * ([Walked.unbuiltPage]).
+     * ([Walked.unbuiltPage]), except one under a page shown full screen, and whether a page with
+     * its views is shown.
      */
-    private fun snapshot(service: AccessibilityService): Pair<RawScreen, List<AccessibilityNodeInfo>> {
+    private fun snapshot(service: AccessibilityService): Triple<RawScreen, List<AccessibilityNodeInfo>, Boolean> {
         val windows = mutableListOf<Pair<AccessibilityWindowInfo, Walked>>()
         val walking = SystemClock.uptimeMillis()
         visited = 0
@@ -94,7 +97,11 @@ object AccessibilityCapture {
             },
             label,
         )
-        return raw to windows.flatMap { (_, root) -> root.all().filter(Walked::unbuiltPage).map(Walked::info) }
+        // A WebView showing a page full screen (mokuro's reader) shows it in a view of its own, over
+        // the WebView in the app's layout, which stays there without the page's views
+        val unbuilt = windows.flatMap { (_, root) -> root.all().filter(Walked::unbuiltPage) }
+            .filter { page -> pages.none { it.node.box.contains(page.node.box) } }
+        return Triple(raw, unbuilt.map(Walked::info), pages.isNotEmpty())
     }
 
     /**

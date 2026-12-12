@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.14.2
+
+- In mokuro's reader, Hiroi opened right after you turn a page reads the page's own text again, instead of sometimes leaving its lines apart in the wrong places, or out, and OCR reading the picture there: the browser takes a moment to report a page's new text, so Hiroi reads a web page a second time and goes on once two reads are the same.
+- In browsers built on Android's WebView, a page shown full screen (mokuro's reader) no longer makes Hiroi wait 3 seconds before it opens.
+
 ## 3.14.1
 
 - **＋ Anki waits until Anki has answered** whether the word already has a note, instead of showing first and changing to *Already in Anki* a moment later, so a card can't be added twice by tapping it too soon. Anki is asked as soon as the word is found, while the results are drawn, rather than after the rest of the results and any lookups after it, so the button and the *in Anki* tag show sooner. With AnkiDroid, it's one search per word instead of two.

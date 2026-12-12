@@ -203,14 +203,22 @@ class HiroiAccessibilityService : AccessibilityService() {
         // Triggered again while a page is waited for: the overlay opens once it's there
         if (awaitingPage) return
         val capture = AccessibilityCapture.capture(this)
-        if (capture.unbuiltPages.isEmpty()) {
-            captured(capture, then)
-        } else {
-            awaitingPage = true
-            awaitPage(capture, read = false, since = SystemClock.uptimeMillis()) {
-                awaitingPage = false
-                captured(it, then)
+        val since = SystemClock.uptimeMillis()
+        val done = { read: Capture ->
+            awaitingPage = false
+            captured(read, then)
+        }
+        when {
+            capture.unbuiltPages.isNotEmpty() -> {
+                awaitingPage = true
+                awaitPage(capture, read = false, since, PAGE_TIMEOUT_MS, done)
             }
+            // Read once more: Chrome may still have been changing it
+            capture.showsPage -> {
+                awaitingPage = true
+                handler.postDelayed({ awaitPage(capture, read = true, since, PAGE_CHANGING_TIMEOUT_MS, done) }, PAGE_SAME_MS)
+            }
+            else -> captured(capture, then)
         }
     }
 
@@ -225,26 +233,30 @@ class HiroiAccessibilityService : AccessibilityService() {
      * WebViews in [capture] are asked every [PAGE_POLL_MS] whether they have their page's views
      * ([AccessibilityCapture.pageBuilt]); once one has ([read]), the screen is read again until
      * two reads [PAGE_SAME_MS] apart are the same, as Chrome lays the page out in steps and the
-     * app may still be adding to it (AnkiDroid's answer buttons). After [PAGE_TIMEOUT_MS] the last
-     * read is taken, what's missing left to OCR. Doesn't block, unlike each read.
+     * app may still be adding to it (AnkiDroid's answer buttons). A page already built is read
+     * again the same way ([read]): Chrome puts what changed on a page in its views only once it's
+     * asked for them, a moment later, so a page of mokuro's reader read right after it was turned
+     * had the lines where Chrome had them before, or not yet, and OCR read the text there instead.
+     * After [timeout] the screen is read as it is then, as the screenshot OCR reads is taken then
+     * (the app may have changed meanwhile), what's missing left to OCR. Doesn't block, unlike each read.
      */
-    private fun awaitPage(capture: Capture, read: Boolean, since: Long, then: (Capture) -> Unit) {
+    private fun awaitPage(capture: Capture, read: Boolean, since: Long, timeout: Long, then: (Capture) -> Unit) {
         val waited = SystemClock.uptimeMillis() - since
         val built = !read && AccessibilityCapture.pageBuilt(capture.unbuiltPages)
         val again = if (read || built) AccessibilityCapture.capture(this) else null
         when {
-            waited >= PAGE_TIMEOUT_MS -> {
+            waited >= timeout -> {
                 Log.d(TAG, if (read) "The page still changing after $waited ms" else "WebView without its page's views after $waited ms")
-                then(again ?: capture)
+                then(again ?: AccessibilityCapture.capture(this))
             }
-            again == null -> handler.postDelayed({ awaitPage(capture, false, since, then) }, PAGE_POLL_MS)
+            again == null -> handler.postDelayed({ awaitPage(capture, false, since, timeout, then) }, PAGE_POLL_MS)
             read && again.blocks == capture.blocks -> {
                 Log.d(TAG, "Page read after ${SystemClock.uptimeMillis() - since} ms")
                 then(again)
             }
             // Gone back to nothing: waited for again
-            again.unbuiltPages.isNotEmpty() && !AccessibilityCapture.pageBuilt(again.unbuiltPages) -> awaitPage(again, false, since, then)
-            else -> handler.postDelayed({ awaitPage(again, true, since, then) }, PAGE_SAME_MS)
+            again.unbuiltPages.isNotEmpty() && !AccessibilityCapture.pageBuilt(again.unbuiltPages) -> awaitPage(again, false, since, timeout, then)
+            else -> handler.postDelayed({ awaitPage(again, true, since, timeout, then) }, PAGE_SAME_MS)
         }
     }
 
@@ -298,6 +310,9 @@ class HiroiAccessibilityService : AccessibilityService() {
         private const val PAGE_POLL_MS = 50L
         private const val PAGE_SAME_MS = 150L
         private const val PAGE_TIMEOUT_MS = 3000L
+
+        /** How long a page already built is read again while it changes (a page still animating) */
+        private const val PAGE_CHANGING_TIMEOUT_MS = 1000L
 
         /** Android's limit on screenshots, with some margin */
         private const val SCREENSHOT_INTERVAL_MS = 1050L
