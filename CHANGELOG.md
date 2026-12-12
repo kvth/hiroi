@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.13.1
+
+- With a dictionary that lists conjugated forms (Wiktionary's, as wty-ja-en has them), a conjugated word no longer finds every word read the same as the one it's a form of: してる and して find する and not 刷る or 擦る, and する's results no longer have those words' definitions (大辞泉's する【刷る】) among its own.
+
 ## 3.13.0
 
 - **Camera**, on the home screen (and the launcher icon's long-press menu): point it at Japanese and take a photo, and it opens in the overlay as a screen does, cropped to what you saw: tap a word to look it up (**Aあ Text**), or have every box translated over the photo (**文A Translate**), whichever you chose last. Pinch to zoom, tap to focus, ⚡ for the flash. Closing the overlay goes back to the camera for the next one. The Translate page has 📷 too.

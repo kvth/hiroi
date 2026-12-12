@@ -630,6 +630,32 @@ class TranslatorTest {
     }
 
     @Test
+    fun aFormFindsOnlyTheWordItIsAFormOf() {
+        val store = object : DictionaryStore {
+            val terms = listOf(
+                TermEntry("して", "して", "non-lemma", "v", 0, """[["する", ["conjunctive form"]]]""", 1, "", "Wty", 2),
+                TermEntry("すれば", "すれば", "non-lemma", "v", 0, """[["する", ["provisional"]]]""", 2, "", "Wty", 2),
+                TermEntry("する", "する", "", "vs", 0, """["to do"]""", 3, "", "Words", 1),
+                TermEntry("刷る", "する", "", "v5", 0, """["to print"]""", 4, "", "Words", 1),
+                // 大辞泉's 擦る, under its reading; 和独辞典's, without rules
+                TermEntry("する", "", "", "v5", 0, """["こする"]""", 5, "", "Kokugo", 3),
+                TermEntry("する", "する", "", "", 0, """["reiben"]""", 6, "", "Rules", 4),
+            )
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
+            override fun findKanji(character: String) = emptyList<KanjiEntry>()
+            override fun dictionariesWithForms() = setOf("Wty")
+        }
+        fun results(text: String) = Translator(store).lookUp(text, 0)!!.terms.map { t -> t.expression to t.entries.map { it.glossary } }
+        // して is a form of the verb する: 刷る, 擦る and する without rules aren't, though read the same
+        val doing = listOf("する" to listOf("""["to do"]"""))
+        assertEquals(doing, results("してる"))
+        assertEquals(doing, results("して"))
+        // すれば can be 刷る's and 擦る's too
+        assertEquals(listOf("する", "する", "刷る"), results("すれば").map { it.first })
+    }
+
+    @Test
     fun formsAreLeftAloneWithUseDeinflectionsOff() {
         val translator = Translator(withForms, options = { DictionaryOptions(deinflectionsOff = setOf("Wty")) })
         assertEquals(listOf("國"), translator.lookUp("國", 0)!!.terms.map { it.expression })

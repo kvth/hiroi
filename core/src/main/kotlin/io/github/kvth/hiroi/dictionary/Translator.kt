@@ -426,10 +426,19 @@ class Translator(
                 }
                 split.rest?.let { matched.putIfAbsent(entry.copy(glossary = it), candidate) }
                 if (viaForms == null || entry.dictionary in options.deinflectionsOff) continue
-                for (form in split.forms) viaForms += Candidate(form.term, candidate.source, 0, candidate.inflections + form.rules, candidate.transformed, candidate.steps)
+                for (form in split.forms) viaForms += Candidate(form.term, candidate.source, formConditions(candidate.form, form.term), candidate.inflections + form.rules, candidate.transformed, candidate.steps)
             }
         }
     }
+
+    /**
+     * What the word [term] that a dictionary says [text] is a form of must be: what the
+     * deinflector takes [text] back to it as, so that only that word fits, not every word read the
+     * same (Wiktionary's して is a form of する, not of 刷る, a godan verb). Any word if the rules
+     * don't take [text] back to [term] (国 for 國), as Yomitan lets any word fit.
+     */
+    private fun formConditions(text: String, term: String): Int =
+        Deinflector.deinflect(text).filter { it.text == term }.fold(0) { conditions, d -> if (d.conditions == 0) return 0 else conditions or d.conditions }
 
     /**
      * Of [entries], those of dictionaries with forms of other words ([DictionaryStore.dictionariesWithForms]),
