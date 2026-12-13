@@ -259,22 +259,22 @@ class ResultsHtml(
             ?: Tags.flagRedundant(term.definitions.map { (entry, _) -> entry.dictionary to Tags.expand(findTags, entry.dictionary, entry.definitionTags.split(' ')) })
                 .also { definitionTags = term to it }
 
+        /** The section of tiles ([ResultSection.tiles]) each result shown as a tile is in, by its index */
+        private val tileSection: Map<Int, Int> = buildMap {
+            for ((s, section) in result.sections.withIndex()) if (section.tiles) for (i in section.first until sectionEnd(s)) put(i, s)
+        }
+
         /**
          * The results that are one word's spellings, by the index of each: the word's, then those
-         * of its other spellings after it ([TermGroup.spellingOf]). One of them shows at a time.
-         * Not tiles ([ResultSection.tiles]): each is a tile of its own, that opens into its result.
+         * of its other spellings after it ([TermGroup.spellingOf]), in one section.
          */
-        private val spellings: Map<Int, List<Int>> = buildMap {
-            val tiled = result.sections.withIndex().filter { it.value.tiles }.flatMapTo(HashSet()) { (s, section) -> section.first until sectionEnd(s) }
+        private val spellingGroups: Map<Int, List<Int>> = buildMap {
             var word = -1
             val group = ArrayList<Int>()
             fun close() { if (group.size > 1) group.toList().let { g -> g.forEach { put(it, g) } }; group.clear() }
             result.terms.forEachIndexed { i, term ->
                 val of = term.spellingOf
-                if (i in tiled) {
-                    close()
-                    word = -1
-                } else if (of != null && word >= 0 && result.terms[word].let { it.expression == of.expression && it.reading == of.reading }) {
+                if (of != null && word >= 0 && tileSection[word] == tileSection[i] && result.terms[word].let { it.expression == of.expression && it.reading == of.reading }) {
                     group += i
                 } else {
                     close()
@@ -284,6 +284,12 @@ class ResultsHtml(
             }
             close()
         }
+
+        /** The [spellingGroups] of results listed as such: one of them shows at a time */
+        private val spellings: Map<Int, List<Int>> = spellingGroups.filterKeys { it !in tileSection }
+
+        /** The [spellingGroups] of tiles: each is a tile of its own, whose result's choices open the others' */
+        private val tileSpellings: Map<Int, List<Int>> = spellingGroups.filterKeys { it in tileSection }
 
         /** Where the results of the section at [index] end: the next section's start, or the last result's */
         private fun sectionEnd(index: Int): Int {
@@ -535,7 +541,7 @@ class ResultsHtml(
             if (group != null) append(" data-spellings=\"").append(group.first()).append("\" data-index=\"").append(index).append('"')
             if (tabs != null) append(" data-tabs=\"").append(Html.escape(tabsOf(term).joinToString(" "))).append('"')
             append('>')
-            if (group != null) spellingChoices(index, group)
+            if (group != null) spellingChoices(index, group) else tileSpellings[index]?.let { spellingChoices(index, it, tiles = true) }
             append("<div class=\"header\"><span class=\"headword\" lang=\"ja\">")
             // Grouped by term or related terms, a result can have several headwords, as in Yomitan.
             // Each one breaks inside only if it doesn't fit a line of its own, so a narrow panel moves the buttons instead.
@@ -584,13 +590,14 @@ class ResultsHtml(
         /**
          * The word's spellings in the results [group] (one word, written differently: いつ, 何時), the
          * one at [index] chosen; choosing another (spell()) shows its result instead, so its card,
-         * audio and Anki note are that spelling's.
+         * audio and Anki note are that spelling's. In [tiles], it opens that spelling's tile instead
+         * (spellTile()), which has its result.
          */
-        private fun StringBuilder.spellingChoices(index: Int, group: List<Int>) {
+        private fun StringBuilder.spellingChoices(index: Int, group: List<Int>, tiles: Boolean = false) {
             append("<div class=\"spellings\" role=\"radiogroup\">")
             for (i in group) {
                 append("<span class=\"spelling").append(if (i == index) " chosen" else "").append("\" role=\"radio\" aria-checked=\"").append(i == index)
-                append("\" tabindex=\"0\" lang=\"ja\" data-spellings=\"").append(group.first()).append("\" data-index=\"").append(i).append("\" onclick=\"spell(this)\">")
+                append("\" tabindex=\"0\" lang=\"ja\" data-spellings=\"").append(group.first()).append("\" data-index=\"").append(i).append("\" onclick=\"").append(if (tiles) "spellTile" else "spell").append("(this)\">")
                 append(Html.escape(result.terms[i].expression)).append("</span>")
             }
             append("</div>")
@@ -1620,6 +1627,8 @@ class ResultsHtml(
             append("var folded = b.closest('.entry.folded'); if (open && folded) toggleFold(folded); ")
             append("k.parentNode.querySelectorAll('.kanji-card').forEach(function (c) { c.hidden = !(open && c === k); ")
             append("document.querySelectorAll('[aria-controls=\"' + c.id + '\"]').forEach(function (l) { l.setAttribute('aria-expanded', !c.hidden); }); }); }")
+            // A spelling chosen in a tile's result: that spelling's tile opens in its place (spellingChoices)
+            append("function spellTile(c) { var t = c.closest('.tile'); if (t.id === 'tile' + c.dataset.index) return; t.classList.remove('open'); openTile(c.dataset.index); }")
             // A tile opens into its result (and closes when its headword is tapped)
             append("function openTile(i) { var t = document.getElementById('tile' + i); t.classList.add('open'); collapsibleSoon(); t.scrollIntoView({block: 'nearest'}); }")
             append("document.addEventListener('click', function (e) { var h = e.target.closest && e.target.closest('.tile.open .headword'); ")

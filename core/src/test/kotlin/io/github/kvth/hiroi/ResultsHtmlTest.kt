@@ -73,7 +73,7 @@ class ResultsHtmlTest {
     }
 
     @Test
-    fun aWordsSpellingsAsTilesEachOpenTheirOwnResult() {
+    fun aWordsSpellingsAsTilesEachOpenTheirOwnResultWithTheChoices() {
         // Butterfisch by meaning: 真魚鰹, then 鯧 and マナガツオ of the same entry, as tiles
         fun entry(expression: String) = TermEntry(expression, "まながつお", "", "", 0, "[\"Butterfisch\"]", 36193, "", "Wadoku", 1)
         val word = TermGroup("真魚鰹", "まながつお", "Butterfisch", emptyList(), listOf(entry("真魚鰹")), emptyList())
@@ -83,8 +83,14 @@ class ResultsHtmlTest {
         )
         // Each tile has its result, shown when it's tapped: none hidden as a spelling to choose
         for (i in 0..2) assertTrue(html, "onclick=\"openTile($i)\"" in html)
-        assertEquals(html, 3, Regex("<div class=\"tile-full\"><div class=\"entry\">").findAll(html).count())
-        assertFalse(html, "unchosen\"" in html || "class=\"spellings\"" in html)
+        assertEquals(html, 3, Regex("<div class=\"tile-full\"><div class=\"entry\"><div class=\"spellings\"").findAll(html).count())
+        assertFalse(html, "unchosen\"" in html)
+        // Each with the spellings to choose from, its own chosen; another opens its tile
+        val tile = html.substring(html.indexOf("id=\"tile1\""), html.indexOf("id=\"tile2\""))
+        assertTrue(tile, "<span class=\"spelling\" role=\"radio\" aria-checked=\"false\" tabindex=\"0\" lang=\"ja\" data-spellings=\"0\" data-index=\"0\" onclick=\"spellTile(this)\">真魚鰹</span>" in tile)
+        assertTrue(tile, "<span class=\"spelling chosen\" role=\"radio\" aria-checked=\"true\" tabindex=\"0\" lang=\"ja\" data-spellings=\"0\" data-index=\"1\" onclick=\"spellTile(this)\">鯧</span>" in tile)
+        assertTrue(tile, "data-index=\"2\" onclick=\"spellTile(this)\">マナガツオ</span>" in tile)
+        assertTrue(html, "function spellTile(c)" in html)
     }
 
     @Test

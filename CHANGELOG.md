@@ -11,7 +11,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 
 ## 3.16.2
 
-- On the search page, a word's other spellings found by meaning open when tapped: searching *Butterfisch*, the tiles 鯧 and マナガツオ (other spellings of 真魚鰹) opened nothing, as they were hidden as spellings to choose under 真魚鰹's tile. Each tile now opens its own entry.
+- On the search page, a word's other spellings found by meaning open when tapped: searching *Butterfisch*, the tiles 鯧 and マナガツオ (other spellings of 真魚鰹) opened nothing, as they were hidden as spellings to choose under 真魚鰹's tile. Each tile now opens its own entry, with the word's spellings above it as buttons, its own chosen; another opens that spelling's tile.
 
 ## 3.16.1
 
