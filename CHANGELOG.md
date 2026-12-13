@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.17.2
+
+- A tap on a word in a long text on a web page or an Anki card looks up that word again, not one near the text's start. Chrome doesn't know where some characters are, such as a line break or the space where a line wraps. For those it gives the whole text's box, so a tap anywhere in the text found the first of them. Those characters are now passed over.
+
 ## 3.17.1
 
 - On a kanji's card, a word in its *Words* line looks up the whole word when tapped, as those under *In your deck* and *Words with* do: tapping 傷 in 損傷 on 損's card looked up 傷 instead of 損傷. The words are underlined with dots to show they can be tapped.
