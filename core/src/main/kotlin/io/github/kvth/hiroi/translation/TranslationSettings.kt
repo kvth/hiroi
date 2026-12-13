@@ -6,11 +6,11 @@ import org.json.JSONArray
 /** What translation uses. Kept out of backups: the services may have API keys. */
 class TranslationSettings(private val prefs: KeyValueStore) {
 
-    /** Tried in this order until one has a translation; by default ML Kit on the phone. */
+    /** Tried in this order until one has a translation; by default Firefox's models on the phone. */
     var services: List<TranslationService>
         get() = prefs.getString("services", null)
             ?.let { runCatching { JSONArray(it).let { a -> List(a.length()) { i -> TranslationService.fromJson(a.getJSONObject(i)) } } }.getOrNull() }
-            ?: listOf(TranslationService("mlkit"))
+            ?: listOf(TranslationService("firefox"))
         set(value) = prefs.edit().putString("services", JSONArray(value.map { it.toJson() }).toString()).apply()
 
     /** The language to translate into, as an ISO 639-1 code */

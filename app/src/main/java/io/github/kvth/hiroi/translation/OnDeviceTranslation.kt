@@ -1,75 +1,161 @@
 package io.github.kvth.hiroi.translation
 
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.common.model.RemoteModelManager
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.TranslateRemoteModel
-import com.google.mlkit.nl.translate.Translator
-import com.google.mlkit.nl.translate.TranslatorOptions
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
-import com.google.mlkit.nl.translate.Translation as MlKit
+import android.content.Context
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 
 /**
- * ML Kit's on-device translation: once its models are downloaded (about 30 MB per language,
- * from Google), translating needs no network. Everything here blocks; call it off the main thread.
+ * Translation on the phone with Firefox's models ([FirefoxModels]), run by slimt ([Slimt]): once
+ * downloaded from Mozilla (Japanese → English about 70 MB, each other language about 40 MB more,
+ * through English), translating needs no network. Everything here blocks; call it off the main
+ * thread.
  */
 object OnDeviceTranslation {
-    private const val TRANSLATE_TIMEOUT_S = 30L
-    private const val DOWNLOAD_TIMEOUT_S = 600L
+    private const val DIRECTORY = "firefox-models"
+    private const val VERSION = "version"
 
-    /** The open translator and its languages, kept for the next sentence: loading the models takes a moment. */
-    private var open: Pair<Pair<String, String>, Translator>? = null
+    /** The language pairs' models open, the last used last, kept for the next sentence: loading them takes a moment. */
+    private val open = LinkedHashMap<Pair<String, String>, Long>()
+    private var service = 0L
 
-    @Synchronized
-    private fun translator(source: String, target: String): Translator {
-        open?.let { (languages, translator) -> if (languages == source to target) return translator else translator.close() }
-        fun language(code: String) = TranslateLanguage.fromLanguageTag(code) ?: throw TranslationException("ML Kit can't translate $code")
-        val options = TranslatorOptions.Builder().setSourceLanguage(language(source)).setTargetLanguage(language(target)).build()
-        return MlKit.getClient(options).also { open = (source to target) to it }
-    }
+    private fun root(context: Context) = File(context.applicationContext.noBackupFilesDir, DIRECTORY)
 
-    /** The languages whose models are on the phone (English always is). */
-    fun downloaded(): Set<String> = await(RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java), TRANSLATE_TIMEOUT_S)
-        .mapTo(HashSet()) { it.language } + TranslateLanguage.ENGLISH
+    private fun directory(context: Context, pair: Pair<String, String>) = File(root(context), "${pair.first}-${pair.second}")
+
+    private fun installed(context: Context, pair: Pair<String, String>) = File(directory(context, pair), VERSION).isFile
 
     /** Whether [source] (Japanese by default) → [target] works without downloading. */
-    fun isReady(target: String, source: String = TranslateLanguage.JAPANESE): Boolean = downloaded().containsAll(setOf(source, target))
+    fun isReady(context: Context, target: String, source: String = TargetLanguage.JAPANESE): Boolean =
+        FirefoxModels.pairs(source, target).all { installed(context, it) }
 
     /** Downloads the models [source] → [target] needs, if they aren't there yet. */
-    fun download(target: String, source: String = TranslateLanguage.JAPANESE) {
-        await(translator(source, target).downloadModelIfNeeded(DownloadConditions.Builder().build()), DOWNLOAD_TIMEOUT_S)
+    @Synchronized
+    fun download(context: Context, target: String, source: String = TargetLanguage.JAPANESE) {
+        val missing = FirefoxModels.pairs(source, target).filterNot { installed(context, it) }
+        if (missing.isEmpty()) return
+        deleteMlKitModels(context)
+        val response = try {
+            Http.DEFAULT.request(FirefoxModels.RECORDS_URL, emptyMap(), null)
+        } catch (e: IOException) {
+            throw TranslationException(e.message ?: e.javaClass.simpleName, e)
+        }
+        if (response.code != 200) throw TranslationException("Mozilla's list of models: HTTP ${response.code}")
+        val models = try {
+            FirefoxModels.models(response.body)
+        } catch (e: org.json.JSONException) {
+            throw TranslationException("Mozilla's list of models: ${e.message}", e)
+        }
+        for (pair in missing) {
+            val model = models[pair] ?: throw TranslationException("Firefox can't translate ${pair.first} into ${pair.second}")
+            install(model, directory(context, pair))
+        }
     }
 
-    /** [text] from [source] in [target]; downloads the models first if needed (unless not [allowDownload]). */
-    fun translate(text: String, target: String, allowDownload: Boolean = true, source: String = TranslateLanguage.JAPANESE): String {
-        if (!isReady(target, source)) {
+    /** [model]'s files into [directory], named by their type, each checked against its SHA-256; [VERSION] last, as the mark it's all there. */
+    private fun install(model: FirefoxModels.Model, directory: File) {
+        val part = File(directory.path + ".part")
+        part.deleteRecursively()
+        part.mkdirs()
+        try {
+            for (file in model.files) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                val connection = URL(file.url).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 10000
+                    connection.readTimeout = 30000
+                    connection.setRequestProperty("User-Agent", "Hiroi")
+                    if (connection.responseCode != 200) throw TranslationException("${file.name}: HTTP ${connection.responseCode}")
+                    connection.inputStream.use { input ->
+                        File(part, file.type).outputStream().use { output ->
+                            val buffer = ByteArray(1 shl 16)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                digest.update(buffer, 0, n)
+                                output.write(buffer, 0, n)
+                            }
+                        }
+                    }
+                } catch (e: IOException) {
+                    throw TranslationException("${file.name}: ${e.message ?: e.javaClass.simpleName}", e)
+                } finally {
+                    connection.disconnect()
+                }
+                if (digest.digest().joinToString("") { "%02x".format(it) } != file.sha256) throw TranslationException("${file.name} came damaged")
+            }
+            File(part, VERSION).writeText(model.version)
+            directory.deleteRecursively()
+            if (!part.renameTo(directory)) throw TranslationException("Couldn't save the model")
+        } finally {
+            part.deleteRecursively()
+        }
+    }
+
+    /**
+     * [text] from [source] in [target]; downloads the models first if needed (unless not
+     * [allowDownload]).
+     */
+    fun translate(context: Context, text: String, target: String, allowDownload: Boolean = true, source: String = TargetLanguage.JAPANESE): String =
+        translateAll(context, listOf(text), target, allowDownload, source).single()
+
+    /** Each of [texts] from [source] in [target], in one go, as [translate] does it. */
+    fun translateAll(context: Context, texts: List<String>, target: String, allowDownload: Boolean = true, source: String = TargetLanguage.JAPANESE): List<String> {
+        if (!isReady(context, target, source)) {
             if (!allowDownload) throw TranslationException("The on-device model isn't downloaded")
-            download(target, source)
+            download(context, target, source)
         }
-        return await(translator(source, target).translate(text), TRANSLATE_TIMEOUT_S)
+        return synchronized(this) {
+            val models = FirefoxModels.pairs(source, target).map { load(context, it) }
+            try {
+                if (service == 0L) service = Slimt.newService()
+                Slimt.translate(service, models[0], models.getOrElse(1) { 0L }, texts.map { it.toByteArray() }.toTypedArray())
+                    .map { String(it).trim() }
+            } catch (e: RuntimeException) {
+                throw TranslationException(e.message ?: e.javaClass.simpleName, e)
+            }
+        }
     }
 
-    /** Deletes the downloaded models (all but English, which is built in). */
-    fun deleteModels() {
+    /** [pair]'s model, opened now if it isn't; all but the two used last are closed. */
+    private fun load(context: Context, pair: Pair<String, String>): Long {
+        open.remove(pair)?.let { model ->
+            open[pair] = model
+            return model
+        }
+        val directory = directory(context, pair)
+        fun path(type: String) = File(directory, type).takeIf { it.isFile }?.path
+        val modelPath = path("model") ?: throw TranslationException("The on-device model isn't downloaded")
+        val vocabulary = path("vocab") ?: path("srcvocab") ?: throw TranslationException("The on-device model has no vocabulary")
+        val shortlist = path("lex") ?: throw TranslationException("The on-device model has no shortlist")
+        val model = try {
+            Slimt.newModel(modelPath, vocabulary, path("trgvocab"), shortlist)
+        } catch (e: RuntimeException) {
+            throw TranslationException(e.message ?: e.javaClass.simpleName, e)
+        }
+        open[pair] = model
+        while (open.size > 2) Slimt.freeModel(open.remove(open.keys.first())!!)
+        return model
+    }
+
+    /**
+     * Deletes the translation models Google's ML Kit downloaded, which Hiroi translated with
+     * before (about 30 MB per language); ML Kit's other files are the handwriting pad's.
+     */
+    fun deleteMlKitModels(context: Context) {
+        val app = context.applicationContext
+        File(app.noBackupFilesDir, "com.google.mlkit.translate.models").takeIf { it.exists() }?.deleteRecursively()
+        File(app.dataDir, "shared_prefs/com.google.mlkit.translate.download_manager.xml").delete()
+    }
+
+    /** Deletes the downloaded models. */
+    fun deleteModels(context: Context) {
         synchronized(this) {
-            open?.second?.close()
-            open = null
+            open.values.forEach(Slimt::freeModel)
+            open.clear()
+            root(context).deleteRecursively()
         }
-        val manager = RemoteModelManager.getInstance()
-        for (model in await(manager.getDownloadedModels(TranslateRemoteModel::class.java), TRANSLATE_TIMEOUT_S)) {
-            if (model.language != TranslateLanguage.ENGLISH) await(manager.deleteDownloadedModel(model), TRANSLATE_TIMEOUT_S)
-        }
-    }
-
-    private fun <T> await(task: com.google.android.gms.tasks.Task<T>, seconds: Long): T = try {
-        Tasks.await(task, seconds, TimeUnit.SECONDS)
-    } catch (e: ExecutionException) {
-        val cause = e.cause ?: e
-        throw TranslationException(cause.message ?: cause.javaClass.simpleName, cause)
-    } catch (e: TimeoutException) {
-        throw TranslationException("ML Kit took too long", e)
     }
 }

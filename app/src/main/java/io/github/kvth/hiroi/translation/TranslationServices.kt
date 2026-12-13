@@ -16,7 +16,7 @@ object TranslationServices {
     fun label(context: Context, service: TranslationService, withDetail: Boolean = true): String {
         val name = context.getString(
             when (service.type) {
-                "mlkit" -> R.string.translation_mlkit
+                "firefox" -> R.string.translation_firefox
                 "deepl" -> R.string.translation_deepl
                 "libretranslate" -> R.string.translation_libretranslate
                 "custom" -> R.string.translation_custom

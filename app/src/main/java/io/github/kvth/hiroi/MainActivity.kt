@@ -144,6 +144,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         profile = ActiveProfile.use(Profiles(this).edited)
         setContentView(R.layout.activity_main)
+        translationWorker.execute { OnDeviceTranslation.deleteMlKitModels(this) }
 
         findViewById<Button>(R.id.open_accessibility).setOnClickListener {
             open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -2636,7 +2637,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The language to translate into, the services in their order, automatic translation and ML Kit's model. */
+    /** The language to translate into, the services in their order, automatic translation and Firefox's models. */
     private fun setUpTranslation() {
         val settings = TranslationSettings(this)
         val target = findViewById<Button>(R.id.translation_target)
@@ -2686,8 +2687,8 @@ class MainActivity : Activity() {
             isChecked = settings.auto
             setOnCheckedChangeListener { _, checked -> settings.auto = checked }
         }
-        findViewById<Button>(R.id.translation_model_download).setOnClickListener { modelAction(R.string.translation_model_downloading) { OnDeviceTranslation.download(it) } }
-        findViewById<Button>(R.id.translation_model_delete).setOnClickListener { modelAction(R.string.translation_model_deleting) { OnDeviceTranslation.deleteModels() } }
+        findViewById<Button>(R.id.translation_model_download).setOnClickListener { modelAction(R.string.translation_model_downloading) { OnDeviceTranslation.download(this, it) } }
+        findViewById<Button>(R.id.translation_model_delete).setOnClickListener { modelAction(R.string.translation_model_deleting) { OnDeviceTranslation.deleteModels(this) } }
         showModel()
     }
 
@@ -2710,7 +2711,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Whether ML Kit's model for the target language is on the phone. */
+    /** Whether Firefox's models for the target language are on the phone. */
     private fun showModel(state: String? = null) {
         val status = findViewById<TextView>(R.id.translation_model_status)
         val target = TranslationSettings(this).target
@@ -2721,17 +2722,19 @@ class MainActivity : Activity() {
         }
         status.text = getString(R.string.translation_model_status, language, getString(R.string.translation_model_checking))
         translationWorker.execute {
-            val ready = runCatching { OnDeviceTranslation.isReady(target) }.getOrDefault(false)
+            val ready = runCatching { OnDeviceTranslation.isReady(this, target) }.getOrDefault(false)
             runOnUiThread {
                 if (isDestroyed || TranslationSettings(this).target != target) return@runOnUiThread
-                status.text = getString(R.string.translation_model_status, language, getString(if (ready) R.string.translation_model_ready else R.string.translation_model_missing))
+                // Japanese → English, and from English into another language
+                val missing = getString(R.string.translation_model_missing, if (target == "en") 70 else 110)
+                status.text = getString(R.string.translation_model_status, language, if (ready) getString(R.string.translation_model_ready) else missing)
                 findViewById<Button>(R.id.translation_model_download).isEnabled = !ready
                 findViewById<Button>(R.id.translation_model_delete).isEnabled = ready
             }
         }
     }
 
-    /** Downloads or deletes ML Kit's models in the background, then shows how that went. */
+    /** Downloads or deletes Firefox's models in the background, then shows how that went. */
     private fun modelAction(working: Int, action: (target: String) -> Unit) {
         val target = TranslationSettings(this).target
         findViewById<Button>(R.id.translation_model_download).isEnabled = false
@@ -3234,7 +3237,7 @@ class MainActivity : Activity() {
         /** Update checks, apart from [background], so waiting on the network doesn't hold up the rest */
         val updateChecks = Executors.newSingleThreadExecutor()
 
-        /** For ML Kit's translation models, apart from imports (which can take minutes) */
+        /** For Firefox's translation models, apart from imports (which can take minutes) */
         private val translationWorker = Executors.newSingleThreadExecutor()
     }
 

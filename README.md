@@ -10,7 +10,7 @@ It reads text through an **accessibility service**, which sees every window, inc
 
 The screenshots are from the emulator (`scripts/emulator.sh`), on Hiroi's example sentences with the example dictionary and a small Anki deck:
 - **The overlay:** every piece of Japanese text gets a box. Words you have in Anki are marked in their rule's colour (mature, learning, new), and the round button in a corner shows how much of the screen's text that is, with the number of boxes under it and a ring in the rules' colours (tap it for the full hint). The sentence in the picture at the bottom is read with OCR (the dashed box).
-- **A lookup:** tapping 勉強 shows its reading, Anki status and the dictionary's definitions; under the sentence, its translation (by ML Kit, on the phone).
+- **A lookup:** tapping 勉強 shows its reading, Anki status and the dictionary's definitions; under the sentence, its translation (by Firefox's translation models, on the phone).
 - **Sharing:** after tapping 届かなかった, **Share** offers the word, its sentence or all of the panel's text, for the clipboard, any app, DeepL or ChatGPT. (This screenshot is from before dragged regions were taken out: the panel's text is now a box, boxes joined by long-pressing, or all.)
 - **In a web page:** tapping 日本語 on Japanese Wikipedia (text CC BY-SA 4.0) looks it up right away. With *Group related terms*, both readings are one result, にほんご・にっぽんご, and each definition says which reading it's for.
 - **Search:** typing `tabesaserareta` searches たべさせられた and finds 食べる; **文A Translate** translates the searched text.
@@ -335,13 +335,15 @@ The **services** are tried in their order until one has a translation:
 
 | Service | |
 |---|---|
-| ML Kit (on this phone) | The default. Google's on-device translation: its models (about 30 MB per language) are downloaded once, on first use or with *Download* in the setup screen, and after that translating needs no network. Quality is fair. |
+| Firefox's models (on this phone) | The default. Mozilla's [Firefox Translations](https://github.com/mozilla/translations) models, the ones desktop Firefox translates web pages with, run on the phone by [slimt](https://github.com/DavidVentura/slimt). They're downloaded from Mozilla once, on first use or with *Download* in the setup screen: Japanese → English is about 70 MB, and another language about 40 MB more, as Firefox translates through English (Japanese → English → German). After that translating needs no network, at under a tenth of a second a sentence (the emulator). Good for plain sentences; names and slang come out less well than with DeepL. |
 | DeepL | DeepL's API with your own key (API Free: 500,000 characters a month; keys ending in `:fx` go to the free server). Very good translations. |
 | LibreTranslate | A [LibreTranslate](https://libretranslate.com) server, e.g. your own, with an API key if it wants one. |
 | Custom URL | A URL with `{text}`, `{source}` (`ja`, or on the Translate page the language translated from) and `{target}` filled in. Its answer is the translation: plain text, or JSON with it in `translatedText`, `translation`, `text` or `result` (also in a list or one level down). |
 | Send to a translation app | Opens Google Translate, DeepL or any app that takes Android's *translate* or *process text* intent. You pick the app once; long-press to pick another. As the first service, a tap sends the text there instead of translating it in Hiroi. |
 
-Except with ML Kit, the text you translate goes to that service. Translations are cached while Hiroi runs, so tapping the same sentence again sends nothing. API keys stay on the phone: they're left out of Android's backups.
+Hiroi used Google's ML Kit on the phone before. On 32 sentences (manga and game lines, names, slang, signs, news), ML Kit got 8 right and left words out or got 17 wrong (胸が大きい came out "Chest"), Firefox's desktop models 24 and 3, in about the same time on the emulator. Firefox for Android's own Japanese model is smaller and a little worse (20 and 4), so Hiroi takes the desktop one.
+
+Except with Firefox's models, the text you translate goes to that service. Translations are cached while Hiroi runs, so tapping the same sentence again sends nothing. API keys stay on the phone: they're left out of Android's backups.
 
 **On cards:** `{sentence-translation}` in a field (it's in the field editor's **{…}** menu) puts the translation of the card's sentence there, with the same services. It's translated only for card formats that use it. If no service has a translation, the field stays empty and Hiroi says why.
 
@@ -392,7 +394,9 @@ Hiroi used Google ML Kit's Japanese recognizer before. Compared on the same phon
 
 **Manga with [mokuro](https://github.com/kha-white/mokuro):** in its web reader ([reader.mokuro.app](https://reader.mokuro.app)), turn on *Always show OCR*. Its text is then on the page, so Hiroi takes it from the browser rather than reading the pictures: mokuro's text, with each character where it is. The browser reports a speech bubble's lines one by one; Hiroi joins the lines of a block that read on from each other into one box, so a sentence runs on from one line to the next. The reader puts each line where mokuro found it in the picture, and a scan's columns can be nearly a character apart: those of one block are joined up to a character and a half apart. With *Always show OCR* off, the text isn't on the page, and Hiroi reads the pictures with OCR, a bubble's columns as one box. `core/src/test/resources/captures/` has a page of manga drawn for the tests, read by mokuro, in the reader both ways.
 
-**Licensing:** PaddleOCR's models and ONNX Runtime are open source. ML Kit (the on-device translation and the kanji writing page's handwriting) is closed source (Google APIs Terms of Service), while Hiroi is GPL-3.0 and contains Yomitan's GPL code. Publishing this source code is fine, and so is building the app for yourself. Distributing built APKs, which bundle ML Kit, would conflict with the GPL; a distributable build would need the translation and handwriting without ML Kit, or ML Kit in a separate companion app.
+**Licensing:** PaddleOCR's models and ONNX Runtime are open source, and so is the translation: Firefox's models (MPL-2.0, downloaded from Mozilla, not in the APK) run with slimt (GPL-2.0-or-later), SentencePiece and ruy (Apache-2.0). ML Kit (the kanji writing page's handwriting) is closed source (Google APIs Terms of Service), while Hiroi is GPL-3.0 and contains Yomitan's GPL code. Publishing this source code is fine, and so is building the app for yourself. Distributing built APKs, which bundle ML Kit, would conflict with the GPL; a distributable build would need the handwriting without ML Kit, or ML Kit in a separate companion app.
+
+**The translation's C++** (slimt, SentencePiece, ruy) isn't in this repository either: the `slimtSources` task in `app/build.gradle.kts` downloads it from GitHub at fixed commits, checks its SHA-256 and keeps it in Gradle's cache, and the NDK builds it with `app/src/main/cpp/` (about 1.7 MB in the APK per architecture). Firefox's models themselves are downloaded by the app, from Mozilla.
 
 **The models** aren't in this repository: the build downloads them from Hugging Face ([det](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx), [rec](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx)) at fixed revisions, checks their SHA-256 and keeps them in Gradle's cache (the `ocrModels` task in `build.gradle.kts`), so only the first build needs the network for them. They go in the APK (about 21 MB), and `core`'s tests use them.
 
@@ -602,7 +606,7 @@ API keys (AnkiConnect's, DeepL's, LibreTranslate's) are only in the file if you 
 
 ## Build
 
-The build runs in podman, so the Android SDK never touches the host (see `Containerfile.android`). It runs the unit tests and then builds the APK. The first run downloads the SDK; later runs reuse the cached layers.
+The build runs in podman, so the Android SDK never touches the host (see `Containerfile.android`). It runs the unit tests and then builds the APK. The first run downloads the SDK, and the NDK and CMake for the translation's C++; later runs reuse the cached layers. `core`'s tests also run on the host without the SDK: `./gradlew --configure-on-demand :core:test` (the app's native build wants the SDK just to be configured).
 
 ```bash
 ./podman-build-apk.sh            # -> build/outputs/hiroi-debug.apk, hiroi-release.apk (and hiroi-debug-androidTest.apk, the instrumented tests)

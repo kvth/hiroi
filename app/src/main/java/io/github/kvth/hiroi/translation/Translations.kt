@@ -26,8 +26,8 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
 
     /**
      * [text] from [source] in [target] by the first of [services] that has a translation ("app"
-     * doesn't count); DeepL also gets the [context] it's in. [onDownload] is called before ML Kit
-     * downloads its models. Throws [TranslationException] with each service's reason when none has one.
+     * doesn't count); DeepL also gets the [context] it's in. [onDownload] is called before Firefox's
+     * models are downloaded. Throws [TranslationException] with each service's reason when none has one.
      */
     fun translate(
         text: String,
@@ -40,8 +40,8 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
 
     /**
      * Each of [texts] by the first of [services] that has a translation for it: DeepL translates
-     * those it's given in one request, the other services one at a time. A text no service could
-     * translate has a [TranslationException] with each one's reason.
+     * those it's given in one request, Firefox's models in one go, the other services one at a
+     * time. A text no service could translate has a [TranslationException] with each one's reason.
      */
     fun translateAll(
         texts: List<String>,
@@ -69,9 +69,17 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
                 synchronized(cache) { cache[key(text)] = translation }
                 done[text] = Translated(translation, service)
             }
-            if (service.type == "deepl") {
+            if (service.type == "deepl" || service.type == "firefox") {
                 try {
-                    online.translateAll(service, asked, target, source, context, formality).forEachIndexed { i, translation -> translated(asked[i], translation) }
+                    val translations = if (service.type == "deepl") {
+                        online.translateAll(service, asked, target, source, context, formality)
+                    } else if (asked.isEmpty()) {
+                        emptyList()
+                    } else {
+                        if (!OnDeviceTranslation.isReady(appContext, target, source)) onDownload()
+                        OnDeviceTranslation.translateAll(appContext, asked, target, source = source)
+                    }
+                    translations.forEachIndexed { i, translation -> translated(asked[i], translation) }
                 } catch (e: Exception) {
                     Log.w(TAG, "${service.type} couldn't translate", e)
                     asked.forEach { failed(it, e) }
@@ -79,16 +87,7 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
             } else {
                 for (text in asked) {
                     try {
-                        translated(
-                            text,
-                            when (service.type) {
-                                "mlkit" -> {
-                                    if (!OnDeviceTranslation.isReady(target, source)) onDownload()
-                                    OnDeviceTranslation.translate(text, target, source = source).trim()
-                                }
-                                else -> online.translate(service, text, target, source)
-                            },
-                        )
+                        translated(text, online.translate(service, text, target, source))
                     } catch (e: Exception) {
                         Log.w(TAG, "${service.type} couldn't translate", e)
                         failed(text, e)

@@ -3,17 +3,20 @@
 #   podman build --target out -o type=local,dest=<dir> ...
 # so the APK is exported straight to the host with no `podman run`.
 #
-# Stages: toolchain (JDK + Android SDK, cached) -> build (copies the checkout
-# in, runs the unit tests and builds) -> out (scratch, holds only the APK).
+# Stages: toolchain (JDK + Android SDK, cached) -> native (+ NDK and CMake for
+# the translation's C++, cached) -> build (copies the checkout in, runs the unit
+# tests and builds) -> out (scratch, holds only the APK).
 # The emulator stage is only built by scripts/emulator.sh.
 #
-# Versions match app/build.gradle.kts (compileSdk 35) and the build-tools
-# that AGP 8.7 defaults to.
+# Versions match app/build.gradle.kts (compileSdk 35, ndkVersion, CMake) and
+# the build-tools that AGP 8.7 defaults to.
 
 ARG BASE_IMAGE=docker.io/library/eclipse-temurin:17-jdk-jammy
 ARG ANDROID_CMDLINE_TOOLS_URL=https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
 ARG ANDROID_PLATFORM=android-35
 ARG ANDROID_BUILD_TOOLS=34.0.0
+ARG ANDROID_NDK=28.0.13004108
+ARG ANDROID_CMAKE=3.22.1
 
 FROM ${BASE_IMAGE} AS toolchain
 
@@ -41,7 +44,13 @@ RUN mkdir -p "${ANDROID_SDK_ROOT}/cmdline-tools" \
 
 WORKDIR /app
 
-FROM toolchain AS build
+# A stage of its own, so the emulator stage (FROM toolchain) doesn't change with it
+FROM toolchain AS native
+ARG ANDROID_NDK
+ARG ANDROID_CMAKE
+RUN sdkmanager "ndk;${ANDROID_NDK}" "cmake;${ANDROID_CMAKE}" > /dev/null
+
+FROM native AS build
 
 COPY . /app
 
