@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.17.1
+
+- On a kanji's card, a word in its *Words* line looks up the whole word when tapped, as those under *In your deck* and *Words with* do: tapping 傷 in 損傷 on 損's card looked up 傷 instead of 損傷. The words are underlined with dots to show they can be tapped.
+
 ## 3.17.0
 
 - **Translation on the phone uses Firefox's models** instead of Google's ML Kit: the ones desktop Firefox translates web pages with, which leave out far fewer words (ML Kit made 胸が大きい "Chest", and 彼女は笑いながら「もう知らない！」と言って部屋を出て行った "She went out of the room saying that she laughs"), and are open source. They're downloaded from Mozilla the first time you translate, or with *Download* under *Translation*: about 70 MB for English, about 40 MB more for another language, which is translated through English. ML Kit's models are deleted, and *ML Kit (on this phone)* in your services is *Firefox's models (on this phone)* now.

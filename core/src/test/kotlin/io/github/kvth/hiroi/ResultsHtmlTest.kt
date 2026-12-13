@@ -370,9 +370,10 @@ class ResultsHtmlTest {
         assertTrue(card, "<span class=\"kanji-label\">On</span> ソン <span class=\"kanji-share\">68%</span> · " +
             "<span class=\"kanji-label\">Kun</span> そこ.なう・そこ.ねる <span class=\"kanji-share\">29%</span></div>" in card)
         assertTrue(card, "<span class=\"kanji-label\">Also in words</span> ぞん <span class=\"kanji-share\">1%</span></div>" in card)
-        // The numbers once, the words, and the parts as a note, Hiroi knowing none
+        // The numbers once, the words, each looked up whole when tapped, and the parts as a note, Hiroi knowing none
         assertTrue(card, "<div class=\"kanji-numbers\">13 strokes · Kanken 6</div>" in card)
-        assertTrue(card, "<span class=\"kanji-label\">Words</span> 損ねる、損傷</div>" in card)
+        assertTrue(card, "<span class=\"kanji-label\">Words</span> <span class=\"kanji-word\" data-query=\"損ねる\">損ねる</span>、" +
+            "<span class=\"kanji-word\" data-query=\"損傷\">損傷</span></div>" in card)
         assertTrue(card, "<span class=\"kanji-label\">漢字分解</span> 扌 員" in card)
 
         // With each kanji dictionary on its own: both by name, JPDB's readings as readings in words, not kun

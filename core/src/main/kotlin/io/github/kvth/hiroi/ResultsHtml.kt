@@ -796,10 +796,18 @@ class ResultsHtml(
         kanjiWordsAndNotes(info.words, info.notes)
     }
 
-    /** The words written with a kanji, and labelled notes ("漢字分解 扌 員") */
+    /**
+     * The words written with a kanji, a tap looking the whole word up (not from the letter
+     * tapped, as in a definition), and labelled notes ("漢字分解 扌 員")
+     */
     private fun StringBuilder.kanjiWordsAndNotes(words: List<String>, notes: List<Pair<String, String>>) {
         if (words.isNotEmpty()) {
-            append("<div class=\"kanji-words\" lang=\"ja\"><span class=\"kanji-label\">Words</span> ").append(Html.escape(words.joinToString("、"))).append("</div>")
+            append("<div class=\"kanji-words\" lang=\"ja\"><span class=\"kanji-label\">Words</span> ")
+            for ((i, word) in words.withIndex()) {
+                if (i > 0) append("、")
+                append("<span class=\"kanji-word\" data-query=\"").append(Html.escape(word)).append("\">").append(Html.escape(word)).append("</span>")
+            }
+            append("</div>")
         }
         for ((label, text) in notes) {
             append("<div class=\"kanji-numbers\" lang=\"ja\"><span class=\"kanji-label\">").append(Html.escape(label)).append("</span> ").append(Html.escape(text)).append("</div>")
@@ -1713,6 +1721,7 @@ class ResultsHtml(
         .kanji-dictionary { font-size: 0.9em; }
         .kanji-dictionary + .kanji-readings, .kanji-numbers + .kanji-dictionary { margin-top: 2px; }
         .kanji-readings, .kanji-numbers, .kanji-words { color: ${colors.secondary}; font-size: 0.8em; }
+        .kanji-word { cursor: pointer; white-space: nowrap; border-bottom: 1px dotted; }
         .kanji-share { font-size: 0.9em; opacity: 0.8; }
         .kanji-label { font-weight: bold; }
         .kanji-parts { margin-top: 4px; font-size: 0.9em; line-height: 1.7; }
