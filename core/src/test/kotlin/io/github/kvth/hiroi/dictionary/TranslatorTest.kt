@@ -523,11 +523,12 @@ class TranslatorTest {
 
     @Test
     fun groupsAsYomitansResultGroupingModes() {
-        // Term-reading pairs (the default): both dictionaries' 見る together
-        val grouped = lookUp("見る", Grouping("group")).single()
-        assertEquals(listOf("to see" to listOf(0), "to look" to listOf(0)), grouped.glosses())
+        // Term-reading pairs (the default): both dictionaries' 見る together, then its spelling 観る's
+        val grouped = lookUp("見る", Grouping("group"))
+        assertEquals(listOf("見る" to null, "観る" to "見る"), grouped.map { it.expression to it.spellingOf?.expression })
+        assertEquals(listOf("to see" to listOf(0), "to look" to listOf(0)), grouped.first().glosses())
         // No grouping: each definition its own entry
-        assertEquals(2, lookUp("見る", Grouping("split")).size)
+        assertEquals(2, lookUp("見る", Grouping("split")).count { it.spellingOf == null })
         // By term: 日's readings together, as two headwords
         val day = lookUp("日", Grouping("term")).single()
         assertEquals(listOf("ひ", "にち"), day.headwords.map { it.reading })
@@ -561,6 +562,34 @@ class TranslatorTest {
         }
         val terms = Translator(store).lookUp("いつ", 0)!!.terms
         assertEquals(listOf("いつ" to null, "何時" to "いつ", "五" to null), terms.map { it.expression to it.spellingOf?.expression })
+    }
+
+    @Test
+    fun spellingsTheTextDoesNotMatchFollowTheirWord() {
+        // Jitendex lists 足が付く as a form of 足がつく, with its sequence: 足がついた finds it after
+        // 足がつく, as found the same way, with Other's 足が付く too; not 足 (another reading)
+        val store = object : DictionaryStore {
+            fun entry(expression: String, reading: String, sequence: Long, dictionary: String = "JM") =
+                TermEntry(expression, reading, "", "v5", 0, """["$expression $dictionary"]""", sequence, "", dictionary, if (dictionary == "JM") 1 else 2)
+            val terms = listOf(
+                entry("足がつく", "あしがつく", 7), entry("足が付く", "あしがつく", 7), entry("足", "あし", 7),
+                entry("足が付く", "あしがつく", 1, "Other"), entry("足", "あし", 8),
+            )
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermsBySequence(dictionary: String, sequences: Collection<Long>) = terms.filter { it.dictionary == dictionary && it.sequence in sequences }
+            override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
+            override fun findKanji(character: String) = emptyList<KanjiEntry>()
+        }
+        val terms = Translator(store).lookUp("足がついた", 0)!!.terms
+        assertEquals(listOf("足がつく" to null, "足が付く" to "足がつく", "足" to null), terms.map { it.expression to it.spellingOf?.expression })
+        val spelling = terms[1]
+        assertEquals("足がついた", spelling.source)
+        assertEquals(terms[0].inflections, spelling.inflections)
+        assertEquals(listOf("JM", "Other"), spelling.entries.map { it.dictionary })
+        // Grouping related terms makes it a headword instead
+        val related = Translator(store, grouping = { Grouping("merge", "JM") }).lookUp("足がついた", 0)!!.terms
+        assertTrue("足が付く" in related.first().headwords.map { it.expression })
+        assertTrue(related.all { it.spellingOf == null })
     }
 
     @Test

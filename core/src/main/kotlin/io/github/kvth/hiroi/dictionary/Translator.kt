@@ -342,7 +342,7 @@ class Translator(
         val extra = more?.invoke(matched.values.maxOfOrNull { it.source.length } ?: 0).orEmpty()
         if (extra.isNotEmpty()) match(extra, options, matched, viaForms)
         if (viaForms.isNotEmpty()) match(viaForms, options, matched, null)
-        return results(matched, (candidates + extra + viaForms).withIndex().associate { (i, c) -> c to i }, definitions)
+        return results(matched, (candidates + extra + viaForms).withIndex().associate { (i, c) -> c to i }, definitions, otherSpellings = definitions)
     }
 
     /**
@@ -705,7 +705,8 @@ class Translator(
     /**
      * The results for the [matched] entries, each with the candidate that found it; [rank]: the
      * candidates' order, best first. [definitions]: with their glossaries; [more]: with their
-     * headwords' other entries too ([TermGroup.more]).
+     * headwords' other entries too ([TermGroup.more]); [otherSpellings]: with the words' spellings
+     * the text didn't match ([withOtherSpellings]).
      */
     private fun results(
         found: Map<TermEntry, Candidate>,
@@ -713,6 +714,7 @@ class Translator(
         definitions: Boolean = true,
         more: Boolean = false,
         shortestFirst: Boolean = false,
+        otherSpellings: Boolean = false,
     ): List<TermGroup> {
         val matched = withoutNames(withoutForms(found))
         val groups = group(matched.keys, grouping())
@@ -743,7 +745,12 @@ class Translator(
             val exact = candidate.fit > 0 || candidate.form == first.expression
             Sortable(term, candidate.steps, exact, frequencyOrder(term, sort), agreed(entries, matched, candidate.fit), candidate.form.codePointCount(0, candidate.form.length))
         }.sortedWith(if (shortestFirst) SHORTEST_FIRST else ORDER)
-        val shown = spellingsAfterWords(sorted.map { it.term }).take(options().maxResults)
+        val words = sorted.map { it.term }
+        val shown = spellingsAfterWords(if (otherSpellings) withOtherSpellings(words) else words).let { terms ->
+            // As many words as there can be results, each with its spellings
+            var count = 0
+            terms.takeWhile { it.spellingOf != null || ++count <= options().maxResults }
+        }
         if (!definitions) return shown
         val others = if (more) otherEntries(shown) else emptyList()
         val entries = (shown.flatMapTo(LinkedHashSet()) { it.entries } + others.flatten()).toList()
@@ -821,6 +828,62 @@ class Translator(
             words += term to mutableListOf()
         }
         return words.flatMap { (word, spellings) -> listOf(word) + spellings }
+    }
+
+    /**
+     * [words] followed by the other spellings of those that can show that the text didn't match
+     * (足が付く of 足がつく, 鮨 of 寿司): the entries of the same dictionary and sequence, read the same,
+     * as the dictionary lists them, each spelling's entries in all dictionaries, as found the way its
+     * word was. [spellingsAfterWords] puts them after their words. Not when grouping related terms,
+     * which makes them the results' headwords.
+     */
+    private fun withOtherSpellings(words: List<TermGroup>): List<TermGroup> {
+        val grouping = grouping()
+        if (grouping.mode == "merge" || words.isEmpty()) return words
+        fun key(expression: String, reading: String) = expression to Japanese.toHiragana(reading)
+        val unnumbered = store.unnumberedDictionaries()
+        val shown = words.take(options().maxResults)
+        // Each word by its entries' dictionary, sequence and reading, the first word for each
+        val wordOf = HashMap<Triple<String, Long, String>, TermGroup>()
+        for (word in shown) for (entry in word.entries) {
+            if (entry.sequence >= 0 && entry.dictionary !in unnumbered) wordOf.putIfAbsent(Triple(entry.dictionary, entry.sequence, Japanese.toHiragana(entry.reading)), word)
+        }
+        val have = words.flatMapTo(HashSet()) { word -> word.headwords.map { key(it.expression, it.reading) } }
+        val spellingOf = LinkedHashMap<Pair<String, String>, TermGroup>()
+        for ((dictionary, keys) in wordOf.keys.groupBy { it.first }) {
+            for (entry in store.findTermsBySequence(dictionary, keys.mapTo(HashSet()) { it.second })) {
+                val word = wordOf[Triple(dictionary, entry.sequence, Japanese.toHiragana(entry.reading))] ?: continue
+                val spelling = key(entry.expression, entry.reading)
+                if (spelling !in have) spellingOf.putIfAbsent(spelling, word)
+            }
+        }
+        if (spellingOf.isEmpty()) return words
+        val kinds = kinds()
+        val entries = store.findTerms(spellingOf.keys.mapTo(HashSet()) { it.first })
+            .filter { key(it.expression, it.reading) in spellingOf && kinds[it.dictionary]?.onlyWithoutWords != true }
+        if (entries.isEmpty()) return words
+        val meta = store.findTermMeta(entries.mapTo(HashSet()) { it.expression })
+        // Not one of another dictionary's entries alone (without grouping), which wouldn't be a spelling of the word
+        val spellings = group(entries, grouping).filter { group ->
+            group.any { wordOf.containsKey(Triple(it.dictionary, it.sequence, Japanese.toHiragana(it.reading))) }
+        }.map { group ->
+            val first = group.first()
+            val word = spellingOf.getValue(key(first.expression, first.reading))
+            val names = group.mapTo(HashSet()) { it.expression }
+            TermGroup(
+                expression = first.expression,
+                reading = first.reading,
+                source = word.source,
+                inflections = word.inflections,
+                entries = group.sortedWith(compareBy<TermEntry> { it.priority }.thenByDescending { it.score }),
+                meta = meta.filter { it.expression in names }.sortedBy { it.priority },
+                deinflected = word.deinflected,
+                transformed = word.transformed,
+            )
+        }
+        // In the order of their words, and of the spellings in the dictionary
+        val order = spellingOf.keys.withIndex().associate { (i, key) -> key to i }
+        return words + spellings.sortedBy { order.getValue(key(it.expression, it.reading)) }
     }
 
     /**
