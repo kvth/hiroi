@@ -73,6 +73,21 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun aWordsSpellingsAsTilesEachOpenTheirOwnResult() {
+        // Butterfisch by meaning: 真魚鰹, then 鯧 and マナガツオ of the same entry, as tiles
+        fun entry(expression: String) = TermEntry(expression, "まながつお", "", "", 0, "[\"Butterfisch\"]", 36193, "", "Wadoku", 1)
+        val word = TermGroup("真魚鰹", "まながつお", "Butterfisch", emptyList(), listOf(entry("真魚鰹")), emptyList())
+        val spellings = listOf("鯧", "マナガツオ").map { TermGroup(it, "まながつお", "Butterfisch", emptyList(), listOf(entry(it)), emptyList(), spellingOf = Headword("真魚鰹", "まながつお")) }
+        val html = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
+            LookupResult(0, 11, listOf(word) + spellings, emptyList(), listOf(ResultSection(0, "Meaning"))), null, emptyMap(), cards = false,
+        )
+        // Each tile has its result, shown when it's tapped: none hidden as a spelling to choose
+        for (i in 0..2) assertTrue(html, "onclick=\"openTile($i)\"" in html)
+        assertEquals(html, 3, Regex("<div class=\"tile-full\"><div class=\"entry\">").findAll(html).count())
+        assertFalse(html, "unchosen\"" in html || "class=\"spellings\"" in html)
+    }
+
+    @Test
     fun saysHowOftenAWordWasLookedUpFromTheSecondTime() {
         fun page(lookups: Int) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
             LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false,

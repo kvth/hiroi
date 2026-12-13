@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.16.2
+
+- On the search page, a word's other spellings found by meaning open when tapped: searching *Butterfisch*, the tiles 鯧 and マナガツオ (other spellings of 真魚鰹) opened nothing, as they were hidden as spellings to choose under 真魚鰹's tile. Each tile now opens its own entry.
+
 ## 3.16.1
 
 - A word's other spelling chosen, its **Conjugations** row says which form the text was, as the word's own does: 足がついた has *Past* under 足が付く too, with 足が付いた in bold in its table.

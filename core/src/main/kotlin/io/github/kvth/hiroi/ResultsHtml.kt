@@ -262,14 +262,19 @@ class ResultsHtml(
         /**
          * The results that are one word's spellings, by the index of each: the word's, then those
          * of its other spellings after it ([TermGroup.spellingOf]). One of them shows at a time.
+         * Not tiles ([ResultSection.tiles]): each is a tile of its own, that opens into its result.
          */
         private val spellings: Map<Int, List<Int>> = buildMap {
+            val tiled = result.sections.withIndex().filter { it.value.tiles }.flatMapTo(HashSet()) { (s, section) -> section.first until sectionEnd(s) }
             var word = -1
             val group = ArrayList<Int>()
             fun close() { if (group.size > 1) group.toList().let { g -> g.forEach { put(it, g) } }; group.clear() }
             result.terms.forEachIndexed { i, term ->
                 val of = term.spellingOf
-                if (of != null && word >= 0 && result.terms[word].let { it.expression == of.expression && it.reading == of.reading }) {
+                if (i in tiled) {
+                    close()
+                    word = -1
+                } else if (of != null && word >= 0 && result.terms[word].let { it.expression == of.expression && it.reading == of.reading }) {
                     group += i
                 } else {
                     close()
@@ -278,6 +283,12 @@ class ResultsHtml(
                 }
             }
             close()
+        }
+
+        /** Where the results of the section at [index] end: the next section's start, or the last result's */
+        private fun sectionEnd(index: Int): Int {
+            val section = result.sections[index]
+            return if (section.count >= 0) section.first + section.count else result.sections.getOrNull(index + 1)?.first ?: result.terms.size
         }
 
         /** The result made next, and its next definition (0: the result isn't begun) */
@@ -328,7 +339,7 @@ class ResultsHtml(
                 // Each section a grid of small tiles, as Akebi shows them, that open into the whole result; the last can be results as usual
                 var listed = false
                 for ((s, section) in result.sections.withIndex()) {
-                    val last = if (section.count >= 0) section.first + section.count else result.sections.getOrNull(s + 1)?.first ?: result.terms.size
+                    val last = sectionEnd(s)
                     if (section.title.isNotEmpty()) body.append("<div class=\"section\">").append(Html.escape(section.title)).append("</div>")
                     if (!section.tiles) {
                         term = section.first
