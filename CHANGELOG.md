@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.16.1
+
+- A word's other spelling chosen, its **Conjugations** row says which form the text was, as the word's own does: 足がついた has *Past* under 足が付く too, with 足が付いた in bold in its table.
+
 ## 3.16.0
 
 - A word's other spellings show with it even where the text is spelled only one way: 足がつく has a **足が付く** button beside it, 寿司 has 鮨 and 鮓, 見る has 観る and 視る, as the dictionary lists them among the word's forms. Before, only the spellings the text itself matched had a button (いつ・何時 for いつ). With *Group related terms* on they were already the result's headwords.

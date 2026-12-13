@@ -494,6 +494,28 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun anotherSpellingOfTheWordShowsTheFormLookedUpAsItsTablesHaveIt() {
+        fun page(term: TermGroup) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 2, listOf(term), emptyList()), null, emptyMap(), cards = false)
+        fun spelling(expression: String, reading: String, source: String, inflections: List<String>) = page(term.copy(
+            expression = expression, reading = reading, source = source, transformed = source, inflections = inflections,
+            entries = term.entries.map { it.copy(expression = expression, reading = reading) },
+        ))
+        // 足が付く, the other spelling of 足がつく, which 足がついた found; and the other way round
+        val tsuku = spelling("足が付く", "あしがつく", "足がついた", listOf("-た"))
+        assertTrue(tsuku, "<span class=\"form-looked-up\">Past</span>" in tsuku)
+        assertTrue(tsuku, "<b class=\"looked-up\">足が付いた</b>" in tsuku)
+        val kana = spelling("足がつく", "あしがつく", "足が付かなかった", listOf("negative", "-た"))
+        assertTrue(kana, "<span class=\"form-looked-up\">Past, negative</span>" in kana)
+        // 観る, the other spelling of 見る, which 見ません found
+        val miru = page(term.copy(
+            expression = "観る", reading = "みる", source = "見ません", transformed = "見ません", inflections = listOf("-ます", "negative"),
+            entries = term.entries.map { it.copy(expression = "観る", reading = "みる", rules = "v1") },
+        ))
+        assertTrue(miru, "<span class=\"form-looked-up\">Present, polite negative</span>" in miru)
+        assertTrue(miru, "<b class=\"looked-up\">観ません</b>" in miru)
+    }
+
+    @Test
     fun showsImmersionKitsExampleAndTheOthersOneByOne() {
         // An empty row under each result, if there are example sources, filled once it's on screen
         val html = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), exampleSources = { listOf("tatoeba", "immersion-kit") })

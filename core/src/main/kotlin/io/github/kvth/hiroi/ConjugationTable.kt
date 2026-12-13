@@ -6,6 +6,7 @@ import io.github.kvth.hiroi.japanese.Conjugations
 import io.github.kvth.hiroi.japanese.Conjugator
 import io.github.kvth.hiroi.japanese.Deinflector
 import io.github.kvth.hiroi.japanese.Japanese
+import io.github.kvth.hiroi.japanese.Mazegaki
 import io.github.kvth.hiroi.japanese.VerbPairs
 
 /**
@@ -42,7 +43,9 @@ object ConjugationTable {
     /**
      * What [term] was looked up as, if it's inflected (not the dictionary form): the form in the
      * tables it is, else the one it's an inflection of with the fewest steps, which Yomitan's
-     * rules name ("Completed (てしまう) + -た" for 壊れちゃった); null if it's none of them.
+     * rules name ("Completed (てしまう) + -た" for 壊れちゃった); null if it's none of them. Written
+     * otherwise than [term] (its other spelling 足が付く for 足がついた, 観る for 見た), it's the form spelled
+     * as the tables have it ([sameForm]).
      */
     fun find(tables: List<Conjugations>, term: TermGroup): Found? {
         if (term.inflections.isEmpty()) return null
@@ -52,20 +55,38 @@ object ConjugationTable {
             val name = formName(tables, listOf(text)) ?: continue
             return Found(text, name + steps.joinToString("") { " + $it" })
         }
+        for ((text, steps) in candidates) {
+            val (form, name) = form(tables) { sameForm(text, it) } ?: continue
+            return Found(form.text, name + steps.joinToString("") { " + $it" })
+        }
         return null
+    }
+
+    /**
+     * Whether [text] is [form] written another way: with some of its kanji in kana or the other
+     * way round ([Mazegaki]: 足がついた, 足が付いた), or other kanji with the same kana around them (見た, 観た).
+     */
+    private fun sameForm(text: String, form: Conjugations.Form): Boolean {
+        fun kana(s: String) = Japanese.toHiragana(s).replace(Regex("[^぀-ヿ]+"), "*")
+        return Mazegaki.matches(text, form.text, form.kana) || Mazegaki.matches(form.text, text, form.kana) ||
+            text.any(Japanese::isKanji) && kana(text) == kana(form.text)
     }
 
     /**
      * Which form [bold] is, by its row and column: "Past, negative", "Present, polite";
      * null if it isn't in the tables
      */
-    fun formName(tables: List<Conjugations>, bold: List<String>): String? {
-        val match = matcher(bold)
+    fun formName(tables: List<Conjugations>, bold: List<String>): String? = form(tables, matcher(bold))?.second
+
+    /** The first form in the tables that [match]es, with its name as [formName] gives it */
+    private fun form(tables: List<Conjugations>, match: (Conjugations.Form) -> Boolean): Pair<Conjugations.Form, String>? {
         for (conjugations in tables) {
             for (row in conjugations.rows + conjugations.more) {
                 val columns = listOf(row.affirmative to "", row.negative to "negative", row.politeAffirmative to "polite", row.politeNegative to "polite negative")
-                val column = columns.firstOrNull { (forms, _) -> forms.any(match) } ?: continue
-                return row.name + if (column.second.isEmpty()) "" else ", " + column.second
+                for ((forms, column) in columns) {
+                    val form = forms.firstOrNull(match) ?: continue
+                    return form to row.name + if (column.isEmpty()) "" else ", $column"
+                }
             }
         }
         return null
