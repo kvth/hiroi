@@ -9,6 +9,18 @@ import io.github.kvth.hiroi.japanese.Japanese
  * readings over each word's kanji (食 of 食べた), [words] where each word is.
  */
 class ScreenWords(val rubies: List<Ruby>, val words: List<IntRange>) {
+    /**
+     * The word after [word] (start and end in the text), or the one before it: the first that
+     * starts at its end or later, or the last that starts before it, so a word looked up from
+     * within one of these (強 of 勉強) goes on to the next and back to that one. Without [word], the
+     * first or last. Null at either end.
+     */
+    fun step(word: Pair<Int, Int>?, next: Boolean): IntRange? = when {
+        word == null -> if (next) words.firstOrNull() else words.lastOrNull()
+        next -> words.firstOrNull { it.first >= word.second }
+        else -> words.lastOrNull { it.first < word.first }
+    }
+
     companion object {
         /**
          * [segments]: the text's words, each in runs of kana and of kanji with their readings,

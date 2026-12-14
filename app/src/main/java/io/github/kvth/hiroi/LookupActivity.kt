@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Insets
+import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -27,6 +28,7 @@ import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -75,6 +77,7 @@ import java.lang.ref.WeakReference
 import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /**
  * Transparent screen over the current app: tap a text box, then tap a word in it to look it up in
@@ -116,6 +119,15 @@ class LookupActivity : Activity() {
     private lateinit var resultsWebFrame: FrameLayout
     private var shownBlock: TextBlock? = null // the box whose text the panel shows, for the on-screen highlight
     private var lookedUp: Pair<Int, Int>? = null // the looked-up word in the panel's text, whose sentence is translated
+    private var shownFound: Lookup.Found? = null // its results
+    private var steppedTo: Pair<Int, Int>? = null // the word a swipe went to ([stepWord]) until its results are back, or without any
+
+    // A finger sliding over a box ([slideOver]): the character it's on, the one to look up once the
+    // lookup under way is back, and whether the word last found counts as looked up when that is
+    private var slideAt: Int? = null
+    private var slideWanted: Int? = null
+    private var slideLooking = false
+    private var slideCounts = false
     private var panelSource = R.string.scope_box // where the panel's text is from: a box or all boxes
     private lateinit var translation: TranslationStrip
     private lateinit var scopeRow: LinearLayout // what the strip translates, when there's a choice
@@ -176,6 +188,7 @@ class LookupActivity : Activity() {
             { CaptureStore.screenshot },
             ::selectedText,
             { CaptureStore.source.copy(url = CaptureStore.pageUrl) },
+            onSwipe = ::stepWord,
         ) {
             // The box tapped (around the boxes joined into it); all boxes ("All") are the whole screen
             shownBlock?.bounds
@@ -271,7 +284,12 @@ class LookupActivity : Activity() {
     private fun buildContent(): FrameLayout {
         root = FrameLayout(this)
         // A double tap zooms: the tap outside the boxes before it isn't remembered for when images are read
-        overlay = OverlayView(this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::scrollApp, ::joinBlock) { pendingTap = null }
+        overlay = OverlayView(
+            this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::scrollApp, ::joinBlock,
+            onDoubleTap = { pendingTap = null },
+            onSlide = ::slideOver,
+            onSlideEnd = ::slideEnded,
+        )
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         textView = MarkedTextView(this).apply {
@@ -372,6 +390,7 @@ class LookupActivity : Activity() {
                 Toast.makeText(this@LookupActivity, R.string.panel_place_auto, Toast.LENGTH_SHORT).show()
                 true
             }
+            // Pulled on past the top or bottom edge, it follows, fading, and let go there it goes away (pullAway)
             var startY = 0f
             draggable(
                 onStart = {
@@ -379,10 +398,16 @@ class LookupActivity : Activity() {
                     panel.animate().cancel()
                     startY = panel.translationY
                 },
-                onDrag = { _, dy -> panel.translationY = (startY + dy).coerceIn(0f, panelRoom()) },
+                onDrag = { _, dy ->
+                    val y = startY + dy
+                    panel.translationY = y.coerceIn(-panel.height.toFloat(), panelRoom() + panel.height)
+                    panel.alpha = 1f - (pulledPast() / panel.height.coerceAtLeast(1)).coerceAtMost(0.7f)
+                },
                 onDrop = {
+                    if (pulledPast() > PULL_AWAY_DP * dp) return@draggable pullAway()
                     dragging = false
-                    setPanelPlace(OverlayPlaces.snapToTopOrBottom(panel.translationY, panelRoom(), 48 * dp))
+                    panel.alpha = 1f
+                    setPanelPlace(OverlayPlaces.snapToTopOrBottom(panel.translationY.coerceIn(0f, panelRoom()), panelRoom(), 48 * dp))
                 },
             )
         }
@@ -471,7 +496,10 @@ class LookupActivity : Activity() {
         }
     }
 
-    /** A plain tap on a character looks up the word starting there; long-press still selects text. */
+    /**
+     * A plain tap on a character looks up the word starting there; long-press still selects text.
+     * A quick swipe sideways goes to the next word (to the left) or the one before ([stepWord]).
+     */
     @SuppressLint("ClickableViewAccessibility")
     private fun listenForWordTaps() {
         val taps = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -486,8 +514,24 @@ class LookupActivity : Activity() {
                 return false
             }
         })
+        // Where and when a finger came down, for a swipe: as far and as quick as over the results
+        // (ResultsHtml), not by its speed as it's lifted, which is none if it stopped a moment before
+        val swipeFrom = PointF()
+        var swipeAt = 0L
         textView.setOnTouchListener { _, event ->
             taps.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    swipeFrom.set(event.rawX, event.rawY)
+                    swipeAt = event.eventTime
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.rawX - swipeFrom.x
+                    // Not while selecting text by hand
+                    val selecting = textView.hasSelection() && textView.selectionStart.let { it to textView.selectionEnd } != (steppedTo ?: lookedUp)
+                    if (event.eventTime - swipeAt <= SWIPE_MS && abs(dx) >= SWIPE_DP * dp && abs(dx) >= 2 * abs(event.rawY - swipeFrom.y) && !selecting) stepWord(next = dx < 0)
+                }
+            }
             // The hint isn't selectable, so take its touches ourselves, or the tap's end never arrives.
             !hasText
         }
@@ -499,14 +543,103 @@ class LookupActivity : Activity() {
         showHint()
     }
 
-    private fun lookUpAt(offset: Int) {
+    /** [quiet]: the results shown stay until the new ones are there, instead of "Looking up…" */
+    private fun lookUpAt(offset: Int, quiet: Boolean = false) {
         if (!hasText) return
-        showResultsText(getString(R.string.looking_up))
+        // A slide's lookup it replaces won't be back
+        slideLooking = false
+        slideWanted = null
+        slideCounts = false
+        steppedTo = null
+        if (!quiet) showResultsText(getString(R.string.looking_up))
         // A word counts once per screen in the lookup history; one a web page wrote furigana over is read as it says
         lookup.lookUp(textView.text.toString(), offset, screen = captureGeneration, page = shownBlock?.pageMarkup() ?: PageMarkup(), onResult = ::showLookup)
     }
 
+    /**
+     * The next word in the panel's text after the one looked up, or the one before it, looked up
+     * as a tap on it would be: the words as the dictionaries split the text, as for its furigana.
+     * At the first or last word, it stays there.
+     */
+    private fun stepWord(next: Boolean) {
+        if (!hasText || editing) return
+        val text = textView.text.toString()
+        val segments = parsed[text] ?: return lookup.parse(text) { segments ->
+            parsed[text] = segments
+            if (hasText && textView.text.toString() == text) stepWord(next)
+        }
+        val to = ScreenWords.of(segments).step((steppedTo ?: lookedUp)?.takeIf { it.second <= text.length }, next)
+        if (to == null) {
+            textView.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            return
+        }
+        lookUpAt(to.first, quiet = true)
+        // Where it is shows at once, and stays for the next swipe if the word has no results (a particle)
+        steppedTo = to.first to to.last + 1
+        textView.requestFocus()
+        Selection.setSelection(textView.text as Spannable, to.first, to.last + 1)
+        highlightOnScreen(to.first, to.last + 1)
+    }
+
+    /**
+     * A finger sliding over [block] at screen point ([x], [y]): the word under it looked up as a
+     * tap there would, as it moves; while one lookup is under way, the character it's on when
+     * that's back. They don't count as looked up ([slideEnded]): only the one it stops on does.
+     */
+    private fun slideOver(block: TextBlock, x: Int, y: Int) {
+        // A new slide: a lookup the last one waited for may have been replaced (a word tapped in the results)
+        if (slideAt == null) {
+            slideLooking = false
+            slideWanted = null
+            slideCounts = false
+            // Not the word shown again, from where it was tapped
+            if (block === shownBlock) slideAt = lookedUp?.first
+        }
+        val offset = CharacterLocator.characterAt(block, x, y)
+        if (block !== shownBlock) {
+            // A box without character positions opens in the panel, for a tap on the word there
+            showBlock(block, null)
+            slideAt = offset ?: return
+            slideLooking = true
+            textView.post { if (shownBlock === block) slideLookUp(offset) }
+            return
+        }
+        if (offset == null || offset == slideAt) return
+        slideAt = offset
+        if (slideLooking) slideWanted = offset else slideLookUp(offset)
+    }
+
+    private fun slideLookUp(offset: Int) {
+        slideLooking = true
+        lookup.lookUp(textView.text.toString(), offset, page = shownBlock?.pageMarkup() ?: PageMarkup()) { outcome ->
+            slideLooking = false
+            val before = lookedUp
+            // Over punctuation or a gap in the text, the word it was on stays
+            if (outcome is Lookup.Found || shownFound == null) showLookup(outcome)
+            // Felt as the finger moves from word to word, as it hides them
+            if (outcome is Lookup.Found && lookedUp != before) overlay.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+            val wanted = slideWanted
+            slideWanted = null
+            when {
+                wanted != null -> slideLookUp(wanted)
+                slideCounts -> countShown()
+            }
+        }
+    }
+
+    /** The finger lifted: the word it stopped on counts as looked up, once its lookup is back */
+    private fun slideEnded() {
+        slideAt = null
+        if (slideLooking) slideCounts = true else countShown()
+    }
+
+    private fun countShown() {
+        slideCounts = false
+        shownFound?.let { lookup.countLookedUp(it, captureGeneration) }
+    }
+
     private fun showLookup(outcome: Lookup) {
+        shownFound = outcome as? Lookup.Found
         when (outcome) {
             is Lookup.Message -> {
                 lookedUp = null
@@ -514,6 +647,7 @@ class LookupActivity : Activity() {
             }
             is Lookup.Found -> {
                 lookedUp = outcome.result.start to outcome.result.end
+                steppedTo = null
                 // Select the matched word so Copy and Look up act on it. The selection only shows
                 // while the text has focus, which it lacks when the tap was on a box.
                 textView.requestFocus()
@@ -671,6 +805,24 @@ class LookupActivity : Activity() {
         }
         positionPanel()
         placeBadge()
+    }
+
+    /** How far the panel is dragged past the top or bottom of its room */
+    private fun pulledPast(): Float = maxOf(-panel.translationY, panel.translationY - panelRoom(), 0f)
+
+    /**
+     * The panel pulled past an edge and let go: it slides out that way, and the box's text goes
+     * back to the overview, as a tap outside the boxes does, or the full hint to the badge. Its
+     * place for the app stays as it was.
+     */
+    private fun pullAway() {
+        val out = (if (panel.translationY < 0) -(panel.top + panel.height) else root.height - panel.top).toFloat()
+        panel.animate().translationY(out).alpha(0f).setDuration(150).withEndAction {
+            dragging = false
+            panel.alpha = 1f
+            if (hasText) showHint() else shrinkHint()
+            positionPanel()
+        }.start()
     }
 
     /** How far down the panel can go: the room's height less its own */
@@ -1444,6 +1596,13 @@ class LookupActivity : Activity() {
         lookup.cancel()
         shownBlock = null
         lookedUp = null
+        shownFound = null
+        steppedTo = null
+        // The lookup a slide waited for is cancelled
+        slideAt = null
+        slideWanted = null
+        slideLooking = false
+        slideCounts = false
         panelSource = R.string.scope_box
         overlay.highlight = null
         resultsScroll.visibility = View.GONE
@@ -1950,6 +2109,13 @@ class LookupActivity : Activity() {
         /** Translate was on when the app below was scrolled, so the overlay opening again translates the screen too */
         @Volatile
         private var keepTranslating = false
+
+        /** A swipe sideways over the panel's text to the next word or the one before: at least this far (dp), within this long (ms) */
+        private const val SWIPE_DP = 48
+        private const val SWIPE_MS = 500
+
+        /** The panel let go this far (dp) past the top or bottom edge goes away */
+        private const val PULL_AWAY_DP = 48
 
         /** How many boxes of each kind of difference the comparison lists by their text */
         private const val MAX_LISTED = 10

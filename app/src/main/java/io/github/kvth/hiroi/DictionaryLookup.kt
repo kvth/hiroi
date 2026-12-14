@@ -43,6 +43,7 @@ import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.WordComments
 import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.translation.Translations
+import org.json.JSONObject
 
 /**
  * The results of a [LookupSession] in [web], a WebView, on the phone: the session's host and the
@@ -58,6 +59,8 @@ class DictionaryLookup(
     private val selection: () -> String = { "" },
     /** What the app the text is from showed about where it's from (its url the page's address) */
     private val source: () -> ScreenSource = { ScreenSource() },
+    /** A finger swiped sideways across the results: to the next word (true) or the one before */
+    private val onSwipe: (next: Boolean) -> Unit = {},
     /** Where on the screen the text is (its box), for a cropped {screenshot}; null for all of it */
     private val screenshotArea: () -> Rect? = { null },
 ) {
@@ -117,6 +120,8 @@ class DictionaryLookup(
     fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), onResult: (Lookup) -> Unit) =
         session.lookUp(text, offset, screen, page, onResult)
 
+    fun countLookedUp(found: Lookup.Found, screen: Any) = session.countLookedUp(found, screen)
+
     fun parse(text: String, onResult: (List<List<Furigana.Segment>>) -> Unit) = session.parse(text, onResult)
 
     fun lookUpWildcard(wildcard: Wildcard, onResult: (Lookup) -> Unit) = session.lookUpWildcard(wildcard, onResult)
@@ -148,7 +153,11 @@ class DictionaryLookup(
     private inner class Bridge {
         @JavascriptInterface
         fun post(message: String) {
-            activity.runOnUiThread { if (!activity.isDestroyed) session.handle(message) }
+            val swipe = runCatching { JSONObject(message).takeIf { it.optString("type") == "swipe" } }.getOrNull()
+            activity.runOnUiThread {
+                if (activity.isDestroyed) return@runOnUiThread
+                if (swipe != null) onSwipe(swipe.optBoolean("next")) else session.handle(message)
+            }
         }
     }
 

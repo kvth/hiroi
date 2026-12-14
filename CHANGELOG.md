@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.20.0
+
+- **Slide a finger along the text** to look words up as it goes: put it down on a box and move it, and the word under it is looked up, with a light tick as it reaches the next. Lift it on the one you want; only that one counts as looked up. Easier than aiming a tap at one small character, and a speech bubble reads without lifting the finger.
+- **Swipe sideways** over the panel's text or the results to go to the next word (swipe left) or the one before (right), in the panel's text as the dictionaries split it.
+- **Pull the panel past the edge** by its bar at the top, down at the bottom or up at the top, and let go to go back to the overview, as a tap outside the boxes does.
+
 ## 3.19.1
 
 - In vertical text read by OCR (a manga's speech bubble), the looked-up word and marked words are one band down their column, instead of a box around each character with gaps between them. Their line and underline are left of the column, where split words' are, and furigana are centred beside their word.

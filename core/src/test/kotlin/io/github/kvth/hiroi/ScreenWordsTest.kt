@@ -46,4 +46,29 @@ class ScreenWordsTest {
         assertEquals(listOf(Ruby(3, 4, "ほん")), screen.rubies)
         assertEquals(listOf(3..3), screen.words)
     }
+
+    @Test
+    fun stepsToTheNextWordAndBackPastPunctuation() {
+        val screen = ScreenWords.of(words)
+        // From 昨日 over 、 to 寿司, then を
+        assertEquals(3..4, screen.step(0 to 2, next = true))
+        assertEquals(5..5, screen.step(3 to 5, next = true))
+        assertEquals(0..1, screen.step(3 to 5, next = false))
+        // Nothing looked up yet: the first or last word
+        assertEquals(0..1, screen.step(null, next = true))
+        assertEquals(6..8, screen.step(null, next = false))
+        // At either end, nowhere
+        assertEquals(null, screen.step(6 to 9, next = true))
+        assertEquals(null, screen.step(0 to 2, next = false))
+    }
+
+    @Test
+    fun aWordLookedUpFromWithinOneStepsOnFromItsEndAndBackToItsStart() {
+        val screen = ScreenWords.of(words)
+        // 司 tapped (4 to 5): on to を, back to 寿司
+        assertEquals(5..5, screen.step(4 to 5, next = true))
+        assertEquals(3..4, screen.step(4 to 5, next = false))
+        // A lookup longer than the split (寿司を as one, 3 to 6) goes on after all of it
+        assertEquals(6..8, screen.step(3 to 6, next = true))
+    }
 }

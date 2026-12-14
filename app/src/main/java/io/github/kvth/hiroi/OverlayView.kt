@@ -40,6 +40,10 @@ class OverlayView(
     private val onBlockLongPress: (TextBlock) -> Unit = {},
     /** Two taps outside the boxes, which zoom the frozen screen: the first wasn't meant as a tap of its own */
     private val onDoubleTap: () -> Unit = {},
+    /** A finger that came down on a box sliding over the boxes: the box it's over (the last one, between them) and its screen coordinates */
+    private val onSlide: (TextBlock, Int, Int) -> Unit = { _, _, _ -> },
+    /** That finger lifted */
+    private val onSlideEnd: () -> Unit = {},
 ) : View(context) {
 
     var blocks: List<TextBlock> = blocks
@@ -688,6 +692,8 @@ class OverlayView(
     private var downX = 0
     private var downY = 0
     private var dragging = false
+    private var slidFrom: TextBlock? = null // the box a finger came down on, which it slides from when it moves
+    private var sliding = false
     private val downView = PointF() // where the finger came down, in the view
     private var zoomBefore = floatArrayOf(1f, 0f, 0f) // the zoom then: scale, x, y
     private val doubleTapSlop = ViewConfiguration.get(context).scaledDoubleTapSlop
@@ -733,7 +739,8 @@ class OverlayView(
     /**
      * A tap picks a box; a long press joins one onto it ([onBlockLongPress]), or outside the
      * boxes shows the picture without OCR's text while held; a drag moves the frozen screen
-     * about while it's zoomed in. A drag with two fingers scrolls the app below:
+     * about while it's zoomed in, else from a box it slides over the text ([onSlide]), whose
+     * words are looked up as it goes. A drag with two fingers scrolls the app below:
      * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
      * in; a tap there is where it shows. Two taps outside the boxes zoom it in there, or back out.
@@ -753,6 +760,8 @@ class OverlayView(
                 downX = x
                 downY = y
                 dragging = false
+                sliding = false
+                slidFrom = blockAt(x, y)
                 longPressed = false
                 downView.set(event.x, event.y)
                 zoomAnimation?.cancel()
@@ -765,11 +774,24 @@ class OverlayView(
                     dragging = true
                     removeCallbacks(longPress)
                 }
-                if (dragging && zoomBefore[0] > 1f) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
+                if (!dragging) return true
+                if (zoomBefore[0] > 1f) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
+                else slidFrom?.let { from ->
+                    // From the word it came down on, which it has moved off by the time it counts as a slide
+                    if (!sliding) onSlide(from, downX, downY)
+                    sliding = true
+                    // Between boxes (a line's gap, from one speech bubble to the next), the one it was over
+                    val over = blockAt(x, y) ?: from
+                    slidFrom = over
+                    onSlide(over, x, y)
+                }
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
-                if (longPressed) {
+                if (sliding) {
+                    sliding = false
+                    onSlideEnd()
+                } else if (longPressed) {
                     longPressed = false
                 } else if (!dragging) {
                     val hit = blockAt(x, y)
@@ -791,7 +813,11 @@ class OverlayView(
                     }
                 }
             }
-            MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPress)
+                if (sliding) onSlideEnd()
+                sliding = false
+            }
         }
         return true
     }
@@ -805,9 +831,12 @@ class OverlayView(
         val points = scrollPoints
         if (points == null) {
             if (event.actionMasked != MotionEvent.ACTION_POINTER_DOWN) return false
-            // The second finger: it's no long press, and the first's drag is over
+            // The second finger: it's no long press, and the first's drag (or slide) is over
             dragging = false
             removeCallbacks(longPress)
+            if (sliding) onSlideEnd()
+            sliding = false
+            slidFrom = null
             scrollPoints = mutableListOf(between(event))
             scrollTimes.clear()
             scrollTimes += event.eventTime

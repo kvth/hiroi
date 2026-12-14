@@ -1568,6 +1568,10 @@ class ResultsHtml(
             });
         """.trimIndent().replace("\n", " ")
 
+        /** A swipe across the results to the next word or the one before: at least this far sideways (CSS px), within this long (ms) */
+        private const val SWIPE_PX = 60
+        private const val SWIPE_MS = 500
+
         /**
          * The page's functions, for Hiroi to change it once it shows. What's tapped goes to Hiroi
          * with hiroi(): a message, as JSON, to the Hiroi object the platform gives the page.
@@ -1629,6 +1633,15 @@ class ResultsHtml(
             append("if (Math.abs(e.touches[0].clientX - b.from[0]) > 16 || Math.abs(e.touches[0].clientY - b.from[1]) > 16) { clearTimeout(b.timer); b.timer = null; } });")
             append("document.addEventListener('touchend', function (e) { var b = cardButton(e); if (!b) return; ")
             append("e.preventDefault(); if (b.timer) { clearTimeout(b.timer); b.timer = null; b.click(); } }, {passive: false});")
+            // A quick sideways swipe goes to the next word (to the left) or the one before: one finger,
+            // not over what scrolls sideways (the tabs, when they don't fit), nor selecting text
+            append("function scrollsSideways(n) { for (; n && n.nodeType === 1; n = n.parentNode) if (n.scrollWidth > n.clientWidth && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; }")
+            append("var swipe = null;")
+            append("document.addEventListener('touchstart', function (e) { var t = e.touches[0]; swipe = e.touches.length === 1 && !scrollsSideways(e.target) ? {x: t.clientX, y: t.clientY, at: e.timeStamp} : null; }, {passive: true});")
+            append("document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) swipe = null; }, {passive: true});")
+            append("document.addEventListener('touchcancel', function () { swipe = null; });")
+            append("document.addEventListener('touchend', function (e) { var s = swipe; swipe = null; if (!s || e.touches.length) return; var t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y; ")
+            append("if (e.timeStamp - s.at > $SWIPE_MS || Math.abs(dx) < $SWIPE_PX || Math.abs(dx) < 2 * Math.abs(dy) || String(getSelection())) return; hiroi({type: 'swipe', next: dx < 0}); });")
             // A kanji of a headword opens its card in place of the word's other kanji's, or closes it
             // (every place the word has them says so); not the tile it's in
             append("function toggleKanji(b, e) { e.stopPropagation(); var k = document.getElementById(b.getAttribute('aria-controls')), open = k.hidden; ")

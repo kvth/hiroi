@@ -303,6 +303,12 @@ class LookupSession(
     fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), onResult: (Lookup) -> Unit) =
         find("at $offset", text, onResult, markup = page) { translator.lookUp(text, offset)?.byFurigana(text, page.rubies)?.also { count(screen, it) } }
 
+    /**
+     * [found]'s word counted as looked up on [screen], as [lookUp] with one counts it: for a word
+     * looked up without, as a finger slid over the text, that the finger stopped on.
+     */
+    fun countLookedUp(found: Lookup.Found, screen: Any) = worker.execute { count(screen, found.result) }
+
     /** [result]'s first word into the history, if it has a [screen] and the word wasn't counted on it yet; on the lookup thread */
     private fun count(screen: Any?, result: LookupResult) {
         val history = history ?: return
