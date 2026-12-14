@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.21.1
+
+- In text read by OCR, two lines with an empty line between them, such as in a note in GitJournal, are two boxes instead of one with the lines run together, so a word's sentence ends at the empty line.
+
 ## 3.21.0
 
 - **Read an area**: hold a finger on the screen and drag over text (or tap the corners icon in the full hint, then drag), and OCR reads just that area, made bigger. It finds small text that reading the whole screen misses (the test manga page shrunk on a phone's screen: 74 of 77 characters in its bubbles instead of 27), and fixes a bubble OCR or mokuro split, missed or misread. What it finds takes the place of the boxes there, outlined in teal.

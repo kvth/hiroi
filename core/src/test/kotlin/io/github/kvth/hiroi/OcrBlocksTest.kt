@@ -12,10 +12,10 @@ class OcrBlocksTest {
         return ScreenBlock(text, Box(left - 8, top - 8, left + size + 8, top + text.length * size + 8), characters, ocr = true)
     }
 
-    /** A row OCR read: [text] from [left] on */
-    private fun row(text: String, left: Int, top: Int, size: Int = 40): ScreenBlock {
+    /** A row OCR read: [text] from [left] on, in a box grown [grown] around it */
+    private fun row(text: String, left: Int, top: Int, size: Int = 40, grown: Int = 8): ScreenBlock {
         val characters = text.indices.map { i -> BoxF((left + i * size).toFloat(), top.toFloat(), (left + (i + 1) * size).toFloat(), (top + size).toFloat()) }
-        return ScreenBlock(text, Box(left - 8, top - 8, left + text.length * size + 8, top + size + 8), characters, ocr = true)
+        return ScreenBlock(text, Box(left - grown, top - grown, left + text.length * size + grown, top + size + grown), characters, ocr = true)
     }
 
     private fun texts(vararg lines: ScreenBlock) = OcrBlocks.group(lines.toList()).map { it.text }
@@ -58,6 +58,17 @@ class OcrBlocksTest {
         // The next paragraph, further down; a menu's items, each shorter than the next
         assertEquals(listOf("一つ目の段落です。", "二つ目の段落です。"), texts(row("一つ目の段落です。", 40, 100), row("二つ目の段落です。", 40, 210)))
         assertEquals(listOf("設定", "つづきから"), texts(row("設定", 40, 100), row("つづきから", 40, 160)))
+    }
+
+    @Test
+    fun rowsPastAnEmptyLineAreBlocksOfTheirOwn() {
+        // A note in GitJournal: rows 1.3 characters apart, in boxes grown a third of one above and
+        // below; past an empty line, less than a character between the boxes
+        fun row(text: String, line: Int) = row(text, 40, 100 + line * 52, grown = 14)
+        assertEquals(listOf("構わない", "轟く"), texts(row("構わない", 0), row("轟く", 2)))
+        assertEquals(listOf("一つ目の段落です。", "二つ目の段落です。"), texts(row("一つ目の段落です。", 0), row("二つ目の段落です。", 2)))
+        // Wrapped, in the next line: one block
+        assertEquals(listOf("朝の駅前は通勤客で犇めいていた。"), texts(row("朝の駅前は通勤客で", 0), row("犇めいていた。", 1)))
     }
 
     @Test

@@ -15,7 +15,8 @@ import kotlin.math.sqrt
  *
  * Lines are put together only where they look like one block's: the same size of text (not
  * furigana beside its column, at half the size), the same direction, close together (a bubble's
- * columns are less than a character apart, paragraphs and bubbles further) and lined up (a
+ * columns are less than a character apart, paragraphs and bubbles further, and a row isn't the
+ * next one's past an empty line, as in a note) and lined up (a
  * bubble's columns start at the same height or are centred, a wrapped paragraph's rows start
  * at the same place or are centred), turned alike (a sign photographed at a slant) and in alike
  * colours (a sign's lines in blue and in red are two).
@@ -46,6 +47,15 @@ object OcrBlocks {
         }
         val thickness = if (vertical == true) box.width else if (vertical == false) box.height else min(box.width, box.height)
         val size = characters.map { min(it.width, it.height) }.sorted().getOrNull(characters.size / 2)?.takeIf { characters.size >= 3 } ?: (thickness * 0.8f)
+
+        /**
+         * A Japanese character's size, as wide as it's tall: the middle one's, even of one or two
+         * (OCR grows a row's box around its text, so 轟く's thickness is half as much again), null
+         * if it has none.
+         */
+        val japaneseSize: Float? = pieces.flatMap { piece ->
+            piece.text.indices.filter { Japanese.isJapanese(piece.text[it]) }.mapNotNull { piece.characters?.getOrNull(piece.textOffset + it) }
+        }.map { min(it.width, it.height) }.sorted().let { it.getOrNull(it.size / 2) }
 
         /** How far its rows are turned ([TextLook.angle]), if it has enough characters to say */
         val slant = pieces.firstNotNullOfOrNull { it.look }?.angle?.takeIf { characters.size >= 3 }
@@ -99,7 +109,10 @@ object OcrBlocks {
     /**
      * Whether [b] is the line after [a] in a block: the next column, left of it, or the next row,
      * under it, at most [LINE_GAP] characters away, beside it for at least half the shorter one,
-     * and starting where it starts or centred on it.
+     * and starting where it starts or centred on it. A row's middle is at most [ROW_PITCH]
+     * characters below the one before's, its Japanese characters' if it has any: OCR's boxes are
+     * grown around their rows, so a row past an empty line can be less than [LINE_GAP] from the
+     * one before (a note's lines in GitJournal). A bubble's columns can be further apart.
      */
     private fun readsOn(a: Line, b: Line): Boolean {
         val vertical = direction(a, b) ?: return false
@@ -109,7 +122,9 @@ object OcrBlocks {
                 overlap(a.box.top, a.box.bottom, b.box.top, b.box.bottom) >= min(a.box.height, b.box.height) / 2 &&
                 (abs(a.box.top - b.box.top) <= size * ALIGNED || abs(a.box.centerY - b.box.centerY) <= size * CENTRED)
         } else {
+            val pitch = listOfNotNull(a.japaneseSize, b.japaneseSize).maxOrNull() ?: (max(a.thickness, b.thickness) * 0.8f)
             b.box.centerY >= a.box.centerY + size / 2 && b.box.top - a.box.bottom <= size * LINE_GAP &&
+                b.box.centerY - a.box.centerY <= pitch * ROW_PITCH &&
                 overlap(a.box.left, a.box.right, b.box.left, b.box.right) >= min(a.box.width, b.box.width) / 2 &&
                 ((abs(a.box.left - b.box.left) <= size * ALIGNED && a.box.right >= b.box.right - size * ALIGNED) ||
                     abs(a.box.centerX - b.box.centerX) <= size * CENTRED)
@@ -162,6 +177,8 @@ object OcrBlocks {
     private const val PIECE_GAP = 0.5f
     /** How far apart, in characters, two lines of one block can be */
     private const val LINE_GAP = 1.2f
+    /** How far, in characters, the middle of a block's row may be from the one before's: 1.7 on a page set wide apart, 2.4 past an empty line in a note */
+    private const val ROW_PITCH = 2.2f
     /** How far, in characters, two lines of one block may start from each other */
     private const val ALIGNED = 1.5f
     /** How far, in characters, the middles of two centred lines of one block may be from each other */
