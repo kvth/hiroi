@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.19.1
+
+- In vertical text read by OCR (a manga's speech bubble), the looked-up word and marked words are one band down their column, instead of a box around each character with gaps between them. Their line and underline are left of the column, where split words' are, and furigana are centred beside their word.
+
 ## 3.19.0
 
 - **Boxes are outlined, not filled**, so the text in them (a speech bubble) stays as it is. *Boxes* in Settings → Setup chooses how they show: *Filled* as before, *Outline only*, or *Hidden until tapped*, which shows the screen or manga page as it is with only the box you tapped. Hidden boxes show for a moment when the overlay opens (and when OCR finds more), and while you hold a finger outside them; OCR's text is drawn only over the box you tapped.

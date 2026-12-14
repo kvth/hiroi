@@ -636,7 +636,7 @@ class LookupActivity : Activity() {
 
     /** Marks the matched characters in the box over the app too, where their positions are known. */
     private fun highlightOnScreen(start: Int, end: Int) {
-        overlay.highlight = shownBlock?.lineRects(start, end).orEmpty()
+        overlay.highlight = shownBlock?.let { OverlayView.Highlight(it.lineRects(start, end), it.isVertical()) }
     }
 
     /** The app's name, e.g. for the card's {document-title}; the package name if it can't be read. */
@@ -903,6 +903,7 @@ class LookupActivity : Activity() {
                 val notes = HashMap<String, MutableSet<Long>>()
                 val lookedUp = HashSet<String>()
                 for (block in blocks) {
+                    val vertical = block.isVertical()
                     for (m in matcher.find(block.text)) {
                         val rule = m.entry.ruleId
                         if (rule == MarkSettings.LOOKED_UP) {
@@ -912,7 +913,7 @@ class LookupActivity : Activity() {
                             notes.getOrPut(rule) { HashSet() } += m.entry.noteId
                         }
                         val lines = block.lineRects(m.start, m.end)
-                        if (lines.isNotEmpty()) marks += OverlayView.Mark(lines, colors[rule] ?: continue, block)
+                        if (lines.isNotEmpty()) marks += OverlayView.Mark(lines, colors[rule] ?: continue, block, vertical)
                     }
                 }
                 stats = MarkStats(
@@ -1444,7 +1445,7 @@ class LookupActivity : Activity() {
         shownBlock = null
         lookedUp = null
         panelSource = R.string.scope_box
-        overlay.highlight = emptyList()
+        overlay.highlight = null
         resultsScroll.visibility = View.GONE
         resultsWebFrame.visibility = View.GONE
         textView.textSize = if (isText) 22f else 16f

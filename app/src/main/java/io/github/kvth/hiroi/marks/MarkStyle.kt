@@ -12,11 +12,12 @@ import kotlin.math.ceil
 /** How marked words look, as AnkiMark's "Style" and "Background strength". */
 data class MarkStyle(val underline: Boolean = false, val opacity: Int = 35) {
 
-    /** Marks [rect] (one line of a word) in [color]. */
-    fun draw(canvas: Canvas, rect: RectF, color: Int, paint: Paint, dp: Float) {
+    /** Marks [rect] (one line of a word, or column of [vertical] text) in [color]; underlined left of a column. */
+    fun draw(canvas: Canvas, rect: RectF, color: Int, paint: Paint, dp: Float, vertical: Boolean = false) {
         if (underline) {
             paint.color = color or 0xFF000000.toInt()
-            canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, paint)
+            if (vertical) canvas.drawRect(rect.left, rect.top, rect.left + 2 * dp, rect.bottom, paint)
+            else canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, paint)
         } else {
             paint.color = (color and 0xFFFFFF) or ((opacity.coerceIn(5, 100) * 255 / 100) shl 24)
             canvas.drawRoundRect(rect, 2 * dp, 2 * dp, paint)

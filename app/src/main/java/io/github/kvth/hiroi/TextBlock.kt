@@ -132,16 +132,13 @@ fun TextBlock.textLinks(): List<PageLink> =
 /** What the web page said about [text] itself: its furigana, links and section */
 fun TextBlock.pageMarkup() = PageMarkup(textRubies(), textLinks(), anchor)
 
-/** Screen rectangles of [text]'s characters [start] to [end], one per line; empty without character positions. */
+/**
+ * Screen rectangles of [text]'s characters [start] to [end], one per line, or per column of
+ * vertical text ([TextLines]); empty without character positions.
+ */
 fun TextBlock.lineRects(start: Int, end: Int): List<RectF> {
     val characters = characters ?: return emptyList()
-    val lines = mutableListOf<RectF>()
-    for (i in start until end) {
-        val rect = characters.getOrNull(textOffset + i) ?: continue
-        val last = lines.lastOrNull()
-        if (last != null && rect.centerY() in last.top..last.bottom) last.union(rect) else lines += RectF(rect)
-    }
-    return lines
+    return TextLines.of((start until end).map { characters.getOrNull(textOffset + it)?.boxF() }, isVertical()).map { it.rectF() }
 }
 
 /**

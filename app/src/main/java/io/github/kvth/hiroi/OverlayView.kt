@@ -94,8 +94,10 @@ class OverlayView(
         selected = joined
     }
 
-    /** The looked-up word's characters on screen, one rectangle per line. */
-    var highlight: List<RectF> = emptyList()
+    /** The looked-up word's characters on screen, one rectangle per line (column of [vertical] text) */
+    class Highlight(val lines: List<RectF>, val vertical: Boolean)
+
+    var highlight: Highlight? = null
         set(value) {
             field = value
             invalidate()
@@ -107,8 +109,8 @@ class OverlayView(
             invalidate()
         }
 
-    /** A word marked in its rule's [color] (from Anki, see marks/), one rectangle per line, in [block]. */
-    class Mark(val lines: List<RectF>, val color: Int, val block: TextBlock)
+    /** A word marked in its rule's [color] (from Anki, see marks/), one rectangle per line (column of [vertical] text), in [block]. */
+    class Mark(val lines: List<RectF>, val color: Int, val block: TextBlock, val vertical: Boolean)
 
     var marks: List<Mark> = emptyList()
         set(value) {
@@ -411,16 +413,20 @@ class OverlayView(
                 if (underTranslation(line) || !showsMark(mark.block, line)) continue
                 rect.set(line)
                 rect.toView()
-                markStyle.draw(canvas, rect, mark.color, markPaint, dp)
+                markStyle.draw(canvas, rect, mark.color, markPaint, dp, mark.vertical)
             }
         }
         for ((i, word) in words.withIndex()) if (word.lines.none(::underTranslation)) drawWord(canvas, word, WORD_COLORS[i % WORD_COLORS.size])
         for (reading in readings) if (reading.lines.none(::underTranslation)) drawReading(canvas, reading)
-        for (line in highlight) {
-            rect.set(line)
-            rect.toView()
-            canvas.drawRect(rect, highlightFill)
-            canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
+        highlight?.let { highlight ->
+            for (line in highlight.lines) {
+                rect.set(line)
+                rect.toView()
+                canvas.drawRect(rect, highlightFill)
+                // Under the line, left of a column, where a word's line is
+                if (highlight.vertical) canvas.drawRect(rect.left, rect.top, rect.left + 2 * dp, rect.bottom, highlightLine)
+                else canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
+            }
         }
     }
 
@@ -585,8 +591,8 @@ class OverlayView(
 
     /**
      * Furigana a [RUBY_SIZE] of the characters' size: centred over them, squeezed sideways if
-     * wider (up to a point); right of vertical text, a kana under the other. A word broken over
-     * lines gets a share of its reading on each, by how long its part there is.
+     * wider (up to a point); right of vertical text, a kana under the other, centred beside them.
+     * A word broken over lines gets a share of its reading on each, by how long its part there is.
      */
     private fun drawReading(canvas: Canvas, reading: Reading) {
         val lengths = reading.lines.map { if (reading.vertical) it.height() else it.width() }
@@ -606,8 +612,9 @@ class OverlayView(
                 setRubySize(size, 1f)
                 val step = minOf(size, rect.height() / part.length)
                 val x = rect.right + size * 0.6f
+                val top = rect.centerY() - step * part.length / 2
                 for ((k, c) in part.withIndex()) {
-                    val y = rect.top + step * (k + 0.5f) - (rubyInk.ascent() + rubyInk.descent()) / 2
+                    val y = top + step * (k + 0.5f) - (rubyInk.ascent() + rubyInk.descent()) / 2
                     canvas.drawText(c.toString(), x, y, rubyOutline)
                     canvas.drawText(c.toString(), x, y, rubyInk)
                 }
