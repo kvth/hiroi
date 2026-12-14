@@ -25,7 +25,7 @@ import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** Outlines every captured text block, on the screen dimmed if [dim] says; reports which block was tapped. */
+/** Shows every captured text block as [boxStyle] says, on the screen dimmed if [dim] says; reports which block was tapped. */
 @SuppressLint("ViewConstructor")
 class OverlayView(
     context: Context,
@@ -122,6 +122,49 @@ class OverlayView(
             field = value
             invalidate()
         }
+
+    /** How the boxes show on the screen ([LookupActivity.KEY_BOXES]); the [selected] one always does, filled */
+    var boxStyle = BoxStyle.OUTLINE
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** How the boxes show: [FILLED] and outlined, [OUTLINE]d only, or [HIDDEN] but the one tapped, with OCR's text drawn only over that */
+    enum class BoxStyle(val key: String) {
+        FILLED("filled"), OUTLINE("outline"), HIDDEN("hidden");
+
+        companion object {
+            fun of(key: String?) = entries.firstOrNull { it.key == key } ?: OUTLINE
+        }
+    }
+
+    /** How much hidden boxes' outlines show while they flash ([flashBoxes]): 1 all, 0 not at all */
+    private var flash = 0f
+    private var flashAnimation: ValueAnimator? = null
+
+    /** With [BoxStyle.HIDDEN], shows where the boxes are for a moment, then fades them out */
+    fun flashBoxes() {
+        flashAnimation?.cancel()
+        flash = 0f
+        if (boxStyle != BoxStyle.HIDDEN || blocks.isEmpty()) return
+        flash = 1f
+        flashAnimation = ValueAnimator.ofFloat(1f, 0f).apply {
+            startDelay = FLASH_SHOWN_MS
+            duration = FLASH_FADE_MS
+            addUpdateListener {
+                flash = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        flashAnimation?.cancel()
+    }
 
     /**
      * The screen as it was when Hiroi was triggered, shown instead of the live one so that what
@@ -337,7 +380,7 @@ class OverlayView(
         val radius = 4 * dp
         // OCR's text taken out of the picture first, so no box's covers another's text drawn over it; not under a translation, which has its own
         for (block in blocks) {
-            if (translationOf(block) != null) continue
+            if (translationOf(block) != null || !showsText(block)) continue
             for (part in block.parts.ifEmpty { listOf(block) }) if (part.ocr) drawRecognizedText(canvas, part, background = true)
         }
         for (block in blocks) {
@@ -349,9 +392,8 @@ class OverlayView(
             rect.toView()
             val translation = translationOf(block)
             if (translation != null) drawTranslated(canvas, translation)
-            else if (block.ocr) drawRecognizedText(canvas, block, background = false)
-            canvas.drawRoundRect(rect, radius, radius, if (block === selected) selectedFill else fill)
-            canvas.drawRoundRect(rect, radius, radius, outlineOf(block.ocr, block.original != null))
+            else if (block.ocr && showsText(block)) drawRecognizedText(canvas, block, background = false)
+            drawBox(block, outlineOf(block.ocr, block.original != null)) { canvas.drawRoundRect(rect, radius, radius, it) }
         }
         for ((block, color) in flagged) {
             rect.set(block.bounds)
@@ -401,6 +443,11 @@ class OverlayView(
      */
     private fun drawJoined(canvas: Canvas, block: TextBlock, radius: Float) {
         val parts = block.parts
+        val translation = translationOf(block)
+        if (translation != null) drawTranslated(canvas, translation)
+        else if (showsText(block)) for (part in parts) if (part.ocr) drawRecognizedText(canvas, part, background = false)
+        val shown = boxShown(block)
+        if (shown <= 0f) return
         val boxes = parts.map { RectF(it.bounds).toView() }
         val gap = JOIN_GAP * dp
         val shape = Path()
@@ -410,11 +457,9 @@ class OverlayView(
             bridge(boxes[i], boxes[j], gap, radius)?.let { add(Path().apply { addRect(it, Path.Direction.CW) }) }
         }
         val shapeOf = shapes(boxes, gap)
-        val translation = translationOf(block)
-        if (translation != null) drawTranslated(canvas, translation)
-        else for (part in parts) if (part.ocr) drawRecognizedText(canvas, part, background = false)
-        canvas.drawPath(shape, if (block === selected) selectedFill else fill)
-        canvas.drawPath(shape, outlineOf(parts.all { it.ocr }, block.original != null || parts.any { it.original != null }))
+        drawBox(block, outlineOf(parts.all { it.ocr }, block.original != null || parts.any { it.original != null })) { canvas.drawPath(shape, it) }
+        val alpha = joinLine.alpha
+        joinLine.alpha = (alpha * shown).toInt()
         for (i in 1 until boxes.size) {
             if (shapeOf[i - 1] == shapeOf[i]) continue
             val (a, b) = boxes[i - 1] to boxes[i]
@@ -423,6 +468,27 @@ class OverlayView(
             val ay = b.centerY().coerceIn(a.top, a.bottom)
             canvas.drawLine(ax, ay, ax.coerceIn(b.left, b.right), ay.coerceIn(b.top, b.bottom), joinLine)
         }
+        joinLine.alpha = alpha
+    }
+
+    /**
+     * How much [block]'s box shows, as [boxStyle] says: all of the one tapped, and with the box
+     * style hidden, the others only while they flash ([flashBoxes]) or a finger peeks.
+     */
+    private fun boxShown(block: TextBlock): Float = if (block === selected || boxStyle != BoxStyle.HIDDEN || peeking) 1f else flash
+
+    /** Whether OCR's text is drawn over [block]: not over hidden boxes, so the picture shows as it is */
+    private fun showsText(block: TextBlock) = boxStyle != BoxStyle.HIDDEN || block === selected
+
+    /** [block]'s box drawn by [shape]: filled (the one tapped, else as [boxStyle] says) and outlined with [outline], as much as it shows */
+    private fun drawBox(block: TextBlock, outline: Paint, shape: (Paint) -> Unit) {
+        val shown = boxShown(block)
+        if (shown <= 0f) return
+        if (block === selected) shape(selectedFill) else if (boxStyle == BoxStyle.FILLED) shape(fill)
+        val alpha = outline.alpha
+        outline.alpha = (alpha * shown).toInt()
+        shape(outline)
+        outline.alpha = alpha
     }
 
     /** Which shape each of [boxes] is in, as the boxes near each other ([near]) join theirs: the first box's of the shape */
@@ -625,14 +691,14 @@ class OverlayView(
     /**
      * A finger held still on a box: joins it onto the one shown ([onBlockLongPress]), and the
      * touch is over. Outside the boxes, with OCR's text drawn, it peeks at the picture below
-     * until it's lifted.
+     * until it's lifted; with the boxes hidden, it shows where they are.
      */
     private var longPressed = false
     private val longPress = Runnable {
         val block = blockAt(downX, downY)
         if (block == null) {
             // The boxes now, not the constructor's
-            if (translations == null && this.blocks.none { it.captured().any(TextBlock::ocr) }) return@Runnable
+            if (translations == null && boxStyle != BoxStyle.HIDDEN && this.blocks.none { it.captured().any(TextBlock::ocr) }) return@Runnable
             longPressed = true
             peeking = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -870,6 +936,10 @@ class OverlayView(
 
         /** How far a double tap zooms the frozen screen in */
         const val DOUBLE_TAP_ZOOM = 2.5f
+
+        /** Hidden boxes flashed ([flashBoxes]) show this long, then fade out over [FLASH_FADE_MS] */
+        const val FLASH_SHOWN_MS = 800L
+        const val FLASH_FADE_MS = 600L
 
         /** What the overlay dims the screen with, if that's on ([LookupActivity.KEY_DIM]) */
         const val DIM = 0x33000000

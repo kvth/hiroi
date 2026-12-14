@@ -159,6 +159,12 @@
     <string name="freeze_screen">Freeze the screen while Hiroi is open</string>
     <string name="freeze_screen_hint">Hiroi shows the screen as it was when you triggered it, so a notification or toast that closes itself, a video or an animation stays where its text was. Apps that forbid screenshots stay live.</string>
     <string name="dim_screen">Dim the screen behind the boxes</string>
+    <string name="box_style">Boxes: %1$s</string>
+    <string name="box_style_title">Boxes on the screen</string>
+    <string name="box_style_filled">Filled</string>
+    <string name="box_style_outline">Outline only</string>
+    <string name="box_style_hidden">Hidden until tapped</string>
+    <string name="box_style_hint">How the boxes around the text show. Outline only leaves the text below as it is; Filled tints it too. Hidden until tapped shows the screen (or a manga page) as it is, with only the box you tapped: the boxes show for a moment when the overlay opens, and while you hold a finger outside them.</string>
     <string name="dim_screen_hint">Darkens the screen a little while Hiroi is open, so the boxes stand out. Off, the screen (or a manga page you zoom into) shows as it is.</string>
     <string name="pause_media">Pause videos while Hiroi is open</string>
     <string name="pause_media_hint">A video (or music) that\'s playing pauses when Hiroi opens and plays on when it closes. Muted videos and players that don\'t pause for other sounds keep playing. It\'s for this profile, so a video app can pause while your music plays on in others.</string>

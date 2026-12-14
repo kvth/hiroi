@@ -190,6 +190,21 @@ class MainActivity : Activity() {
             isChecked = prefs.getBoolean(LookupActivity.KEY_DIM, false)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_DIM, checked).apply() }
         }
+        findViewById<Button>(R.id.box_style).apply {
+            val prefs = profilePreferences(LookupActivity.PREFS)
+            fun current() = OverlayView.BoxStyle.of(prefs.getString(LookupActivity.KEY_BOXES, null))
+            fun show() {
+                text = getString(R.string.box_style, boxStyleLabel(current()))
+            }
+            show()
+            setOnClickListener {
+                val styles = OverlayView.BoxStyle.entries
+                pickOne(R.string.box_style_title, styles.map { it.key }, { boxStyleLabel(OverlayView.BoxStyle.of(it)) }, current().key) {
+                    prefs.edit().putString(LookupActivity.KEY_BOXES, it).apply()
+                    show()
+                }
+            }
+        }
         findViewById<CheckBox>(R.id.pause_media).apply {
             val prefs = profilePreferences(LookupActivity.PREFS)
             isChecked = prefs.getBoolean(LookupActivity.KEY_PAUSE_MEDIA, false)
@@ -1295,6 +1310,14 @@ class MainActivity : Activity() {
             "deck" -> R.string.cards_scope_deck
             "deck-root" -> R.string.cards_scope_deck_root
             else -> R.string.cards_scope_collection
+        },
+    )
+
+    private fun boxStyleLabel(style: OverlayView.BoxStyle) = getString(
+        when (style) {
+            OverlayView.BoxStyle.FILLED -> R.string.box_style_filled
+            OverlayView.BoxStyle.OUTLINE -> R.string.box_style_outline
+            OverlayView.BoxStyle.HIDDEN -> R.string.box_style_hidden
         },
     )
 

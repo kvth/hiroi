@@ -142,6 +142,17 @@
                 android:layout_height="wrap_content"
                 android:text="@string/dim_screen_hint" />
 
+            <Button
+                android:id="@+id/box_style"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/box_style_hint" />
+
             <CheckBox
                 android:id="@+id/pause_media"
                 android:layout_width="wrap_content"

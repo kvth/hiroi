@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.19.0
+
+- **Boxes are outlined, not filled**, so the text in them (a speech bubble) stays as it is. *Boxes* in Settings → Setup chooses how they show: *Filled* as before, *Outline only*, or *Hidden until tapped*, which shows the screen or manga page as it is with only the box you tapped. Hidden boxes show for a moment when the overlay opens (and when OCR finds more), and while you hold a finger outside them; OCR's text is drawn only over the box you tapped.
+
 ## 3.18.0
 
 - **LFM2**, a better and slower translation on the phone, in the APK (230 MB of it; `./podman-build-apk.sh --no-lfm2` builds without): Liquid AI's LFM2-350M-ENJP-MT, a small language model made to translate between Japanese and English, added under *Translation* → *Services*. It gets casual speech, slang and names right more often than Firefox's models (食べ過ぎちゃった…お腹いっぱい: "I ate way too much… I'm completely stuffed." where Firefox has "full of stomach"), in a second or two a sentence, so it translates single sentences: the panel's, the Translate page's and cards'; 文A translates the whole screen with the next service. Put it first to use it always, or below Firefox's models and long-press a translation to try it. Other languages go on from English with Firefox's models. It needs a processor from about 2018 on.

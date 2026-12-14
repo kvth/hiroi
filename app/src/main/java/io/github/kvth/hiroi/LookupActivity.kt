@@ -1509,11 +1509,17 @@ class LookupActivity : Activity() {
         return false
     }
 
-    /** The screen frozen (or the picture), with the picture's bigger copy to zoom into, dimmed if that's on */
+    /**
+     * The screen frozen (or the picture), with the picture's bigger copy to zoom into, dimmed if
+     * that's on, and its boxes as the setting says, hidden ones flashed so it shows where they are
+     */
     private fun showScreen() {
-        overlay.dim = if (profilePreferences(PREFS).getBoolean(KEY_DIM, false)) OverlayView.DIM else 0
+        val prefs = profilePreferences(PREFS)
+        overlay.dim = if (prefs.getBoolean(KEY_DIM, false)) OverlayView.DIM else 0
+        overlay.boxStyle = OverlayView.BoxStyle.of(prefs.getString(KEY_BOXES, null))
         overlay.frozen = frozenScreen()
         overlay.detail = CaptureStore.pictureDetail.takeIf { overlay.frozen != null }
+        overlay.flashBoxes()
     }
 
     /**
@@ -1566,6 +1572,8 @@ class LookupActivity : Activity() {
         scanning = false
         val changed = scan.newLines.isNotEmpty() || scan.appText != overlay.blocks
         overlay.showBlocks(scan.appText + scan.newLines)
+        // Where the boxes OCR found are, if they're hidden
+        if (scan.newLines.isNotEmpty()) overlay.flashBoxes()
         correctAsSaved()
         if (changed) editedAll = null
         if (changed) refreshMarks()
@@ -1921,6 +1929,9 @@ class LookupActivity : Activity() {
 
         /** Dim the screen behind the boxes, so they stand out */
         const val KEY_DIM = "dim_screen"
+
+        /** How the boxes show on the screen ([OverlayView.BoxStyle]) */
+        const val KEY_BOXES = "box_style"
 
         /** Pause the video or music playing while the overlay is open ([MediaPause]) */
         const val KEY_PAUSE_MEDIA = "pause_media"
