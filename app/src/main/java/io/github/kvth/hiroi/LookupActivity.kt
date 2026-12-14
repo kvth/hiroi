@@ -23,8 +23,10 @@ import android.text.Selection
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.format.DateUtils
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
@@ -131,6 +133,13 @@ class LookupActivity : Activity() {
     private var slideWanted: Int? = null
     private var slideLooking = false
     private var slideCounts = false
+
+    // While a finger slides, the panel shows only the word under it in brief ([setCompact]): what it
+    // shows otherwise is hidden, and the lookup last shown in brief is shown in full once it's lifted
+    private lateinit var brief: TextView
+    private lateinit var panelContent: LinearLayout
+    private var compact = false
+    private var briefOutcome: Lookup? = null
     private var panelSource = R.string.scope_box // where the panel's text is from: a box or all boxes
     private lateinit var translation: TranslationStrip
     private lateinit var scopeRow: LinearLayout // what the strip translates, when there's a choice
@@ -426,6 +435,23 @@ class LookupActivity : Activity() {
             )
         }
 
+        panelContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(scopeRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(translation.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(resultsScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(resultsWebFrame, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        brief = TextView(this).apply {
+            textSize = 16f
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, 0, 0, (8 * dp).toInt())
+            visibility = View.GONE
+        }
+
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true // keep taps on the panel from reaching the overlay
@@ -438,12 +464,8 @@ class LookupActivity : Activity() {
             val pad = (16 * dp).toInt()
             setPadding(pad, 0, pad, (4 * dp).toInt())
             addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, (20 * dp).toInt()))
-            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(scopeRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            addView(translation.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(resultsScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(resultsWebFrame, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(brief, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(panelContent, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         root.addView(panel)
         // Its height changes with what it shows, and with it the room it has to move in
@@ -608,6 +630,7 @@ class LookupActivity : Activity() {
             slideCounts = false
             // Not the word shown again, from where it was tapped
             if (block === shownBlock) slideAt = lookedUp?.first
+            setCompact(true)
         }
         val offset = CharacterLocator.characterAt(block, x, y)
         if (block !== shownBlock) {
@@ -628,8 +651,9 @@ class LookupActivity : Activity() {
         lookup.lookUp(textView.text.toString(), offset, page = shownBlock?.pageMarkup() ?: PageMarkup()) { outcome ->
             slideLooking = false
             val before = lookedUp
-            // Over punctuation or a gap in the text, the word it was on stays
-            if (outcome is Lookup.Found || shownFound == null) showLookup(outcome)
+            // Over punctuation or a gap in the text, the word it was on stays; lifted by now, it's shown in full
+            if (outcome is Lookup.Found || shownFound == null) showLookup(outcome) else if (!compact) briefOutcome?.let(::showLookup)
+            if (!compact) briefOutcome = null
             // Felt as the finger moves from word to word, as it hides them
             if (outcome is Lookup.Found && lookedUp != before) overlay.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
             val wanted = slideWanted
@@ -645,6 +669,38 @@ class LookupActivity : Activity() {
     private fun slideEnded() {
         slideAt = null
         if (slideLooking) slideCounts = true else countShown()
+        // The lookup under way shows in full when it's back
+        setCompact(false, showBrief = !slideLooking)
+    }
+
+    /**
+     * The panel in brief while a finger slides ([on]): only the word under it, the first meanings
+     * of its first result ([ResultBrief]), which take less room over the page and less time than
+     * the results, for each word it passes. Back to all of it, with the lookup shown in brief
+     * shown in full if [showBrief].
+     */
+    private fun setCompact(on: Boolean, showBrief: Boolean = true) {
+        if (compact == on) return
+        compact = on
+        brief.visibility = if (on) View.VISIBLE else View.GONE
+        panelContent.visibility = if (on) View.GONE else View.VISIBLE
+        if (on) {
+            briefOutcome = null
+            brief.setText(R.string.looking_up)
+            shownFound?.let(::showBrief)
+        } else if (showBrief) {
+            briefOutcome?.let(::showLookup)
+            briefOutcome = null
+        }
+    }
+
+    private fun showBrief(found: Lookup.Found) {
+        val result = ResultBrief.of(found.result) ?: return
+        brief.text = SpannableStringBuilder().apply {
+            append(result.headword, RelativeSizeSpan(1.4f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (result.reading.isNotEmpty()) append("  ").append(result.reading, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (result.meaning.isNotEmpty()) append("\n").append(result.meaning)
+        }
     }
 
     private fun countShown() {
@@ -654,9 +710,11 @@ class LookupActivity : Activity() {
 
     private fun showLookup(outcome: Lookup) {
         shownFound = outcome as? Lookup.Found
+        if (compact) briefOutcome = outcome
         when (outcome) {
             is Lookup.Message -> {
                 lookedUp = null
+                if (compact) return brief.setText(outcome.text)
                 showResultsText(outcome.text)
             }
             is Lookup.Found -> {
@@ -667,6 +725,8 @@ class LookupActivity : Activity() {
                 textView.requestFocus()
                 Selection.setSelection(textView.text as Spannable, outcome.result.start, outcome.result.end)
                 highlightOnScreen(outcome.result.start, outcome.result.end)
+                // The results and the translation once the finger is lifted
+                if (compact) return showBrief(outcome)
                 resultsScroll.visibility = View.GONE
                 resultsWebFrame.visibility = View.VISIBLE
                 lookup.show(outcome)
