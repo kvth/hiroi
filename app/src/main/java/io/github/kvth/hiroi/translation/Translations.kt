@@ -26,8 +26,9 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
 
     /**
      * [text] from [source] in [target] by the first of [services] that has a translation ("app"
-     * doesn't count); DeepL also gets the [context] it's in. [onDownload] is called before Firefox's
-     * models are downloaded. Throws [TranslationException] with each service's reason when none has one.
+     * doesn't count); DeepL also gets the [context] it's in. [onDownload] is called with what's
+     * said before Firefox's models are downloaded. Throws [TranslationException] with each
+     * service's reason when none has one.
      */
     fun translate(
         text: String,
@@ -35,13 +36,15 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
         target: String = settings.target,
         source: String = TargetLanguage.JAPANESE,
         context: String? = null,
-        onDownload: () -> Unit = {},
-    ): Translated = translateAll(listOf(text), services, target, source, context, onDownload).getValue(text).getOrThrow()
+        onDownload: (String) -> Unit = {},
+    ): Translated = translateAll(listOf(text), services, target, source, context, onDownload = onDownload).getValue(text).getOrThrow()
 
     /**
      * Each of [texts] by the first of [services] that has a translation for it: DeepL translates
      * those it's given in one request, Firefox's models in one go, the other services one at a
-     * time. A text no service could translate has a [TranslationException] with each one's reason.
+     * time. LFM2 translates single sentences, so not for the whole [screen] (文A), where it would
+     * take seconds a box. A text no service could translate has a [TranslationException] with each
+     * one's reason.
      */
     fun translateAll(
         texts: List<String>,
@@ -49,13 +52,14 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
         target: String = settings.target,
         source: String = TargetLanguage.JAPANESE,
         context: String? = null,
-        onDownload: () -> Unit = {},
+        screen: Boolean = false,
+        onDownload: (String) -> Unit = {},
     ): Map<String, Result<Translated>> {
         val formality = settings.formality
         val done = HashMap<String, Translated>()
         val errors = HashMap<String, MutableList<String>>()
         var left = texts.distinct()
-        for (service in services.filter { it.inPlace }) {
+        for (service in services.filter { it.inPlace && !(screen && it.type == "lfm2") }) {
             if (left.isEmpty()) break
             // DeepL's translation may differ with the text around it and the formality asked for
             val extra = if (service.type == "deepl") listOf(context.orEmpty(), formality) else emptyList()
@@ -76,7 +80,7 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
                     } else if (asked.isEmpty()) {
                         emptyList()
                     } else {
-                        if (!OnDeviceTranslation.isReady(appContext, target, source)) onDownload()
+                        if (!OnDeviceTranslation.isReady(appContext, target, source)) onDownload(appContext.getString(R.string.translation_downloading))
                         OnDeviceTranslation.translateAll(appContext, asked, target, source = source)
                     }
                     translations.forEachIndexed { i, translation -> translated(asked[i], translation) }
@@ -87,7 +91,14 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
             } else {
                 for (text in asked) {
                     try {
-                        translated(text, online.translate(service, text, target, source))
+                        translated(
+                            text,
+                            if (service.type == "lfm2") {
+                                Lfm2Translation.translate(appContext, text, target, source)
+                            } else {
+                                online.translate(service, text, target, source)
+                            },
+                        )
                     } catch (e: Exception) {
                         Log.w(TAG, "${service.type} couldn't translate", e)
                         failed(text, e)

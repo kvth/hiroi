@@ -336,8 +336,8 @@ class TranslateActivity : Activity() {
                 block.working(getString(R.string.translation_translating))
                 worker.execute {
                     val result = runCatching {
-                        Translations(this).translate(text, list, target, source) {
-                            runOnUiThread { if (generation == this.generation) block.working(getString(R.string.translation_downloading)) }
+                        Translations(this).translate(text, list, target, source) { downloading ->
+                            runOnUiThread { if (generation == this.generation) block.working(downloading) }
                         }
                     }
                     runOnUiThread {

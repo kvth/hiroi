@@ -67,47 +67,10 @@ abstract class OcrAssets : DefaultTask() {
     }
 }
 
-/**
- * The sources of slimt, which runs Firefox's translation models (app/src/main/cpp), and of the
- * libraries it builds with: downloaded from GitHub at the commits below, checked against their
- * SHA-256 and kept in Gradle's cache, then unpacked as slimt's git submodules would be.
- */
-abstract class SlimtSources : DefaultTask() {
-    /** Each archive's URL, its SHA-256 and the directory it goes in ("" for slimt itself) */
-    @get:Input
-    abstract val archives: ListProperty<Triple<String, String, String>>
-
-    @get:Internal
-    abstract val cache: DirectoryProperty
-
-    @get:OutputDirectory
-    abstract val output: DirectoryProperty
-
-    @get:Inject
-    abstract val files: FileSystemOperations
-
-    @get:Inject
-    abstract val archiveOperations: ArchiveOperations
-
-    @TaskAction
-    fun unpack() {
-        val out = output.get().asFile
-        files.delete { delete(out) }
-        // slimt first: the others go inside it
-        for ((url, sha256, dir) in archives.get().sortedBy { it.third.length }) {
-            val archive = fetch(url, sha256)
-            files.copy {
-                from(archiveOperations.tarTree(archiveOperations.gzip(archive)))
-                // GitHub's archives have everything in one directory, named after the repository and commit
-                eachFile { relativePath = RelativePath(true, *relativePath.segments.drop(1).toTypedArray()) }
-                includeEmptyDirs = false
-                into(File(out, dir))
-            }
-        }
-    }
-
-    private fun fetch(url: String, expected: String): File {
-        val file = cache.get().file("$expected.tar.gz").asFile
+/** Files the build downloads, checked against their SHA-256 and kept in Gradle's cache */
+object Downloads {
+    /** [url] as [file], downloaded unless [file] is already there as it should be */
+    fun fetch(url: String, expected: String, file: File): File {
         if (file.isFile && hash(file) == expected) return file
         file.parentFile.mkdirs()
         val part = File(file.path + ".part")
@@ -131,18 +94,96 @@ abstract class SlimtSources : DefaultTask() {
     }
 }
 
-val slimtSources = tasks.register<SlimtSources>("slimtSources") {
+/**
+ * Whether the APK has LFM2 in it, the translation model (230 MB) and llama.cpp, which runs it: by
+ * default; `./gradlew -Phiroi.lfm2=false`, or `./podman-build-apk.sh --no-lfm2`, leaves it out, and
+ * LFM2 isn't offered then.
+ */
+val lfm2 = providers.gradleProperty("hiroi.lfm2").map(String::toBoolean).getOrElse(true)
+
+/**
+ * LFM2's model in the APK's assets, under lfm2/: Liquid AI's LFM2-350M-ENJP-MT (LFM Open License
+ * v1.0), downloaded from Hugging Face at the revision below and kept in Gradle's cache, so only the
+ * first build needs the network for it (and one where the cached copy isn't as it should be). Stored
+ * uncompressed (androidResources.noCompress), so llama.cpp reads it straight from the APK.
+ */
+abstract class Lfm2Asset : DefaultTask() {
+    @get:Input
+    abstract val url: Property<String>
+
+    @get:Input
+    abstract val sha256: Property<String>
+
+    @get:Internal
+    abstract val cache: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val cached = cache.get().file("${sha256.get()}.gguf").asFile
+        logger.lifecycle(if (cached.isFile) "LFM2's model: from Gradle's cache, $cached" else "LFM2's model: downloading it from Hugging Face (230 MB), once")
+        Downloads.fetch(url.get(), sha256.get(), cached).copyTo(output.get().file("lfm2/model.gguf").asFile, overwrite = true)
+    }
+}
+
+/**
+ * The sources of the translation's C++ (app/src/main/cpp): slimt, which runs Firefox's models, with
+ * the libraries it builds with, and llama.cpp, which runs LFM2 ([lfm2]). Downloaded from GitHub at the
+ * commits below, checked against their SHA-256 and kept in Gradle's cache, then unpacked, slimt's
+ * libraries as its git submodules would be.
+ */
+abstract class NativeSources : DefaultTask() {
+    /** Each archive's URL, its SHA-256 and the directory it goes in */
+    @get:Input
+    abstract val archives: ListProperty<Triple<String, String, String>>
+
+    @get:Internal
+    abstract val cache: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @get:Inject
+    abstract val archiveOperations: ArchiveOperations
+
+    @TaskAction
+    fun unpack() {
+        val out = output.get().asFile
+        files.delete { delete(out) }
+        // slimt before its libraries, which go inside it
+        for ((url, sha256, dir) in archives.get().sortedBy { it.third.length }) {
+            val archive = Downloads.fetch(url, sha256, cache.get().file("$sha256.tar.gz").asFile)
+            files.copy {
+                from(archiveOperations.tarTree(archiveOperations.gzip(archive)))
+                // GitHub's archives have everything in one directory, named after the repository and commit
+                eachFile { relativePath = RelativePath(true, *relativePath.segments.drop(1).toTypedArray()) }
+                includeEmptyDirs = false
+                into(File(out, dir))
+            }
+        }
+    }
+}
+
+val nativeSources = tasks.register<NativeSources>("nativeSources") {
     archives.set(
         listOf(
             // DavidVentura's slimt, which runs Firefox's newer models (two vocabularies, more layers)
-            Triple("https://github.com/DavidVentura/slimt/archive/fdc0f98706b193bf17cb419f2fe08bf1d9913607.tar.gz", "b49c8d3b9fc2294cfbc0619e04334b381a017a14cd6c4cc2b92df88452811072", ""),
-            Triple("https://github.com/browsermt/sentencepiece/archive/8cbdf13794284c30877936f91c6f31e2c1d5aef7.tar.gz", "9886d4590faaae5f795ed2e4991f109d84ea3d18f84e7012adc70f969bbd7bf1", "3rd-party/sentencepiece"),
-            Triple("https://github.com/google/ruy/archive/c04e5e52ae6b144f74ac032652e3c538bda15c9b.tar.gz", "b28e82104e1f13c4377ee8709a4f46aef84c2337a3e6b4928badf0fa1dfa2618", "3rd-party/ruy"),
-            Triple("https://github.com/pytorch/cpuinfo/archive/082deffc80ce517f81dc2f3aebe6ba671fcd09c9.tar.gz", "4379348ec3127b37e854a0a66f85ea1d3c606e5f3a6dce235dc9c69ce663c026", "3rd-party/ruy/third_party/cpuinfo"),
+            Triple("https://github.com/DavidVentura/slimt/archive/fdc0f98706b193bf17cb419f2fe08bf1d9913607.tar.gz", "b49c8d3b9fc2294cfbc0619e04334b381a017a14cd6c4cc2b92df88452811072", "slimt"),
+            Triple("https://github.com/browsermt/sentencepiece/archive/8cbdf13794284c30877936f91c6f31e2c1d5aef7.tar.gz", "9886d4590faaae5f795ed2e4991f109d84ea3d18f84e7012adc70f969bbd7bf1", "slimt/3rd-party/sentencepiece"),
+            Triple("https://github.com/google/ruy/archive/c04e5e52ae6b144f74ac032652e3c538bda15c9b.tar.gz", "b28e82104e1f13c4377ee8709a4f46aef84c2337a3e6b4928badf0fa1dfa2618", "slimt/3rd-party/ruy"),
+            Triple("https://github.com/pytorch/cpuinfo/archive/082deffc80ce517f81dc2f3aebe6ba671fcd09c9.tar.gz", "4379348ec3127b37e854a0a66f85ea1d3c606e5f3a6dce235dc9c69ce663c026", "slimt/3rd-party/ruy/third_party/cpuinfo"),
+        ) + (
+            // llama.cpp's release b13171, for LFM2
+            if (lfm2) listOf(Triple("https://github.com/ggml-org/llama.cpp/archive/refs/tags/b13171.tar.gz", "87436fb8d5c089eb4949cb6cc5374108dfb30617b9f57cf4f886295cc4133499", "llama.cpp")) else emptyList()
         ),
     )
-    cache.set(File(gradle.gradleUserHomeDir, "caches/hiroi-slimt-sources"))
-    output.set(layout.buildDirectory.dir("slimt"))
+    cache.set(File(gradle.gradleUserHomeDir, "caches/hiroi-native-sources"))
+    output.set(layout.buildDirectory.dir("native-sources"))
 }
 
 android {
@@ -161,18 +202,21 @@ android {
         versionName = hiroiVersionName
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
         buildConfigField("String", "GIT_DATE", "\"$gitDate\"")
+        // LFM2 in the APK (unless -Phiroi.lfm2=false)
+        buildConfigField("boolean", "LFM2", "$lfm2")
         // Instrumented tests (scripts/emulator.sh ocr-test): OCR on saved screens
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // ONNX Runtime, ML Kit and the translation (slimt) come with native code; only phones
+        // ONNX Runtime, ML Kit and the translation (slimt, llama.cpp) come with native code; only phones
         // (arm64) and the emulator (x86_64).
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
         externalNativeBuild {
             cmake {
-                arguments += "-DSLIMT_SOURCE_DIR=${layout.buildDirectory.dir("slimt").get().asFile.absolutePath}"
-                // Only Hiroi's library, not SentencePiece's tools
-                targets += "hiroi_translation"
+                val sources = layout.buildDirectory.dir("native-sources").get().asFile.absolutePath
+                arguments += listOf("-DSLIMT_SOURCE_DIR=$sources/slimt", "-DLLAMA_SOURCE_DIR=$sources/llama.cpp", "-DHIROI_LFM2=${if (lfm2) "ON" else "OFF"}")
+                // Only Hiroi's libraries, not SentencePiece's tools
+                targets += listOf("hiroi_translation") + (if (lfm2) listOf("hiroi_llm") else emptyList())
             }
         }
     }
@@ -184,6 +228,11 @@ android {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
         }
+    }
+
+    // LFM2's model is read straight from the APK, so it isn't compressed in it
+    androidResources {
+        noCompress += "gguf"
     }
 
     buildTypes {
@@ -215,11 +264,19 @@ androidComponents {
             models.set(rootProject.layout.buildDirectory.dir("ocr-models"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(ocr, OcrAssets::output)
+        if (lfm2) {
+            val model = tasks.register<Lfm2Asset>("${variant.name}Lfm2Asset") {
+                url.set("https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT-GGUF/resolve/889c88c3d3681b4f342ae210a1d2a1369aba0e10/LFM2-350M-ENJP-MT-Q4_K_M.gguf")
+                sha256.set("574ef7980dd20d69b494bce82565db5f25124d404be02052bbca62277d33077b")
+                cache.set(File(gradle.gradleUserHomeDir, "caches/hiroi-lfm2"))
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(model, Lfm2Asset::output)
+        }
     }
 }
 
-// CMake needs slimt's sources before it configures
-tasks.named("preBuild") { dependsOn(slimtSources) }
+// CMake needs the sources before it configures
+tasks.named("preBuild") { dependsOn(nativeSources) }
 
 kotlin {
     compilerOptions {

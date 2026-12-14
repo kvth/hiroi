@@ -3,9 +3,6 @@ package io.github.kvth.hiroi.translation
 import android.content.Context
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 
 /**
  * Translation on the phone with Firefox's models ([FirefoxModels]), run by slimt ([Slimt]): once
@@ -60,32 +57,7 @@ object OnDeviceTranslation {
         part.deleteRecursively()
         part.mkdirs()
         try {
-            for (file in model.files) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                val connection = URL(file.url).openConnection() as HttpURLConnection
-                try {
-                    connection.connectTimeout = 10000
-                    connection.readTimeout = 30000
-                    connection.setRequestProperty("User-Agent", "Hiroi")
-                    if (connection.responseCode != 200) throw TranslationException("${file.name}: HTTP ${connection.responseCode}")
-                    connection.inputStream.use { input ->
-                        File(part, file.type).outputStream().use { output ->
-                            val buffer = ByteArray(1 shl 16)
-                            while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                digest.update(buffer, 0, n)
-                                output.write(buffer, 0, n)
-                            }
-                        }
-                    }
-                } catch (e: IOException) {
-                    throw TranslationException("${file.name}: ${e.message ?: e.javaClass.simpleName}", e)
-                } finally {
-                    connection.disconnect()
-                }
-                if (digest.digest().joinToString("") { "%02x".format(it) } != file.sha256) throw TranslationException("${file.name} came damaged")
-            }
+            for (file in model.files) downloadModelFile(file.url, file.sha256, File(part, file.type), file.name)
             File(part, VERSION).writeText(model.version)
             directory.deleteRecursively()
             if (!part.renameTo(directory)) throw TranslationException("Couldn't save the model")

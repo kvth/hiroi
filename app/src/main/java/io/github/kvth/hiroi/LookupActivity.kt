@@ -1699,11 +1699,13 @@ class LookupActivity : Activity() {
             overlay.translations = null
             return
         }
-        val services = TranslationSettings(this).services.filter { it.inPlace }
+        // LFM2 only for single sentences: it would take seconds a box
+        val inPlace = TranslationSettings(this).services.filter { it.inPlace }
+        val services = inPlace.filter { it.type != "lfm2" }
         if (services.isEmpty()) {
             screenTranslating = false
             overlay.translations = null
-            Toast.makeText(this, R.string.translation_no_services, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (inPlace.isEmpty()) R.string.translation_no_services else R.string.translation_lfm2_not_screen, Toast.LENGTH_LONG).show()
             return
         }
         readableScreen()
@@ -1718,8 +1720,8 @@ class LookupActivity : Activity() {
             screenTranslator.execute {
                 val sources = chunk.associateWith { ScreenTranslation.source(it) }
                 val results = runCatching {
-                    Translations(this).translateAll(sources.values.toList(), services, context = context) {
-                        runOnUiThread { tellOnce(getString(R.string.translation_downloading)) }
+                    Translations(this).translateAll(sources.values.toList(), services, context = context, screen = true) { downloading ->
+                        runOnUiThread { tellOnce(downloading) }
                     }
                 }
                 runOnUiThread {

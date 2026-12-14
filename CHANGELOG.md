@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.18.0
+
+- **LFM2**, a better and slower translation on the phone, in the APK (230 MB of it; `./podman-build-apk.sh --no-lfm2` builds without): Liquid AI's LFM2-350M-ENJP-MT, a small language model made to translate between Japanese and English, added under *Translation* → *Services*. It gets casual speech, slang and names right more often than Firefox's models (食べ過ぎちゃった…お腹いっぱい: "I ate way too much… I'm completely stuffed." where Firefox has "full of stomach"), in a second or two a sentence, so it translates single sentences: the panel's, the Translate page's and cards'; 文A translates the whole screen with the next service. Put it first to use it always, or below Firefox's models and long-press a translation to try it. Other languages go on from English with Firefox's models. It needs a processor from about 2018 on.
+
 ## 3.17.2
 
 - A tap on a word in a long text on a web page or an Anki card looks up that word again, not one near the text's start. Chrome doesn't know where some characters are, such as a line break or the space where a line wraps. For those it gives the whole text's box, so a tap anywhere in the text found the first of them. Those characters are now passed over.

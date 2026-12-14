@@ -17,6 +17,7 @@ object TranslationServices {
         val name = context.getString(
             when (service.type) {
                 "firefox" -> R.string.translation_firefox
+                "lfm2" -> R.string.translation_lfm2
                 "deepl" -> R.string.translation_deepl
                 "libretranslate" -> R.string.translation_libretranslate
                 "custom" -> R.string.translation_custom
@@ -80,13 +81,36 @@ object TranslationServices {
     private val EDITABLE = setOf("deepl", "libretranslate", "custom")
 
     private fun add(context: Context, onAdded: (TranslationService) -> Unit) {
-        val types = TranslationService.TYPES
+        // LFM2 only where the APK has it
+        val types = TranslationService.TYPES.filter { it != "lfm2" || Lfm2Translation.inApk }
         AlertDialog.Builder(context)
             .setTitle(R.string.translation_add_service)
             .setItems(types.map { label(context, TranslationService(it)) }.toTypedArray()) { _, which ->
                 val type = types[which]
-                if (type in EDITABLE) ask(context, type, null, onAdded) else onAdded(TranslationService(type))
+                when {
+                    type in EDITABLE -> ask(context, type, null, onAdded)
+                    type == "lfm2" -> addLfm2(context, onAdded)
+                    else -> onAdded(TranslationService(type))
+                }
             }
+            .show()
+    }
+
+    /** LFM2 after saying what it is: how big, how slow, for what; not where the processor can't run it. */
+    private fun addLfm2(context: Context, onAdded: (TranslationService) -> Unit) {
+        if (!Lfm2Translation.supported) {
+            AlertDialog.Builder(context)
+                .setTitle(R.string.translation_lfm2)
+                .setMessage(R.string.translation_lfm2_unsupported)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(context)
+            .setTitle(R.string.translation_lfm2)
+            .setMessage(R.string.translation_lfm2_help)
+            .setPositiveButton(R.string.translation_add_service) { _, _ -> onAdded(TranslationService("lfm2")) }
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 

@@ -102,8 +102,8 @@ class TranslationStrip(private val activity: Activity, private val context: () -
         show(activity.getString(R.string.translation_translating), secondary)
         worker.execute {
             val result = runCatching {
-                Translations(activity).translate(text, list, context = around) {
-                    activity.runOnUiThread { if (generation == this.generation) show(activity.getString(R.string.translation_downloading), secondary) }
+                Translations(activity).translate(text, list, context = around) { downloading ->
+                    activity.runOnUiThread { if (generation == this.generation) show(downloading, secondary) }
                 }
             }
             activity.runOnUiThread {
