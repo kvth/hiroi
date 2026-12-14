@@ -252,8 +252,8 @@ class SavedScreensActivity : Activity() {
                 val snapshot = saved.load(screen.file)
                 val again = reread && snapshot.tree != null
                 // The boxes as saved, fitted as those shown are, to compare them with
-                val savedBlocks = snapshot.copy(screenshot = null).fitted(bounds.width(), bounds.height()).blocks
-                Replay(screen, savedBlocks, snapshot.ocrDone, again) to (if (again) snapshot.reread() else snapshot).fitted(bounds.width(), bounds.height())
+                val asSaved = snapshot.copy(screenshot = null).fitted(bounds.width(), bounds.height())
+                Replay(screen, asSaved.blocks, asSaved.removed, snapshot.ocrDone, again) to (if (again) snapshot.reread() else snapshot).fitted(bounds.width(), bounds.height())
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread

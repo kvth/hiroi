@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.21.0
+
+- **Read an area**: hold a finger on the screen and drag over text (or tap the corners icon in the full hint, then drag), and OCR reads just that area, made bigger. It finds small text that reading the whole screen misses (the test manga page shrunk on a phone's screen: 74 of 77 characters in its bubbles instead of 27), and fixes a bubble OCR or mokuro split, missed or misread. What it finds takes the place of the boxes there, outlined in teal.
+- **Read again** and **Not text**, in ✎ for the box in the panel: OCR reads the box again on its own, or the box is left out (a window mokuro took for text). **As read** puts back what was there before an area was read. Save keeps all of it with the screen.
+- A box is joined onto the one in the panel when you lift the finger after long-pressing it, so a long press can go on into marking an area.
+
 ## 3.20.0
 
 - **Slide a finger along the text** to look words up as it goes: put it down on a box and move it, and the word under it is looked up, with a light tick as it reaches the next. Lift it on the one you want; only that one counts as looked up. Easier than aiming a tap at one small character, and a speech bubble reads without lifting the finger.

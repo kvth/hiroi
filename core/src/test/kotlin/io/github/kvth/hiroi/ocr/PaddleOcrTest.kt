@@ -1,11 +1,29 @@
 package io.github.kvth.hiroi.ocr
 
 import io.github.kvth.hiroi.Box
+import io.github.kvth.hiroi.BoxF
+import io.github.kvth.hiroi.TextLook
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** PaddleOcr's own steps, with models that give what the test says (PaddleOcrModelsTest runs the real ones) */
 class PaddleOcrTest {
+    @Test
+    fun aLineReadBiggerIsMappedBackWhereItIs() {
+        // Read from an area at (100, 200) made twice as big
+        val line = OcrLine(
+            "雪", Box(10, 20, 50, 60), listOf(BoxF(10f, 20f, 50f, 60f)), vertical = false, confidence = 0.9f,
+            look = TextLook(ink = 0, background = -1, glyphs = listOf(BoxF(12f, 22f, 48f, 58f)), stroke = 6f, outlineWidth = 4f),
+        )
+        val mapped = line.mapped(0.5f, 100f, 200f)
+        assertEquals(Box(105, 210, 125, 230), mapped.bounds)
+        assertEquals(listOf(BoxF(105f, 210f, 125f, 230f)), mapped.characters)
+        assertEquals(listOf(BoxF(106f, 211f, 124f, 229f)), mapped.look!!.glyphs)
+        assertEquals(3f, mapped.look!!.stroke, 0f)
+        assertEquals(2f, mapped.look!!.outlineWidth, 0f)
+        assertEquals("雪", mapped.text)
+    }
+
 
     @Test
     fun aGlyphFoundInPartsIsOneBox() {

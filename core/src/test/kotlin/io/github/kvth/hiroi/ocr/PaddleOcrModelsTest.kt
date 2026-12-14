@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtLoggingLevel
 import ai.onnxruntime.OrtSession
+import io.github.kvth.hiroi.Box
 import io.github.kvth.hiroi.OcrBlocks
 import io.github.kvth.hiroi.ScreenBlock
 import org.json.JSONObject
@@ -187,6 +188,65 @@ class PaddleOcrModelsTest {
         }
         // Each box a bubble's whole text, not two bubbles': no box has more than one's
         for (block in blocks) assertTrue("$block: $blocks", japanese(block).size <= texts.maxOf { japanese(it).size } + 2)
+    }
+
+    @Test
+    fun anAreaReadByHandFindsSmallTextTheWholeScreenDoesnt() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        val ocr = ocr(models!!)
+        // The test manga page at 40% on a phone's screen (1080 × 2400), so small: the detector
+        // looks for text on the whole screen shrunk to 960 pixels long, and finds little of it
+        val image = ImageIO.read(javaClass.getResource("/mokuro/snow/001.png"))
+        val page = Picture(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
+        val small = page.scaled(page.width * 2 / 5, page.height * 2 / 5)
+        val screen = Picture(1080, 2400, IntArray(1080 * 2400) { i -> if (i % 1080 < small.width && i / 1080 < small.height) small[i % 1080, i / 1080] else -1 })
+        val whole = ocr.read(screen)
+        // Its bubbles and the narration, as mokuro has their boxes (on the page)
+        val areas = mapOf(
+            Box(346, 653, 525, 922) to "早くしないと雪だるまを作る時間がなくなっちゃう",
+            Box(961, 621, 1093, 894) to "うーんあと五分だけ寝かせてくれ",
+            Box(1074, 83, 1156, 383) to "その日の朝町は一面の雪だった",
+            Box(429, 95, 527, 400) to "ねえ起きて外が真っ白だよ",
+            Box(659, 1167, 758, 1428) to "わかったよ行けばいいんだろ",
+        )
+        var byArea = 0
+        var byScreen = 0
+        var total = 0
+        for ((box, text) in areas) {
+            // Drawn a little bigger than the text, as a finger would
+            val area = Box(box.left * 2 / 5 - 8, box.top * 2 / 5 - 8, box.right * 2 / 5 + 8, box.bottom * 2 / 5 + 8)
+            val lines = ocr.readArea(screen, area)
+            for (line in lines) assertTrue("${line.text} at ${line.bounds}, outside $area", area.contains((line.bounds.left + line.bounds.right) / 2, (line.bounds.top + line.bounds.bottom) / 2))
+            val inside = whole.filter { area.contains((it.bounds.left + it.bounds.right) / 2, (it.bounds.top + it.bounds.bottom) / 2) }
+            byArea += found(japanese(text), lines)
+            byScreen += found(japanese(text), inside)
+            total += japanese(text).size
+        }
+        println("Areas read by hand: $byArea of $total characters; the whole screen read: $byScreen")
+        assertTrue("$byArea of $total", byArea >= total * 0.9)
+        assertTrue("$byArea, the whole screen $byScreen", byArea > byScreen + total / 4)
+    }
+
+    @Test
+    fun anAreaReadByHandHasItsLinesWhereTheyAre() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        val image = ImageIO.read(javaClass.getResource("/mokuro/snow/001.png"))
+        val page = Picture(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
+        // The bubble 早くしないと…, its columns where mokuro found them on the page
+        val lines = ocr(models!!).readArea(page, Box(330, 630, 545, 940))
+        val first = lines.single { it.text.startsWith("早く") }
+        assertTrue(first.bounds.toString(), abs(first.bounds.left - 480) <= 12 && abs(first.bounds.right - 525) <= 12 && abs(first.bounds.top - 655) <= 15)
+        assertTrue(first.vertical)
+        // Its characters one under the other, inside the column
+        val boxes = first.characters.filterNotNull()
+        assertTrue(boxes.toString(), boxes.zipWithNext().all { (a, b) -> b.centerY > a.centerY })
+        assertTrue(boxes.toString(), boxes.all { it.centerX in first.bounds.left.toFloat()..first.bounds.right.toFloat() })
+    }
+
+    /** How many of [expected]'s characters [lines] have, each once */
+    private fun found(expected: List<Char>, lines: List<OcrLine>): Int {
+        val read = lines.flatMap { japanese(it.text) }.groupingBy { it }.eachCount().toMutableMap()
+        return expected.count { c -> (read[c] ?: 0).let { if (it > 0) { read[c] = it - 1; true } else false } }
     }
 
     /** OCR's Japanese lines of a page, as [OcrBlocks] puts them together */

@@ -17,7 +17,8 @@ import io.github.kvth.hiroi.saved.Snapshot
  * it's under. [parts]: the boxes it was joined from by hand ([joinedWith]), in the order they
  * were; empty for a box as captured. [look]: how OCR's text looks in the screenshot, to draw what
  * was read over it alike. [original]: the box as it was before its text was corrected by hand
- * ([editedTo]); null if it wasn't.
+ * ([editedTo]); null if it wasn't. [area]: the area (in screen coordinates) OCR read it from by
+ * hand, which it takes the place of the boxes in ([BoxFixes]); null for a box read with the screen.
  */
 data class TextBlock(
     val text: String,
@@ -33,6 +34,7 @@ data class TextBlock(
     val links: List<PageLink> = emptyList(),
     val anchor: String? = null,
     val original: TextBlock? = null,
+    val area: Rect? = null,
 )
 
 /** The boxes as captured that this one is: its [TextBlock.parts], or itself */
@@ -44,6 +46,9 @@ fun TextBlock.sources(): List<TextBlock> = when {
     original != null -> original.sources()
     else -> listOf(this)
 }
+
+/** Whether OCR read this box from an area marked by hand ([TextBlock.area]), corrected since or not */
+fun TextBlock.fromArea() = area != null || original?.area != null
 
 /** Whether this box was joined or corrected by hand, rather than as read from the screen */
 fun TextBlock.byHand() = parts.isNotEmpty() || original != null

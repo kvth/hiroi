@@ -66,6 +66,8 @@ object ScreenJson {
         .apply { if (block.links.isNotEmpty()) put("links", JSONArray(block.links.map { JSONArray(listOf(it.start, it.end, it.url)) })) }
         .putOpt("anchor", block.anchor)
         .putOpt("edited", block.edited)
+        .apply { block.area?.let { put("area", box(it)) } }
+        .apply { if (block.removed) put("removed", true) }
 
     private fun block(o: JSONObject) = ScreenBlock(
         text = o.getString("text"),
@@ -79,6 +81,8 @@ object ScreenJson {
         links = o.optJSONArray("links")?.let { a -> List(a.length()) { i -> a.getJSONArray(i).let { PageLink(it.getInt(0), it.getInt(1), it.getString(2)) } } }.orEmpty(),
         anchor = o.string("anchor"),
         edited = o.string("edited"),
+        area = o.optJSONArray("area")?.let(::box),
+        removed = o.optBoolean("removed"),
     )
 
     /** A view, leaving out what's as usual (visible, not editable…) and what it hasn't (no text, no children) */

@@ -12,7 +12,9 @@ import kotlin.math.ceil
  * it, if it's the field being typed in. [rubies]: the furigana a web page wrote over its source text,
  * [links]: the links it made of it, and [anchor]: the HTML id of the heading it's under, for a link
  * to its section. [look]: how OCR's text looks in the screenshot. [edited]: the text as corrected
- * by hand, if it was (the overlay's Edit); [text] is as it was read.
+ * by hand, if it was (the overlay's Edit); [text] is as it was read. [area]: the area OCR read it
+ * from by hand (the overlay's Read area, or Read again), if it was. [removed]: a box marked by
+ * hand as not text (the overlay's Not text), which a saved screen keeps to leave it out again.
  */
 data class ScreenBlock(
     val text: String,
@@ -27,6 +29,8 @@ data class ScreenBlock(
     val links: List<PageLink> = emptyList(),
     val anchor: String? = null,
     val edited: String? = null,
+    val area: Box? = null,
+    val removed: Boolean = false,
 ) {
     fun hasJapanese() = text.any(Japanese::isJapanese)
 }

@@ -93,6 +93,8 @@ class LookupActivity : Activity() {
     private var editing = false
     private lateinit var editActions: List<View> // As read, Cancel, Done: the buttons while correcting
     private lateinit var asRead: View
+    private lateinit var readAgainButton: View // while correcting a box: OCR reads it again
+    private lateinit var notTextButton: View // while correcting a box: it isn't text
     private var hiddenForEdit: List<View> = emptyList() // what showed before, and shows again after
     private var editedAll: String? = null // all boxes' text as corrected, for translating and sharing it
     private lateinit var resultsScroll: ScrollView
@@ -104,6 +106,7 @@ class LookupActivity : Activity() {
     private lateinit var compareButton: ImageButton
     private lateinit var profileButton: ImageButton
     private lateinit var translateButton: ImageButton
+    private lateinit var readAreaButton: ImageButton
     private var comparing = false // a replayed screen's boxes outlined against those saved with it
 
     // Translate: every box's text translated over it, as Google Lens does ([refreshScreenTranslation])
@@ -146,6 +149,9 @@ class LookupActivity : Activity() {
     private var panelAvoids: Rect? = null // the box the panel shows, which it moves off when its place is over it
     private var dragging = false // the badge or the panel, which then stays where the finger has it
     private val scanner: ExecutorService = Executors.newSingleThreadExecutor() // OCR, apart from lookups
+    private val areaReader: ExecutorService = Executors.newSingleThreadExecutor() // OCR of areas marked by hand, apart from the screen's
+    private var readBlocks: List<TextBlock> = emptyList() // the boxes as read with the screen, before fixes
+    private var fixes = BoxFixes() // areas read and boxes removed by hand
     private var scanning = false
     private var pendingTap: Pair<Int, Int>? = null // a tap outside the boxes while scanning
     private var pendingSave = false // Save tapped while scanning: saved once the scan is done
@@ -267,6 +273,7 @@ class LookupActivity : Activity() {
         translation.close()
         screenTranslator.shutdownNow()
         scanner.shutdownNow()
+        areaReader.shutdownNow()
         saver.shutdown() // a save under way finishes
         marker.shutdownNow()
         KnownWords.listeners -= onKnownWordsChanged
@@ -286,6 +293,7 @@ class LookupActivity : Activity() {
         // A double tap zooms: the tap outside the boxes before it isn't remembered for when images are read
         overlay = OverlayView(
             this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::scrollApp, ::joinBlock,
+            onArea = { readArea(it) },
             onDoubleTap = { pendingTap = null },
             onSlide = ::slideOver,
             onSlideEnd = ::slideEnded,
@@ -354,6 +362,7 @@ class LookupActivity : Activity() {
         marksButton = icon(R.drawable.ic_marks, R.string.marks_button) { showMarksMenu() }
         furiganaButton = icon(R.drawable.ic_furigana, R.string.furigana_button) { showFuriganaMenu() }
         translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }
+        readAreaButton = icon(R.drawable.ic_read_area, R.string.read_area) { startReadingArea() }
         saveButton = icon(R.drawable.ic_saved_screens, R.string.save_screen) { saveScreen() }
         compareButton = icon(R.drawable.ic_compare, R.string.compare) { toggleCompare() }
         profileButton = icon(R.drawable.ic_profile, R.string.profile_button) { showProfileMenu() }
@@ -368,11 +377,16 @@ class LookupActivity : Activity() {
         action(R.string.all) { showAll() }
         val close = icon(R.drawable.ic_close, R.string.close) { finish() }
         // While the text is corrected, instead of all those
+        val readAgain = icon(R.drawable.ic_read_again, R.string.read_again) { readAgain() }
+        val notText = icon(R.drawable.ic_not_text, R.string.not_text) { notText() }
+        readAgainButton = readAgain
+        notTextButton = notText
         asRead = action(R.string.edit_as_read) { restoreAsRead() }
-        editActions = listOf(asRead, action(R.string.edit_cancel) { endEdit() }, action(R.string.edit_done) { applyEdit() })
+        editActions = listOf(readAgain, notText, asRead, action(R.string.edit_cancel) { endEdit() }, action(R.string.edit_done) { applyEdit() })
         editActions.forEach { it.visibility = View.GONE }
         // In the colour of the words beside them
-        listOf(marksButton, furiganaButton, translateButton, saveButton, compareButton, profileButton, overview, edit, close).forEach { it.imageTintList = copy.textColors }
+        listOf(marksButton, furiganaButton, translateButton, readAreaButton, saveButton, compareButton, profileButton, overview, edit, close, readAgain, notText)
+            .forEach { it.imageTintList = copy.textColors }
         textActions = listOf(overview, edit, copy, share, lookUp)
 
         // Dragged up or down, the panel stays there for the app; a long press puts it back away from the text
@@ -1488,6 +1502,9 @@ class LookupActivity : Activity() {
         editor.visibility = View.VISIBLE
         editActions.forEach { it.visibility = View.VISIBLE }
         asRead.visibility = if (canRestore()) View.VISIBLE else View.GONE
+        // A box (not All) can be read again, or taken for no text
+        readAgainButton.visibility = if (shownBlock != null && areaPicture() != null) View.VISIBLE else View.GONE
+        notTextButton.visibility = if (shownBlock != null) View.VISIBLE else View.GONE
         positionPanel()
         editor.requestFocus()
         editor.post { getSystemService(InputMethodManager::class.java).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
@@ -1506,10 +1523,10 @@ class LookupActivity : Activity() {
         positionPanel()
     }
 
-    /** Whether the panel's text was corrected, and can be put back as read */
+    /** Whether the panel's text was corrected, or read from an area by hand, and can be put back as read */
     private fun canRestore(): Boolean {
         val block = shownBlock ?: return panelSource == R.string.scope_all && editedAll != null
-        return block.original != null || block.parts.any { it.original != null }
+        return block.original != null || block.parts.any { it.original != null } || fixes.areaOf(block) != null
     }
 
     /**
@@ -1526,10 +1543,16 @@ class LookupActivity : Activity() {
         showCorrected(block, block.editedTo(text))
     }
 
-    /** The box shown as it was read, or all boxes' text as it is */
+    /** The box shown as it was read (one read from an area by hand: the boxes there before), or all boxes' text as it is */
     private fun restoreAsRead() {
         endEdit()
         val block = shownBlock ?: return showAllEdited(null)
+        if (!block.byHand()) {
+            fixes.areaOf(block)?.let { fixes.areas.remove(it) } ?: return
+            showFixed()
+            showHint()
+            return
+        }
         val read = block.sources()
         showCorrected(block, read.drop(1).fold(read.first()) { joined, part -> joined.joinedWith(part) })
     }
@@ -1559,6 +1582,76 @@ class LookupActivity : Activity() {
             val block = overlay.blocks.firstOrNull { !it.byHand() && it.text == read.text && it.ocr == read.ocr && Rect.intersects(it.bounds, read.bounds) } ?: continue
             overlay.replace(block, block.editedTo(corrected.text))
         }
+    }
+
+    /** The screen's picture for OCR to read an area of, if it has one as big as the screen (not one from before the phone turned) */
+    private fun areaPicture(): Bitmap? {
+        val picture = CaptureStore.screenshot ?: return null
+        val screen = windowManager.currentWindowMetrics.bounds
+        return picture.takeIf { it.width == screen.width() && it.height == screen.height() }
+    }
+
+    /** Read area, in the hint: the next drag marks an area for OCR to read, with the screen free for it */
+    private fun startReadingArea() {
+        if (areaPicture() == null) return Toast.makeText(this, R.string.read_area_no_picture, Toast.LENGTH_LONG).show()
+        overlay.markingArea = true
+        hintExpanded = false
+        showHint()
+        Toast.makeText(this, R.string.read_area_drag, Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * [area] of the screen (marked by hand, or a box to read again) read by OCR on its own
+     * ([ScreenOcr.readArea]), from the picture made bigger, so small text the whole screen's
+     * reading missed is found: the boxes found take the place of those whose middle is in it
+     * ([BoxFixes]), and the first is shown with its first word looked up. Nothing found leaves
+     * the boxes as they are.
+     */
+    private fun readArea(area: Rect) {
+        val picture = areaPicture() ?: return Toast.makeText(this, R.string.read_area_no_picture, Toast.LENGTH_LONG).show()
+        val detail = CaptureStore.pictureDetail
+        val generation = captureGeneration
+        val app = applicationContext
+        Toast.makeText(this, R.string.read_area_reading, Toast.LENGTH_SHORT).show()
+        areaReader.execute {
+            val started = SystemClock.elapsedRealtime()
+            val blocks = runCatching { ScreenOcr.readArea(app, picture, detail, area) }.onFailure { Log.e(TAG, "Reading the area failed", it) }.getOrDefault(emptyList())
+            Log.d(TAG, "Area read in ${SystemClock.elapsedRealtime() - started} ms: ${blocks.size} boxes")
+            runOnUiThread {
+                if (generation != captureGeneration || isDestroyed) return@runOnUiThread
+                if (blocks.isEmpty()) return@runOnUiThread Toast.makeText(this, R.string.read_area_nothing, Toast.LENGTH_SHORT).show()
+                fixes.areas += BoxFixes.Area(Rect(area), blocks)
+                showFixed()
+                showBlock(blocks.first(), 0)
+            }
+        }
+    }
+
+    /** Read again, while correcting a box: the area it covers read by OCR on its own ([readArea]) */
+    private fun readAgain() {
+        val block = shownBlock ?: return
+        endEdit()
+        val area = Rect(block.bounds)
+        block.captured().forEach { area.union(it.bounds) }
+        readArea(area)
+    }
+
+    /** Not text, while correcting a box: it's left out (the boxes it was joined from, or corrected from, as read) */
+    private fun notText() {
+        val block = shownBlock ?: return
+        endEdit()
+        fixes.removed += block.sources()
+        showFixed()
+        showHint()
+        Toast.makeText(this, R.string.not_text_done, Toast.LENGTH_SHORT).show()
+    }
+
+    /** The boxes read with the screen, as fixed by hand ([fixes]) */
+    private fun showFixed() {
+        overlay.showBlocks(fixes.applied(readBlocks))
+        editedAll = null
+        refreshMarks()
+        if (comparing) showComparison()
     }
 
     /**
@@ -1619,6 +1712,7 @@ class LookupActivity : Activity() {
         compareButton.visibility = if (!isText && CaptureStore.replay != null) View.VISIBLE else View.GONE
         profileButton.visibility = if (!isText && sourceApp() != null) View.VISIBLE else View.GONE
         translateButton.visibility = if (!isText) View.VISIBLE else View.GONE
+        readAreaButton.visibility = if (!isText && CaptureStore.screenshot != null) View.VISIBLE else View.GONE
         showToggle(compareButton, comparing, R.string.compare, R.string.compare_off)
         showToggle(translateButton, screenTranslating, R.string.translate_screen, R.string.translate_screen_off)
         markPanel()
@@ -1711,12 +1805,16 @@ class LookupActivity : Activity() {
         showComparison()
         val generation = ++captureGeneration
         editedAll = null
+        // As read; with what was fixed by hand when it was saved, if it was
+        readBlocks = overlay.blocks
+        fixes = CaptureStore.replay?.let { BoxFixes.fromSaved(it.savedBlocks, it.savedRemoved) } ?: BoxFixes()
+        if (!fixes.isEmpty()) overlay.showBlocks(fixes.applied(readBlocks))
         val screenshot = CaptureStore.screenshot ?: return run {
             correctAsSaved()
             keepRecent()
         }
         scanning = true
-        val appText = overlay.blocks
+        val appText = readBlocks
         val ignored = CaptureStore.ignored
         val check = CaptureStore.via == CaptureStore.VIA_ACCESSIBILITY && CaptureStore.replay?.reread != false
         scanner.execute {
@@ -1730,8 +1828,9 @@ class LookupActivity : Activity() {
 
     private fun scanDone(scan: ScreenOcr.Scan) {
         scanning = false
-        val changed = scan.newLines.isNotEmpty() || scan.appText != overlay.blocks
-        overlay.showBlocks(scan.appText + scan.newLines)
+        val changed = scan.newLines.isNotEmpty() || scan.appText != readBlocks
+        readBlocks = scan.appText + scan.newLines
+        overlay.showBlocks(fixes.applied(readBlocks))
         // Where the boxes OCR found are, if they're hidden
         if (scan.newLines.isNotEmpty()) overlay.flashBoxes()
         correctAsSaved()
@@ -1840,6 +1939,7 @@ class LookupActivity : Activity() {
             tree = CaptureStore.tree,
             // A photo's pixels take several megabytes saved losslessly, a screen's few
             lossy = CaptureStore.picture,
+            removed = fixes.removed.toList(),
         )
     }
 
@@ -1949,8 +2049,9 @@ class LookupActivity : Activity() {
     /** A replayed screen's boxes and those saved with it, the app's and OCR's (null while OCR isn't done, or wasn't when it was saved) */
     private fun comparisons(): Pair<BoxComparison, BoxComparison?>? {
         val replay = CaptureStore.replay ?: return null
-        val now = overlay.blocks.flatMap { it.captured() }.map { it.screenBlock() }
-        val saved = replay.savedBlocks.map { it.screenBlock() }
+        // As read with the screen, not from areas by hand
+        val now = overlay.blocks.flatMap { it.captured() }.filterNot { it.fromArea() }.map { it.screenBlock() }
+        val saved = replay.savedBlocks.filterNot { it.fromArea() }.map { it.screenBlock() }
         val app = BoxComparison.of(saved.filterNot { it.ocr }, now.filterNot { it.ocr })
         val ocr = if (scanning || !replay.savedOcrDone) null else BoxComparison.of(saved.filter { it.ocr }, now.filter { it.ocr })
         return app to ocr
@@ -1966,10 +2067,10 @@ class LookupActivity : Activity() {
         }
         // Made from the overlay's boxes, so its boxes lead back to them
         val shown = IdentityHashMap<ScreenBlock, TextBlock>()
-        val now = overlay.blocks.flatMap { it.captured() }.map { block -> block.screenBlock().also { shown[it] = block } }
+        val now = overlay.blocks.flatMap { it.captured() }.filterNot { it.fromArea() }.map { block -> block.screenBlock().also { shown[it] = block } }
         // OCR's boxes once OCR is done, and was when the screen was saved (the app's and OCR's never match each other)
         val ocrDone = !scanning && replay.savedOcrDone
-        val comparison = BoxComparison.of(replay.savedBlocks.map { it.screenBlock() }.filter { !it.ocr || ocrDone }, now.filter { !it.ocr || ocrDone })
+        val comparison = BoxComparison.of(replay.savedBlocks.filterNot { it.fromArea() }.map { it.screenBlock() }.filter { !it.ocr || ocrDone }, now.filter { !it.ocr || ocrDone })
         overlay.gone = comparison.gone.map { it.bounds.rect() }
         overlay.flagged = comparison.added.mapNotNull { shown[it] }.associateWith { OverlayView.ADDED } +
             comparison.changed.mapNotNull { (_, block) -> shown[block] }.associateWith { OverlayView.CHANGED }

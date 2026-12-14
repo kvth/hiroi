@@ -152,7 +152,22 @@ fun interface OcrModel {
  * [confidence]: the model's, 0 to 1, of its characters on average. [look]: its colours and its
  * characters' ink, null if it has none.
  */
-class OcrLine(val text: String, val bounds: Box, val characters: List<BoxF?>, val vertical: Boolean, val confidence: Float, val look: TextLook? = null)
+class OcrLine(val text: String, val bounds: Box, val characters: List<BoxF?>, val vertical: Boolean, val confidence: Float, val look: TextLook? = null) {
+    /** The same line in a picture where this one's is [scale] times as big, its top left at ([dx], [dy]) */
+    fun mapped(scale: Float, dx: Float, dy: Float): OcrLine {
+        fun x(v: Float) = v * scale + dx
+        fun y(v: Float) = v * scale + dy
+        fun box(b: BoxF) = BoxF(x(b.left), y(b.top), x(b.right), y(b.bottom))
+        return OcrLine(
+            text,
+            Box(floor(x(bounds.left.toFloat())).toInt(), floor(y(bounds.top.toFloat())).toInt(), ceil(x(bounds.right.toFloat())).toInt(), ceil(y(bounds.bottom.toFloat())).toInt()),
+            characters.map { it?.let(::box) },
+            vertical,
+            confidence,
+            look?.let { it.copy(glyphs = it.glyphs.map { glyph -> glyph?.let(::box) }, stroke = it.stroke * scale, outlineWidth = it.outlineWidth * scale) },
+        )
+    }
+}
 
 /**
  * PaddleOCR's PP-OCRv5 mobile models read a picture: [detector] finds the lines, as a map of how
@@ -202,6 +217,34 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
                 }
             }
             .filter { it.confidence >= MIN_CONFIDENCE && it.text.isNotBlank() }
+    }
+
+    /**
+     * The lines in [area] of [picture] (an area marked by hand), read from it alone. The detector
+     * looks for text in a picture at most [side] pixels long, so in a whole phone screen at 40%
+     * of its size, where small text is too small to find; an area is read as it is and made
+     * bigger ([zooms], as long as [MAX_AREA_SIDE] at most), and the reading the recognizer is
+     * surest of kept. A margin around it shows the detector the edges of the text in it; lines
+     * whose middle is outside it are left out. Where they are in [picture].
+     */
+    fun readArea(picture: Picture, area: Box, zooms: List<Float> = AREA_ZOOMS): List<OcrLine> {
+        val inside = Box(max(0, area.left), max(0, area.top), min(picture.width, area.right), min(picture.height, area.bottom))
+        if (inside.width < MIN_AREA || inside.height < MIN_AREA) return emptyList()
+        val margin = max(MIN_AREA_MARGIN, min(inside.width, inside.height) / AREA_MARGIN)
+        val around = Box(max(0, inside.left - margin), max(0, inside.top - margin), min(picture.width, inside.right + margin), min(picture.height, inside.bottom + margin))
+        val cut = picture.crop(around)
+        fun read(zoom: Float): List<OcrLine> {
+            val bigger = if (zoom > 1f) cut.scaled((cut.width * zoom).roundToInt(), (cut.height * zoom).roundToInt()) else cut
+            // Its own size over the zoom's rounded one, so the lines' edges land where they were
+            val back = cut.width.toFloat() / bigger.width
+            return read(bigger).map { it.mapped(back, around.left.toFloat(), around.top.toFloat()) }
+                .filter { inside.contains((it.bounds.left + it.bounds.right) / 2, (it.bounds.top + it.bounds.bottom) / 2) }
+        }
+        val most = MAX_AREA_SIDE.toFloat() / max(cut.width, cut.height)
+        // How sure the recognizer is of a reading, by its characters; nothing read, least of all
+        fun sureness(lines: List<OcrLine>) =
+            if (lines.isEmpty()) -1.0 else lines.sumOf { it.confidence.toDouble() * it.text.length } / max(1, lines.sumOf { it.text.length })
+        return zooms.filter { it <= 1f || it <= most }.ifEmpty { listOf(1f) }.map(::read).maxBy(::sureness)
     }
 
     /** A line the detector found: the [box] around it, and if it's a row at a slant, the picture of it turned upright */
@@ -579,6 +622,19 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         internal fun colors(picture: Picture) = Ink(picture).colors()
 
         const val SIDE = 960
+
+        /**
+         * An area read by hand is read at these sizes, and made at most [MAX_AREA_SIDE] pixels
+         * long: on the test manga page shrunk on a phone's screen, any one of them misreads what
+         * another doesn't (時間が as 時鼎 or 時界), and the one surest of reads best.
+         */
+        val AREA_ZOOMS = listOf(1f, 2f, 3f)
+        private const val MAX_AREA_SIDE = 2400
+        /** A smaller area has nothing to read */
+        private const val MIN_AREA = 8
+        /** The margin around an area read by hand: this much of its shorter side, at least [MIN_AREA_MARGIN] pixels */
+        private const val AREA_MARGIN = 8
+        private const val MIN_AREA_MARGIN = 6
         private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
         private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
         private const val TEXT = 0.3f

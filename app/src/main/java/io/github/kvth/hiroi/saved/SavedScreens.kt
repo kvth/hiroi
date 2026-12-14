@@ -60,6 +60,8 @@ data class Snapshot(
     val ocr: String = SavedScreens.OCR_PADDLE,
     /** Saved with lossy compression: a photo, which takes megabytes saved losslessly */
     val lossy: Boolean = false,
+    /** Boxes marked by hand as not text ([BoxFixes.removed]), left out again when it's replayed */
+    val removed: List<TextBlock> = emptyList(),
 ) {
     /**
      * The app's boxes, where the text is from and the areas left out as Hiroi reads [tree] now,
@@ -92,14 +94,16 @@ data class Snapshot(
                 canvas.drawBitmap(original, Matrix().apply { setScale(scale, scale); postTranslate(dx, dy) }, Paint(Paint.FILTER_BITMAP_FLAG))
             }
         }
-        // A box corrected by hand along with the one it was read as
+        // A box corrected by hand along with the one it was read as, one read by hand with its area
         fun fitted(block: TextBlock): TextBlock = block.copy(
             bounds = rect(block.bounds),
             characters = block.characters?.map { it?.let { r -> RectF(x(r.left), y(r.top), x(r.right), y(r.bottom)) } },
             original = block.original?.let(::fitted),
+            area = block.area?.let(::rect),
         )
         return copy(
             blocks = blocks.map(::fitted),
+            removed = removed.map(::fitted),
             screenshot = picture, width = screenWidth, height = screenHeight,
             source = source.copy(pictures = source.pictures.map(::box)),
             ignored = ignored.map(::rect),
@@ -122,10 +126,11 @@ class SavedScreen(
 
 /**
  * A saved screen the overlay shows: [savedBlocks] are its boxes as saved, the app's and OCR's
- * (fitted to the screen as the boxes shown are), [savedOcrDone] whether OCR had read it all;
- * [reread]: its tree was read again ([Snapshot.reread]) rather than shown as saved.
+ * (fitted to the screen as the boxes shown are), [savedRemoved] those marked as not text,
+ * [savedOcrDone] whether OCR had read it all; [reread]: its tree was read again
+ * ([Snapshot.reread]) rather than shown as saved.
  */
-class Replay(val saved: SavedScreen, val savedBlocks: List<TextBlock>, val savedOcrDone: Boolean, val reread: Boolean) {
+class Replay(val saved: SavedScreen, val savedBlocks: List<TextBlock>, val savedRemoved: List<TextBlock>, val savedOcrDone: Boolean, val reread: Boolean) {
     /** How many boxes the app had when it was saved */
     val savedBoxes get() = savedBlocks.count { !it.ocr }
 }
@@ -167,7 +172,7 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
             }
             fun json(name: String, json: Any) = entry(name) { it.write(json.toString().toByteArray()) }
             json(CAPTURE, captureJson(snapshot, now))
-            json(BLOCKS, ScreenJson.blocks(snapshot.blocks.map { it.screenBlock() }))
+            json(BLOCKS, ScreenJson.blocks(snapshot.blocks.map { it.screenBlock() } + snapshot.removed.map { it.screenBlock().copy(removed = true) }))
             json(SOURCE, ScreenJson.source(snapshot.source, snapshot.ignored.map { it.box() }))
             snapshot.tree?.let { json(TREE, ScreenJson.tree(it)) }
             snapshot.screenshot?.let { picture ->
@@ -206,8 +211,10 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
         val (source, ignored) = ScreenJson.source(JSONObject(zip.text(SOURCE)))
         val app = capture.optJSONObject("app")
         val screen = capture.getJSONObject("screen")
+        val (removed, blocks) = ScreenJson.blocks(JSONArray(zip.text(BLOCKS))).partition { it.removed }
         Snapshot(
-            blocks = ScreenJson.blocks(JSONArray(zip.text(BLOCKS))).map { it.textBlock() },
+            blocks = blocks.map { it.textBlock() },
+            removed = removed.map { it.copy(removed = false).textBlock() },
             screenshot = zip.getEntry(SCREENSHOT)?.let { entry -> zip.getInputStream(entry).use(BitmapFactory::decodeStream) },
             width = screen.getInt("width"),
             height = screen.getInt("height"),

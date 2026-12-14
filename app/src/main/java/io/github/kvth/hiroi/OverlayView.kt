@@ -24,8 +24,11 @@ import io.github.kvth.hiroi.translation.ScreenTranslation
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
-/** Shows every captured text block as [boxStyle] says, on the screen dimmed if [dim] says; reports which block was tapped. */
+/** Shows every captured text block as [boxStyle] says, on the screen dimmed if [dim] says; reports which block was tapped, and areas marked. */
 @SuppressLint("ViewConstructor")
 class OverlayView(
     context: Context,
@@ -38,6 +41,8 @@ class OverlayView(
     private val onScroll: (AppScroll) -> Boolean = { false },
     /** A box long-pressed, to join it onto the one shown */
     private val onBlockLongPress: (TextBlock) -> Unit = {},
+    /** An area marked by hand (in screen coordinates), for OCR to read */
+    private val onArea: (Rect) -> Unit = {},
     /** Two taps outside the boxes, which zoom the frozen screen: the first wasn't meant as a tap of its own */
     private val onDoubleTap: () -> Unit = {},
     /** A finger that came down on a box sliding over the boxes: the box it's over (the last one, between them) and its screen coordinates */
@@ -310,6 +315,16 @@ class OverlayView(
     // A box whose text was corrected by hand
     private val editedOutline = Paint(outline).apply { color = EDITED }
     private val editedOcrOutline = Paint(ocrOutline).apply { color = EDITED }
+    // A box read from an area marked by hand
+    private val areaOutline = Paint(ocrOutline).apply { color = AREA }
+    // The area being marked
+    private val markFill = Paint().apply { color = AREA and 0x00FFFFFF or 0x22000000 }
+    private val markOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2 * dp
+        color = AREA or 0xFF000000.toInt()
+        pathEffect = DashPathEffect(floatArrayOf(8 * dp, 6 * dp), 0f)
+    }
     private val fill = Paint().apply { color = 0x1A4A90FF }
     private val selectedFill = Paint().apply { color = 0x664A90FF }
     private val ocrBackground = Paint().apply { color = 0xEEFFFFFF.toInt() }
@@ -399,7 +414,7 @@ class OverlayView(
             val translation = translationOf(block)
             if (translation != null) drawTranslated(canvas, translation)
             else if (block.ocr && showsText(block)) drawRecognizedText(canvas, block, background = false)
-            drawBox(block, outlineOf(block.ocr, block.original != null)) { canvas.drawRoundRect(rect, radius, radius, it) }
+            drawBox(block, outlineOf(block.ocr, block.original != null, block.fromArea())) { canvas.drawRoundRect(rect, radius, radius, it) }
         }
         for ((block, color) in flagged) {
             rect.set(block.bounds)
@@ -431,6 +446,10 @@ class OverlayView(
                 if (highlight.vertical) canvas.drawRect(rect.left, rect.top, rect.left + 2 * dp, rect.bottom, highlightLine)
                 else canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
             }
+        }
+        if (marking) {
+            canvas.drawRect(marked, markFill)
+            canvas.drawRect(marked, markOutline)
         }
     }
 
@@ -467,7 +486,7 @@ class OverlayView(
             bridge(boxes[i], boxes[j], gap, radius)?.let { add(Path().apply { addRect(it, Path.Direction.CW) }) }
         }
         val shapeOf = shapes(boxes, gap)
-        drawBox(block, outlineOf(parts.all { it.ocr }, block.original != null || parts.any { it.original != null })) { canvas.drawPath(shape, it) }
+        drawBox(block, outlineOf(parts.all { it.ocr }, block.original != null || parts.any { it.original != null }, parts.all { it.fromArea() })) { canvas.drawPath(shape, it) }
         val alpha = joinLine.alpha
         joinLine.alpha = (alpha * shown).toInt()
         for (i in 1 until boxes.size) {
@@ -552,9 +571,10 @@ class OverlayView(
         return blocks.any { block -> block !== selected && shown.containsKey(block.text) && block.captured().any { it.bounds.contains(x, y) } }
     }
 
-    /** A box's outline: dashed for OCR's, in another colour where its text was corrected by hand */
-    private fun outlineOf(ocr: Boolean, edited: Boolean) = when {
+    /** A box's outline: dashed for OCR's, in other colours where its text was corrected by hand, or it was read from an area marked by hand */
+    private fun outlineOf(ocr: Boolean, edited: Boolean, area: Boolean = false) = when {
         edited -> if (ocr) editedOcrOutline else editedOutline
+        area -> areaOutline
         else -> if (ocr) ocrOutline else outline
     }
 
@@ -702,26 +722,31 @@ class OverlayView(
     private var zoomAnimation: ValueAnimator? = null
 
     /**
-     * A finger held still on a box: joins it onto the one shown ([onBlockLongPress]), and the
-     * touch is over. Outside the boxes, with OCR's text drawn, it peeks at the picture below
-     * until it's lifted; with the boxes hidden, it shows where they are.
+     * A finger held still: dragged on from there, it marks an area for OCR to read ([onArea]);
+     * lifted on a box, it joins that onto the one shown ([onBlockLongPress]). Outside the boxes,
+     * with OCR's text drawn, it peeks at the picture below until it's lifted; with the boxes
+     * hidden, it shows where they are.
      */
     private var longPressed = false
+    private var pressedBlock: TextBlock? = null
     private val longPress = Runnable {
         val block = blockAt(downX, downY)
-        if (block == null) {
-            // The boxes now, not the constructor's
-            if (translations == null && boxStyle != BoxStyle.HIDDEN && this.blocks.none { it.captured().any(TextBlock::ocr) }) return@Runnable
-            longPressed = true
-            peeking = true
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            invalidate()
-            return@Runnable
-        }
         longPressed = true
+        pressedBlock = block
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        onBlockLongPress(block)
+        // The boxes now, not the constructor's
+        if (block == null && (translations != null || boxStyle == BoxStyle.HIDDEN || this.blocks.any { it.captured().any(TextBlock::ocr) })) {
+            peeking = true
+            invalidate()
+        }
     }
+
+    /** The next drag marks an area for OCR to read (the hint's Read area), rather than moving the screen zoomed in */
+    var markingArea = false
+
+    /** An area being marked by a finger: [marked], in the view */
+    private var marking = false
+    private val marked = RectF()
 
     /** Where the point between the fingers went while two drag the app below, and when; null otherwise */
     private var scrollPoints: MutableList<PointF>? = null
@@ -738,9 +763,10 @@ class OverlayView(
 
     /**
      * A tap picks a box; a long press joins one onto it ([onBlockLongPress]), or outside the
-     * boxes shows the picture without OCR's text while held; a drag moves the frozen screen
-     * about while it's zoomed in, else from a box it slides over the text ([onSlide]), whose
-     * words are looked up as it goes. A drag with two fingers scrolls the app below:
+     * boxes shows the picture without OCR's text while held; held and then dragged, it marks an
+     * area for OCR to read ([onArea]), as a drag does after Read area ([markingArea]); a drag moves
+     * the frozen screen about while it's zoomed in, else from a box it slides over the text
+     * ([onSlide]), whose words are looked up as it goes. A drag with two fingers scrolls the app below:
      * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
      * in; a tap there is where it shows. Two taps outside the boxes zoom it in there, or back out.
@@ -763,14 +789,28 @@ class OverlayView(
                 sliding = false
                 slidFrom = blockAt(x, y)
                 longPressed = false
+                pressedBlock = null
+                marking = false
                 downView.set(event.x, event.y)
                 zoomAnimation?.cancel()
                 zoomBefore = floatArrayOf(zoomScale, zoomX, zoomY)
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
+                val moved = abs(event.x - downView.x) > dragSlop || abs(event.y - downView.y) > dragSlop
+                // Held, or after Read area: the finger marks an area
+                if ((longPressed || markingArea) && (marking || moved)) {
+                    if (!marking) {
+                        marking = true
+                        peeking = false
+                        removeCallbacks(longPress)
+                    }
+                    marked.set(min(downView.x, event.x), min(downView.y, event.y), max(downView.x, event.x), max(downView.y, event.y))
+                    invalidate()
+                    return true
+                }
                 if (longPressed) return true
-                if (!dragging && (abs(event.x - downView.x) > dragSlop || abs(event.y - downView.y) > dragSlop)) {
+                if (!dragging && moved) {
                     dragging = true
                     removeCallbacks(longPress)
                 }
@@ -788,11 +828,18 @@ class OverlayView(
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
+                markingArea = false
                 if (sliding) {
                     sliding = false
                     onSlideEnd()
+                } else if (marking) {
+                    marking = false
+                    longPressed = false
+                    invalidate()
+                    if (marked.width() >= MIN_AREA * dp && marked.height() >= MIN_AREA * dp) onArea(onScreen(marked))
                 } else if (longPressed) {
                     longPressed = false
+                    pressedBlock?.let(onBlockLongPress)
                 } else if (!dragging) {
                     val hit = blockAt(x, y)
                     when {
@@ -817,10 +864,20 @@ class OverlayView(
                 removeCallbacks(longPress)
                 if (sliding) onSlideEnd()
                 sliding = false
+                if (marking) invalidate()
+                marking = false
             }
         }
         return true
     }
+
+    /** [view] (a rectangle in the view, zoomed in as the frozen screen is) in screen coordinates */
+    private fun onScreen(view: RectF) = Rect(
+        ((view.left - zoomX) / zoomScale).toInt() + screenOffset[0],
+        ((view.top - zoomY) / zoomScale).toInt() + screenOffset[1],
+        ((view.right - zoomX) / zoomScale).roundToInt() + screenOffset[0],
+        ((view.bottom - zoomY) / zoomScale).roundToInt() + screenOffset[1],
+    )
 
     /**
      * Two fingers: once they've moved, either they pinch (or the frozen screen is zoomed in
@@ -831,12 +888,15 @@ class OverlayView(
         val points = scrollPoints
         if (points == null) {
             if (event.actionMasked != MotionEvent.ACTION_POINTER_DOWN) return false
-            // The second finger: it's no long press, and the first's drag (or slide) is over
+            // The second finger: it's no long press, and the first's drag (or slide, or area) is over
             dragging = false
             removeCallbacks(longPress)
             if (sliding) onSlideEnd()
             sliding = false
             slidFrom = null
+            if (marking) invalidate()
+            marking = false
+            pressedBlock = null
             scrollPoints = mutableListOf(between(event))
             scrollTimes.clear()
             scrollTimes += event.eventTime
@@ -952,7 +1012,9 @@ class OverlayView(
         val hits = blocks.flatMap { block -> block.captured().filter { it.bounds.contains(x, y) }.map { block to it } }
         val appCharacters = hits.any { (_, part) -> !part.ocr && part.characters != null }
         return hits.minWithOrNull(
-            compareBy<Pair<TextBlock, TextBlock>> { (_, part) -> part.ocr && appCharacters }
+            // Read from an area by hand: what was meant to be read there
+            compareBy<Pair<TextBlock, TextBlock>> { (_, part) -> !part.fromArea() }
+                .thenBy { (_, part) -> part.ocr && appCharacters }
                 .thenBy { (_, part) -> part.bounds.width().toLong() * part.bounds.height() }
                 .thenBy { (_, part) -> part.characters == null },
         )?.first
@@ -985,6 +1047,12 @@ class OverlayView(
 
         /** The outline of a box whose text was corrected by hand: neither the boxes' blue nor the comparison's colours */
         const val EDITED = 0xCC8E24AA.toInt()
+
+        /** The outline of a box read from an area marked by hand, and of the area while it's marked: teal */
+        const val AREA = 0xCC00897B.toInt()
+
+        /** An area marked smaller than this (dp) either way isn't one */
+        const val MIN_AREA = 16f
 
         /** A replayed screen's boxes compared with when it was saved: gone, new, read differently */
         const val GONE = 0xFFE53935.toInt()

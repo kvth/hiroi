@@ -48,6 +48,9 @@ class ScreenJsonTest {
             ScreenBlock("吾輩は猫である", Box(0, 100, 100, 150), selection = 3..3),
             ScreenBlock("寿司を食べ", Box(0, 2000, 1080, 2100), cursor = 5),
             ScreenBlock("今日は漢字", Box(0, 100, 100, 150), rubies = listOf(Ruby(3, 5, "かんじ"))),
+            // Read from an area by hand, and corrected; a box marked as not text
+            ScreenBlock("時鼎が", Box(10, 200, 60, 400), ocr = true, edited = "時間が", area = Box(0, 190, 80, 420)),
+            ScreenBlock("ロ", Box(300, 300, 320, 320), removed = true),
         )
         assertEquals(blocks, ScreenJson.blocks(JSONArray(ScreenJson.blocks(blocks).toString())))
         val source = ScreenSource("吾輩は猫である", "https://example.com", listOf(Box(0, 0, 10, 10)), "1:02:03")

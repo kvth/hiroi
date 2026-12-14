@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.util.Log
+import io.github.kvth.hiroi.Box
 import io.github.kvth.hiroi.TextBlock
 import java.nio.FloatBuffer
 
@@ -26,23 +27,41 @@ object PaddleScreenOcr {
     fun recognize(context: Context, screenshot: Bitmap): List<TextBlock> {
         val ocr = load(context)
         val started = SystemClock.elapsedRealtime()
-        // A screenshot from Android is a hardware bitmap, whose pixels can't be read
-        val bitmap = if (screenshot.config == Bitmap.Config.HARDWARE) screenshot.copy(Bitmap.Config.ARGB_8888, false) else screenshot
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val picture = picture(screenshot)
         val copied = SystemClock.elapsedRealtime()
-        val lines = ocr.read(Picture(bitmap.width, bitmap.height, pixels))
+        val lines = ocr.read(picture)
         Log.d(TAG, "Pixels in ${copied - started} ms, read in ${SystemClock.elapsedRealtime() - copied} ms")
-        return lines.map { line ->
-            TextBlock(
-                line.text,
-                Rect(line.bounds.left, line.bounds.top, line.bounds.right, line.bounds.bottom),
-                line.characters.map { it?.let { box -> RectF(box.left, box.top, box.right, box.bottom) } },
-                ocr = true,
-                look = line.look,
-            )
-        }
+        return lines.map(::textBlock)
     }
+
+    /**
+     * The lines in [area] of [picture], read from it alone ([PaddleOcr.readArea]), where they are
+     * on the screen: [picture] drawn there [scale] times as big, its top left at ([dx], [dy]).
+     * Blocks until it's read, so call it off the main thread.
+     */
+    fun recognizeArea(context: Context, picture: Bitmap, area: Rect, scale: Float = 1f, dx: Float = 0f, dy: Float = 0f): List<TextBlock> {
+        val ocr = load(context)
+        val started = SystemClock.elapsedRealtime()
+        val lines = ocr.readArea(picture(picture), Box(area.left, area.top, area.right, area.bottom))
+        Log.d(TAG, "Area ${area.width()}x${area.height()} read in ${SystemClock.elapsedRealtime() - started} ms")
+        return lines.map { textBlock(if (scale == 1f && dx == 0f && dy == 0f) it else it.mapped(scale, dx, dy)) }
+    }
+
+    /** [bitmap]'s pixels; a screenshot from Android is a hardware bitmap, whose pixels can't be read */
+    private fun picture(bitmap: Bitmap): Picture {
+        val readable = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+        val pixels = IntArray(readable.width * readable.height)
+        readable.getPixels(pixels, 0, readable.width, 0, 0, readable.width, readable.height)
+        return Picture(readable.width, readable.height, pixels)
+    }
+
+    private fun textBlock(line: OcrLine) = TextBlock(
+        line.text,
+        Rect(line.bounds.left, line.bounds.top, line.bounds.right, line.bounds.bottom),
+        line.characters.map { it?.let { box -> RectF(box.left, box.top, box.right, box.bottom) } },
+        ocr = true,
+        look = line.look,
+    )
 
     private const val TAG = "HiroiOcr"
 
