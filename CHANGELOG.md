@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.22.1
+
+- The How to use page says how to read an area, Read again and Not text, and that a long-pressed box is joined when you lift your finger.
+
 ## 3.22.0
 
 - **While a finger slides along the text, the panel is small**: only the word under it, its reading and its first meanings, so it covers less of the page, and keeps up with the finger better. Lift it and the panel shows that word's results in full, with the sentence and its translation.
