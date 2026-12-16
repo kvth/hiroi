@@ -82,6 +82,23 @@ object KnownWords {
     private fun inAnki(dict: Map<String, *>, word: String) =
         word in dict || Japanese.isKanaOnly(word) && (Japanese.toHiragana(word) in dict || Japanese.toKatakana(word) in dict)
 
+    /**
+     * The first enabled rule (top to bottom) that one of [word]'s notes matches, and the note's
+     * spelling: [word], or with [MarkSettings.kanaVariants] a kana word in the other kana, as the
+     * marks match it. Null if none. Call it off the main thread.
+     */
+    @Synchronized
+    fun rule(context: Context, settings: MarkSettings, word: String, profile: Int = context.activeProfile()): Pair<MarkRule, String>? {
+        val dict = load(context, profile).dict
+        val rules = settings.rules.filter { it.enabled }
+        val variants = if (settings.kanaVariants && Japanese.isKanaOnly(word)) listOf(Japanese.toHiragana(word), Japanese.toKatakana(word)) else emptyList()
+        for (spelling in (listOf(word) + variants).distinct()) {
+            val ids = dict[spelling]?.mapTo(HashSet()) { it.ruleId } ?: continue
+            rules.firstOrNull { it.id in ids }?.let { return it to spelling }
+        }
+        return null
+    }
+
     /** The words for the looked-up mark ([MarkSettings.lookedUp]): looked up often enough, no card added and not in [dict] */
     private fun lookedUpWords(context: Context, settings: MarkSettings, dict: Map<String, *>): Set<String> {
         if (!settings.lookedUp) return emptySet()

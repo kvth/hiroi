@@ -210,6 +210,9 @@ interface LookupHost {
     /** The rule [kanji] is coloured by on the kanji page (Mature, Learning…), its name and colour; null if none or without marks. Called off the main thread. */
     fun kanjiRule(kanji: String): Pair<String, Int>? = null
 
+    /** The mark rule [word]'s note in Anki matches first, for its Anki tag; null if none or without marks. Called off the main thread. */
+    fun wordRule(word: String): WordRule? = null
+
     fun play(audio: ByteArray, volume: Int)
 
     /** Says [text] with text-to-speech; [onFailure] if it can't */
@@ -281,7 +284,7 @@ class LookupSession(
     // The HTML itself is made on the lookup thread.
     val html = ResultsHtml(
         colors, { settings.aliases }, { kanjiParts }, { kanjiStrokes }, dictionaries::summaries, settings::look, exampleSources = { anki.exampleSources },
-        collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary }, deckWords = host::deckWords, kanjiRule = host::kanjiRule,
+        collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary }, deckWords = host::deckWords, kanjiRule = host::kanjiRule, wordRule = host::wordRule,
         headwordMarks = { settings.headwordMarks(dictionaries.enabledDictionaries().map { it.title }) },
         existingForms = dictionaries::existingForms,
     )

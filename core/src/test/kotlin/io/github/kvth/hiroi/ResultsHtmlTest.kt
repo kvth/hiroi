@@ -53,6 +53,25 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun theAnkiTagSaysWhichMarkRuleTheWordsNoteMatches() {
+        fun page(rule: WordRule?, anki: AnkiStatus? = AnkiStatus.ASKING) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), wordRule = { if (it == "届く") rule else null })
+            .document(LookupResult(0, 6, listOf(term), emptyList()), anki, emptyMap(), cards = false)
+        // In its colour, without waiting for Anki, and without the Anki check set up
+        val mature = page(WordRule("Mature", 0xFF28C85A.toInt(), "prop:ivl>=21"))
+        assertTrue(mature, "<span class=\"tag anki rule\" id=\"anki0\" data-details=\"In Anki, marked Mature: prop:ivl&gt;=21\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\" style=\"background: #28C85A\">✓ Mature</span></span>" in mature)
+        assertFalse(mature, "id=\"anki0\" class" in mature || "not-anki asking\" id=\"anki0\"" in mature)
+        assertTrue("without Anki", "✓ Mature" in page(WordRule("Mature", 0xFF28C85A.toInt(), "prop:ivl>=21"), anki = null))
+        // Anki's answer leaves it as it is
+        assertTrue(mature, "if (t && !t.classList.contains('rule')) { t.className = 'tag anki';" in mature)
+        // A note in the other kana, a rule for the whole base filter, a long name cut short, dark text on a light colour
+        val other = page(WordRule("Words I nearly know", 0xFFFFE066.toInt(), "", note = "トドク"))
+        assertTrue(other, "data-details=\"In Anki, marked Words I nearly know\nThe note is トドク, in the other kana\"" in other)
+        assertTrue(other, "<span class=\"label\" style=\"background: #FFE066; color: #000\">✓ Words I nea…</span>" in other)
+        // No rule: the Anki tag as it was
+        assertTrue("<span class=\"tag not-anki asking\" id=\"anki0\">" in page(null))
+    }
+
+    @Test
     fun aWordsSpellingsAreOneResultToChooseFrom() {
         fun entry(expression: String, tags: String) = TermEntry(expression, "いつ", tags, "", 0, "[\"when\"]", 300, "", "Jitendex", 1)
         val word = TermGroup("いつ", "いつ", "いつ", emptyList(), listOf(entry("いつ", "★")), emptyList())

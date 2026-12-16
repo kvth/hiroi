@@ -782,7 +782,11 @@
     <string name="marks_off_here">Marks are off here.</string>
     <string name="marks_none">No marked words.</string>
     <string name="marks_coverage">%1$s marked · %2$d words</string>
-    <string name="marks_rule_share">%1$s %2$s</string>
+    <string name="marks_rule_share">%1$s  %2$s · %3$s</string>
+    <plurals name="marks_rule_words">
+        <item quantity="one">%d word</item>
+        <item quantity="other">%d words</item>
+    </plurals>
     <string name="marks_looked_up_short">%d looked up</string>
 
     <string name="step_example">5. Try it</string>

@@ -109,10 +109,10 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
 
     /**
      * Words looked up at least [lookedUpMin] times ([io.github.kvth.hiroi.stats.LookupHistory])
-     * that aren't in Anki are marked too, in [lookedUpColor]: words you keep meeting, worth a card.
+     * that aren't in Anki are marked too, in [lookedUpColor]: words you keep meeting, worth a card. Off by default.
      */
     var lookedUp: Boolean
-        get() = prefs.getBoolean("looked_up", true)
+        get() = prefs.getBoolean("looked_up", false)
         set(value) = prefs.edit().putBoolean("looked_up", value).apply()
 
     var lookedUpMin: Int

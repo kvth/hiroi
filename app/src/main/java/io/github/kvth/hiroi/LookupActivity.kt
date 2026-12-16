@@ -1151,10 +1151,9 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * The hint plus, in one line, how much of the screen's Japanese text is marked, in characters,
-     * as AnkiMark's popup shows it for a page: in total with its number of different words
-     * (notes), then each rule's share after its colour and name, and the words marked as looked up
-     * often.
+     * The hint plus how much of the screen's Japanese text is marked, in characters, as AnkiMark's
+     * popup shows it for a page: in total with its number of different words (notes), then a line
+     * per rule with its colour, name, words and share, and the words marked as looked up often.
      */
     private fun withCoverage(hint: String): CharSequence {
         val stats = markStats
@@ -1174,24 +1173,22 @@ class LookupActivity : Activity() {
                     val known = stats.rules.sumOf { it.chars }
                     out.append(getString(R.string.marks_coverage, percent(known, stats.total), stats.unique))
                     for (rule in stats.rules) {
-                        out.append("  ")
+                        out.append('\n')
                         swatch(rule.color)
-                        out.append(getString(R.string.marks_rule_share, shortName(rule.name), percent(rule.chars, stats.total)))
+                        val words = resources.getQuantityString(R.plurals.marks_rule_words, rule.words, rule.words)
+                        out.append(getString(R.string.marks_rule_share, rule.name, words, percent(rule.chars, stats.total)))
                     }
                 }
             }
         }
         // The words you keep looking up that aren't in Anki, whether Anki is set up or not
         stats?.lookedUp?.let { lookedUp ->
-            out.append(if (marksAvailable) "  " else "\n")
+            out.append('\n')
             swatch(lookedUp.color)
             out.append(getString(R.string.marks_looked_up_short, lookedUp.words))
         }
         return out
     }
-
-    /** A rule's name cut short, so its share stays on the line: a name of your own may be long */
-    private fun shortName(name: String) = if (name.length <= RULE_NAME_MAX) name else name.take(RULE_NAME_MAX - 1).trimEnd() + "…"
 
     private fun percent(part: Int, total: Int): String {
         val p = part * 100.0 / total
@@ -1199,12 +1196,12 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * Per enabled rule that marks any: its name, colour and the Japanese characters it marks;
+     * Per enabled rule that marks any: its name, colour, the Japanese characters it marks and its different words (notes);
      * [lookedUp]: the words marked as looked up often (not in Anki), if any.
      */
     private class MarkStats(val total: Int, val unique: Int, val rules: List<RuleStats>, val lookedUp: LookedUpStats?)
 
-    private class RuleStats(val name: String, val color: Int, val chars: Int)
+    private class RuleStats(val name: String, val color: Int, val chars: Int, val words: Int)
 
     /** The words marked as looked up often enough ([MarkSettings.lookedUpMin]) */
     private class LookedUpStats(val color: Int, val words: Int)
@@ -1248,7 +1245,7 @@ class LookupActivity : Activity() {
                 stats = MarkStats(
                     total = blocks.sumOf { block -> block.text.count(Japanese::isJapanese) },
                     unique = notes.values.flatten().toSet().size,
-                    rules = rules.filter { (chars[it.id] ?: 0) > 0 }.map { RuleStats(it.name, it.argb, chars.getValue(it.id)) },
+                    rules = rules.filter { (chars[it.id] ?: 0) > 0 }.map { RuleStats(it.name, it.argb, chars.getValue(it.id), notes.getValue(it.id).size) },
                     lookedUp = lookedUp.takeIf { it.isNotEmpty() }?.let { LookedUpStats(colors.getValue(MarkSettings.LOOKED_UP), it.size) },
                 )
             }
@@ -2472,7 +2469,6 @@ class LookupActivity : Activity() {
         private const val MAX_LISTED = 10
 
         /** The characters of a rule's name in the hint's line of marks, … included */
-        private const val RULE_NAME_MAX = 10
 
         /** The capture last kept among the recent screens, so it's kept once */
         @Volatile

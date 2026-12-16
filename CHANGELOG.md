@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.4.0
+
+- **A word's Anki tag says which mark rule it's in**, in the rule's colour: *✓ Mature*, *✓ Learning*, *✓ New*… instead of just *✓ in Anki*. Tap it for the rule's search, and for the spelling of the note it matched when that's the other kana (ゴミ for ごみ).
+- **Stats shows each rule's words**: a line per rule with how many different words on screen it marks and its share of the text (*■ Mature  12 words · 20%*), as AnkiMark's popup does.
+- **Words you keep looking up are no longer marked by default**: the pink background on words looked up on 3 screens or more is off until you turn it on under *Settings → Marks*. If you've already changed this setting, your choice stays as it is.
+
 ## 4.3.0
 
 - **The example picture on the Help page has a tiny line in its corner**, like a credit on a photo, too small for Hiroi to read with the rest of the screen: zoom in and use *Read an area* on it.

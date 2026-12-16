@@ -41,6 +41,12 @@ class AnkiStatus(val notes: Map<String, List<Long>>, val error: String? = null) 
 }
 
 /**
+ * The mark rule a word's note in Anki matches first (Mature, Learning…): its name, colour and
+ * search; [note], the note's spelling when that's the word in the other kana (ゴミ for ごみ).
+ */
+class WordRule(val name: String, val color: Int, val query: String, val note: String? = null)
+
+/**
  * A lookup result as HTML, laid out like Yomitan's popup: the headword with furigana and its tags,
  * the inflections, a row of tags for Anki, lookups and frequency and the first pronunciation (pitch accent, IPA), then the numbered definitions with their dictionary,
  * styled by the dictionary's own styles.css. What's tapped goes to Hiroi as a message ([SCRIPT]'s
@@ -75,6 +81,8 @@ class ResultsHtml(
     private val deckWords: (String) -> List<Pair<String, Int>> = { emptyList() },
     /** The rule a kanji is coloured by on the kanji page (Mature, Learning…), its name and colour, for its card's "Kanji page" ([kanjiPageRow]) */
     private val kanjiRule: (String) -> Pair<String, Int>? = { null },
+    /** The mark rule a word's note matches, for its Anki tag ([ruleTag]) */
+    private val wordRule: (String) -> WordRule? = { null },
 ) {
     /** The names of the page being made ([Page]) */
     @Volatile
@@ -569,7 +577,10 @@ class ResultsHtml(
             if (term.inflections.isNotEmpty()) inflections(index, term.inflections)
 
             val tags = StringBuilder()
-            if (anki != null && anki.error == null) {
+            val rule = wordRule(term.expression)
+            if (rule != null) {
+                tags.ruleTag(index, rule)
+            } else if (anki != null && anki.error == null) {
                 when {
                     anki === AnkiStatus.ASKING -> tags.tag("not-anki asking", "not in Anki", id = "anki$index")
                     term.expression in anki.notes -> tags.tag("anki", "✓ in Anki", id = "anki$index")
@@ -1197,6 +1208,26 @@ class ResultsHtml(
     }
 
     /**
+     * The Anki tag of a word whose note a mark rule matches: "✓ Mature" in the rule's colour,
+     * tapped, the rule's search and the note's spelling if it's the other kana. The marks know
+     * it from the last sync, so it doesn't wait for Anki, and inAnki() leaves it as it is.
+     */
+    private fun StringBuilder.ruleTag(index: Int, rule: WordRule) {
+        val name = if (rule.name.length <= RULE_NAME_MAX) rule.name else rule.name.take(RULE_NAME_MAX - 1).trimEnd() + "…"
+        val details = buildString {
+            append("In Anki, marked ").append(rule.name)
+            if (rule.query.isNotBlank()) append(": ").append(rule.query)
+            rule.note?.let { append("\nThe note is ").append(it).append(", in the other kana") }
+        }
+        val rgb = rule.color and 0xFFFFFF
+        // Dark text on a light colour, as on the marks' own swatches
+        val light = 0.299 * (rgb shr 16) + 0.587 * (rgb shr 8 and 0xFF) + 0.114 * (rgb and 0xFF) > 160
+        append("<span class=\"tag anki rule\" id=\"anki").append(index).append("\" data-details=\"").append(Html.escape(details))
+        append("\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\" style=\"background: ")
+        append(String.format("#%06X", rgb)).append(if (light) "; color: #000" else "").append("\">✓ ").append(Html.escape(name)).append("</span></span>")
+    }
+
+    /**
      * A tag from a tag bank ([Tags]), coloured by its category as Yomitan colours it. Tapping it
      * shows its notes, or its name without any, at the bottom of the page (showTag), as Yomitan's
      * tag notification; with [headwordsHtml], the headwords it's for when it's only for some.
@@ -1216,6 +1247,9 @@ class ResultsHtml(
 
         /** How many of your words with a kanji its card shows before the rest are folded */
         const val DECK_WORDS = 12
+
+        /** How much of a rule's name its Anki tag shows, so the tags' row stays short */
+        const val RULE_NAME_MAX = 12
 
         /**
          * A tap in a definition or a kanji's meanings looks up the word starting at the character
@@ -1601,7 +1635,7 @@ class ResultsHtml(
         val SCRIPT = buildString {
             append("function hiroi(message) { Hiroi.post(JSON.stringify(message)); }")
             append("function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; b.disabled = !enabled; } }")
-            append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t) { t.className = 'tag anki'; t.firstChild.textContent = label; } ")
+            append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t && !t.classList.contains('rule')) { t.className = 'tag anki'; t.firstChild.textContent = label; } ")
             append("var o = document.getElementById('open' + i); if (o) o.style.display = ''; }")
             // A result's comment written or changed (empty: taken away)
             append("function setComment(i, text) { var c = document.getElementById('comment' + i); if (c) { c.textContent = text; c.hidden = !text; } }")

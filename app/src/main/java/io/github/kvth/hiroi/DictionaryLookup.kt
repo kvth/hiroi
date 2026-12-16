@@ -236,6 +236,13 @@ class DictionaryLookup(
             return settings.rules.firstOrNull { it.id == rule && it.enabled }?.let { it.name to it.argb }
         }
 
+        override fun wordRule(word: String): WordRule? {
+            val settings = MarkSettings(activity)
+            if (!settings.enabled) return null
+            val (rule, note) = KnownWords.rule(activity, settings, word) ?: return null
+            return WordRule(rule.name, rule.argb, rule.query, note.takeIf { it != word })
+        }
+
         override fun browseInLocalAnki(query: String, note: Long): Boolean {
             val intent = AnkiDroidApi.browseIntent(query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (intent.resolveActivity(activity.packageManager) == null) return false
