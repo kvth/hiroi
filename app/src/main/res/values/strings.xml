@@ -223,7 +223,7 @@
     <string name="settings_imported_missing">Settings imported. Not installed here (import them to use their order): %1$s</string>
     <string name="settings_failed">Failed: %1$s</string>
     <string name="translation_title">Translation</string>
-    <string name="translation_hint">The panel and the search page offer a translation of what you read: the sentence of the word you looked up, the text you selected, or all of it. Long-press the translation for other services or the Translate page. 文A in the overlay\'s full hint translates the whole screen, drawn over the text as Google Lens does. Cards can have it too, with {sentence-translation}. DeepL also gets the text around what it translates (the box a sentence is in, the rest of the screen), which it doesn\'t count, and translates many boxes in one request. The Translate page (on the home screen) translates either way between Japanese and the language below.</string>
+    <string name="translation_hint">文A in a box\'s row of icons translates the box in the overlay\'s panel, and the search page offers a translation of what you typed. Long-press the translation (or the box\'s 文A) for other services or the Translate page. 文A on the overlay\'s round button translates the whole screen, drawn over the text as Google Lens does. Cards can have it too, with {sentence-translation}. DeepL also gets the text around what it translates (the rest of the screen), which it doesn\'t count, and translates many boxes in one request. The Translate page (on the home screen) translates either way between Japanese and the language below.</string>
     <string name="translation_target">Translate into: %1$s</string>
     <string name="translation_services">Services: %1$s</string>
     <string name="translation_services_title">Translation services</string>
@@ -878,7 +878,7 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
     <string name="share_targets_title">Share targets</string>
     <string name="share_targets_help">Where the Share menu sends text, after Copy and Share…. Tap one to change its name, address or what it sends.</string>
     <string name="share_targets">Share targets: %1$s</string>
-    <string name="share_hint">The panel\'s Share button sends the word, its sentence, the box or your selection: to the clipboard (the panel\'s Copy button copies the word or your selection right away), any app, or the targets here, e.g. DeepL or ChatGPT with a prompt around the text.</string>
+    <string name="share_hint">The panel\'s Share button sends the word, its sentence, the box or your selection: to the clipboard, any app, or the targets here, e.g. DeepL or ChatGPT with a prompt around the text.</string>
     <string name="share_title">Sharing</string>
     <string name="share_add_target">Add a target</string>
     <string name="share_add_app">An app…</string>
@@ -965,7 +965,7 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
         <item quantity="one">%d screen saved from the overlay, to look at again</item>
         <item quantity="other">%d screens saved from the overlay, to look at again</item>
     </plurals>
-    <string name="saved_screens_hint">Screens saved with the overlay\'s Save button (tap the box count in the corner to see it), and photos and pictures opened in Hiroi: the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. In the overlay, Compare (on the full hint) outlines what differs from when it was saved. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
+    <string name="saved_screens_hint">Screens saved with Save on the overlay\'s round button (tap it for its icons), and photos and pictures opened in Hiroi: the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. In the overlay, Compare (on the round button) outlines what differs from when it was saved. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
     <string name="saved_screens_none">No saved screens yet.</string>
     <string name="saved_screens_unknown_app">Unknown app</string>
     <plurals name="saved_screens_boxes">
