@@ -618,12 +618,12 @@ API keys (AnkiConnect's, DeepL's, LibreTranslate's) are only in the file if you 
 The build runs in podman, so the Android SDK never touches the host (see `Containerfile.android`). It runs the unit tests and then builds the APK. The first run downloads the SDK, the NDK and CMake for the translation's C++, and LFM2's model (230 MB); later runs reuse the cached layers and Gradle's cache. `core`'s tests also run on the host without the SDK: `./gradlew --configure-on-demand :core:test` (the app's native build wants the SDK just to be configured).
 
 ```bash
-./podman-build-apk.sh            # -> build/outputs/hiroi-debug.apk, hiroi-release.apk (and hiroi-debug-androidTest.apk, the instrumented tests)
+./podman-build-apk.sh            # -> build/outputs/hiroi-<version>-debug.apk, hiroi-<version>-release.apk (and hiroi-<version>-debug-androidTest.apk, the instrumented tests)
 ./podman-build-apk.sh --install  # also adb install -r the debug APK (needs adb on the host)
 ./podman-build-apk.sh --no-lfm2  # without LFM2, the better, slower translation: 230 MB smaller
 ```
 
-`hiroi-release.apk` is the release build: not debuggable, and a little smaller. It's signed with the same debug key as `hiroi-debug.apk`, which the build keeps in a cache mount, so either one installs over the other and keeps the app's data. Don't publish it with that key.
+`hiroi-release.apk` is the release build: not debuggable, and a little smaller. It's signed with the same debug key as `hiroi-debug.apk`, which the build keeps in a cache mount, so either one installs over the other and keeps the app's data. Don't publish it with that key. The APKs are named after the version they are ([Versions](#versions)), with `-no-lfm2` after it when built without LFM2; `hiroi-debug.apk`, `hiroi-release.apk` and `hiroi-debug-androidTest.apk` link to the newest build. Each version's release APK with LFM2 is kept; the other APKs only for the version built last, as a build replaces them.
 
 The APK knows which commit it was built from: *About* at the bottom of Settings shows it, with its date, the version, Yomitan's code and Android's, and copies that for a bug report. `podman-build-apk.sh` passes it in, since the build container has no `.git`; a build with changes that aren't committed is marked so (`9ebbd92-dirty`).
 

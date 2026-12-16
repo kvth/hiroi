@@ -9,9 +9,12 @@
 #     --no-lfm2  leave LFM2 out of the APK, the better, slower translation on the phone:
 #                its model (230 MB, downloaded once into Gradle's cache) and llama.cpp
 #
-# Output: build/outputs/hiroi-debug.apk, hiroi-release.apk (not debuggable, signed
-# with the same debug key, so either installs over the other), and
-# hiroi-debug-androidTest.apk with the instrumented tests (scripts/emulator.sh ocr-test)
+# Output, named after the version (CHANGELOG.md's newest heading): build/outputs/
+# hiroi-<version>-debug.apk, hiroi-<version>-release.apk (not debuggable, signed with the
+# same debug key, so either installs over the other), and hiroi-<version>-debug-androidTest.apk
+# with the instrumented tests (scripts/emulator.sh ocr-test); "-no-lfm2" after the version
+# without LFM2. hiroi-debug.apk, hiroi-release.apk and hiroi-debug-androidTest.apk link to the
+# newest. The release APKs with LFM2 are kept for every version, the others only for this one.
 
 set -euo pipefail
 
@@ -44,7 +47,18 @@ if [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
 fi
 GIT_DATE="$(git -C "$REPO_ROOT" log -1 --format=%cs 2>/dev/null || true)"
 
-echo "==> Building debug APK inside podman (toolchain layers are cached after the first run), commit $GIT_COMMIT$($LFM2 || echo ", without LFM2")"
+# The version, as the app's build reads it: CHANGELOG.md's newest "## X.Y.Z"
+VERSION="$(sed -n 's/^## \([0-9]*\.[0-9]*\.[0-9]*\)[[:space:]]*$/\1/p' "$REPO_ROOT/CHANGELOG.md" | head -1)"
+if [ -z "$VERSION" ]; then
+  echo "error: CHANGELOG.md has no version (## X.Y.Z)" >&2
+  exit 1
+fi
+NAME="hiroi-$VERSION$($LFM2 || echo -no-lfm2)"
+
+echo "==> Building $VERSION's APKs inside podman (toolchain layers are cached after the first run), commit $GIT_COMMIT$($LFM2 || echo ", without LFM2")"
+# Exported apart first, as the names it exports are links to the last build's APKs
+EXPORT_DIR="$(mktemp -d "$OUT_DIR/.export.XXXXXX")"
+trap 'rm -rf "$EXPORT_DIR"' EXIT
 # --ulimit nofile: RUN steps get a low open-files limit by default, which is
 # too little for Gradle ("Too many open files" while configuring the build).
 podman build \
@@ -54,16 +68,33 @@ podman build \
   --build-arg GIT_COMMIT="$GIT_COMMIT" \
   --build-arg GIT_DATE="$GIT_DATE" \
   --build-arg LFM2="$LFM2" \
-  -o type=local,dest="$OUT_DIR" \
+  -o type=local,dest="$EXPORT_DIR" \
   .
 
-APK_PATH="$OUT_DIR/hiroi-debug.apk"
-if [ ! -f "$APK_PATH" ]; then
-  echo "==> Build finished but APK wasn't found at $APK_PATH" >&2
+if [ ! -f "$EXPORT_DIR/hiroi-debug.apk" ]; then
+  echo "==> Build finished but no APK was exported (hiroi-debug.apk)" >&2
   exit 1
 fi
+# Another version's debug and test APKs, and its release without LFM2, go: a build always
+# replaced them. Release APKs with LFM2 stay, one for each version.
+for old in "$OUT_DIR"/hiroi-*.apk; do
+  base="$(basename "$old")"
+  if [[ "$base" =~ ^hiroi-[0-9]+\.[0-9]+\.[0-9]+(-no-lfm2)?-(debug|debug-androidTest|release)\.apk$ ]] \
+    && [[ "$base" != "hiroi-$VERSION"-* ]] \
+    && ! [[ "$base" =~ ^hiroi-[0-9]+\.[0-9]+\.[0-9]+-release\.apk$ ]]; then
+    rm -f "$old"
+  fi
+done
+for kind in debug release debug-androidTest; do
+  [ -f "$EXPORT_DIR/hiroi-$kind.apk" ] || continue
+  mv -f "$EXPORT_DIR/hiroi-$kind.apk" "$OUT_DIR/$NAME-$kind.apk"
+  # The unversioned name, for scripts/emulator.sh and --install: the newest build
+  ln -sfn "$NAME-$kind.apk" "$OUT_DIR/hiroi-$kind.apk"
+done
+
+APK_PATH="$OUT_DIR/$NAME-debug.apk"
 echo "==> APK ready: $APK_PATH"
-[ -f "$OUT_DIR/hiroi-release.apk" ] && echo "==> Release APK: $OUT_DIR/hiroi-release.apk"
+[ -f "$OUT_DIR/$NAME-release.apk" ] && echo "==> Release APK: $OUT_DIR/$NAME-release.apk"
 
 if $INSTALL; then
   adb install -r "$APK_PATH"
