@@ -218,8 +218,8 @@ object ScreenTextReader {
 
     /**
      * The boxes the overlay shows of [raw]: without invisible characters ([visible]), trimmed,
-     * only those with Japanese text, one per text and place, and no containers that only repeat
-     * a box inside them.
+     * only those with Japanese text, one per text and place, no containers that only repeat
+     * a box inside them, and a box per paragraph ([Paragraphs]).
      */
     fun boxes(raw: List<ScreenBlock>): List<ScreenBlock> = raw
         .map(::visible)
@@ -227,6 +227,7 @@ object ScreenTextReader {
         .filter { it.hasJapanese() && !it.bounds.isEmpty }
         .let(::withoutDuplicates)
         .let(::withoutRepeats)
+        .flatMap(Paragraphs::split)
 
     /**
      * [block] without the characters that show nothing ([Japanese.isInvisible]), so a word can be
