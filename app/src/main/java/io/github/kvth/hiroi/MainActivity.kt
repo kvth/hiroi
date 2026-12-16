@@ -1074,6 +1074,9 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.cards_check_all_models).setOnCheckedChangeListener { _, checked ->
             anki.cardFormat = anki.cardFormat.copy(checkAllModels = checked)
         }
+        findViewById<CheckBox>(R.id.cards_replace_new).setOnCheckedChangeListener { _, checked ->
+            anki.cardFormat = anki.cardFormat.copy(replaceNew = checked)
+        }
         findViewById<Button>(R.id.cards_duplicate_behavior).setOnClickListener {
             pickOne(R.string.cards_check_duplicates, CardFormat.DUPLICATE_BEHAVIORS, ::behaviorLabel, anki.cardFormat.duplicateBehavior) {
                 anki.cardFormat = anki.cardFormat.copy(duplicateBehavior = it)
@@ -1289,7 +1292,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Yomitan's duplicate options for cards: whether to check, what to do, where to look, which note types. */
+    /** Yomitan's duplicate options for cards: whether to check, what to do, where to look, which note types; and replacing notes not studied yet. */
     private fun showDuplicateOptions() {
         val format = anki.cardFormat
         findViewById<CheckBox>(R.id.cards_check_duplicates).isChecked = format.checkForDuplicates
@@ -1304,6 +1307,11 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.cards_duplicate_scope).apply {
             text = getString(R.string.cards_duplicate_scope, scopeLabel(format.duplicateScope))
             isEnabled = format.checkForDuplicates
+        }
+        // Overwriting duplicates, it's overwritten anyway
+        findViewById<CheckBox>(R.id.cards_replace_new).apply {
+            isChecked = format.replaceNew
+            isEnabled = format.checkForDuplicates && format.duplicateBehavior != "overwrite"
         }
     }
 

@@ -10,6 +10,8 @@ import org.json.JSONObject
  * existing note, each field by its [overwriteModes] entry) or "new" (add another); [duplicateScope]
  * "collection", "deck" or "deck-root" (the top deck and its subdecks); [checkAllModels] to count
  * notes of other note types too. A duplicate is a note with the same first field, as in Anki.
+ * Hiroi's own [replaceNew]: a card replaces a duplicate none of whose cards is studied yet,
+ * whatever [duplicateBehavior] says (but overwrite, which overwrites it anyway).
  * A long-pressed ＋ Anki's dialog offers [longPressEdits] under More ([edits]), with [tagChoices]
  * as buttons.
  */
@@ -23,6 +25,8 @@ data class CardFormat(
     val duplicateScope: String = "collection",
     val checkAllModels: Boolean = false,
     val overwriteModes: Map<String, String> = emptyMap(),
+    /** A card replaces the note it duplicates, each field with its own unless that's empty, while that note's cards are all new */
+    val replaceNew: Boolean = true,
     /** What More offers ([EDITS], and [FIELD_EDIT] + a field's name), in this order; null for [defaultEdits] */
     val longPressEdits: List<String>? = null,
     /** The tags More offers as buttons */
@@ -66,6 +70,7 @@ data class CardFormat(
         .put("duplicateScope", duplicateScope)
         .put("checkAllModels", checkAllModels)
         .put("overwriteModes", JSONObject(overwriteModes as Map<*, *>))
+        .put("replaceNew", replaceNew)
         // Null too, which says the format was saved since there's a {hint}
         .put("longPressEdits", longPressEdits?.let(::JSONArray) ?: JSONObject.NULL)
         .put("tagChoices", JSONArray(tagChoices))
@@ -90,6 +95,7 @@ data class CardFormat(
                 duplicateScope = o.optString("duplicateScope").takeIf { it in DUPLICATE_SCOPES } ?: "collection",
                 checkAllModels = o.optBoolean("checkAllModels"),
                 overwriteModes = o.optJSONObject("overwriteModes")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } }.orEmpty(),
+                replaceNew = o.optBoolean("replaceNew", true),
                 longPressEdits = o.optJSONArray("longPressEdits")?.let { a -> List(a.length()) { a.getString(it) } },
                 tagChoices = o.optJSONArray("tagChoices")?.let { a -> List(a.length()) { a.getString(it) } } ?: DEFAULT_TAG_CHOICES,
             )

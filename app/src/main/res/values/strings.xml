@@ -525,7 +525,8 @@
     <string name="cards_scope_deck">the card format\'s deck</string>
     <string name="cards_scope_deck_root">its top deck with all subdecks</string>
     <string name="cards_check_all_models">Count notes of every note type</string>
-    <string name="cards_duplicates_hint">As in Yomitan: results that would duplicate a note show it on their button (\"Already in Anki\", \"Overwrite\" or \"＋ Anki again\") and get \"Open in Anki\".</string>
+    <string name="cards_replace_new">Replace a note not studied yet</string>
+    <string name="cards_duplicates_hint">As in Yomitan: results that would duplicate a note show it on their button (\"Already in Anki\", \"Overwrite\" or \"＋ Anki again\") and get \"Open in Anki\". With \"Replace a note not studied yet\", a duplicate whose cards are all still new says \"Replace\" instead: the card takes its place, each field the new one unless that\'s empty, its deck, tags and cards staying.</string>
     <string name="cards_overwrite_mode">When overwriting:</string>
     <!-- Yomitan's overwrite modes, in CardFormat.OVERWRITE_MODES order -->
     <string-array name="cards_overwrite_modes">
@@ -598,6 +599,9 @@
     <string name="anki_overwrite">Overwrite</string>
     <string name="anki_overwriting">Overwriting… ✕</string>
     <string name="anki_overwritten">✓ Overwritten</string>
+    <string name="anki_replace">Replace</string>
+    <string name="anki_replacing">Replacing… ✕</string>
+    <string name="anki_replaced">✓ Replaced</string>
     <string name="anki_open">Open in Anki</string>
     <string name="anki_open_notes">Open in Anki (%d)</string>
     <string name="anki_template_errors">Card added, but some fields couldn\'t be filled:\n\n%s</string>

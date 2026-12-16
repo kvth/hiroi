@@ -353,6 +353,9 @@ class DictionaryLookup(
             LookupText.ANKI_OPEN_NOTES -> R.string.anki_open_notes
             LookupText.ANKI_OPEN -> R.string.anki_open
             LookupText.ANKI_OVERWRITING -> R.string.anki_overwriting
+            LookupText.ANKI_REPLACE -> R.string.anki_replace
+            LookupText.ANKI_REPLACING -> R.string.anki_replacing
+            LookupText.ANKI_REPLACED -> R.string.anki_replaced
             LookupText.ANKI_ADDING -> R.string.anki_adding
             LookupText.ANKI_TEMPLATE_ERRORS -> R.string.anki_template_errors
             LookupText.DEDUP_UPDATE_FAILED_TOAST -> R.string.dedup_update_failed_toast

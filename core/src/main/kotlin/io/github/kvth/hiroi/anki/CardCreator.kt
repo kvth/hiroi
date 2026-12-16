@@ -583,7 +583,9 @@ class CardCreator(
     /**
      * Overwrites note [id] with the note [data] makes, as Yomitan does with duplicates: each field
      * by its overwrite mode (by default only where the existing note's field is empty), fields
-     * written by hand too. The note keeps its deck and tags. [cancelled] as for [add].
+     * written by hand too. The note keeps its deck and tags. [cancelled] as for [add]. To
+     * [replace] it ([CardFormat.replaceNew]), each field gets the new value unless that's empty,
+     * if none of its cards is studied by then.
      */
     fun overwrite(
         id: Long,
@@ -592,13 +594,15 @@ class CardCreator(
         region: Screenshot? = null,
         picture: Screenshot? = null,
         cancelled: () -> Boolean = { false },
+        replace: Boolean = false,
     ): Result {
         val existing = anki.notesInfo(listOf(id)).singleOrNull()?.fields ?: throw AnkiException("Note $id is gone")
+        if (replace && studied(listOf(id)).isNotEmpty()) throw AnkiException("Note $id was studied since, so it isn't replaced")
         val note = render(data, screenshot, region, picture, cancelled)
         val (newFields, stylesChanged) = withoutStyles(edited(note.fields, data.edits))
         val fields = newFields
             .filterKeys { it in existing }
-            .mapValues { (name, value) -> CardFormat.overwrite(format.overwriteMode(name), existing.getValue(name), value) }
+            .mapValues { (name, value) -> CardFormat.overwrite(if (replace) "coalesce-new" else format.overwriteMode(name), existing.getValue(name), value) }
             .filter { (name, value) -> value != existing[name] }
         if (cancelled()) throw CancellationException()
         if (fields.isNotEmpty()) anki.updateNoteFields(id, fields)
@@ -615,6 +619,9 @@ class CardCreator(
             Result(result.noteId, result.errors, result.stylesChanged, noteTypeError = e.message ?: e.javaClass.simpleName)
         }
     }
+
+    /** Those of notes [ids] with a card that's been studied (isn't new) */
+    fun studied(ids: List<Long>): Set<Long> = if (ids.isEmpty()) emptySet() else anki.findNotes("nid:${ids.joinToString(",")} -is:new").toSet()
 
     /**
      * For each term, the notes a card of it would duplicate (none if duplicates aren't checked),

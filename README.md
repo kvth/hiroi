@@ -543,6 +543,8 @@ podman run --rm -v "$PWD":/work:Z -w /work docker.io/library/node:24-slim node s
 
   Fields that would stay the same aren't sent.
 
+**Replace a note not studied yet** (on by default) changes that while the duplicates' cards are all still new (`-is:new` finds none of them): the button reads *Replace*, whatever *If there is one* says (but *overwrite*, which overwrites anyway). The card then takes the note's place: each field gets the new value unless it's empty, as *Overwrite if available* does, and the note keeps its deck, tags and cards. Anki is asked again as the card is made, and a note studied in the meantime isn't replaced.
+
 Either way, *Open in Anki* opens the existing notes, with their number when there are several. *Look in* sets where to search for duplicates: the whole collection, the card format's deck, or its top deck with all subdecks. *Count notes of every note type* also counts notes of other note types. All of these are imported from Yomitan settings too, including each field's overwrite mode.
 
 Words that already have a note (with the Anki check set up), and words you just added, get an **Open in Anki** button. On the phone it opens AnkiDroid's card browser on those notes. Switch that browser to *All decks* once, because AnkiDroid's link only searches the deck it last showed. With desktop Anki, AnkiConnect's `guiBrowse` opens the browser on the computer.

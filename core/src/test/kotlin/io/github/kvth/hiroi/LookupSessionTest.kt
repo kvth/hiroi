@@ -33,6 +33,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -339,6 +340,66 @@ class LookupSessionTest {
     }
 
     @Test
+    fun aDuplicateNotStudiedYetIsReplaced() {
+        import()
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}", "Sentence" to "{sentence}"), duplicateBehavior = "prevent")
+        anki.cardFormat = format
+        // Note 7 is 食べる's, with a card that's new until [studied]
+        var studied = false
+        val updated = CopyOnWriteArrayList<JSONObject>()
+        val ankiConnect = AnkiConnect(null) { body ->
+            val request = JSONObject(body)
+            val params = request.optJSONObject("params")
+            val result: Any = when (request.getString("action")) {
+                "canAddNotes" -> JSONArray().put(false)
+                "findNotes" -> if (params.getString("query").endsWith("-is:new") && !studied) JSONArray() else JSONArray().put(7)
+                "notesInfo" -> JSONArray().put(JSONObject().put("noteId", 7).put("fields", JSONObject()
+                    .put("Word", JSONObject().put("value", "食べる").put("order", 0))
+                    .put("Sentence", JSONObject().put("value", "古い文").put("order", 1))))
+                "updateNoteFields" -> JSONObject.NULL.also { updated += params.getJSONObject("note") }
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ -> RenderedNote(mapOf("Word" to data.term.expression, "Sentence" to "新しい文"), emptyList(), JSONArray()) }, wordAudio = false)
+        }
+        // Not studied: the button replaces it, though duplicates are prevented
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.await { it.startsWith("cardsChecked(") }
+        assertEquals("cardsChecked({\"0\":[\"ANKI_REPLACE\",true,\"ANKI_OPEN\"]})", host.scripts.last())
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_REPLACED\"") }
+        assertTrue(host.scripts.contains("setCard(0, \"ANKI_REPLACING\", true)"))
+        // Each field the new one, unless that's empty
+        assertEquals(7L, updated.single().getLong("id"))
+        assertEquals("新しい文", updated.single().getJSONObject("fields").getString("Sentence"))
+        // Studied, it's in Anki as before
+        studied = true
+        host.scripts.clear()
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.await { it.startsWith("cardsChecked(") }
+        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+        // Studied after the button said Replace: it isn't replaced
+        studied = false
+        val found = lookUp("食べた") as Lookup.Found
+        session.show(found)
+        host.await { it.startsWith("cardsChecked({\"0\":[\"ANKI_REPLACE\"") }
+        studied = true
+        host.scripts.clear()
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_REPLACE\", true)") }
+        assertEquals(1, updated.size)
+        // Without the option, a duplicate is a duplicate
+        anki.cardFormat = format.copy(replaceNew = false)
+        studied = false
+        host.scripts.clear()
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.await { it.startsWith("cardsChecked(") }
+        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+    }
+
+    @Test
     fun cardButtonsShowWhenTheDuplicateCheckFailsOrIsntDone() {
         import()
         duplicateChecking(CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}")), canAdd = { error("Anki is gone") })
@@ -370,7 +431,7 @@ class LookupSessionTest {
         val second = lookUp("猫") as Lookup.Found
         val third = lookUp("食べる") as Lookup.Found
         letGo.countDown()
-        assertEquals(listOf(listOf(7L)), third.duplicateCheck!!.get(10, TimeUnit.SECONDS))
+        assertEquals(listOf(listOf(7L)), third.duplicateCheck!!.get(10, TimeUnit.SECONDS)!!.notes)
         assertEquals(null, second.duplicateCheck!!.get(10, TimeUnit.SECONDS))
         assertEquals(2, checks.get())
     }
