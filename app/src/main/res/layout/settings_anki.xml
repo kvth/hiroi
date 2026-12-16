@@ -185,6 +185,16 @@
             android:layout_height="wrap_content"
             android:text="@string/cards_duplicates_hint" />
 
+        <Button
+            android:id="@+id/cards_context_field"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/cards_context_field_hint" />
+
         <CheckBox
             android:id="@+id/cards_word_audio"
             android:layout_width="wrap_content"

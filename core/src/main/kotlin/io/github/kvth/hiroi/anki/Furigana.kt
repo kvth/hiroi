@@ -159,4 +159,11 @@ object Html {
             else -> append(c)
         }
     }
+
+    /** Text from HTML: without its tags (a line break a space), the entities [escape] makes and Anki's &nbsp; decoded */
+    fun text(html: String): String = html
+        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("<[^>]*>"), "")
+        .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+        .replace("&amp;", "&")
 }

@@ -351,6 +351,10 @@ class DictionaryLookup(
             LookupText.ANKI_OVERWRITE -> R.string.anki_overwrite
             LookupText.ANKI_ADD_AGAIN -> R.string.anki_add_again
             LookupText.ANKI_OPEN_NOTES -> R.string.anki_open_notes
+            LookupText.ANKI_CONTEXT_ONE -> R.string.anki_context_one
+            LookupText.ANKI_CONTEXTS -> R.string.anki_contexts
+            LookupText.ANKI_CONTEXTS_DETAILS -> R.string.anki_contexts_details
+            LookupText.ANKI_NO_CONTEXT -> R.string.anki_no_context
             LookupText.ANKI_OPEN -> R.string.anki_open
             LookupText.ANKI_OVERWRITING -> R.string.anki_overwriting
             LookupText.ANKI_REPLACE -> R.string.anki_replace

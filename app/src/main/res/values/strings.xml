@@ -526,6 +526,10 @@
     <string name="cards_scope_deck_root">its top deck with all subdecks</string>
     <string name="cards_check_all_models">Count notes of every note type</string>
     <string name="cards_replace_new">Replace a note not studied yet</string>
+    <string name="cards_context_field">Context field: %s</string>
+    <string name="cards_context_field_title">Context field</string>
+    <string name="cards_context_field_none">none</string>
+    <string name="cards_context_field_hint">A field for the note\'s context, typed above the sentence when you long-press ＋ Anki (\"hang\", \"multiply\"). A word can then have a note per context: one with the same first field but another context isn\'t a duplicate. The field gets just the context, empty without one.</string>
     <string name="cards_duplicates_hint">As in Yomitan: results that would duplicate a note show it on their button (\"Already in Anki\", \"Overwrite\" or \"＋ Anki again\") and get \"Open in Anki\". With \"Replace a note not studied yet\", a duplicate whose cards are all still new says \"Replace\" instead: the card takes its place, each field the new one unless that\'s empty, its deck, tags and cards staying.</string>
     <string name="cards_overwrite_mode">When overwriting:</string>
     <!-- Yomitan's overwrite modes, in CardFormat.OVERWRITE_MODES order -->
@@ -604,6 +608,10 @@
     <string name="anki_replaced">✓ Replaced</string>
     <string name="anki_open">Open in Anki</string>
     <string name="anki_open_notes">Open in Anki (%d)</string>
+    <string name="anki_context_one">1 context</string>
+    <string name="anki_contexts">%d contexts</string>
+    <string name="anki_contexts_details">In Anki with these contexts:\n%s</string>
+    <string name="anki_no_context">without a context</string>
     <string name="anki_template_errors">Card added, but some fields couldn\'t be filled:\n\n%s</string>
     <string name="anki_add_failed">Couldn\'t add the card: %s</string>
     <!-- How adding a word's card went, told once its results aren't shown any more (closed, or others looked up): the word, then the button's label or the message -->
@@ -640,6 +648,19 @@
     <string name="card_edit_deck">Deck: %s</string>
     <string name="card_edit_decks_failed">Couldn\'t get Anki\'s decks: %s</string>
     <string name="card_edit_field_empty">Empty</string>
+    <string name="card_context_label">Context (%s)</string>
+    <string name="card_context_hint">Empty, or a sense of its own: hang, multiply…</string>
+    <string name="card_context_none">without a context</string>
+    <string name="card_context_same">In Anki: %s. This context is there already, so that note is the duplicate.</string>
+    <string name="card_context_own">In Anki: %s. This context makes a note of its own.</string>
+    <plurals name="card_duplicate_in_anki">
+        <item quantity="one">In Anki already</item>
+        <item quantity="other">In Anki already: %d notes</item>
+    </plurals>
+    <string name="card_duplicate_replace">Replace</string>
+    <string name="card_duplicate_new">Add another</string>
+    <string name="card_duplicate_overwrite">Overwrite</string>
+    <string name="card_duplicate_choose">It\'s in Anki already: choose Replace, Add another or Overwrite</string>
     <string name="search_title">Search dictionaries</string>
     <string name="search_short">Search</string>
     <string name="search_label">Hiroi search</string>

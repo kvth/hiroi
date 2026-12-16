@@ -48,7 +48,10 @@ class ResultsHtmlTest {
         assertTrue(html, "<span class=\"tag frequency\" data-details=\"JPDB\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">JPDB</span><span class=\"value\">2412</span></span>" in html)
         assertTrue(html, "class=\"tag pitch\" data-details=\"NHK\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">NHK</span>" in html)
         // With what's marked of its definitions (MARKS)
-        assertTrue(html, "onclick=\"hiroi({type: 'addCard', index: 0, marks: marks(0)})\"" in html)
+        // A tap adds it unless it's blocked (already in Anki, or added); a long press still opens its dialog then
+        assertTrue(html, "onclick=\"if (!this.classList.contains('blocked')) hiroi({type: 'addCard', index: 0, marks: marks(0)})\"" in html)
+        assertTrue(html, "function contextsTag(i, label, details) {" in html && ".tag.contexts .label" in html)
+        assertTrue(html, "function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; blockCard(b, !enabled); } }" in html)
         assertTrue("an existing note can be opened", "<button class=\"card\" id=\"open0\" onclick=\"hiroi({type: 'openNote', index: 0})\">Open in Anki</button>" in html)
     }
 

@@ -31,7 +31,10 @@ class CardCreatorTest {
     private var styling = ".card { }"
     private var stylingError: String? = null
 
-    /** Anki with one note, 食べる (id 7), whose fields are Word, Meaning and Notes. */
+    /** Note 7's Notes field */
+    private var notes = ""
+
+    /** Anki with one note, 食べる (id 7), whose fields are Word, Meaning and Notes ([notes]). */
     private val anki = AnkiConnect(null) { body ->
         val request = JSONObject(body).also { requests += it }
         val params = request.getJSONObject("params")
@@ -47,7 +50,7 @@ class CardCreatorTest {
                     JSONObject()
                         .put("Word", JSONObject().put("value", "食べる").put("order", 0))
                         .put("Meaning", JSONObject().put("value", "old meaning").put("order", 1))
-                        .put("Notes", JSONObject().put("value", "").put("order", 2)),
+                        .put("Notes", JSONObject().put("value", notes).put("order", 2)),
                 ),
             )
             "updateNoteFields" -> JSONObject.NULL
@@ -123,6 +126,60 @@ class CardCreatorTest {
         assertEquals("deck", options.getString("duplicateScope"))
         assertEquals("Mining", options.getJSONObject("duplicateScopeOptions").getString("deckName"))
         assertTrue(options.getJSONObject("duplicateScopeOptions").getBoolean("checkChildren"))
+    }
+
+    @Test
+    fun withAContextFieldADuplicateHasTheSameContext() {
+        val context = format.copy(fields = linkedMapOf("Word" to "{expression}", "Meaning" to "new meaning", "Notes" to "from the format"), contextField = "Notes")
+        // 食べる's note has no context: a card without one duplicates it, one with a context doesn't
+        assertEquals(listOf(listOf(7L), emptyList()), creator(context).duplicates(listOf(term("食べる"), term("届く"))))
+        assertEquals(listOf(emptyList<Long>()), creator(context).duplicates(listOf(term("食べる")), "hang"))
+        assertEquals(listOf(WordNote(7, "", studied = false)), creator(context).wordNotes(term("食べる")))
+        // With one, the same context (as text, without the HTML) is the duplicate
+        notes = "<b>hang</b>"
+        assertEquals(listOf(listOf(7L)), creator(context).duplicates(listOf(term("食べる")), " hang "))
+        assertEquals(listOf(emptyList<Long>()), creator(context).duplicates(listOf(term("食べる"))))
+        assertEquals(listOf(WordNote(7, "hang", studied = false)), creator(context).wordNotes(term("食べる")))
+        assertEquals(emptyList<WordNote>(), creator(context).wordNotes(term("届く")))
+        // Compared as typed: brackets kept, the HTML's entities and spaces as text
+        notes = "hang [up]&nbsp;&amp; down"
+        assertEquals(listOf(listOf(7L)), creator(context).duplicates(listOf(term("食べる")), "hang [up]  & down"))
+        assertEquals("hang [up] & down", creator(context).wordNotes(term("食べる")).single().context)
+        // Without a context field, a context changes nothing, and the notes have none
+        assertEquals(listOf(listOf(7L)), creator().duplicates(listOf(term("食べる")), "multiply"))
+        assertEquals(listOf(WordNote(7, "", studied = false)), creator().wordNotes(term("食べる")))
+    }
+
+    @Test
+    fun aCardWithAContextOfItsOwnIsAddedThoughDuplicatesArePrevented() {
+        val context = format.copy(
+            fields = linkedMapOf("Word" to "{expression}", "Meaning" to "new meaning", "Notes" to "from the format"),
+            contextField = "Notes", duplicateBehavior = "prevent",
+        )
+        notes = "hang"
+        fun add(edits: CardEdits) = creator(context).add(CardData(term("食べる"), "食べる", 0, 3, edits = edits), null)
+        fun added() = requests.last { it.getString("action") == "addNote" }.getJSONObject("params").getJSONObject("note")
+        assertEquals(42L, add(CardEdits(context = "multiply")).noteId)
+        // Anki only knows the first field, so it's told to add it; the context is all the field gets
+        assertTrue(added().getJSONObject("options").getBoolean("allowDuplicate"))
+        assertEquals("multiply", added().getJSONObject("fields").getString("Notes"))
+        // Without a context it's a note of its own too, as 食べる's has one; the field is empty
+        add(CardEdits())
+        assertEquals("", added().getJSONObject("fields").getString("Notes"))
+        // The same context is a duplicate
+        val adds = requests.count { it.getString("action") == "addNote" }
+        assertTrue(runCatching { add(CardEdits(context = "hang")) }.exceptionOrNull() is DuplicateNoteException)
+        assertEquals(adds, requests.count { it.getString("action") == "addNote" })
+    }
+
+    @Test
+    fun anotherNoteChosenIsAddedThoughDuplicatesArePrevented() {
+        val prevented = format.copy(duplicateBehavior = "prevent")
+        val data = CardData(term("食べる"), "食べる", 0, 3)
+        assertTrue(runCatching { creator(prevented).add(data, null) }.exceptionOrNull() is DuplicateNoteException)
+        assertEquals(42L, creator(prevented).add(data, null, allowDuplicate = true).noteId)
+        val note = requests.last { it.getString("action") == "addNote" }.getJSONObject("params").getJSONObject("note")
+        assertTrue(note.getJSONObject("options").getBoolean("allowDuplicate"))
     }
 
     @Test

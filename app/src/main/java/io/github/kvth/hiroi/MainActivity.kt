@@ -1044,6 +1044,7 @@ class MainActivity : Activity() {
                 choose(R.string.anki_choose_model, models) { model ->
                     if (model.isEmpty()) {
                         anki.cardFormat = anki.cardFormat.copy(model = "", fields = emptyMap())
+                        showDuplicateOptions()
                     } else {
                         askAnki({ it.modelFieldNames(model) }) { names ->
                             // Keep templates for fields that stay, guess the rest from their names.
@@ -1051,6 +1052,8 @@ class MainActivity : Activity() {
                             val guessed = CardFormat.guessTemplates(names)
                             anki.cardFormat = anki.cardFormat.copy(model = model, fields = names.associateWithTo(LinkedHashMap()) { old[it] ?: guessed.getValue(it) })
                             showAnkiChoices()
+                            // The context field, if the new note type has it
+                            showDuplicateOptions()
                         }
                     }
                 }
@@ -1076,6 +1079,14 @@ class MainActivity : Activity() {
         }
         findViewById<CheckBox>(R.id.cards_replace_new).setOnCheckedChangeListener { _, checked ->
             anki.cardFormat = anki.cardFormat.copy(replaceNew = checked)
+        }
+        findViewById<Button>(R.id.cards_context_field).setOnClickListener {
+            val format = anki.cardFormat
+            // Any field but the first, which the context sets apart
+            pickOne(R.string.cards_context_field_title, listOf("") + format.fields.keys.drop(1), ::contextFieldLabel, format.context.orEmpty()) {
+                anki.cardFormat = anki.cardFormat.copy(contextField = it)
+                showDuplicateOptions()
+            }
         }
         findViewById<Button>(R.id.cards_duplicate_behavior).setOnClickListener {
             pickOne(R.string.cards_check_duplicates, CardFormat.DUPLICATE_BEHAVIORS, ::behaviorLabel, anki.cardFormat.duplicateBehavior) {
@@ -1292,7 +1303,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Yomitan's duplicate options for cards: whether to check, what to do, where to look, which note types; and replacing notes not studied yet. */
+    /** Yomitan's duplicate options for cards: whether to check, what to do, where to look, which note types; replacing notes not studied yet, and the context field. */
     private fun showDuplicateOptions() {
         val format = anki.cardFormat
         findViewById<CheckBox>(R.id.cards_check_duplicates).isChecked = format.checkForDuplicates
@@ -1313,7 +1324,13 @@ class MainActivity : Activity() {
             isChecked = format.replaceNew
             isEnabled = format.checkForDuplicates && format.duplicateBehavior != "overwrite"
         }
+        findViewById<Button>(R.id.cards_context_field).apply {
+            text = getString(R.string.cards_context_field, contextFieldLabel(format.context.orEmpty()))
+            isEnabled = format.fields.size > 1
+        }
     }
+
+    private fun contextFieldLabel(field: String) = field.ifEmpty { getString(R.string.cards_context_field_none) }
 
     private fun behaviorLabel(behavior: String) = getString(
         when (behavior) {
@@ -1562,7 +1579,8 @@ class MainActivity : Activity() {
 
     /** A card format from Yomitan, with its profile's templates and glossary and tag layout. */
     private fun useCardFormat(imported: YomitanCardFormat) {
-        val format = imported.format
+        // Yomitan has no context field: the one chosen stays, if the note type has it
+        val format = imported.format.copy(contextField = anki.cardFormat.contextField)
         anki.cardFormat = format
         anki.fieldTemplates = imported.templates
         anki.compactGlossaries = imported.compactGlossaries

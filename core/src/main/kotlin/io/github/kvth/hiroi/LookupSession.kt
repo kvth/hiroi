@@ -15,6 +15,7 @@ import io.github.kvth.hiroi.anki.MarkedGlossary
 import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.anki.YomitanNoteData
 import io.github.kvth.hiroi.anki.chosen
+import io.github.kvth.hiroi.anki.contextKey
 import io.github.kvth.hiroi.audio.AudioInfo
 import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
@@ -62,6 +63,12 @@ sealed interface Lookup {
     ) : Lookup {
         /** Each result's existing notes with the same first field (Yomitan's duplicate check), by index. */
         val duplicates = HashMap<Int, List<Long>>()
+
+        /**
+         * With a [CardFormat.context], each result's notes with the same first field and their
+         * contexts, by index: those without one are its [duplicates], the rest its other senses.
+         */
+        val contexts = HashMap<Int, MutableMap<Long, String>>()
 
         /** Those of [duplicates] whose cards are all new, not studied yet: a card can replace them ([CardFormat.replaceNew]) */
         @Volatile var unstudied: Set<Long> = emptySet()
@@ -125,6 +132,12 @@ enum class LookupText {
     ANKI_ADD_AGAIN,
     /** How many notes (an argument) */
     ANKI_OPEN_NOTES,
+    ANKI_CONTEXT_ONE,
+    /** How many contexts (an argument) */
+    ANKI_CONTEXTS,
+    /** The contexts, a line each (an argument) */
+    ANKI_CONTEXTS_DETAILS,
+    ANKI_NO_CONTEXT,
     ANKI_OPEN,
     ANKI_OVERWRITING,
     ANKI_REPLACE,
@@ -246,8 +259,12 @@ interface LookupHost {
     fun editCard(editing: CardEditing, onDone: (CardEdits) -> Unit)
 }
 
-/** The notes each result would duplicate ([CardCreator.duplicates]), and those of them with no card studied yet */
-class Duplicates(val notes: List<List<Long>>, val unstudied: Set<Long> = emptySet())
+/**
+ * The notes each result would duplicate ([CardCreator.duplicates]), and those of them with no
+ * card studied yet; with a [CardFormat.context], each result's notes with their [contexts] too
+ * ([CardCreator.notesOf]), the duplicates those without one.
+ */
+class Duplicates(val notes: List<List<Long>>, val unstudied: Set<Long> = emptySet(), val contexts: List<Map<Long, String>> = emptyList())
 
 /**
  * Looks words up in the [dictionaries] and fills a Yomitan-style results page with them, with
@@ -805,17 +822,16 @@ class LookupSession(
             if (lookup != lookupNumber) null
             else runCatching {
                 val creator = host.cardCreator()
-                val notes = creator.duplicates(terms)
+                val all = creator.notesOf(terms)
+                // A card's button adds one without a context
+                val notes = all.map { it.filterValues(String::isEmpty).keys.toList() }
                 val ids = notes.flatten().distinct()
-                val unstudied = if (!replacesNew(format) || ids.isEmpty()) emptySet()
+                val unstudied = if (!format.replacesNew || ids.isEmpty()) emptySet()
                 else runCatching { ids.toSet() - creator.studied(ids) }.onFailure { host.log("Asking which notes are studied failed", it) }.getOrDefault(emptySet())
-                Duplicates(notes, unstudied)
+                Duplicates(notes, unstudied, if (format.context != null) all else emptyList())
             }.onFailure { host.log("Duplicate check failed", it) }.getOrNull()
         }, ankiWorker)
     }
-
-    /** Whether a card replaces the note it duplicates when that's not studied yet: as [format] says, unless it overwrites duplicates anyway */
-    private fun replacesNew(format: CardFormat) = format.checkForDuplicates && format.replaceNew && format.duplicateBehavior != "overwrite"
 
     /** Asks Anki which of [terms] have a note in the deck, on the Anki thread after [checkDuplicates], as it does */
     private fun checkDeck(terms: List<TermGroup>, lookup: Int): CompletableFuture<AnkiStatus?>? {
@@ -848,6 +864,13 @@ class LookupSession(
             val notes = found.notes.getOrPut(i) { mutableListOf() }
             notes += ids.filter { it !in notes }
         }
+        // Open in Anki opens all of the word's notes, whatever their contexts
+        for ((i, contexts) in duplicates?.contexts.orEmpty().withIndex()) {
+            if (contexts.isEmpty()) continue
+            found.contexts[i] = contexts.toMutableMap()
+            val notes = found.notes.getOrPut(i) { mutableListOf() }
+            notes += contexts.keys.filter { it !in notes }
+        }
         found.cardsChecked = true
         showCardChecks(found, all = true)
     }
@@ -862,13 +885,38 @@ class LookupSession(
         for (i in found.duplicates.keys.sorted()) {
             val label = cardLabel(found, i)
             val enabled = label != LookupText.ANKI_DUPLICATE
-            val notes = found.notes[i].orEmpty()
-            val open = if (notes.size > 1) host.text(LookupText.ANKI_OPEN_NOTES, notes.size) else host.text(LookupText.ANKI_OPEN)
+            val open = openLabel(found, i)
             buttons.put(i.toString(), JSONArray().put(host.text(label)).put(enabled).put(open))
             host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
             if (all && !found.adding.containsKey(i)) host.runScript("duplicate($i, ${JSONObject.quote(host.text(label))}, $enabled, ${JSONObject.quote(open)})")
         }
+        // Words whose notes all have a context: the button adds one without, but they're in Anki
+        for (i in found.contexts.keys.sorted()) {
+            if (i !in found.duplicates) {
+                host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
+                host.runScript("openNotes($i, ${JSONObject.quote(openLabel(found, i))})")
+            }
+            showContexts(found, i)
+        }
         host.runScript("cardsChecked($buttons)")
+    }
+
+    /** What [found]'s result [index]'s Open in Anki says: with how many notes, if there are several */
+    private fun openLabel(found: Lookup.Found, index: Int): String {
+        val notes = found.notes[index].orEmpty()
+        return if (notes.size > 1) host.text(LookupText.ANKI_OPEN_NOTES, notes.size) else host.text(LookupText.ANKI_OPEN)
+    }
+
+    /**
+     * The tag after the word's Anki tag that says how many contexts its notes have ("2 contexts"),
+     * tapped which: when it has more than one note, or one with a context.
+     */
+    private fun showContexts(found: Lookup.Found, index: Int) {
+        val contexts = found.contexts[index]?.values?.distinct() ?: return
+        if (contexts.size < 2 && contexts.none(String::isNotEmpty)) return
+        val label = if (contexts.size == 1) host.text(LookupText.ANKI_CONTEXT_ONE) else host.text(LookupText.ANKI_CONTEXTS, contexts.size)
+        val lines = contexts.sortedBy { it.isEmpty() }.joinToString("\n") { if (it.isEmpty()) host.text(LookupText.ANKI_NO_CONTEXT) else "“$it”" }
+        host.runScript("contextsTag($index, ${JSONObject.quote(label)}, ${JSONObject.quote(host.text(LookupText.ANKI_CONTEXTS_DETAILS, lines))})")
     }
 
     /** Tags [found]'s words that have a note in the deck by [status], and shows the others' tags (or none and why) */
@@ -969,6 +1017,12 @@ class LookupSession(
                     host.onMain { done(result) }
                 }
             },
+            notes = { done ->
+                editWorker.execute {
+                    val result = runCatching { host.cardCreator().wordNotes(term) }
+                    host.onMain { done(result) }
+                }
+            },
         )
         host.editCard(editing) { edits -> if (shown === found) addCard(index, marks, edits) }
     }
@@ -981,15 +1035,23 @@ class LookupSession(
      * if the format says so, or replaces it if it isn't studied yet ([CardFormat.replaceNew]);
      * its button then shows how it went. [marks]: what's marked of its
      * definitions, for {marked-glossary}; [edits] what was chosen by hand for it (＋ Anki
-     * long-pressed): its sentence, the picture and the rest. While it's being made its button
-     * cancels it: the note isn't added unless it's on its way to Anki by then.
+     * long-pressed): its sentence, the picture and the rest. With a context typed there
+     * ([CardFormat.context]) or what to do about duplicates chosen ([CardEdits.duplicate]), the
+     * duplicates the button was made for don't count: Anki is asked for those with that context
+     * as the card is made, and they're replaced, overwritten or added to as chosen, else as the
+     * format says. While it's being made its button cancels it: the note isn't added unless it's
+     * on its way to Anki by then.
      */
     private fun addCard(index: Int, marks: List<MarkedGlossary.Mark>, edits: CardEdits = CardEdits()) {
         val found = shown ?: return
         if (index !in found.result.terms.indices) return
         val format = anki.cardFormat
-        val replace = replaceable(found, index)
-        val overwrite = found.duplicates[index]?.firstOrNull()?.takeIf { format.checkForDuplicates && format.duplicateBehavior == "overwrite" || replace }
+        val context = contextKey(edits.context).takeIf { format.context != null && it.isNotEmpty() }
+        val chosen = edits.duplicate
+        // Anki asked again as it's made, for the duplicates of what the dialog chose
+        val fresh = context != null || chosen != null
+        val replace = !fresh && replaceable(found, index)
+        val overwrite = found.duplicates[index]?.firstOrNull()?.takeIf { !fresh && (format.overwrites || replace) }
         found.adding.remove(index)?.let { cancelled ->
             cancelled.set(true)
             resetCard(found, index)
@@ -997,7 +1059,12 @@ class LookupSession(
         }
         val cancelled = AtomicBoolean()
         found.adding[index] = cancelled
-        setCard(index, if (replace) LookupText.ANKI_REPLACING else if (overwrite != null) LookupText.ANKI_OVERWRITING else LookupText.ANKI_ADDING, true)
+        val making = when {
+            replace || chosen == CardEdits.Duplicate.REPLACE -> LookupText.ANKI_REPLACING
+            overwrite != null || chosen == CardEdits.Duplicate.OVERWRITE -> LookupText.ANKI_OVERWRITING
+            else -> LookupText.ANKI_ADDING
+        }
+        setCard(index, making, true)
         val data = cardData(found, index, marks, edits)
         // {screenshot} is the whole screen, {screenshot-region} just the box or region, {screenshot-box} where that is
         val screenshots = host.screenshots().chosen(edits.picture)
@@ -1008,20 +1075,35 @@ class LookupSession(
         // Read now, while the results are on screen: they may be closed before the card is made
         val clipboard = if (format.fields.values.any { "{clipboard-text}" in it }) host.clipboardText() else null
         cardWorker.execute {
+            var replacing = replace
+            var target = overwrite
+            var another = false
             val result = runCatching {
                 val creator = host.cardCreator(clipboard)
+                // Its own duplicates: replaced, overwritten or added to as chosen, else as the format says; prevented, add refuses it
+                if (fresh) {
+                    val notes = creator.duplicates(listOf(data.term), context.orEmpty()).single()
+                    if (notes.isNotEmpty()) when (chosen ?: format.duplicateChoice { creator.studied(notes).isNotEmpty() }) {
+                        CardEdits.Duplicate.REPLACE -> { replacing = true; target = notes.first() }
+                        CardEdits.Duplicate.OVERWRITE -> target = notes.first()
+                        CardEdits.Duplicate.NEW -> another = true
+                        null -> {}
+                    }
+                }
+                val overwrite = target
                 if (overwrite != null) {
-                    creator.overwrite(overwrite, data, screenshots.full, screenshots.region, picture, cancelled::get, replace)
+                    creator.overwrite(overwrite, data, screenshots.full, screenshots.region, picture, cancelled::get, replacing)
                 } else {
-                    creator.add(data, screenshots.full, screenshots.region, picture, cancelled::get)
+                    creator.add(data, screenshots.full, screenshots.region, picture, cancelled::get, another)
                         .also { history?.cardAdded(data.term.expression, data.term.reading) }
                 }
             }
             if (result.exceptionOrNull() is CancellationException) return@execute
             result.exceptionOrNull()?.takeIf { it !is DuplicateNoteException }?.let { host.log("Adding a card failed", it) }
             val word = data.term.expression
-            val done = if (replace) LookupText.ANKI_REPLACED else if (overwrite != null) LookupText.ANKI_OVERWRITTEN else LookupText.ANKI_ADDED
-            host.onMain({ cardMade(found, index, word, done, result, cancelled) }, gone = { tellCard(word, done, result, host::notice) })
+            val done = if (replacing) LookupText.ANKI_REPLACED else if (target != null) LookupText.ANKI_OVERWRITTEN else LookupText.ANKI_ADDED
+            val noteContext = if (format.context != null) context.orEmpty() else null
+            host.onMain({ cardMade(found, index, word, done, result, cancelled, noteContext) }, gone = { tellCard(word, done, result, host::notice) })
         }
     }
 
@@ -1041,7 +1123,7 @@ class LookupSession(
         return when {
             found.duplicates[index].isNullOrEmpty() || !format.checkForDuplicates -> LookupText.ANKI_ADD
             replaceable(found, index) -> LookupText.ANKI_REPLACE
-            format.duplicateBehavior == "overwrite" -> LookupText.ANKI_OVERWRITE
+            format.overwrites -> LookupText.ANKI_OVERWRITE
             format.duplicateBehavior == "prevent" -> LookupText.ANKI_DUPLICATE
             else -> LookupText.ANKI_ADD_AGAIN
         }
@@ -1050,7 +1132,7 @@ class LookupSession(
     /** Whether [found]'s result [index]'s card replaces the notes it duplicates, none of them studied yet ([CardFormat.replaceNew]) */
     private fun replaceable(found: Lookup.Found, index: Int): Boolean {
         val notes = found.duplicates[index]
-        return replacesNew(anki.cardFormat) && !notes.isNullOrEmpty() && found.unstudied.containsAll(notes)
+        return anki.cardFormat.replacesNew && !notes.isNullOrEmpty() && found.unstudied.containsAll(notes)
     }
 
     /**
@@ -1058,11 +1140,12 @@ class LookupSession(
      * or, if other results are shown by then, briefly with its [word]. One [cancelled] too late
      * is told of all the same, unless the card is being added again by then.
      */
-    private fun cardMade(found: Lookup.Found, index: Int, word: String, done: LookupText, result: Result<CardCreator.Result>, cancelled: AtomicBoolean) {
+    private fun cardMade(found: Lookup.Found, index: Int, word: String, done: LookupText, result: Result<CardCreator.Result>, cancelled: AtomicBoolean, context: String? = null) {
         found.adding.remove(index, cancelled)
         result.onSuccess { added ->
             val notes = found.notes.getOrPut(index) { mutableListOf() }
             if (added.noteId !in notes) notes += added.noteId
+            if (context != null) found.contexts.getOrPut(index) { mutableMapOf() }[added.noteId] = context
         }
         if (shown !== found) return tellCard(word, done, result, host::toast)
         if (found.adding.containsKey(index)) return
@@ -1073,6 +1156,8 @@ class LookupSession(
                 noteTypeNews(added)?.let(host::toast)
                 setCard(index, done, false)
                 host.runScript("inAnki($index, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
+                host.runScript("openNotes($index, ${JSONObject.quote(openLabel(found, index))})")
+                showContexts(found, index)
             },
             { error ->
                 if (error is DuplicateNoteException) {

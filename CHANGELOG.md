@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.6.0
+
+- **A word can have a note per sense**: choose a *Context field* under *Anki → Cards* (none by default), such as *MiscInfo*. Long-press *＋ Anki* and type a context above the sentence ("hang", "multiply"): a card with a context the word's notes don't have yet is a note of its own, and isn't a duplicate of the others. The dialog lists the contexts already in Anki for the word. A card with the same context as an existing note is a duplicate of that note, so it's replaced, overwritten or not added as usual.
+- **The results say which contexts a word has in Anki**: a tag after its Anki tag, such as *2 contexts*, lists them when tapped. *Open in Anki* opens all of the word's notes, also when they all have a context and *＋ Anki* would add a new one.
+- **Choose what happens to a duplicate as you add the card**: when the card would duplicate a note, the long-pressed *＋ Anki* dialog has *Replace*, *Add another* and *Overwrite*. It starts on what a tap would do. *Replace* is greyed out once the note is studied, and *Add another* works even when duplicates aren't added. *Already in Anki* and *✓ Added* can now be long-pressed for this too.
+
 ## 4.5.0
 
 - **A duplicate you haven't studied yet can be replaced**: when the note a card would duplicate has only new cards, its button says *Replace* instead of *Already in Anki* or *＋ Anki again*. The card then takes the note's place: each field gets the new value unless that's empty, and the note keeps its deck, tags and cards. If you studied it in the meantime, it isn't replaced. *Anki → Cards → Replace a note not studied yet* turns it off.

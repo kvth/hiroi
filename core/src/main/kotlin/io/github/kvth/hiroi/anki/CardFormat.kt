@@ -11,7 +11,9 @@ import org.json.JSONObject
  * "collection", "deck" or "deck-root" (the top deck and its subdecks); [checkAllModels] to count
  * notes of other note types too. A duplicate is a note with the same first field, as in Anki.
  * Hiroi's own [replaceNew]: a card replaces a duplicate none of whose cards is studied yet,
- * whatever [duplicateBehavior] says (but overwrite, which overwrites it anyway).
+ * whatever [duplicateBehavior] says (but overwrite, which overwrites it anyway). And its
+ * [contextField]: a note's context, typed in the long-pressed ＋ Anki's dialog, so a word can have
+ * a note per sense; a duplicate then also has the same context.
  * A long-pressed ＋ Anki's dialog offers [longPressEdits] under More ([edits]), with [tagChoices]
  * as buttons.
  */
@@ -27,6 +29,11 @@ data class CardFormat(
     val overwriteModes: Map<String, String> = emptyMap(),
     /** A card replaces the note it duplicates, each field with its own unless that's empty, while that note's cards are all new */
     val replaceNew: Boolean = true,
+    /**
+     * A field that holds the note's context ("hang", "multiply"), typed in a long-pressed ＋ Anki's
+     * dialog: a note with the same first field but another context isn't a duplicate. "" for none.
+     */
+    val contextField: String = "",
     /** What More offers ([EDITS], and [FIELD_EDIT] + a field's name), in this order; null for [defaultEdits] */
     val longPressEdits: List<String>? = null,
     /** The tags More offers as buttons */
@@ -36,11 +43,33 @@ data class CardFormat(
 
     val preventDuplicates get() = checkForDuplicates && duplicateBehavior == "prevent"
 
+    /** Whether a card overwrites the note it duplicates */
+    val overwrites get() = checkForDuplicates && duplicateBehavior == "overwrite"
+
+    /** Whether a card replaces the note it duplicates when that's not studied yet ([replaceNew]), unless it overwrites it anyway */
+    val replacesNew get() = checkForDuplicates && replaceNew && duplicateBehavior != "overwrite"
+
+    /**
+     * What a card does to the notes it duplicates, as the format says: overwrites them, replaces
+     * them if none is [studied] yet, adds another, or (null) isn't added.
+     */
+    fun duplicateChoice(studied: () -> Boolean): CardEdits.Duplicate? = when {
+        overwrites -> CardEdits.Duplicate.OVERWRITE
+        replacesNew && !studied() -> CardEdits.Duplicate.REPLACE
+        preventDuplicates -> null
+        else -> CardEdits.Duplicate.NEW
+    }
+
+    /** [contextField] if the note type has it, and it's not the first field, which a context sets apart */
+    val context: String? get() = contextField.takeIf { it in fields && it != fields.keys.firstOrNull() }
+
     /** Whether a field has [marker] ("{hint}") */
     fun uses(marker: String) = fields.values.any { marker in it }
 
     /** What More offers: [longPressEdits], without fields the note type no longer has, or [defaultEdits] */
-    fun edits(): List<String> = longPressEdits?.filter { !it.startsWith(FIELD_EDIT) || it.removePrefix(FIELD_EDIT) in fields } ?: defaultEdits()
+    fun edits(): List<String> = (longPressEdits?.filter { !it.startsWith(FIELD_EDIT) || it.removePrefix(FIELD_EDIT) in fields } ?: defaultEdits())
+        // The context has a box of its own, above the sentence
+        .filter { context == null || it != FIELD_EDIT + context }
 
     /**
      * What More offers until it's chosen: the translation, the hint and the picture if a field
@@ -71,6 +100,7 @@ data class CardFormat(
         .put("checkAllModels", checkAllModels)
         .put("overwriteModes", JSONObject(overwriteModes as Map<*, *>))
         .put("replaceNew", replaceNew)
+        .put("contextField", contextField)
         // Null too, which says the format was saved since there's a {hint}
         .put("longPressEdits", longPressEdits?.let(::JSONArray) ?: JSONObject.NULL)
         .put("tagChoices", JSONArray(tagChoices))
@@ -96,6 +126,7 @@ data class CardFormat(
                 checkAllModels = o.optBoolean("checkAllModels"),
                 overwriteModes = o.optJSONObject("overwriteModes")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } }.orEmpty(),
                 replaceNew = o.optBoolean("replaceNew", true),
+                contextField = o.optString("contextField"),
                 longPressEdits = o.optJSONArray("longPressEdits")?.let { a -> List(a.length()) { a.getString(it) } },
                 tagChoices = o.optJSONArray("tagChoices")?.let { a -> List(a.length()) { a.getString(it) } } ?: DEFAULT_TAG_CHOICES,
             )

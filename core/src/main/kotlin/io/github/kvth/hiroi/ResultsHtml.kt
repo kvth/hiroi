@@ -568,9 +568,9 @@ class ResultsHtml(
             append("<button class=\"card\" id=\"open$index\" onclick=\"hiroi({type: 'openNote', index: $index})\"")
             if (!hasNote) append(" style=\"display:none\"")
             append(">Open in Anki</button>")
-            // Long-pressed, the card's sentence is chosen first
+            // Long-pressed, the card's sentence is chosen first; that still works when a tap does nothing (blocked: already in Anki, or added)
             if (cards) append("<button class=\"card").append(if (checkingCards) " checking\" disabled" else "\"")
-                .append(" id=\"card$index\" data-index=\"$index\" onclick=\"hiroi({type: 'addCard', index: $index, marks: marks($index)})\" ")
+                .append(" id=\"card$index\" data-index=\"$index\" onclick=\"if (!this.classList.contains('blocked')) hiroi({type: 'addCard', index: $index, marks: marks($index)})\" ")
                 .append("oncontextmenu=\"if (!this.disabled) hiroi({type: 'editCard', index: $index, marks: marks($index)}); return false;\">＋ Anki</button>")
             append(FOLD_BUTTON).append("</div></div>")
             headwordTags(term)
@@ -1634,7 +1634,9 @@ class ResultsHtml(
          */
         val SCRIPT = buildString {
             append("function hiroi(message) { Hiroi.post(JSON.stringify(message)); }")
-            append("function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; b.disabled = !enabled; } }")
+            // A card button a tap can't use is blocked rather than disabled, so a long press still opens its dialog
+            append("function blockCard(b, blocked) { b.disabled = false; b.classList.toggle('blocked', blocked); b.setAttribute('aria-disabled', blocked); }")
+            append("function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; blockCard(b, !enabled); } }")
             append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t && !t.classList.contains('rule')) { t.className = 'tag anki'; t.firstChild.textContent = label; } ")
             append("var o = document.getElementById('open' + i); if (o) o.style.display = ''; }")
             // A result's comment written or changed (empty: taken away)
@@ -1644,8 +1646,14 @@ class ResultsHtml(
             append("if (error && !document.getElementById('ankiError')) { var e = document.createElement('div'); e.id = 'ankiError'; e.className = 'error'; e.textContent = error; document.body.insertBefore(e, document.body.firstChild); } }")
             // A note with the same first field exists: the add button says what it would do, "Open in Anki" how many there are.
             append("function duplicate(i, label, enabled, open) { var b = document.getElementById('card' + i); ")
-            append("if (b) { b.textContent = label; b.disabled = !enabled; b.className = 'card duplicate'; } ")
-            append("var o = document.getElementById('open' + i); if (o) { o.style.display = ''; o.textContent = open; } }")
+            append("if (b) { b.textContent = label; b.className = 'card duplicate'; blockCard(b, !enabled); } openNotes(i, open); }")
+            append("function openNotes(i, open) { var o = document.getElementById('open' + i); if (o) { o.style.display = ''; o.textContent = open; } }")
+            // The word's notes have contexts (CardFormat.contextField): a tag after its Anki tag says how many, tapped which; in a row of tags made for it if there's none
+            append("function contextsTag(i, label, details) { var t = document.getElementById('contexts' + i); if (!t) { var o = document.getElementById('open' + i), e = o && o.closest('.entry'); if (!e) return; ")
+            append("t = document.createElement('span'); t.id = 'contexts' + i; t.className = 'tag contexts'; t.setAttribute('role', 'button'); t.tabIndex = 0; t.onclick = function () { showTag(t); }; ")
+            append("t.appendChild(document.createElement('span')).className = 'label'; var a = document.getElementById('anki' + i); if (a) a.after(t); else { var tags = e.querySelector(':scope > .tags'); ")
+            append("if (!tags) { tags = document.createElement('div'); tags.className = 'tags'; var d = document.getElementById('definitions' + i); d.parentNode.insertBefore(tags, d); } tags.insertBefore(t, tags.firstChild); } } ")
+            append("t.firstChild.textContent = label; t.dataset.details = details; }")
             // Anki said which notes the cards would duplicate: the buttons waiting for it show, as duplicate() says for those in [dup] (by index: label, enabled, open)
             append("function cardsChecked(dup) { document.querySelectorAll('.card.checking').forEach(function (b) { var i = +b.dataset.index; ")
             append("b.classList.remove('checking'); if (dup[i]) duplicate(i, dup[i][0], dup[i][1], dup[i][2]); else b.disabled = false; }); }")
@@ -1914,7 +1922,7 @@ class ResultsHtml(
         .headword rt, .glossary rt { color: ${colors.secondary}; }
         .card { flex: none; margin: 0 1px 4px 0; padding: 4px 10px; border: 1px solid ${colors.accent}; border-radius: 6px;
             background: none; color: ${colors.accent}; font: inherit; font-size: 0.9em; }
-        .card:disabled { opacity: 0.6; }
+        .card:disabled, .card.blocked { opacity: 0.6; }
         .audio { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; font-size: 1.3em; line-height: 1;
             -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
         .comment-edit { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; color: ${colors.accent}; font-size: 1.2em; line-height: 1; }
@@ -1971,7 +1979,7 @@ class ResultsHtml(
         .pronunciation-group + .pronunciation-group { margin-top: 2px; }
         .pronunciation-list { display: contents; }
         .pronunciation { display: inline-flex; align-items: center; gap: 6px; }
-        .tag.anki .label { background: ${colors.accent}; }
+        .tag.anki .label, .tag.contexts .label { background: ${colors.accent}; }
         .tag.not-anki { border: 1px solid ${colors.secondary}80; }
         .tag.not-anki .label { background: none; color: ${colors.secondary}; font-weight: normal; }
         .tag.lookups .label { background: #c2298a; }

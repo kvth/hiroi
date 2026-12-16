@@ -12,6 +12,7 @@ import io.github.kvth.hiroi.anki.RenderedNote
 import io.github.kvth.hiroi.anki.Screenshot
 import io.github.kvth.hiroi.anki.ScreenshotBox
 import io.github.kvth.hiroi.anki.Screenshots
+import io.github.kvth.hiroi.anki.WordNote
 import io.github.kvth.hiroi.anki.YomitanNoteData
 import io.github.kvth.hiroi.anki.hiroiMarkers
 import io.github.kvth.hiroi.audio.AudioSettings
@@ -397,6 +398,190 @@ class LookupSessionTest {
         session.show(lookUp("食べた") as Lookup.Found)
         host.await { it.startsWith("cardsChecked(") }
         assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+    }
+
+    @Test
+    fun aCardWithAContextIsANoteOfItsOwn() {
+        import()
+        val format = CardFormat(
+            deck = "Mining", model = "Vocab", contextField = "Sense",
+            fields = linkedMapOf("Word" to "{expression}", "Sentence" to "{sentence}", "Sense" to ""),
+        )
+        anki.cardFormat = format
+        // Note 7 is 食べる's, not studied yet, with [sense] as its context
+        var sense = ""
+        val added = CopyOnWriteArrayList<JSONObject>()
+        val updated = CopyOnWriteArrayList<JSONObject>()
+        val ankiConnect = AnkiConnect(null) { body ->
+            val request = JSONObject(body)
+            val params = request.optJSONObject("params")
+            val result: Any = when (request.getString("action")) {
+                "canAddNotes" -> JSONArray().put(false)
+                "findNotes" -> if (params.getString("query").endsWith("-is:new")) JSONArray() else JSONArray().put(7)
+                "notesInfo" -> JSONArray().put(JSONObject().put("noteId", 7).put("fields", JSONObject()
+                    .put("Word", JSONObject().put("value", "食べる").put("order", 0))
+                    .put("Sentence", JSONObject().put("value", "古い文").put("order", 1))
+                    .put("Sense", JSONObject().put("value", sense).put("order", 2))))
+                "updateNoteFields" -> JSONObject.NULL.also { updated += params.getJSONObject("note") }
+                "addNote" -> 8.also { added += params.getJSONObject("note") }
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ ->
+                RenderedNote(mapOf("Word" to data.term.expression, "Sentence" to "新しい文", "Sense" to ""), emptyList(), JSONArray())
+            }, wordAudio = false)
+        }
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.await { it.startsWith("cardsChecked(") }
+        // Without a context the card would replace 食べる's note, which has none
+        assertEquals("cardsChecked({\"0\":[\"ANKI_REPLACE\",true,\"ANKI_OPEN\"]})", host.scripts.last())
+        // With one it's a note of its own, the context in its field
+        host.cardEdits = CardEdits(context = "multiply")
+        session.handle("""{"type": "editCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertTrue(updated.isEmpty())
+        assertEquals("multiply", added.single().getJSONObject("fields").getString("Sense"))
+        // The dialog is told the word's notes, with their contexts and whether they're studied
+        val notes = CompletableFuture<List<WordNote>>()
+        host.cardEditing!!.notes { notes.complete(it.getOrThrow()) }
+        assertEquals(listOf(WordNote(7, "", studied = false)), notes.get(10, TimeUnit.SECONDS))
+        // The context 食べる's note has: that note is replaced
+        sense = "hang"
+        host.scripts.clear()
+        host.cardEdits = CardEdits(context = "hang")
+        session.handle("""{"type": "editCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_REPLACED\"") }
+        assertEquals(7L, updated.single().getLong("id"))
+        assertEquals("新しい文", updated.single().getJSONObject("fields").getString("Sentence"))
+        assertEquals(1, added.size)
+    }
+
+    @Test
+    fun theDialogChoosesWhatToDoAboutADuplicate() {
+        import()
+        // Duplicates prevented, 食べる's note 7 studied: the button can't add it
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = linkedMapOf("Word" to "{expression}", "Sentence" to "{sentence}"), duplicateBehavior = "prevent")
+        anki.cardFormat = format
+        val added = CopyOnWriteArrayList<JSONObject>()
+        val updated = CopyOnWriteArrayList<JSONObject>()
+        val ankiConnect = AnkiConnect(null) { body ->
+            val request = JSONObject(body)
+            val params = request.optJSONObject("params")
+            val result: Any = when (request.getString("action")) {
+                "canAddNotes" -> JSONArray().put(false)
+                "findNotes" -> JSONArray().put(7)
+                "notesInfo" -> JSONArray().put(JSONObject().put("noteId", 7).put("fields", JSONObject()
+                    .put("Word", JSONObject().put("value", "食べる").put("order", 0))
+                    .put("Sentence", JSONObject().put("value", "").put("order", 1))))
+                "updateNoteFields" -> JSONObject.NULL.also { updated += params.getJSONObject("note") }
+                "addNote" -> 8.also { added += params.getJSONObject("note") }
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ ->
+                RenderedNote(mapOf("Word" to data.term.expression, "Sentence" to "新しい文"), emptyList(), JSONArray())
+            }, wordAudio = false)
+        }
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.await { it.startsWith("cardsChecked(") }
+        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+        // Another note chosen in the dialog: added all the same
+        host.cardEdits = CardEdits(duplicate = CardEdits.Duplicate.NEW)
+        session.handle("""{"type": "editCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertTrue(added.single().getJSONObject("options").getBoolean("allowDuplicate"))
+        assertTrue(updated.isEmpty())
+        // Overwrite chosen: note 7 gets the sentence it doesn't have, by the field's overwrite mode
+        host.scripts.clear()
+        host.cardEdits = CardEdits(duplicate = CardEdits.Duplicate.OVERWRITE)
+        session.handle("""{"type": "editCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_OVERWRITTEN\"") }
+        assertTrue(host.scripts.contains("setCard(0, \"ANKI_OVERWRITING\", true)"))
+        assertEquals(7L, updated.single().getLong("id"))
+        assertEquals("新しい文", updated.single().getJSONObject("fields").getString("Sentence"))
+        // Replace chosen, but the note is studied: it isn't replaced
+        host.scripts.clear()
+        host.cardEdits = CardEdits(duplicate = CardEdits.Duplicate.REPLACE)
+        session.handle("""{"type": "editCard", "index": 0}""")
+        host.await { it.startsWith("ANKI_ADD_FAILED") || it.startsWith("setCard(0, \"ANKI_DUPLICATE\"") }
+        assertEquals(1, updated.size)
+        assertEquals(1, added.size)
+    }
+
+    @Test
+    fun aWordsNotesWithContextsAreAllInAnkiAndCounted() {
+        import()
+        val format = CardFormat(
+            deck = "Mining", model = "Vocab", contextField = "Sense",
+            fields = linkedMapOf("Word" to "{expression}", "Sense" to ""),
+        )
+        anki.cardFormat = format
+        // 食べる has notes 7 and 9, both with a context
+        val contexts = mapOf(7L to "hang", 9L to "<i>multiply</i>")
+        val ankiConnect = AnkiConnect(null) { body ->
+            val request = JSONObject(body)
+            val params = request.optJSONObject("params")
+            val result: Any = when (request.getString("action")) {
+                "canAddNotes" -> JSONArray().put(false)
+                "findNotes" -> if (params.getString("query").endsWith("-is:new")) JSONArray() else JSONArray().put(7).put(9)
+                "notesInfo" -> JSONArray().also { notes ->
+                    val ids = params.getJSONArray("notes")
+                    for (i in 0 until ids.length()) notes.put(JSONObject().put("noteId", ids.getLong(i)).put("fields", JSONObject()
+                        .put("Word", JSONObject().put("value", "食べる").put("order", 0))
+                        .put("Sense", JSONObject().put("value", contexts.getValue(ids.getLong(i))).put("order", 1))))
+                }
+                "addNote" -> 8
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ -> RenderedNote(mapOf("Word" to data.term.expression, "Sense" to ""), emptyList(), JSONArray()) }, wordAudio = false)
+        }
+        val found = lookUp("食べた") as Lookup.Found
+        session.show(found)
+        host.await { it.startsWith("cardsChecked(") }
+        // Not a duplicate of a card without a context, but in Anki: Open in Anki has both notes, the tag says which contexts
+        assertEquals("cardsChecked({})", host.scripts.last())
+        assertTrue(host.scripts.toString(), host.scripts.contains("openNotes(0, \"ANKI_OPEN_NOTES 2\")"))
+        assertTrue(host.scripts.toString(), host.scripts.contains("contextsTag(0, \"ANKI_CONTEXTS 2\", ${JSONObject.quote("ANKI_CONTEXTS_DETAILS “hang”\n“multiply”")})"))
+        assertTrue(host.scripts.any { it.startsWith("inAnki(0, ") })
+        assertEquals(listOf(7L, 9L), found.notes[0])
+        // Added without a context: one more, listed last
+        host.scripts.clear()
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("contextsTag(") }
+        assertTrue(host.scripts.toString(), host.scripts.contains("contextsTag(0, \"ANKI_CONTEXTS 3\", ${JSONObject.quote("ANKI_CONTEXTS_DETAILS “hang”\n“multiply”\nANKI_NO_CONTEXT")})"))
+        assertTrue(host.scripts.contains("openNotes(0, \"ANKI_OPEN_NOTES 3\")"))
+    }
+
+    @Test
+    fun noContextsTagForAWordsOneNoteWithoutAContext() {
+        import()
+        val format = CardFormat(deck = "Mining", model = "Vocab", contextField = "Sense", fields = linkedMapOf("Word" to "{expression}", "Sense" to ""))
+        anki.cardFormat = format
+        val ankiConnect = AnkiConnect(null) { body ->
+            val request = JSONObject(body)
+            val result: Any = when (request.getString("action")) {
+                "canAddNotes" -> JSONArray().put(false)
+                "findNotes" -> JSONArray().put(7)
+                "notesInfo" -> JSONArray().put(JSONObject().put("noteId", 7).put("fields", JSONObject()
+                    .put("Word", JSONObject().put("value", "食べる").put("order", 0))
+                    .put("Sense", JSONObject().put("value", "").put("order", 1))))
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = { CardCreator(format, ankiConnect, { _, _, _ -> error("no card") }, wordAudio = false) }
+        session.show(lookUp("食べた") as Lookup.Found)
+        host.await { it.startsWith("cardsChecked(") }
+        // Its duplicate, as without a context field
+        assertEquals("cardsChecked({\"0\":[\"ANKI_ADD_AGAIN\",true,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertTrue(host.scripts.none { it.startsWith("contextsTag(") })
     }
 
     @Test

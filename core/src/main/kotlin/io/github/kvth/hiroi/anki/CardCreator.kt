@@ -561,7 +561,9 @@ class CardCreator(
     )
 
     /**
-     * Adds the note; throws [DuplicateNoteException] if duplicates are prevented. [region] is the
+     * Adds the note; throws [DuplicateNoteException] if duplicates are prevented (with a
+     * [CardFormat.context], a note with its context is one), unless [allowDuplicate] (another
+     * note chosen in the card's dialog). [region] is the
      * screenshot of just the box or region, for {screenshot-region}; [picture] the picture the
      * text is on, for {screenshot-picture}. Throws [CancellationException] if [cancelled] says so
      * before the note goes to Anki (media stored by then stays, unused).
@@ -572,12 +574,15 @@ class CardCreator(
         region: Screenshot? = null,
         picture: Screenshot? = null,
         cancelled: () -> Boolean = { false },
+        allowDuplicate: Boolean = false,
     ): Result {
-        if (format.preventDuplicates && !anki.canAddNote(duplicateCheckNote(data.term))) throw DuplicateNoteException()
+        if (format.preventDuplicates && !allowDuplicate && isDuplicate(data)) throw DuplicateNoteException()
         val note = render(data, screenshot, region, picture, cancelled)
         val (fields, stylesChanged) = withoutStyles(edited(note.fields, data.edits))
         if (cancelled()) throw CancellationException()
-        return withNoteType(Result(anki.addNote(note(format, fields, data.edits)), note.errors, stylesChanged))
+        // Anki only knows the first field: with a context, Hiroi has checked by then
+        val newNote = note(format, fields, data.edits).let { if (allowDuplicate || format.context != null) it.copy(allowDuplicate = true) else it }
+        return withNoteType(Result(anki.addNote(newNote), note.errors, stylesChanged))
     }
 
     /**
@@ -609,6 +614,11 @@ class CardCreator(
         return withNoteType(Result(id, note.errors, stylesChanged))
     }
 
+    /** Whether [data]'s note would duplicate one: by its first field, and with a [CardFormat.context] by its context too */
+    private fun isDuplicate(data: CardData): Boolean =
+        if (format.context == null) !anki.canAddNote(duplicateCheckNote(data.term))
+        else duplicates(listOf(data.term), data.edits.context).single().isNotEmpty()
+
     /** [result], after putting the stylesheets into the note type if it's on and lacks them. */
     private fun withNoteType(result: Result): Result {
         val styles = styles ?: return result
@@ -626,13 +636,47 @@ class CardCreator(
     /**
      * For each term, the notes a card of it would duplicate (none if duplicates aren't checked),
      * as Yomitan checks them before showing its add buttons: a note with the headword in the first
-     * field, canAddNotes for all at once, then a search for each one that can't be added.
+     * field, canAddNotes for all at once, then a search for each one that can't be added. With a
+     * [CardFormat.context], only those of them with [context] too ("" for those without one).
      */
-    fun duplicates(terms: List<TermGroup>): List<List<Long>> {
-        if (!format.complete || !format.checkForDuplicates || terms.isEmpty()) return terms.map { emptyList() }
-        val first = format.fields.keys.first()
-        return anki.duplicateNotes(terms.map { duplicateCheckNote(it) }) { duplicateQuery(first, it.fields.getValue(first)) }
+    fun duplicates(terms: List<TermGroup>, context: String = ""): List<List<Long>> {
+        val key = if (format.context == null) "" else contextKey(context)
+        return notesOf(terms).map { notes -> notes.filterValues { it == key }.keys.toList() }
     }
+
+    /**
+     * For each term, the notes with its headword in the first field, as [duplicates] finds them,
+     * in their order, each with its context ([CardFormat.context]; "" for none, and for all of
+     * them without one): one notesInfo for all of them, with a context field.
+     */
+    fun notesOf(terms: List<TermGroup>): List<Map<Long, String>> {
+        if (!format.complete || !format.checkForDuplicates || terms.isEmpty()) return terms.map { emptyMap() }
+        val first = format.fields.keys.first()
+        val notes = anki.duplicateNotes(terms.map { duplicateCheckNote(it) }) { duplicateQuery(first, it.fields.getValue(first)) }
+        val field = format.context ?: return notes.map { ids -> ids.associateWith { "" } }
+        val ids = notes.flatten().distinct()
+        if (ids.isEmpty()) return notes.map { emptyMap() }
+        val contexts = anki.notesInfo(ids).associate { it.id to contextText(it.fields[field].orEmpty()) }
+        return notes.map { ids -> ids.associateWith { contexts[it].orEmpty() } }
+    }
+
+    /**
+     * [term]'s notes in Anki: those with its headword in the first field, in the duplicate scope,
+     * each with its context ([CardFormat.context]) and whether it's studied. What the long-pressed
+     * ＋ Anki's dialog shows and chooses from.
+     */
+    fun wordNotes(term: TermGroup): List<WordNote> {
+        if (!format.complete) return emptyList()
+        val ids = anki.findNotes(duplicateQuery(format.fields.keys.first(), term.expression))
+        if (ids.isEmpty()) return emptyList()
+        val field = format.context
+        val contexts = if (field == null) emptyMap() else anki.notesInfo(ids).associate { it.id to contextText(it.fields[field].orEmpty()) }
+        val studied = studied(ids)
+        return ids.map { WordNote(it, contexts[it].orEmpty(), it in studied) }
+    }
+
+    /** A context field's text, as it's compared ([contextKey]): without HTML */
+    private fun contextText(html: String) = contextKey(Html.text(html))
 
     /** What the duplicate check compares: the headword in the first field, as Yomitan does. */
     private fun duplicateCheckNote(term: TermGroup) =
@@ -648,9 +692,15 @@ class CardCreator(
         append('"').append(AnkiBackend.escape(field)).append(':').append(AnkiBackend.escape(value)).append('"')
     }
 
-    /** [fields] with the text written by hand for some of them ([CardEdits.fields]) in place of the format's */
+    /**
+     * [fields] with the text written by hand for some of them ([CardEdits.fields]) in place of the
+     * format's, and the context ([CardEdits.context]) in its field, empty without one, as it's compared.
+     */
     private fun edited(fields: Map<String, String>, edits: CardEdits): Map<String, String> =
-        fields.mapValues { (name, value) -> edits.fields[name]?.let(CardEdits::fieldHtml) ?: value }
+        fields.mapValues { (name, value) ->
+            if (name == format.context) CardEdits.fieldHtml(edits.context.trim())
+            else edits.fields[name]?.let(CardEdits::fieldHtml) ?: value
+        }
 
     /** [fields] without the dictionaries' stylesheets, which go to [styles], if that's on; and whether they changed it. */
     private fun withoutStyles(fields: Map<String, String>): Pair<Map<String, String>, Boolean> {
