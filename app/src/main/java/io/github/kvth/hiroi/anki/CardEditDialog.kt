@@ -104,7 +104,6 @@ class CardEditDialog(
         }
         val builder = AlertDialog.Builder(activity)
             .setTitle(activity.getString(R.string.card_sentence_title, editing.wordText))
-            .setMessage(R.string.card_sentence_message)
             .setView(ScrollView(activity).apply { addView(content) })
             .setPositiveButton(R.string.card_sentence_add, null)
             .setNegativeButton(android.R.string.cancel, null)
@@ -173,7 +172,7 @@ class CardEditDialog(
         val section = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         if (field != null) {
             section.addView(TextView(activity).apply {
-                text = activity.getString(R.string.card_context_label, field)
+                setText(R.string.card_context_label)
                 textSize = 12f
                 alpha = 0.7f
             })

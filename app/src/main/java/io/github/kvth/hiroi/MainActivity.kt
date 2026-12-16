@@ -3256,37 +3256,26 @@ class MainActivity : Activity() {
     object Pages {
         /** Translation's settings (from the Translate page) */
         fun translation(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_PAGE, Page.TRANSLATION.name)
-
-        /** Help, with the overlay's sections open (from the overlay's round button) */
-        fun overlayHelp(context: Context): Intent = Intent(context, MainActivity::class.java)
-            .putExtra(EXTRA_PAGE, Page.USAGE.name)
-            .putExtra(EXTRA_HELP_SECTION, HELP_OVERLAY)
     }
 
     /** A part of Help: its title, and its lines, one thing a line, what's before the first ": " in bold */
-    private class HelpSection(val title: Int, val text: Int, val overlay: Boolean)
+    private class HelpSection(val title: Int, val text: Int)
 
-    /**
-     * Help's sections, each opened and closed by a tap on its title: the first open, or, opened
-     * from the overlay ([EXTRA_HELP_SECTION]), those about it, scrolled to.
-     */
+    /** Help's sections, each opened and closed by a tap on its title, the first open */
     private fun showHelp() {
-        val fromOverlay = intent.getStringExtra(EXTRA_HELP_SECTION) == HELP_OVERLAY
-        intent.removeExtra(EXTRA_HELP_SECTION)
         val sections = listOf(
-            HelpSection(R.string.help_open, R.string.help_open_text, overlay = false),
-            HelpSection(R.string.help_words, R.string.help_words_text, overlay = true),
-            HelpSection(R.string.help_boxes, R.string.help_boxes_text, overlay = true),
-            HelpSection(R.string.help_round, R.string.help_round_text, overlay = true),
-            HelpSection(R.string.help_panel, R.string.help_panel_text, overlay = true),
-            HelpSection(R.string.help_saved, R.string.help_saved_text, overlay = false),
+            HelpSection(R.string.help_open, R.string.help_open_text),
+            HelpSection(R.string.help_words, R.string.help_words_text),
+            HelpSection(R.string.help_boxes, R.string.help_boxes_text),
+            HelpSection(R.string.help_round, R.string.help_round_text),
+            HelpSection(R.string.help_panel, R.string.help_panel_text),
+            HelpSection(R.string.help_saved, R.string.help_saved_text),
         )
         val density = resources.displayMetrics.density
         val container = findViewById<LinearLayout>(R.id.help_sections)
         container.removeAllViews()
-        var first: View? = null
         for ((i, section) in sections.withIndex()) {
-            val open = if (fromOverlay) section.overlay else i == 0
+            val open = i == 0
             // A line each, apart, so where one ends shows
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -3326,9 +3315,7 @@ class MainActivity : Activity() {
             }
             container.addView(header)
             container.addView(body)
-            if (fromOverlay && section.overlay && first == null) first = header
         }
-        first?.let { header -> header.post { findViewById<ScrollView>(Page.USAGE.view).scrollTo(0, container.top + header.top) } }
     }
 
     private companion object {
@@ -3337,10 +3324,6 @@ class MainActivity : Activity() {
 
         const val TAG = "HiroiImport"
         const val EXTRA_PAGE = "page"
-
-        /** The part of Help to open: [HELP_OVERLAY], the overlay's */
-        const val EXTRA_HELP_SECTION = "help_section"
-        const val HELP_OVERLAY = "overlay"
 
         /** How many of the markers a field's name suggests are under it */
         private const val MAX_SUGGESTED_MARKERS = 5

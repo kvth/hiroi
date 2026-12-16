@@ -789,7 +789,7 @@ class ResultsHtmlTest {
             LookupResult(0, 2, listOf(term.copy(meta = meta)), emptyList()), null, emptyMap(), cards = false,
             frequencies = ResultsHtml.Frequencies(average, occurrenceBased),
         )
-        // The tags hidden until the Average tag is tapped in brackets
+        // The tags hidden until the Rank tag is tapped in brackets
         val hidden = html.substringAfter("<span class=\"more-tags\" hidden>", "").substringBefore("</span></span></span>") + "</span>"
         return Regex("<span class=\"tag frequency[^\"]*\"[^>]*><span class=\"label\">([^<]*)</span><span class=\"value\">([^<]*)</span>")
             .findAll(html).map { "${it.groupValues[1]}: ${it.groupValues[2]}".let { tag -> if (hidden.isNotEmpty() && it.value in hidden) "($tag)" else tag } }.toList()
@@ -800,8 +800,8 @@ class ResultsHtmlTest {
         assertEquals(listOf("JPDB: 120, 200㋕", "BCCWJ: 480", "Counts: 30000"), frequencyTags(average = false))
         // Harmonic mean of each list's lowest value: 3 / (1/120 + 1/480 + 1/30000)
         // Each list's tag after it, shown when it's tapped
-        assertEquals(listOf("Average: 287", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"), frequencyTags(average = true))
-        assertEquals(listOf("Average: 192", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"), frequencyTags(average = true, occurrenceBased = setOf("Counts")))
+        assertEquals(listOf("Rank: 287", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"), frequencyTags(average = true))
+        assertEquals(listOf("Rank: 192", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"), frequencyTags(average = true, occurrenceBased = setOf("Counts")))
     }
 
     @Test
@@ -812,11 +812,11 @@ class ResultsHtmlTest {
         )
         val html = page(listOf(TermMeta("届く", "freq", "[120]", "JPDB", 3), TermMeta("届く", "freq", "[480]", "BCCWJ", 5)))
         assertTrue(html, "<span class=\"tag frequency average\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"moreTags(this)\">" +
-            "<span class=\"label\">Average</span><span class=\"value\">192</span><span class=\"more\" data-more=\"+2\">+2</span></span><span class=\"more-tags\" hidden><span class=\"tag frequency\"" in html)
+            "<span class=\"label\">Rank</span><span class=\"value\">192</span><span class=\"more\" data-more=\"+2\">+2</span></span><span class=\"more-tags\" hidden><span class=\"tag frequency\"" in html)
         assertTrue(html, "function moreTags(t)" in html)
         // One list: its own tag, no average of one
         val one = page(listOf(TermMeta("届く", "freq", "[120]", "JPDB", 3)))
-        assertFalse(one, "Average" in one.substringAfter("<body>"))
+        assertFalse(one, ">Rank<" in one)
         assertTrue(one, "<span class=\"label\">JPDB</span><span class=\"value\">120</span>" in one)
     }
 
@@ -829,12 +829,18 @@ class ResultsHtmlTest {
         // In the tags' row, though there are no other tags
         val html = page(term.meta.filter { it.mode == "pitch" } + more + ipa)
         assertTrue(html, "<div class=\"tags\"><ul class=\"pronunciation-group-list\">" in html)
-        // The button after the first, saying how many more there are
-        val button = "<button class=\"more\" data-more=\"+2\" aria-label=\"All pronunciations\" aria-expanded=\"false\" onclick=\"morePronunciations(this)\">+2</button></li>"
-        assertTrue(html, button in html)
-        assertTrue(html, html.indexOf("pronunciation-downstep-notation-number\">2<") < html.indexOf(button) && html.indexOf(button) < html.indexOf("pronunciation-downstep-notation-number\">0<"))
+        // The first a pill that shows them all, saying how many more there are
+        val pill = "<li class=\"pronunciation first\" role=\"button\" tabindex=\"0\" aria-label=\"All pronunciations\" aria-expanded=\"false\" onclick=\"morePronunciations(this)\" data-pronunciation-type=\"pitch-accent\" lang=\"ja\">"
+        val count = "<span class=\"more\" data-more=\"+2\">+2</span></li>"
+        assertTrue(html, pill in html && count in html)
+        assertTrue(html, html.indexOf(pill) < html.indexOf("pronunciation-downstep-notation-number\">2<") && html.indexOf("pronunciation-downstep-notation-number\">2<") < html.indexOf(count) && html.indexOf(count) < html.indexOf("pronunciation-downstep-notation-number\">0<"))
         assertTrue(html, "function morePronunciations(b)" in html)
-        assertFalse("just one: no button", "morePronunciations(this)" in page(term.meta))
+        // Its dictionary and tags only once it's tapped
+        assertTrue(html, ".tags > .pronunciation-group-list:not(.all) .tag { display: none; }" in html)
+        // Just one: still a pill, for its dictionary, without a count
+        val one = page(term.meta)
+        assertTrue(one, "morePronunciations(this)" in one)
+        assertFalse(one, "data-more=" in one.substringAfter("pronunciation first").substringBefore("</li>"))
     }
 
     @Test

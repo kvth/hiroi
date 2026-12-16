@@ -31,6 +31,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -102,9 +103,11 @@ class LookupActivity : Activity() {
     private lateinit var hideButton: ImageButton
     private lateinit var boxActions: List<View>
 
-    // The round button's icons, in a tray beside it while it's open ([showTray])
+    // The round button's icons, in a tray it's the end of while it's open ([showTray])
     private lateinit var tray: LinearLayout
     private var trayOpen = false
+    private var trayIcons: List<ImageButton> = emptyList()
+    private var trayLaidOut: Pair<Int, Int>? = null // the side of the round button the tray goes to, and its icons' size
     private var statsShown = false // the panel shows the screen's stats, instead of nothing, until a box is tapped
     private lateinit var marksButton: ImageButton
     private lateinit var furiganaButton: ImageButton
@@ -116,7 +119,6 @@ class LookupActivity : Activity() {
     private lateinit var compareButton: ImageButton
     private lateinit var profileButton: ImageButton
     private lateinit var statsButton: ImageButton
-    private lateinit var helpButton: ImageButton
 
     // Save: the file the screen was saved to (by Save, not kept as recent), until a tap on Save again or Undo removes it
     private var savedFile: File? = null
@@ -400,19 +402,19 @@ class LookupActivity : Activity() {
         translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }
         readAreaButton = icon(R.drawable.ic_read_area, R.string.read_area) { startReadingArea() }
         allButton = icon(R.drawable.ic_all_text, R.string.all_text) { showAll() }
-        ocrOnlyButton = icon(R.drawable.ic_ocr_only, R.string.ocr_only) { showOcrOnlyMenu() }
+        // Held, its menu: this screen and the app apart
+        ocrOnlyButton = icon(R.drawable.ic_ocr_only, R.string.ocr_only) { toggleOcrOnly() }.apply {
+            setOnLongClickListener { showOcrOnlyMenu(); true }
+        }
         saveButton = icon(R.drawable.ic_saved_screens, R.string.save_screen) { saveScreen() }
         compareButton = icon(R.drawable.ic_compare, R.string.compare) { toggleCompare() }
         profileButton = icon(R.drawable.ic_profile, R.string.profile_button) { showProfileMenu() }
         statsButton = icon(R.drawable.ic_stats, R.string.stats_button) { toggleStats() }
-        helpButton = icon(R.drawable.ic_help, R.string.help_button) { openHelp() }
         tray = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (6 * dp).toInt()
-            setPadding(pad, pad, pad, pad)
+            gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 setColor(themeColor(android.R.attr.colorBackground))
-                cornerRadius = 24 * dp
+                cornerRadius = OverlayBadge.SIZE_DP * dp / 2
             }
             elevation = 8 * dp
             isClickable = true // taps between its icons don't reach the boxes
@@ -558,8 +560,9 @@ class LookupActivity : Activity() {
                 },
             )
         }
-        root.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.LEFT))
+        // The badge over the tray it's the end of
         root.addView(tray, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.LEFT))
+        root.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.LEFT))
         undoBar = buildUndoBar()
         root.addView(undoBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         place()
@@ -934,7 +937,7 @@ class LookupActivity : Activity() {
         badgePlace = place
         CaptureStore.sourcePackage?.let { places.setBadge(it, place) }
         val (x, y) = badgeXY()
-        badge.animate().x(x).y(y).setDuration(150).withEndAction(::placeTray).start()
+        badge.animate().x(x).y(y).setDuration(150).setUpdateListener { placeTray() }.start()
     }
 
     /** The panel while a box's text (or the stats) shows; the badge while no box's does, its icons beside it while it's open. */
@@ -942,6 +945,8 @@ class LookupActivity : Activity() {
         panel.visibility = if (hasText || statsShown) View.VISIBLE else View.GONE
         badge.visibility = if (hasText) View.GONE else View.VISIBLE
         tray.visibility = if (trayOpen && !hasText) View.VISIBLE else View.GONE
+        // One shape with its tray, without a shadow over it
+        badge.outlineProvider = if (tray.visibility == View.VISIBLE) null else ViewOutlineProvider.BACKGROUND
     }
 
     /**
@@ -958,7 +963,7 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * The round button's icons that apply here, in rows of [TRAY_COLUMNS]: those that switch
+     * The round button's icons that apply here, in a row from it ([placeTray]): those that switch
      * something on shown on while it is. Holding one shows its name.
      */
     private fun showTray() {
@@ -973,7 +978,6 @@ class LookupActivity : Activity() {
             if (CaptureStore.replay == null) add(saveButton) else add(compareButton)
             if (sourceApp() != null) add(profileButton)
             add(statsButton)
-            add(helpButton)
         }
         showToggle(translateButton, screenTranslating, R.string.translate_screen, R.string.translate_screen_off)
         showToggle(ocrOnlyButton, ocrOnly(), R.string.ocr_only, R.string.ocr_only)
@@ -982,33 +986,59 @@ class LookupActivity : Activity() {
         val saved = savedFile != null || pendingSave
         saveButton.setImageResource(if (savedFile != null) R.drawable.ic_saved else R.drawable.ic_saved_screens)
         showToggle(saveButton, saved, R.string.save_screen, R.string.save_screen_undo)
-        tray.removeAllViews()
-        val size = (TRAY_ICON_DP * dp).toInt()
-        for (row in shown.chunked(TRAY_COLUMNS)) {
-            tray.addView(LinearLayout(this).apply {
-                for (button in row) {
-                    (button.parent as? ViewGroup)?.removeView(button)
-                    addView(button, LinearLayout.LayoutParams(size, size))
-                }
-            })
+        if (shown != trayIcons) {
+            trayIcons = shown
+            trayLaidOut = null
         }
         showPanelOrBadge()
         placeTray()
     }
 
-    /** The tray beside the round button: under it in the screen's top half, above it in the bottom half, on its side of the screen */
+    /**
+     * The tray with the round button at its end, its icons in a single row from it, toward where
+     * the room is widest: left, right, up or down. Its icons are smaller where they wouldn't fit.
+     */
     private fun placeTray() {
         if (tray.visibility != View.VISIBLE) return
-        tray.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val room = room()
         val size = badge.width.takeIf { it > 0 } ?: (OverlayBadge.SIZE_DP * dp).toInt()
-        val gap = 8 * dp
-        val right = badge.x + size / 2f > room.exactCenterX()
-        val below = badge.y + size / 2f < room.exactCenterY()
-        val x = if (right) badge.x + size - tray.measuredWidth else badge.x
-        val y = if (below) badge.y + size + gap else badge.y - gap - tray.measuredHeight
+        val sides = listOf(
+            Gravity.LEFT to badge.x - room.left,
+            Gravity.RIGHT to room.right - badge.x - size,
+            Gravity.TOP to badge.y - room.top,
+            Gravity.BOTTOM to room.bottom - badge.y - size,
+        )
+        val (side, space) = sides.maxBy { it.second }
+        val icon = ((space - 4 * dp) / trayIcons.size.coerceAtLeast(1)).coerceIn(TRAY_ICON_MIN_DP * dp, TRAY_ICON_DP * dp).toInt()
+        if (trayLaidOut != side to icon) {
+            trayLaidOut = side to icon
+            layOutTray(side, size, icon)
+        }
+        tray.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val x = if (side == Gravity.LEFT) badge.x + size - tray.measuredWidth else badge.x
+        val y = if (side == Gravity.TOP) badge.y + size - tray.measuredHeight else badge.y
         tray.x = x.coerceIn(room.left.toFloat(), maxOf(room.left, room.right - tray.measuredWidth).toFloat())
         tray.y = y.coerceIn(room.top.toFloat(), maxOf(room.top, room.bottom - tray.measuredHeight).toFloat())
+    }
+
+    /** The tray's icons, [icon] pixels each, in a row from the round button ([size] pixels, under its end) toward [side], the first nearest */
+    private fun layOutTray(side: Int, size: Int, icon: Int) {
+        tray.removeAllViews()
+        tray.orientation = if (side == Gravity.LEFT || side == Gravity.RIGHT) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val away = side == Gravity.RIGHT || side == Gravity.BOTTOM
+        val end = (size - icon) / 2 // the last icon as far from the tray's far end as from its sides
+        tray.setPadding(
+            if (side == Gravity.LEFT) end else 0,
+            if (side == Gravity.TOP) end else 0,
+            if (side == Gravity.RIGHT) end else 0,
+            if (side == Gravity.BOTTOM) end else 0,
+        )
+        val views = listOf(View(this)) + trayIcons
+        for (view in if (away) views else views.reversed()) {
+            (view.parent as? ViewGroup)?.removeView(view)
+            val length = if (view is ImageButton) icon else size // the tray as thick as the round button, which ends it
+            tray.addView(view, LinearLayout.LayoutParams(length, length))
+        }
     }
 
     /** The stats: the side of the screen away from the round button and its icons */
@@ -2076,9 +2106,23 @@ class LookupActivity : Activity() {
     private fun ocrOnlyApps(): Set<String> = getSharedPreferences(PREFS, MODE_PRIVATE).getStringSet(KEY_OCR_ONLY_APPS, null).orEmpty()
 
     /**
-     * OCR only, on the round button: this screen read with OCR only, or with the app's text too,
-     * at once (what OCR read is read again without it, [rescan]), and whether the app's screens
-     * always are.
+     * OCR only, on the round button: this screen read with OCR only, or with the app's text again,
+     * at once (what OCR read is read again without it, [rescan]), and the app's screens from then on.
+     */
+    private fun toggleOcrOnly() {
+        val on = !ocrOnly()
+        ocrOnlyHere = on
+        sourceApp()?.let { app ->
+            val apps = ocrOnlyApps().toMutableSet()
+            if (on) apps += app else apps -= app
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putStringSet(KEY_OCR_ONLY_APPS, apps).apply()
+        }
+        rescan()
+    }
+
+    /**
+     * OCR only held: this screen read with OCR only, or with the app's text too, at once
+     * ([rescan]), and whether the app's screens always are, each on its own.
      */
     private fun showOcrOnlyMenu() {
         val app = sourceApp()
@@ -2131,12 +2175,6 @@ class LookupActivity : Activity() {
         startScan(keepFixes = true)
         refreshMarks()
         showHint()
-    }
-
-    /** Help, on the round button: Hiroi's Help page, at the overlay's part, the overlay closed */
-    private fun openHelp() {
-        startActivity(MainActivity.Pages.overlayHelp(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        finish()
     }
 
     private fun saveNow() {
@@ -2439,7 +2477,7 @@ class LookupActivity : Activity() {
 
         /** The round button's icons: their size, and how many to a row */
         private const val TRAY_ICON_DP = 48
-        private const val TRAY_COLUMNS = 5
+        private const val TRAY_ICON_MIN_DP = 32
 
         /** How long Undo shows after Save, and its colour on the dark bar */
         private const val UNDO_MS = 5000L

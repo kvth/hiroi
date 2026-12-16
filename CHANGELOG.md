@@ -9,6 +9,15 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.9.0
+
+- **The round button's icons are a single row that grows out of it**: tapped, the button becomes the end of one bar of icons, toward where the screen has the most room (left, right, up or down), instead of two rows beside it. Where they wouldn't all fit, the icons get smaller.
+- **OCR only is switched with a tap**: its icon switches it on or off at once, for the screen and for the app from then on. Hold it for the menu, to switch the screen and the app apart.
+- **Help is no longer among the round button's icons**: it's under *Settings → Help*.
+- **The average frequency tag is called Rank**: it's the harmonic mean of the lists' ranks, as before.
+- **A word's pitch accent is a purple pill**: in the row of tags it shows just the first pronunciation, without the dictionary's name. Tap it for all of them with their dictionaries and tags, and again to hide them.
+- **The long-pressed ＋ Anki dialog is shorter**: its context box is just *Context*, without the field's name, and the line about cutting the sentence shorter is gone.
+
 ## 4.8.1
 
 - **Furigana over a picture's text take its colours**: over text OCR read, such as the white subtitle of the Help page's example picture, the readings and the words' brackets are white with a dark outline like the text, instead of dark ink on top of white letters.
