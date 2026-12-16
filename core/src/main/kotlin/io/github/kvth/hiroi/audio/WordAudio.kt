@@ -211,12 +211,15 @@ class WordAudio(
         }
 
         /** Downloads [url] (up to 10 MB); null if it fails. */
-        fun httpFetch(url: String): ByteArray? = request(url, null)
+        fun httpFetch(url: String): ByteArray? = request(url, null).body
 
         /** Posts [form] (application/x-www-form-urlencoded) to [url], and downloads the answer as [httpFetch] does */
-        fun httpPost(url: String, form: String): ByteArray? = request(url, form)
+        fun httpPost(url: String, form: String): ByteArray? = request(url, form).body
 
-        private fun request(url: String, form: String?): ByteArray? = try {
+        /** Downloads [url] as [httpFetch] does, with why it failed */
+        fun httpGet(url: String): HttpAnswer = request(url, null)
+
+        private fun request(url: String, form: String?): HttpAnswer = try {
             val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             connection.connectTimeout = 5000
             connection.readTimeout = 10000
@@ -229,13 +232,14 @@ class WordAudio(
                 connection.outputStream.use { it.write(form.toByteArray()) }
             }
             try {
-                if (connection.responseCode !in 200..299) null
-                else connection.inputStream.use { input -> input.readNBytesCompat(10 * 1024 * 1024) }
+                val code = connection.responseCode
+                if (code !in 200..299) HttpAnswer(code, null, connection.getHeaderField("Retry-After")?.trim()?.toIntOrNull())
+                else HttpAnswer(code, connection.inputStream.use { input -> input.readNBytesCompat(10 * 1024 * 1024) }, null)
             } finally {
                 connection.disconnect()
             }
         } catch (e: Exception) {
-            null
+            HttpAnswer(0, null, null)
         }
 
         private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
@@ -281,3 +285,10 @@ class WordAudio(
         return jishoAudio(html, term, reading, page)
     }
 }
+
+/**
+ * A server's answer: its status [code] (0: none, as when there's no network or it took too long),
+ * the [body] if it's a success, and how many seconds it asked to wait before asking again
+ * ([retryAfter], its Retry-After) if it said.
+ */
+class HttpAnswer(val code: Int, val body: ByteArray?, val retryAfter: Int?)

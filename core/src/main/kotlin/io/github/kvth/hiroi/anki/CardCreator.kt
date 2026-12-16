@@ -30,6 +30,9 @@ import org.json.JSONObject
 
 class DuplicateNoteException : Exception("Already in Anki")
 
+/** How many examples of a source a card asks for beyond those it has, to take the place of those whose files can't be downloaded */
+private const val SPARE_EXAMPLES = 3
+
 /**
  * What a card is made from: the looked-up [term] and the [text] it was found in, where
  * [start]..[end] is the matched word. [parse] splits any text (the sentence) into words with
@@ -103,21 +106,46 @@ class CardData(
     /** Where the box or region is in the picture the text is on, for {screenshot-picture-box}; null without one */
     var screenshotPictureBox: ScreenshotBox? = null
 
-    /** Each source's examples of the word, asked for once for the card (both passes need them) */
+    /**
+     * Each source's examples of the word, asked for once for the card (both passes need them):
+     * [SPARE_EXAMPLES] more than [examplesPerSource], to take the place of those whose files
+     * can't be downloaded
+     */
     private val exampleCache = HashMap<String, Result<List<Example>>>()
 
-    /** [source]'s examples of the word (its dictionary form), [examplesPerSource] at most: none if it has none, a failure if it couldn't be asked */
-    fun examplesOf(source: String): Result<List<Example>> = synchronized(exampleCache) {
-        exampleCache.getOrPut(source) { runCatching { examples.findAll(source, term.expression, examplesPerSource, term.reading).take(examplesPerSource) } }
+    /** The examples (their [Example.media]) whose audio or image a field has but couldn't be downloaded; set by [CardCreator] */
+    val unusableExamples: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
+    private fun candidates(source: String): Result<List<Example>> = synchronized(exampleCache) {
+        exampleCache.getOrPut(source) {
+            runCatching { examples.findAll(source, term.expression, examplesPerSource + SPARE_EXAMPLES, term.reading).take(examplesPerSource + SPARE_EXAMPLES) }
+        }
     }
+
+    /**
+     * [source]'s examples of the word (its dictionary form), [examplesPerSource] at most, without
+     * the [unusableExamples] (the next take their place), unless all are: none if it has none, a
+     * failure if it couldn't be asked
+     */
+    fun examplesOf(source: String): Result<List<Example>> =
+        candidates(source).map { all -> all.filter { it.media !in unusableExamples }.ifEmpty { all }.take(examplesPerSource) }
 
     /** [source]'s example of the word (its dictionary form): null if it has none, a failure if it couldn't be asked */
     fun example(source: String): Result<Example?> = examplesOf(source).map { it.firstOrNull() }
 
-    /** The first example [exampleSources] have, for {example-sentence}; a failure if none has one and one couldn't be asked */
+    /**
+     * The first example [exampleSources] have, for {example-sentence}, not one of the
+     * [unusableExamples] unless all are; a failure if none has one and one couldn't be asked
+     */
     fun firstExample(): Result<Example?> {
-        val results = exampleSources.map { source -> example(source).also { if (it.getOrNull() != null) return it } }
-        return results.firstOrNull { it.isFailure } ?: Result.success(null)
+        var unusable: Example? = null
+        var failure: Throwable? = null
+        for (source in exampleSources) {
+            val all = candidates(source).onFailure { if (failure == null) failure = it }.getOrNull().orEmpty()
+            all.firstOrNull { it.media !in unusableExamples }?.let { return Result.success(it) }
+            if (unusable == null) unusable = all.firstOrNull()
+        }
+        return unusable?.let { Result.success(it) } ?: failure?.let { Result.failure(it) } ?: Result.success(null)
     }
 
     /** The examples' files as stored in Anki, by example and kind ("hiroi_tatoeba_3699447-audio"); set by [CardCreator] */
@@ -637,7 +665,7 @@ class CardCreator(
         if (data.screenshotRegion == null) data.screenshotRegion = stored(region, AnkiMarkers.SCREENSHOT_REGION, "hiroi_screenshot_region")
         if (data.screenshotPicture == null) data.screenshotPicture = stored(picture, AnkiMarkers.SCREENSHOT_PICTURE, "hiroi_screenshot_picture")
         if (cancelled()) throw CancellationException()
-        storeExampleMedia(data)
+        storeExampleMedia(data, cancelled)
         if (cancelled()) throw CancellationException()
         val first = renderer.render(data, null, null)
         if (first.requirements.length() == 0) return first
@@ -649,35 +677,43 @@ class CardCreator(
      * The examples' audio and images the fields have, stored in Anki before the fields are filled:
      * a source's own ({tatoeba-sentence-audio}), the first example's ({example-sentence-audio}),
      * and each of the examples a list has ({tatoeba-sentences}, {example-sentences}). Each file
-     * is stored once, under the example's name.
+     * is stored once, under the example's name. An example whose file can't be downloaded (even
+     * asked again, [ExampleSentences.httpFetch]) is left out ([CardData.unusableExamples]) for the
+     * next of its source, or the next source's for {example-sentence}, whose files are then
+     * downloaded; if all fail, the card has the first, without the file.
      */
-    private fun storeExampleMedia(data: CardData) {
+    private fun storeExampleMedia(data: CardData, cancelled: () -> Boolean) {
         val fields = format.fields.values
         fun has(marker: String) = fields.any { "{$marker}" in it }
-        for (kind in listOf("audio", "image")) {
-            val needed = LinkedHashMap<String, Example>()
-            fun need(example: Example?) { if (example != null) needed[example.media] = example }
-            if (has("example-sentence-$kind")) need(data.firstExample().getOrNull())
-            for (source in ExampleSentences.SOURCES) {
-                if (has("$source-sentence-$kind")) need(data.example(source).getOrNull())
-                if (has("$source-sentences") || has("example-sentences") && source in data.exampleSources) {
-                    data.examplesOf(source).getOrNull()?.forEach(::need)
+        do {
+            var leftOut = false
+            for (kind in listOf("audio", "image")) {
+                val needed = LinkedHashMap<String, Example>()
+                fun need(example: Example?) { if (example != null) needed[example.media] = example }
+                if (has("example-sentence-$kind")) need(data.firstExample().getOrNull())
+                for (source in ExampleSentences.SOURCES) {
+                    if (has("$source-sentence-$kind")) need(data.example(source).getOrNull())
+                    if (has("$source-sentences") || has("example-sentences") && source in data.exampleSources) {
+                        data.examplesOf(source).getOrNull()?.forEach(::need)
+                    }
+                }
+                for (example in needed.values) {
+                    val key = "${example.media}-$kind"
+                    if (key in data.exampleMedia || key in data.exampleMediaErrors) continue
+                    val url = (if (kind == "audio") example.audio else example.image) ?: continue
+                    if (cancelled()) throw CancellationException()
+                    val bytes = data.examples.download(url)
+                    if (bytes == null) {
+                        data.exampleMediaErrors[key] = "couldn't download $url"
+                        if (data.unusableExamples.add(example.media)) leftOut = true
+                        continue
+                    }
+                    val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+                        .takeIf { it.length in 2..4 } ?: if (kind == "audio") "mp3" else "jpg"
+                    data.exampleMedia[key] = anki.storeMediaFile("${example.media}.$extension", bytes)
                 }
             }
-            for (example in needed.values) {
-                val key = "${example.media}-$kind"
-                if (key in data.exampleMedia || key in data.exampleMediaErrors) continue
-                val url = (if (kind == "audio") example.audio else example.image) ?: continue
-                val bytes = data.examples.download(url)
-                if (bytes == null) {
-                    data.exampleMediaErrors[key] = "couldn't download $url"
-                    continue
-                }
-                val extension = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
-                    .takeIf { it.length in 2..4 } ?: if (kind == "audio") "mp3" else "jpg"
-                data.exampleMedia[key] = anki.storeMediaFile("${example.media}.$extension", bytes)
-            }
-        }
+        } while (leftOut)
     }
 
     /** [screenshot] stored in Anki under a name starting with [name], if a field has [marker]; its file name */

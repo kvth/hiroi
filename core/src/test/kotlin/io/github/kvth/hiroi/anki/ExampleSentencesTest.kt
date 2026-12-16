@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.audio.HttpAnswer
 import io.github.kvth.hiroi.dictionary.TermGroup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -187,9 +188,9 @@ class ExampleSentencesTest {
         val sources = ExampleSentences { url -> asked += url; (if ("has_audio" in url) recorded else unrecorded).toByteArray() }
         assertEquals(listOf("hiroi_tatoeba_3"), sources.findAll(ExampleSentences.TATOEBA, "食べる", 1).map { it.media })
         assertEquals(1, asked.size)
-        // The same sentence once
+        // The same sentence once; the first search's answer kept
         assertEquals(listOf("hiroi_tatoeba_3", "hiroi_tatoeba_1"), sources.findAll(ExampleSentences.TATOEBA, "食べる", 2).map { it.media })
-        assertEquals(4, asked.size)
+        assertEquals(3, asked.size)
     }
 
     @Test
@@ -350,5 +351,114 @@ class ExampleSentencesTest {
         val sokonau = TermGroup("損なう", "そこなう", "損なう", emptyList(), emptyList(), emptyList())
         val data = CardData(sokonau, "", 0, 0, examples = examples(tatoeba(), json))
         assertEquals("《２匹　仕留め<b>損なった</b>》", hiroiMarkers(mapOf("F" to "{immersion-kit-sentence}"), data).first["F"])
+    }
+
+    @Test
+    fun asksImmersionKitForItsMediaAsAddresses() {
+        // It ignores showUrlInMedia, as the parameter was called, and sends only the files' names
+        val url = ExampleSentences.immersionKitUrl("魔法")
+        assertTrue(url, "show_url_in_media=true" in url && "showUrlInMedia" !in url)
+    }
+
+    @Test
+    fun leavesOutImmersionKitsMediaThatIsntAnAddress() {
+        // As it answers without show_url_in_media: only the files' names
+        val json = """{"examples":[{"id":"anime_little_witch_academia_000001234","sentence":"魔法が使えない",
+            "word_list":["魔法","が","使え","ない"],"translation":"I can't use magic",
+            "image":"A-LittleWitchAcademia12_1_0.07.50.135.jpg","sound":"A-LittleWitchAcademia12_1_0.07.48.250-0.07.52.020.mp3",
+            "title":"little_witch_academia"}]}"""
+        val example = ExampleSentences.immersionKitExample(json, "魔法")!!
+        assertNull(example.audio)
+        assertNull(example.image)
+        // The show from its title and the category from its id, not the file's name
+        assertEquals("Immersion Kit · Little Witch Academia (anime)", example.credit)
+    }
+
+    @Test
+    fun asksAgainWhenTheServerIsBusy() {
+        val waits = mutableListOf<Long>()
+        fun answers(vararg list: HttpAnswer): (String) -> HttpAnswer { val left = ArrayDeque(list.toList()); return { left.removeFirst() } }
+        val ok = HttpAnswer(200, "found".toByteArray(), null)
+        // Too many searches in a row (Immersion Kit's 429 asks to wait 10 seconds), then found
+        val found = ExampleSentences.retrying("u", answers(HttpAnswer(429, null, 10), ok)) { waits += it }
+        assertEquals("found", found?.let { String(it) })
+        assertEquals(listOf(10_000L), waits)
+        // No answer, a server's problem, and no answer again: given up after two waits
+        waits.clear()
+        assertNull(ExampleSentences.retrying("u", answers(HttpAnswer(0, null, null), HttpAnswer(503, null, null), HttpAnswer(0, null, null), ok)) { waits += it })
+        assertEquals(listOf(1000L, 3000L), waits)
+        // No such file: not asked again
+        waits.clear()
+        assertNull(ExampleSentences.retrying("u", answers(HttpAnswer(404, null, null), ok)) { waits += it })
+        assertEquals(emptyList<Long>(), waits)
+    }
+
+    @Test
+    fun keepsTheLastAnswersSoACardNeedntAskAgain() {
+        val asked = mutableListOf<String>()
+        val sources = examples(tatoeba(), immersionKit, asked)
+        // The panel's examples, then the card's
+        sources.findAll(ExampleSentences.IMMERSION_KIT, "食べる", 10)
+        CardData(term, "", 0, 0, examples = sources).example(ExampleSentences.IMMERSION_KIT)
+        assertEquals(1, asked.count { "immersionkit" in it })
+    }
+
+    /** An Immersion Kit answer with an example of 食べる for each of [ids], their files at …/{id}.mp3 and .jpg */
+    private fun kitExamples(vararg ids: Int) = """{"examples":[${ids.joinToString(",") { id ->
+        """{"id":"anime_a_$id","sentence":"食べて$id","word_list":["食べ","て","$id"],"title":"a",
+            "sound":"https://immersionkit.s3.bhs.io.cloud.ovh.net/media/anime/A/media/$id.mp3",
+            "image":"https://immersionkit.s3.bhs.io.cloud.ovh.net/media/anime/A/media/$id.jpg"}"""
+    }}]}"""
+
+    /** Adds a card with [fields] made from [data]: the files stored in Anki and the fields */
+    private fun addCard(fields: Map<String, String>, data: CardData): Pair<List<String>, Map<String, String>> {
+        val stored = mutableListOf<String>()
+        val anki = AnkiConnect(null) { body ->
+            val request = org.json.JSONObject(body)
+            val result: Any = when (request.getString("action")) {
+                "storeMediaFile" -> request.getJSONObject("params").getString("filename").also { stored += it }
+                "canAddNotes" -> org.json.JSONArray().put(true)
+                "addNote" -> 42
+                else -> error("unexpected ${request.getString("action")}")
+            }
+            org.json.JSONObject().put("result", result).put("error", org.json.JSONObject.NULL).toString()
+        }
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = LinkedHashMap(fields))
+        var filled: Map<String, String> = emptyMap()
+        CardCreator(format, anki, NoteRenderer { d, _, _ -> RenderedNote(hiroiMarkers(format.fields, d).first.also { filled = it }, emptyList(), org.json.JSONArray()) }).add(data, null)
+        return stored to filled
+    }
+
+    /** Answers as [examples] does, but not with the files whose names end in one of [missing] */
+    private fun examplesWithout(immersionKitAnswer: String, vararg missing: String) = ExampleSentences { url ->
+        when {
+            url.startsWith("https://api.tatoeba.org/v1/sentences") -> tatoeba().toByteArray()
+            url.startsWith("https://apiv2.immersionkit.com/search") -> immersionKitAnswer.toByteArray()
+            missing.any { url.endsWith(it) } -> null
+            else -> "file at $url".toByteArray()
+        }
+    }
+
+    @Test
+    fun takesTheNextExampleWhenOnesFilesCantBeDownloaded() {
+        val fields = mapOf("Sentence" to "{example-sentence}", "Audio" to "{example-sentence-audio}", "Image" to "{example-sentence-image}")
+        // The first's recording and the second's picture are gone: the third, with both
+        val data = CardData(term, "", 0, 0, examples = examplesWithout(kitExamples(1, 2, 3), "/1.mp3", "/2.jpg"))
+        val (stored, filled) = addCard(fields, data)
+        assertEquals("<b>食べて</b>3", filled["Sentence"])
+        assertEquals("[sound:hiroi_immersionkit_anime_a_3.mp3]", filled["Audio"])
+        assertEquals("<img src=\"hiroi_immersionkit_anime_a_3.jpg\">", filled["Image"])
+        assertTrue(stored.toString(), "hiroi_immersionkit_anime_a_3.mp3" in stored && "hiroi_immersionkit_anime_a_3.jpg" in stored)
+        assertNull(hiroiMarkers(fields, data).second)
+        // In a list, the next takes the place of one whose file is gone
+        val list = CardData(term, "", 0, 0, examples = examplesWithout(kitExamples(1, 2, 3), "/1.mp3"))
+        val (_, listed) = addCard(mapOf("Examples" to "{immersion-kit-sentences}"), list)
+        assertTrue(listed["Examples"]!!, "食べて</b>2" in listed["Examples"]!! && "食べて</b>3" in listed["Examples"]!! && "食べて</b>1" !in listed["Examples"]!!)
+        // None's can be had: the first, saying why it has no recording
+        val none = CardData(term, "", 0, 0, examples = examplesWithout(kitExamples(1, 2), ".mp3"))
+        val (_, without) = addCard(mapOf("Sentence" to "{example-sentence}", "Audio" to "{example-sentence-audio}"), none)
+        assertEquals("<b>食べて</b>1", without["Sentence"])
+        assertEquals("", without["Audio"])
+        assertTrue(hiroiMarkers(mapOf("Audio" to "{example-sentence-audio}"), none).second!!.contains("couldn't download"))
     }
 }

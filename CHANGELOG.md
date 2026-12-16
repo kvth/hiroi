@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.22.2
+
+- **Immersion Kit's example sentences have their audio and pictures again.** Immersion Kit renamed the setting that gives a file's whole address, so cards said "couldn't download" for every one of its files, and the source line showed a file's name in place of the kind of show.
+- When Immersion Kit or Tatoeba is busy (Immersion Kit allows only about ten searches in a row) or doesn't answer, Hiroi waits a moment and asks again, up to twice, before giving up.
+- A card no longer asks again for the examples the panel just showed.
+- If an example's audio or picture still can't be downloaded, the card takes the source's next example in its place, or the next source's for {example-sentence}. If none can be had, the card keeps the first example and says why its file is missing.
+
 ## 3.22.1
 
 - The How to use page says how to read an area, Read again and Not text, and that a long-pressed box is joined when you lift your finger.

@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.audio.HttpAnswer
 import io.github.kvth.hiroi.audio.WordAudio
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.marks.WordMatcher
@@ -31,13 +32,15 @@ data class Example(
  * Finds example sentences for a word: Tatoeba's (sentences and recordings people contributed,
  * under CC licenses) and Immersion Kit's (lines from anime, dramas and games, with their audio
  * and a screenshot). Only sentences that have the word ([wordIn]): both also send ones with only
- * some of its parts, anywhere. [fetch] gets a URL's bytes, null if it fails; tests replace it.
- * Tatoeba's come from the sentences on the phone ([corpus]), if it has them, without asking its
- * website, which is only asked for a word they have no example of.
+ * some of its parts, anywhere. [fetch] gets a URL's bytes, null if it fails ([httpFetch]: asked
+ * again when the server is busy); tests replace it. Tatoeba's come from the sentences on the
+ * phone ([corpus]), if it has them, without asking its website, which is only asked for a word
+ * they have no example of. The last few answers are kept, so a card needn't ask again for the
+ * examples the panel showed (Immersion Kit allows only a few searches in a row).
  */
 class ExampleSentences(
     private val corpus: () -> ExampleCorpus? = { ExampleCorpus.installed },
-    private val fetch: (String) -> ByteArray? = WordAudio::httpFetch,
+    private val fetch: (String) -> ByteArray? = ::httpFetch,
 ) {
 
     /** [source]'s example of [word] (its dictionary form, read [reading]); null if it has none. Throws if [source] can't be asked. */
@@ -72,7 +75,14 @@ class ExampleSentences(
     /** An example's audio or image; null if it can't be had */
     fun download(url: String): ByteArray? = fetch(url)?.takeIf { it.isNotEmpty() }
 
-    private fun ask(source: String, url: String): String = fetch(url)?.let { String(it) } ?: throw IllegalStateException("${label(source)} didn't answer")
+    /** The last [KEPT_ANSWERS] answers, by URL */
+    private val answers = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > KEPT_ANSWERS
+    }
+
+    private fun ask(source: String, url: String): String = synchronized(answers) { answers[url] }
+        ?: fetch(url)?.let { String(it) }?.also { synchronized(answers) { answers[url] = it } }
+        ?: throw IllegalStateException("${label(source)} didn't answer")
 
     companion object {
         const val TATOEBA = "tatoeba"
@@ -82,6 +92,40 @@ class ExampleSentences(
         val SOURCES = listOf(TATOEBA, IMMERSION_KIT)
 
         fun label(source: String) = if (source == TATOEBA) "Tatoeba" else "Immersion Kit"
+
+        private const val KEPT_ANSWERS = 20
+
+        /** How long to wait before asking again, in milliseconds, each time a server is busy or doesn't answer */
+        private val RETRY_WAITS = listOf(1000L, 3000L)
+
+        /** The longest wait a server's Retry-After is followed for, in seconds; Immersion Kit's is 10 */
+        private const val MAX_RETRY_AFTER = 15
+
+        /** [url]'s bytes, downloaded as [WordAudio.httpFetch] does, but asked again ([retrying]) when the server is busy */
+        fun httpFetch(url: String): ByteArray? = retrying(url, WordAudio::httpGet, Thread::sleep)
+
+        /**
+         * [url]'s bytes from [get], asked again after a wait ([RETRY_WAITS], or the server's
+         * Retry-After up to [MAX_RETRY_AFTER] seconds) if it didn't answer, asked to slow down
+         * (429: Immersion Kit allows about ten searches in a row) or had a problem (5xx); not if it
+         * said there's no such file. Null if it still fails, or if [sleep] is interrupted.
+         */
+        fun retrying(url: String, get: (String) -> HttpAnswer, sleep: (Long) -> Unit): ByteArray? {
+            for (attempt in 0..RETRY_WAITS.size) {
+                val answer = get(url)
+                answer.body?.let { return it }
+                val busy = answer.code == 0 || answer.code == 408 || answer.code == 429 || answer.code in 500..599
+                if (!busy || attempt == RETRY_WAITS.size) return null
+                val wait = answer.retryAfter?.takeIf { it in 0..MAX_RETRY_AFTER }?.let { it * 1000L } ?: RETRY_WAITS[attempt]
+                try {
+                    sleep(wait)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return null
+                }
+            }
+            return null
+        }
 
         /**
          * Tatoeba's search for Japanese sentences with [word] and an English translation, shortest
@@ -235,8 +279,12 @@ class ExampleSentences(
         fun ankiFurigana(tatoeba: String): String =
             Regex("""\[([^|\]]+)((?:\|[^|\]]*)+)]""").replace(tatoeba) { m -> " ${m.groupValues[1]}[${m.groupValues[2].replace("|", "")}]" }.trimStart()
 
-        /** Immersion Kit's search for [word], with its media as addresses; its examples come shortest first. */
-        fun immersionKitUrl(word: String) = "https://apiv2.immersionkit.com/search?q=${encode(word)}&showUrlInMedia=true"
+        /**
+         * Immersion Kit's search for [word], with its media as addresses (show_url_in_media; it
+         * ignores showUrlInMedia, as it was called, and sends only the files' names), without
+         * counting its examples by show; its examples come shortest first.
+         */
+        fun immersionKitUrl(word: String) = "https://apiv2.immersionkit.com/search?q=${encode(word)}&show_url_in_media=true&is_get_count=false"
 
         /** The example in Immersion Kit's answer: the shortest with a recording and [word] in it ([wordIn]) */
         fun immersionKitExample(json: String, word: String, reading: String? = null): Example? = immersionKitExamples(json, word, reading).firstOrNull()
@@ -265,22 +313,31 @@ class ExampleSentences(
             return words.runningFold(0) { at, w -> at + w.length }.toSet()
         }
 
-        /** [example], one of Immersion Kit's, as an example of the word that's at [word] in it. The show's name comes from where its files are (…/media/anime/My%20Neighbor%20Totoro/media/…). */
+        /**
+         * [example], one of Immersion Kit's, as an example of the word that's at [word] in it. The
+         * show's name comes from where its files are (…/media/anime/My%20Neighbor%20Totoro/media/…),
+         * else from its title (my_neighbor_totoro) and its category from its id (anime_…). Its
+         * audio and image only if they're addresses: a file's name alone can't be downloaded.
+         */
         private fun immersionKitExample(example: JSONObject, word: IntRange): Example {
             val text = example.getString("sentence")
-            val sound = example.getString("sound")
-            val path = runCatching { URI(sound).rawPath.split('/') }.getOrDefault(emptyList())
-            val at = path.indexOf("media")
-            val category = path.getOrNull(at + 1)?.let(::decode)
-            val show = path.getOrNull(at + 2)?.let(::decode)
-                ?: example.optString("title").split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) }
+            val sound = address(example.value("sound"))
+            val path = sound?.let { runCatching { URI(it).rawPath.split('/') }.getOrNull() }.orEmpty()
+            // media/{category}/{show}/media/{file}
+            val at = path.indexOf("media").takeIf { it >= 0 && path.getOrNull(it + 3) == "media" }
+            val category = at?.let { decode(path[it + 1]) } ?: example.optString("id").substringBefore('_', "").ifEmpty { null }
+            val show = at?.let { decode(path[it + 2]) }
+                ?: example.optString("title").split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) }.trim()
             val credit = "Immersion Kit · " + Html.escape(show) + (category?.let { " (${Html.escape(it)})" } ?: "")
             return Example(
                 IMMERSION_KIT, text, word, example.optString("sentence_with_furigana"),
-                example.optString("translation"), sound, example.value("image"), credit,
+                example.optString("translation"), sound, address(example.value("image")), credit,
                 "hiroi_immersionkit_" + example.optString("id").replace(Regex("[^A-Za-z0-9_-]"), "_"),
             )
         }
+
+        /** [url] if it's an address that can be downloaded */
+        private fun address(url: String?): String? = url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
 
         /**
          * Where [word] is in [text] first: as it's written, inflected (食べた for 食べる) or in the

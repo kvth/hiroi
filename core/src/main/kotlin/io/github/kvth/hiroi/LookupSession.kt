@@ -897,6 +897,8 @@ class LookupSession(
             aliases = settings.aliases,
             playbackTime = host.playbackTime(),
             hiroiVersion = host.hiroiVersion(),
+            // Its answers kept, so the card needn't ask again for the examples on screen
+            examples = exampleSentences,
             exampleSources = anki.exampleSources,
             examplesPerSource = anki.examplesPerSource,
             sentenceParsing = settings.sentenceParsing,
