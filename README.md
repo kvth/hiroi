@@ -78,7 +78,7 @@ Hiroi's home screen leads to what you use it for: **Search dictionaries** ([Sear
 
 ## Example
 
-The app's *Help* page has Japanese example sentences to try Hiroi on, and a button that imports a small example dictionary with every word in them (`app/src/main/assets/example-dictionary.zip`). Its definitions are entries from [Jitendex](https://jitendex.org) (CC BY-SA 4.0, by Stephen Kraus, based on JMdict by the Electronic Dictionaries Research Group and Tatoeba example sentences). `scripts/make-example-dictionary.py <jitendex-yomitan.zip>` rebuilds it. The last example is a picture: a sentence in front of a photo-like sunset, as people post them, to try OCR on.
+The app's *Help* page has Japanese example sentences to try Hiroi on, and a button that imports a small example dictionary with every word in them (`app/src/main/assets/example-dictionary.zip`). Its definitions are entries from [Jitendex](https://jitendex.org) (CC BY-SA 4.0, by Stephen Kraus, based on JMdict by the Electronic Dictionaries Research Group and Tatoeba example sentences). `scripts/make-example-dictionary.py <jitendex-yomitan.zip>` rebuilds it. The last example is a picture: a sentence in front of a photo-like sunset, as people post them, to try OCR on. A second sentence in its bottom right corner is tiny (5 sp), like a credit on a photo, too small for OCR of the whole screen: it's for zooming in with Android's magnification and reading just that area.
 
 ## Dictionaries
 

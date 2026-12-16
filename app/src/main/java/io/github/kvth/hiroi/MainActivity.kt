@@ -873,11 +873,11 @@ class MainActivity : Activity() {
         outState.putString(KEY_BACK, back?.name)
     }
 
-    /** A sentence drawn into a bitmap: an image to try OCR on, since apps don't expose that as text. */
     /**
      * A sentence on a picture, like a photo someone posted with a caption on it: a sunset over
      * mountains and a lake, the text in front with an outline and a shadow. Apps don't expose such
-     * text, so it's something to try OCR on.
+     * text, so it's something to try OCR on. A second sentence in the corner is tiny, like a credit
+     * on a photo: too small to read on the whole screen, it's for zooming in and reading an area.
      */
     private fun exampleImage(): Bitmap {
         val density = resources.displayMetrics.density
@@ -950,6 +950,14 @@ class MainActivity : Activity() {
         val y = height * 0.86f - bounds.bottom
         canvas.drawText(text, x, y, outline)
         canvas.drawText(text, x, y, fill)
+        // The credit, in the bottom right corner
+        val tiny = getString(R.string.example_image_tiny_text)
+        val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xDDFFFFFF.toInt()
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 5f, resources.displayMetrics)
+            textAlign = Paint.Align.RIGHT
+        }
+        canvas.drawText(tiny, width - 8 * density, height - 6 * density, small)
         return bitmap
     }
 

@@ -786,8 +786,9 @@
     <string name="marks_looked_up_short">%d looked up</string>
 
     <string name="step_example">5. Try it</string>
-    <string name="step_example_hint">Open Hiroi on this screen (power button or accessibility button) and tap a word in one of the sentences below. The last one is a picture, not text: Hiroi reads it with OCR in the background and adds a dashed box. The example dictionary has every word in them, with definitions from Jitendex (jitendex.org, CC BY-SA 4.0).</string>
+    <string name="step_example_hint">Open Hiroi on this screen (power button or accessibility button) and tap a word in one of the sentences below. The last one is a picture, not text: Hiroi reads it with OCR in the background and adds a dashed box. The tiny line in its corner is too small for that: zoom in (Android\'s magnification) and use Read an area on it. The example dictionary has every word in them, with definitions from Jitendex (jitendex.org, CC BY-SA 4.0).</string>
     <string name="example_image_text">毎日、新しい野菜を食べる。</string>
+    <string name="example_image_tiny_text">子供の頃、毎日友達と日本語を勉強した。</string>
     <string name="example_image_description">写真、Hiroiさんの投稿、いいね！12件</string>
     <string name="import_example">Import example dictionary</string>
     <string-array name="example_sentences">

@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.3.0
+
+- **The example picture on the Help page has a tiny line in its corner**, like a credit on a photo, too small for Hiroi to read with the rest of the screen: zoom in and use *Read an area* on it.
+
 ## 4.2.0
 
 - **Split into words puts a bracket under each word** (└──┘) instead of underlining them green and purple in turn, which looked like the marks' colours. The brackets are dark ink with a light outline in the overlay and the text's colour in the panel, where they get room of their own under each line instead of covering a mark's underline. A word broken over two lines is open at the break.
