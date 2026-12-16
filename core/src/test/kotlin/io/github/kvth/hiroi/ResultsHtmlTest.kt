@@ -95,6 +95,37 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun aWarningByTheCardButtonSaysAnotherFormOfTheWordIsInAnki() {
+        fun entry(expression: String) = TermEntry(expression, "いつ", "", "", 0, "[\"when\"]", 300, "", "Jitendex", 1)
+        val word = TermGroup("いつ", "いつ", "いつ", emptyList(), listOf(entry("いつ")), emptyList())
+        val spelling = TermGroup("何時", "いつ", "いつ", emptyList(), listOf(entry("何時")), emptyList(), spellingOf = Headword("いつ", "いつ"))
+        val other = TermGroup("五", "いつ", "いつ", emptyList(), listOf(entry("五")), emptyList())
+        val result = LookupResult(0, 2, listOf(word, spelling, other), emptyList())
+        fun page(anki: AnkiStatus?, rule: String? = null, cards: Boolean = true) =
+            ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), wordRule = { if (it == rule) WordRule("Mature", 0xFF28C85A.toInt(), "") else null })
+                .document(result, anki, emptyMap(), cards = cards)
+        // 何時 has a note: いつ's ⚠ shows before its card button and says so when tapped; 何時's waits, hidden, for いつ's note
+        val html = page(AnkiStatus(mapOf("何時" to listOf(7L))))
+        assertTrue(html, "<span class=\"other-form\" id=\"forms0\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" data-details=\"Already in Anki as another form: 何時\">⚠\uFE0E</span><button class=\"card\" id=\"card0\"" in html)
+        assertTrue(html, "id=\"forms1\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in html)
+        // 五 is another word
+        assertFalse(html, "id=\"forms2\"" in html)
+        assertTrue(html, "function otherForms(i, details) {" in html)
+        // Tapped, it says so without folding the result, as the header's buttons don't
+        assertTrue(html, "t.closest('button:not(.fold), .kanji-link, .other-form')" in html)
+        // From the last sync too, without waiting for Anki
+        assertTrue("data-details=\"Already in Anki as another form: いつ\">" in page(AnkiStatus.ASKING, rule = "いつ"))
+        // Without card buttons, none
+        assertFalse("other-form\"" in page(AnkiStatus(mapOf("何時" to listOf(7L))), cards = false))
+        // A result's other headwords (related terms grouped) are its other forms too
+        val merged = TermGroup("いつ", "いつ", "いつ", emptyList(), listOf(entry("いつ"), entry("何時")), emptyList(), headwords = listOf(Headword("いつ", "いつ"), Headword("何時", "いつ")))
+        assertEquals(listOf("何時"), LookupResult(0, 2, listOf(merged), emptyList()).otherForms(0))
+        assertEquals(listOf("何時"), result.otherForms(0))
+        assertEquals(listOf("いつ"), result.otherForms(1))
+        assertEquals(emptyList<String>(), result.otherForms(2))
+    }
+
+    @Test
     fun aWordsSpellingsAsTilesEachOpenTheirOwnResultWithTheChoices() {
         // Butterfisch by meaning: 真魚鰹, then 鯧 and マナガツオ of the same entry, as tiles
         fun entry(expression: String) = TermEntry(expression, "まながつお", "", "", 0, "[\"Butterfisch\"]", 36193, "", "Wadoku", 1)

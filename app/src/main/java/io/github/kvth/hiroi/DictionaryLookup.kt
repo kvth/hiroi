@@ -355,6 +355,7 @@ class DictionaryLookup(
             LookupText.ANKI_CONTEXTS -> R.string.anki_contexts
             LookupText.ANKI_CONTEXTS_DETAILS -> R.string.anki_contexts_details
             LookupText.ANKI_NO_CONTEXT -> R.string.anki_no_context
+            LookupText.ANKI_OTHER_FORMS -> R.string.anki_other_forms
             LookupText.ANKI_OPEN -> R.string.anki_open
             LookupText.ANKI_OVERWRITING -> R.string.anki_overwriting
             LookupText.ANKI_REPLACE -> R.string.anki_replace

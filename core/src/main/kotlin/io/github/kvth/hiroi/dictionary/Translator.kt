@@ -238,7 +238,20 @@ data class LookupResult(
     val kanji: List<KanjiEntry>,
     /** Headings of groups of [terms], for a search that finds them in several ways ([ResultSection]) */
     val sections: List<ResultSection> = emptyList(),
-)
+) {
+    /**
+     * The other forms of result [index]'s word, as spelled: its other headwords (related terms
+     * grouped), and the results that are its other spellings ([TermGroup.spellingOf]), or the
+     * word and its other spellings when it's one. Not its own spelling, which another reading has too.
+     */
+    fun otherForms(index: Int): List<String> {
+        val term = terms.getOrNull(index) ?: return emptyList()
+        fun word(t: TermGroup) = t.spellingOf?.let { it.expression to it.reading } ?: (t.expression to t.reading)
+        val word = word(term)
+        val spellings = terms.filter { word(it) == word }.map { it.expression }
+        return (term.headwords.map { it.expression } + spellings).distinct() - term.expression
+    }
+}
 
 /**
  * A heading ([title], none if empty) over [terms][LookupResult.terms] from [first] on, [count] of them (-1: up to the next

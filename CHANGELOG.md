@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.8.0
+
+- **A warning when another form of the word is already in Anki**: a word with several spellings (いつ・何時, 寿司・鮨) shows a ⚠ before *＋ Anki* when one of its other spellings has a note, so you don't add the word twice. Tap it to see which. With *Group related terms*, a result's other headwords count too.
+
 ## 4.7.0
 
 - **An app's long text is a box per paragraph**: an article, a web novel's chapter or a notice that an app shows as one piece of text gets a box for each paragraph instead of one for all of it, so the panel opens on the paragraph you tapped. A paragraph starts after an empty line, at a line indented with a full-width space (as a novel's are), at a line of dialogue in 「」 on its own in a longer text, and at each item of a list (・, ①, 1.). Paragraphs scrolled out of sight are left out. Subtitles and labels broken over two lines stay one box, as does OCR's text. Long-press the boxes to join paragraphs again.

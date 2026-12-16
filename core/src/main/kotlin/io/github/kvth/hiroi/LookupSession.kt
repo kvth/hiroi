@@ -138,6 +138,8 @@ enum class LookupText {
     /** The contexts, a line each (an argument) */
     ANKI_CONTEXTS_DETAILS,
     ANKI_NO_CONTEXT,
+    /** The word's other forms in Anki (an argument) */
+    ANKI_OTHER_FORMS,
     ANKI_OPEN,
     ANKI_OVERWRITING,
     ANKI_REPLACE,
@@ -898,6 +900,7 @@ class LookupSession(
             }
             showContexts(found, i)
         }
+        showOtherForms(found)
         host.runScript("cardsChecked($buttons)")
     }
 
@@ -919,6 +922,20 @@ class LookupSession(
         host.runScript("contextsTag($index, ${JSONObject.quote(label)}, ${JSONObject.quote(host.text(LookupText.ANKI_CONTEXTS_DETAILS, lines))})")
     }
 
+    /**
+     * The ⚠ by the card buttons of [found]'s words with another form in Anki ([LookupResult.otherForms]):
+     * a result of its own with notes, or a headword with a note in the deck.
+     */
+    private fun showOtherForms(found: Lookup.Found) {
+        val terms = found.result.terms
+        fun inAnki(form: String) = !found.deckStatus?.notes?.get(form).isNullOrEmpty() ||
+            terms.indices.any { terms[it].expression == form && !found.notes[it].isNullOrEmpty() }
+        for (i in terms.indices) {
+            val forms = found.result.otherForms(i).filter(::inAnki)
+            if (forms.isNotEmpty()) host.runScript("otherForms($i, ${JSONObject.quote(host.text(LookupText.ANKI_OTHER_FORMS, forms.joinToString("、")))})")
+        }
+    }
+
     /** Tags [found]'s words that have a note in the deck by [status], and shows the others' tags (or none and why) */
     private fun deckChecked(found: Lookup.Found, status: AnkiStatus) {
         for ((i, term) in found.result.terms.withIndex()) {
@@ -936,6 +953,7 @@ class LookupSession(
         for ((i, notes) in found.notes) {
             if (notes.isNotEmpty()) host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
         }
+        showOtherForms(found)
         host.runScript("ankiChecked(${found.deckStatus?.error?.let(JSONObject::quote) ?: "null"})")
     }
 
@@ -982,7 +1000,8 @@ class LookupSession(
     private fun ankiStatus(terms: List<TermGroup>): AnkiStatus? {
         if (!anki.enabled || terms.isEmpty()) return null
         return try {
-            AnkiStatus(anki.client().notesInDeck(anki.deck, anki.field, terms.map { it.expression }.distinct()))
+            // The words' other headwords too, for their ⚠ (showOtherForms)
+            AnkiStatus(anki.client().notesInDeck(anki.deck, anki.field, terms.flatMap { t -> t.headwords.map { it.expression } + t.expression }.distinct()))
         } catch (e: Exception) {
             host.log("Anki check failed", e)
             AnkiStatus(emptyMap(), host.text(LookupText.ANKI_UNREACHABLE, e.message ?: e.javaClass.simpleName))
@@ -1158,6 +1177,7 @@ class LookupSession(
                 host.runScript("inAnki($index, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
                 host.runScript("openNotes($index, ${JSONObject.quote(openLabel(found, index))})")
                 showContexts(found, index)
+                showOtherForms(found)
             },
             { error ->
                 if (error is DuplicateNoteException) {

@@ -568,6 +568,7 @@ class ResultsHtml(
             append("<button class=\"card\" id=\"open$index\" onclick=\"hiroi({type: 'openNote', index: $index})\"")
             if (!hasNote) append(" style=\"display:none\"")
             append(">Open in Anki</button>")
+            if (cards) otherForms(index)
             // Long-pressed, the card's sentence is chosen first; that still works when a tap does nothing (blocked: already in Anki, or added)
             if (cards) append("<button class=\"card").append(if (checkingCards) " checking\" disabled" else "\"")
                 .append(" id=\"card$index\" data-index=\"$index\" onclick=\"if (!this.classList.contains('blocked')) hiroi({type: 'addCard', index: $index, marks: marks($index)})\" ")
@@ -596,6 +597,20 @@ class ResultsHtml(
             comments?.let { comment(index, it(term.expression, term.reading)) }
             kanjiOf(index, term)
             append("<ol class=\"definitions\" id=\"definitions$index\">")
+        }
+
+        /**
+         * A ⚠ before the card button of a word with other forms ([LookupResult.otherForms]: 何時 of
+         * いつ), shown when one of them is in Anki, which it says when tapped, so the word doesn't get
+         * a second note by another spelling. Hidden until then: Anki's answer shows it (otherForms()).
+         */
+        private fun StringBuilder.otherForms(index: Int) {
+            val forms = result.otherForms(index)
+            if (forms.isEmpty()) return
+            val inAnki = forms.filter { !anki?.notes?.get(it).isNullOrEmpty() || wordRule(it) != null }
+            append("<span class=\"other-form\" id=\"forms$index\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\"")
+            if (inAnki.isEmpty()) append(" hidden") else append(" data-details=\"").append(Html.escape(otherFormsDetails(inAnki))).append('"')
+            append(">⚠︎</span>")
         }
 
         /**
@@ -1245,6 +1260,9 @@ class ResultsHtml(
         /** The ▾ at the end of a result's header that folds it to its header ([FOLDING]), as tapping the header does */
         const val FOLD_BUTTON = "<button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>"
 
+        /** What a word's ⚠ says when tapped: its other [forms] in Anki, as the app's text for it does (LookupText.ANKI_OTHER_FORMS) */
+        fun otherFormsDetails(forms: List<String>) = "Already in Anki as another form: " + forms.joinToString("、")
+
         /** How many of your words with a kanji its card shows before the rest are folded */
         const val DECK_WORDS = 12
 
@@ -1434,7 +1452,7 @@ class ResultsHtml(
 
         /**
          * Folding a result to its header, to get past it to the next: a tap on its header (its ▾,
-         * or anywhere but its other buttons and its word's kanji) hides the rest of it, a tap
+         * or anywhere but its other buttons, its ⚠ and its word's kanji) hides the rest of it, a tap
          * again shows it. Opening a kanji's card in a folded result unfolds it. Not in a tile,
          * whose word closes it. Folding scrolls back to the header if that's out of sight.
          */
@@ -1449,7 +1467,7 @@ class ResultsHtml(
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
               var h = t.closest('.entry > .header');
-              if (!h || h.closest('.tile') || t.closest('button:not(.fold), .kanji-link')) return;
+              if (!h || h.closest('.tile') || t.closest('button:not(.fold), .kanji-link, .other-form')) return;
               toggleFold(h.parentNode);
             });
         """.trimIndent().replace("\n", " ")
@@ -1639,6 +1657,8 @@ class ResultsHtml(
             append("function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; blockCard(b, !enabled); } }")
             append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t && !t.classList.contains('rule')) { t.className = 'tag anki'; t.firstChild.textContent = label; } ")
             append("var o = document.getElementById('open' + i); if (o) o.style.display = ''; }")
+            // Another form of the word is in Anki: its ⚠ shows, and says which when tapped
+            append("function otherForms(i, details) { var w = document.getElementById('forms' + i); if (w) { w.hidden = false; w.dataset.details = details; } }")
             // A result's comment written or changed (empty: taken away)
             append("function setComment(i, text) { var c = document.getElementById('comment' + i); if (c) { c.textContent = text; c.hidden = !text; } }")
             // Anki was asked (inAnki() marked the words it has): the other words' tags show, or none and why
@@ -1923,6 +1943,8 @@ class ResultsHtml(
         .card { flex: none; margin: 0 1px 4px 0; padding: 4px 10px; border: 1px solid ${colors.accent}; border-radius: 6px;
             background: none; color: ${colors.accent}; font: inherit; font-size: 0.9em; }
         .card:disabled, .card.blocked { opacity: 0.6; }
+        .other-form { flex: none; margin-bottom: 4px; padding: 2px 2px; color: #E09B00; font-size: 1.2em; line-height: 1; cursor: pointer; }
+        .other-form[hidden] { display: none; }
         .audio { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; font-size: 1.3em; line-height: 1;
             -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
         .comment-edit { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; color: ${colors.accent}; font-size: 1.2em; line-height: 1; }

@@ -560,6 +560,51 @@ class LookupSessionTest {
     }
 
     @Test
+    fun aWarningSaysWhenAnotherFormOfTheWordIsInAnki() {
+        val zip = temp.newFile("spellings.zip")
+        ZipOutputStream(zip.outputStream()).use { out ->
+            out.putNextEntry(ZipEntry("index.json"))
+            out.write("""{"title":"Spellings","revision":"1","format":3}""".toByteArray())
+            out.putNextEntry(ZipEntry("term_bank_1.json"))
+            out.write("""[["いつ","いつ","","",0,["when"],100,""],["何時","いつ","","",0,["when"],100,""],["五","いつ","","",0,["five"],101,""]]""".toByteArray())
+        }
+        dictionaries.import(zip) {}
+        // Anki has 何時, not いつ; 五 is another word, with a sequence of its own
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"))
+        anki.cardFormat = format
+        val ankiConnect = AnkiConnect(null) { body ->
+            val request = JSONObject(body)
+            val result: Any = when (request.getString("action")) {
+                "canAddNotes" -> JSONArray().apply {
+                    val notes = request.getJSONObject("params").getJSONArray("notes")
+                    for (i in 0 until notes.length()) put(notes.getJSONObject(i).getJSONObject("fields").getString("Word") != "何時")
+                }
+                "findNotes" -> if ("何時" in request.getJSONObject("params").getString("query")) JSONArray().put(7) else JSONArray()
+                "addNote" -> 8
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = {
+            CardCreator(format, ankiConnect, { data, _, _ -> RenderedNote(mapOf("Word" to data.term.expression), emptyList(), JSONArray()) }, wordAudio = false)
+        }
+        val found = lookUp("いつ") as Lookup.Found
+        assertEquals(listOf("いつ", "何時"), found.result.terms.filter { it.expression != "五" }.map { it.expression })
+        assertEquals(1, found.result.terms.indexOfFirst { it.spellingOf != null })
+        session.show(found)
+        host.await { it.startsWith("cardsChecked(") }
+        // いつ's ⚠ shows, before the buttons do; 何時's doesn't: いつ has no note
+        assertTrue(host.scripts.toString(), host.scripts.contains("otherForms(0, \"ANKI_OTHER_FORMS 何時\")"))
+        assertTrue(host.scripts.none { it.startsWith("otherForms(1, ") || it.startsWith("otherForms(2, ") })
+        assertTrue(host.scripts.last().startsWith("cardsChecked("))
+        // Once いつ is added, 何時's shows too
+        host.scripts.clear()
+        session.handle("""{"type": "addCard", "index": 0}""")
+        host.await { it.startsWith("otherForms(1, ") }
+        assertTrue(host.scripts.toString(), host.scripts.contains("otherForms(1, \"ANKI_OTHER_FORMS いつ\")"))
+    }
+
+    @Test
     fun noContextsTagForAWordsOneNoteWithoutAContext() {
         import()
         val format = CardFormat(deck = "Mining", model = "Vocab", contextField = "Sense", fields = linkedMapOf("Word" to "{expression}", "Sense" to ""))

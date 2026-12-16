@@ -612,6 +612,7 @@
     <string name="anki_contexts">%d contexts</string>
     <string name="anki_contexts_details">In Anki with these contexts:\n%s</string>
     <string name="anki_no_context">without a context</string>
+    <string name="anki_other_forms">Already in Anki as another form: %s</string>
     <string name="anki_template_errors">Card added, but some fields couldn\'t be filled:\n\n%s</string>
     <string name="anki_add_failed">Couldn\'t add the card: %s</string>
     <!-- How adding a word's card went, told once its results aren't shown any more (closed, or others looked up): the word, then the button's label or the message -->
