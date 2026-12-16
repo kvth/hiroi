@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.8.1
+
+- **Furigana over a picture's text take its colours**: over text OCR read, such as the white subtitle of the Help page's example picture, the readings and the words' brackets are white with a dark outline like the text, instead of dark ink on top of white letters.
+- **Thinner brackets and underlines in the overlay**: *Split into words*' brackets are thinner and closer under their word, and the *Underline* mark style is thinner, so they don't run into the line below.
+
 ## 4.8.0
 
 - **A warning when another form of the word is already in Anki**: a word with several spellings (いつ・何時, 寿司・鮨) shows a ⚠ before *＋ Anki* when one of its other spellings has a note, so you don't add the word twice. Tap it to see which. With *Group related terms*, a result's other headwords count too.

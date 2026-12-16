@@ -33,6 +33,9 @@ class RecognizedText private constructor(
     private val patchX: Float,
     private val patchY: Float,
 ) {
+    /** What sets the text off from the picture: its outline, else its shadow, else the background; furigana and words' brackets over it are drawn in [ink] with this around them */
+    val halo: Int get() = outline ?: shadow ?: background
+
     /** [text] drawn from ([x], [y]), its baseline's start */
     class Run(val text: String, val x: Float, val y: Float)
 

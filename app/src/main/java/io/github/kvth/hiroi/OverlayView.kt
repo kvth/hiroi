@@ -357,28 +357,29 @@ class OverlayView(
         color = GONE
         pathEffect = DashPathEffect(floatArrayOf(6 * dp, 4 * dp), 0f)
     }
-    // Furigana in dark ink with a light outline, so they read over any picture or text under them
+    // Furigana in dark ink with a light outline, so they read over any picture or text under them;
+    // over OCR's text drawn as it looks, in its colours ([recognizedUnder])
     private val rubyInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF1A1A1A.toInt()
+        color = INK
         textAlign = Paint.Align.CENTER
     }
     private val rubyOutline = Paint(rubyInk).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeWidth = 3 * dp
-        color = 0xF2FFFFFF.toInt()
+        color = HALO
     }
     // Words' brackets in the furigana's ink, not in a colour, which are the marks'
     private val wordInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * dp
+        strokeWidth = 1f * dp
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = rubyInk.color
+        color = INK
     }
     private val wordOutline = Paint(wordInk).apply {
-        strokeWidth = 3.5f * dp
-        color = 0xF2FFFFFF.toInt()
+        strokeWidth = 2.5f * dp
+        color = HALO
     }
     private val wordPath = Path()
     private val highlightFill = Paint().apply { color = 0x66FFB300 }
@@ -441,7 +442,7 @@ class OverlayView(
                 if (underTranslation(line) || !showsMark(mark.block, line)) continue
                 rect.set(line)
                 rect.toView()
-                markStyle.draw(canvas, rect, mark.color, markPaint, dp, mark.vertical)
+                markStyle.draw(canvas, rect, mark.color, markPaint, dp, mark.vertical, MARK_UNDERLINE)
             }
         }
         for (word in words) if (word.lines.none(::underTranslation)) drawWord(canvas, word)
@@ -609,15 +610,19 @@ class OverlayView(
         }?.apply { sort() }
     }
 
-    /** A word's line under it, a little shorter than it so the next word's starts apart; left of vertical text */
     /**
      * A word's bracket: a line under it (left of a column, clear of the box's outline) with a
      * tick up to the text (across to the column) at its start and at its end, so the next word's
-     * bracket starts after a gap. A word broken over lines is open where it goes on.
+     * bracket starts after a gap. A word broken over lines is open where it goes on. Thin and
+     * close to the text, so it doesn't reach the line under it.
      */
     private fun drawWord(canvas: Canvas, word: Word) {
+        val look = word.lines.firstOrNull()?.let(::recognizedUnder)
+        wordInk.color = look?.ink ?: INK
+        wordOutline.color = look?.halo?.let { (it and 0xFFFFFF) or HALO_ALPHA } ?: HALO
         val inset = 2 * dp
-        val tick = 3 * dp
+        val tick = 2 * dp
+        val apart = 1.5f * dp
         for ((i, line) in word.lines.withIndex()) {
             rect.set(line)
             rect.toView()
@@ -625,7 +630,7 @@ class OverlayView(
             val last = i == word.lines.lastIndex
             wordPath.rewind()
             if (word.vertical) {
-                val x = rect.left - 3 * dp
+                val x = rect.left - apart
                 val top = rect.top + inset
                 val bottom = rect.bottom - inset
                 if (first) {
@@ -635,7 +640,7 @@ class OverlayView(
                 wordPath.lineTo(x, bottom)
                 if (last) wordPath.lineTo(x + tick, bottom)
             } else {
-                val y = rect.bottom + 3 * dp
+                val y = rect.bottom + apart
                 val left = rect.left + inset
                 val right = rect.right - inset
                 if (first) {
@@ -656,6 +661,9 @@ class OverlayView(
      * A word broken over lines gets a share of its reading on each, by how long its part there is.
      */
     private fun drawReading(canvas: Canvas, reading: Reading) {
+        val look = reading.lines.firstOrNull()?.let(::recognizedUnder)
+        rubyInk.color = look?.ink ?: INK
+        rubyOutline.color = look?.halo?.let { (it and 0xFFFFFF) or HALO_ALPHA } ?: HALO
         val lengths = reading.lines.map { if (reading.vertical) it.height() else it.width() }
         val total = lengths.sum().takeIf { it > 0f } ?: return
         var shown = 0
@@ -695,6 +703,22 @@ class OverlayView(
         offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
         set(left * zoomScale + zoomX, top * zoomScale + zoomY, right * zoomScale + zoomX, bottom * zoomScale + zoomY)
         return this
+    }
+
+    /**
+     * OCR's text drawn as it looks ([RecognizedText]) where [line] (in screen coordinates) is,
+     * if it's shown: furigana and brackets over white text with a dark outline are white with a
+     * dark outline too, not dark ink on it.
+     */
+    private fun recognizedUnder(line: RectF): RecognizedText? {
+        if (peeking) return null
+        val x = line.centerX().toInt()
+        val y = line.centerY().toInt()
+        for (block in blocks) {
+            if (!showsText(block)) continue
+            for (part in block.parts.ifEmpty { listOf(block) }) if (part.ocr && part.bounds.contains(x, y)) return recognized[part]
+        }
+        return null
     }
 
     private fun setRubySize(size: Float, scaleX: Float) {
@@ -1064,6 +1088,14 @@ class OverlayView(
 
         /** Boxes joined by hand at most this far apart (dp) are drawn as one shape */
         const val JOIN_GAP = 16f
+
+        /** Furigana's and words' brackets' ink, and the outline around them so they read over anything */
+        const val INK = 0xFF1A1A1A.toInt()
+        const val HALO = 0xF2FFFFFF.toInt()
+        const val HALO_ALPHA = 0xF2 shl 24
+
+        /** A mark's underline (dp): thinner than the panel's, as lines on screen are often close together */
+        const val MARK_UNDERLINE = 1.5f
 
         /** How far the frozen screen can be zoomed in; less than [MIN_ZOOM] when the fingers are lifted is back to as it was */
         const val MAX_ZOOM = 5f
