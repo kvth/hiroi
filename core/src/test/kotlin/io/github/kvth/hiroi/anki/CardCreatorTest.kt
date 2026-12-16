@@ -223,6 +223,13 @@ class CardCreatorTest {
     }
 
     @Test
+    fun aCardWithoutASentenceHasNoTranslation() {
+        val data = CardData(term("雨"), "雨が降る。", 0, 1, translate = { error("not asked for") }, edits = CardEdits(CardSentence("", 0)))
+        assertEquals("", data.sentence.text)
+        assertEquals(mapOf("Back" to "[]") to null, hiroiMarkers(mapOf("Back" to "[{sentence-translation}]"), data))
+    }
+
+    @Test
     fun theScreenshotMarkersAllGetThePictureChosen() {
         val full = Screenshot { _, _ -> byteArrayOf(1) }
         val region = Screenshot { _, _ -> byteArrayOf(2) }

@@ -2,7 +2,7 @@ package io.github.kvth.hiroi.anki
 
 /**
  * What was chosen by hand for one card, in the dialog of a long-pressed ＋ Anki: the [sentence]
- * (null: the one around the word), its [translation] for {sentence-translation} (null: translated
+ * (null: the one around the word; empty: none), its [translation] for {sentence-translation} (null: translated
  * when the card is made), the [hint] for {hint}, the [picture] the screenshot markers get, [tags]
  * besides the format's, another [deck] (null: the format's), and [fields] whose text replaces
  * what the format puts in them, by field name.

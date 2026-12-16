@@ -179,13 +179,14 @@ class CardData(
             .takeWhile { it >= 0 }.minByOrNull { abs(it - start) }
     }
 
-    /** The sentence's translation, made once for the card (both passes need it), unless it was written for it */
+    /** The sentence's translation, made once for the card (both passes need it), unless it was written for it; none for a card without a sentence */
     val sentenceTranslation: Result<String> by lazy {
-        edits.translation?.let { Result.success(it) } ?: runCatching { translate(sentence.text.trim()) }
+        edits.translation?.let { Result.success(it) }
+            ?: if (sentence.text.isBlank()) Result.success("") else runCatching { translate(sentence.text.trim()) }
     }
 }
 
-/** A card's sentence: its [text], with the word looked up starting at [offset] */
+/** A card's sentence: its [text], with the word looked up starting at [offset]; empty for a card without one */
 data class CardSentence(val text: String, val offset: Int)
 
 /** A screenshot for a card, which can be stored in any of [AnkiSettings.SCREENSHOT_FORMATS]; [quality] (0–100) is for the lossy ones */

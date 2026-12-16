@@ -613,7 +613,7 @@
     <string name="card_sentence_whole_text">Whole text</string>
     <string name="card_sentence_around_word">Sentence</string>
     <string name="card_sentence_add">Add card</string>
-    <string name="card_sentence_word_only">Add with just the word</string>
+    <string name="card_sentence_none">Add without a sentence</string>
     <string name="card_sentence_needs_word">The sentence needs %s in it, as it is</string>
     <string name="card_edit_more">More ▾</string>
     <string name="card_edit_less">Less ▴</string>

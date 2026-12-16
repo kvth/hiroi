@@ -30,7 +30,7 @@ import kotlin.math.max
 
 /**
  * The dialog of a long-pressed ＋ Anki ([editing]): the card's sentence, with the word in bold, to
- * cut shorter, correct, or take the whole text for; and under More what the card format offers
+ * cut shorter, correct, take the whole text for, or leave off; and under More what the card format offers
  * ([CardFormat.edits]): the sentence's translation (translated as it opens, to correct), a hint,
  * the picture, tag buttons, another deck and fields. Calls [onDone] with what was chosen.
  */
@@ -67,9 +67,9 @@ class CardEditDialog(
     fun show() {
         showSentence()
         val toggle = Button(activity, null, android.R.attr.borderlessButtonStyle).apply { isAllCaps = false }
-        // A dialog has only three buttons, so the word alone as the sentence is one under the text
-        val wordOnly = Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
-            setText(R.string.card_sentence_word_only)
+        // A dialog has only three buttons, so the card without a sentence is one under the text
+        val noSentence = Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
+            setText(R.string.card_sentence_none)
             isAllCaps = false
         }
         val offered = buildMore()
@@ -92,7 +92,7 @@ class CardEditDialog(
                     gravity = Gravity.CENTER_VERTICAL
                     addView(toggle)
                     addView(View(activity), LinearLayout.LayoutParams(0, 0, 1f))
-                    addView(wordOnly)
+                    addView(noSentence)
                 },
             )
             addView(more)
@@ -115,7 +115,7 @@ class CardEditDialog(
                 (button as Button).setText(if (whole) R.string.card_sentence_around_word else R.string.card_sentence_whole_text)
                 showSentence()
             }
-            wordOnly.setOnClickListener { done(CardSentence(editing.wordText, 0)) }
+            noSentence.setOnClickListener { done(CardSentence("", 0)) }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val edited = input.text
                 val start = edited.getSpanStart(bold)
@@ -149,8 +149,9 @@ class CardEditDialog(
 
     private fun done(sentence: CardSentence) {
         dialog?.dismiss()
-        // The translation as it is in its box, if it's of this sentence or was written by hand; else the card translates it
-        val translated = translation?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && (translationWritten || translatedFrom == sentence.text.trim()) }
+        // The translation as it is in its box, if it's of this sentence or was written by hand; else the card translates it (none without a sentence)
+        val translated = translation?.text?.toString()?.trim()
+            ?.takeIf { it.isNotEmpty() && sentence.text.isNotBlank() && (translationWritten || translatedFrom == sentence.text.trim()) }
         onDone(parts.fold(CardEdits(sentence = sentence, translation = translated)) { edits, part -> part(edits) })
     }
 

@@ -452,6 +452,13 @@ class LookupSessionTest {
         assertEquals("食べた", context!!.getJSONObject("sentence").getString("text"))
         assertEquals(0, context!!.getJSONObject("sentence").getInt("offset"))
         assertEquals("猫だ。昨日食べたよ", context!!.getString("fullQuery"))
+        // Without a sentence: an empty one, so the sentence and cloze markers are empty
+        host.scripts.clear()
+        host.cardEdits = CardEdits(CardSentence("", 0))
+        session.handle("""{"type": "editCard", "index": 0}""")
+        host.await { it.startsWith("setCard(0, \"ANKI_ADDED\"") }
+        assertEquals("", context!!.getJSONObject("sentence").getString("text"))
+        assertEquals("猫だ。昨日食べたよ", context!!.getString("fullQuery"))
         // A tap still cuts the sentence out around the word
         host.scripts.clear()
         session.handle("""{"type": "addCard", "index": 0}""")
