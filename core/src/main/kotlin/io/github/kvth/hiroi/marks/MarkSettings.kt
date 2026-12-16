@@ -66,7 +66,7 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         get() = prefs.getString("furigana", null)?.takeIf { it in FURIGANA_MODES } ?: FURIGANA_UNKNOWN
         set(value) = prefs.edit().putString("furigana", value).apply()
 
-    /** Each word of the screen's text and the panel's underlined on its own, so where words start and end shows */
+    /** Each word of the screen's text and the panel's with a bracket of its own under it, so where words start and end shows */
     var splitWords: Boolean
         get() = prefs.getBoolean("split_words", false)
         set(value) = prefs.edit().putBoolean("split_words", value).apply()

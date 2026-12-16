@@ -5,7 +5,7 @@ import io.github.kvth.hiroi.japanese.Japanese
 
 /**
  * A text on screen in words, as the dictionaries split it ([Furigana.forText]), for the
- * overlay's and the panel's furigana and their words underlined one by one: [rubies] are the
+ * overlay's and the panel's furigana and their words bracketed one by one: [rubies] are the
  * readings over each word's kanji (食 of 食べた), [words] where each word is.
  */
 class ScreenWords(val rubies: List<Ruby>, val words: List<IntRange>) {

@@ -1267,7 +1267,7 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * The overlay's furigana and words underlined one by one, as *Furigana* says
+     * The overlay's furigana and words bracketed one by one, as *Furigana* says
      * ([MarkSettings.furigana], [MarkSettings.splitWords]): each box with character positions
      * split into words, one box after the other so a tap's lookup needn't wait for all, then
      * the readings over their kanji, but those of the words you have in Anki (if only for the
@@ -1326,6 +1326,7 @@ class LookupActivity : Activity() {
         val mode = settings.furigana
         val split = settings.splitWords
         textView.furigana = hasText && mode != MarkSettings.FURIGANA_OFF
+        textView.splitWords = hasText && split
         if (!hasText || text != panelReadingsFor) {
             textView.rubies = emptyList()
             textView.words = emptyList()

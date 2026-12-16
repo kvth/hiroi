@@ -265,7 +265,7 @@ class OverlayView(
             invalidate()
         }
 
-    /** A word (a rectangle per line), underlined on its own: under it, or left of [vertical] text */
+    /** A word (a rectangle per line), bracketed on its own: under it, or left of [vertical] text */
     class Word(val lines: List<RectF>, val vertical: Boolean)
 
     var words: List<Word> = emptyList()
@@ -368,10 +368,19 @@ class OverlayView(
         strokeWidth = 3 * dp
         color = 0xF2FFFFFF.toInt()
     }
-    private val wordLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        strokeWidth = 2 * dp
+    // Words' brackets in the furigana's ink, not in a colour, which are the marks'
+    private val wordInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * dp
         strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = rubyInk.color
     }
+    private val wordOutline = Paint(wordInk).apply {
+        strokeWidth = 3.5f * dp
+        color = 0xF2FFFFFF.toInt()
+    }
+    private val wordPath = Path()
     private val highlightFill = Paint().apply { color = 0x66FFB300 }
     private val highlightLine = Paint().apply { color = 0xFFFF8F00.toInt() }
     private val joinLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -435,7 +444,7 @@ class OverlayView(
                 markStyle.draw(canvas, rect, mark.color, markPaint, dp, mark.vertical)
             }
         }
-        for ((i, word) in words.withIndex()) if (word.lines.none(::underTranslation)) drawWord(canvas, word, WORD_COLORS[i % WORD_COLORS.size])
+        for (word in words) if (word.lines.none(::underTranslation)) drawWord(canvas, word)
         for (reading in readings) if (reading.lines.none(::underTranslation)) drawReading(canvas, reading)
         highlight?.let { highlight ->
             for (line in highlight.lines) {
@@ -601,15 +610,43 @@ class OverlayView(
     }
 
     /** A word's line under it, a little shorter than it so the next word's starts apart; left of vertical text */
-    private fun drawWord(canvas: Canvas, word: Word, color: Int) {
-        wordLine.color = color
+    /**
+     * A word's bracket: a line under it (left of a column, clear of the box's outline) with a
+     * tick up to the text (across to the column) at its start and at its end, so the next word's
+     * bracket starts after a gap. A word broken over lines is open where it goes on.
+     */
+    private fun drawWord(canvas: Canvas, word: Word) {
         val inset = 2 * dp
-        for (line in word.lines) {
+        val tick = 3 * dp
+        for ((i, line) in word.lines.withIndex()) {
             rect.set(line)
             rect.toView()
-            // Clear of the box's outline
-            if (word.vertical) canvas.drawLine(rect.left - 3 * dp, rect.top + inset, rect.left - 3 * dp, rect.bottom - inset, wordLine)
-            else canvas.drawLine(rect.left + inset, rect.bottom + 3 * dp, rect.right - inset, rect.bottom + 3 * dp, wordLine)
+            val first = i == 0
+            val last = i == word.lines.lastIndex
+            wordPath.rewind()
+            if (word.vertical) {
+                val x = rect.left - 3 * dp
+                val top = rect.top + inset
+                val bottom = rect.bottom - inset
+                if (first) {
+                    wordPath.moveTo(x + tick, top)
+                    wordPath.lineTo(x, top)
+                } else wordPath.moveTo(x, top)
+                wordPath.lineTo(x, bottom)
+                if (last) wordPath.lineTo(x + tick, bottom)
+            } else {
+                val y = rect.bottom + 3 * dp
+                val left = rect.left + inset
+                val right = rect.right - inset
+                if (first) {
+                    wordPath.moveTo(left, y - tick)
+                    wordPath.lineTo(left, y)
+                } else wordPath.moveTo(left, y)
+                wordPath.lineTo(right, y)
+                if (last) wordPath.lineTo(right, y - tick)
+            }
+            canvas.drawPath(wordPath, wordOutline)
+            canvas.drawPath(wordPath, wordInk)
         }
     }
 
@@ -1041,9 +1078,6 @@ class OverlayView(
 
         /** What the overlay dims the screen with, if that's on ([LookupActivity.KEY_DIM]) */
         const val DIM = 0x33000000
-
-        /** Words underlined on their own, the next in the other colour: neither the boxes' blue nor the highlight's orange */
-        val WORD_COLORS = intArrayOf(0xF02E9E5B.toInt(), 0xF09C27B0.toInt())
 
         /** The outline of a box whose text was corrected by hand: neither the boxes' blue nor the comparison's colours */
         const val EDITED = 0xCC8E24AA.toInt()

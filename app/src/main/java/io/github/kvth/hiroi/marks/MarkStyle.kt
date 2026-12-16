@@ -3,10 +3,10 @@ package io.github.kvth.hiroi.marks
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.text.TextPaint
 import android.widget.TextView
-import io.github.kvth.hiroi.OverlayView
 import kotlin.math.ceil
 
 /** How marked words look, as AnkiMark's "Style" and "Background strength". */
@@ -66,7 +66,18 @@ class MarkedTextView(context: Context) : TextView(context) {
             makeRoom()
         }
 
-    /** Words ([start] to [last] in the text), each underlined on its own, the next in the other colour */
+    /**
+     * Leaves room under each line for [words]' brackets, under a mark's underline and the
+     * highlight's. It stays while the text changes, as [furigana]'s does.
+     */
+    var splitWords = false
+        set(value) {
+            if (field == value) return
+            field = value
+            makeRoom()
+        }
+
+    /** Words ([start] to [last] in the text), each bracketed on its own, in the room [splitWords] leaves */
     var words: List<IntRange> = emptyList()
         set(value) {
             field = value
@@ -83,14 +94,20 @@ class MarkedTextView(context: Context) : TextView(context) {
     /** The room above each line for furigana, in px: extra line spacing, and padding above the first line */
     private var room = 0
 
+    /** The room under each line for words' brackets, in px: extra line spacing, and padding under the last line */
+    private var below = 0
+
     private val paint = Paint()
     private val rubyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val highlightFill = Paint().apply { color = 0x66FFB300 }
     private val highlightLine = Paint().apply { color = 0xFFFF8F00.toInt() }
     private val wordLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        strokeWidth = 2 * resources.displayMetrics.density
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 1.5f * resources.displayMetrics.density
     }
+    private val wordPath = Path()
     private val rect = RectF()
     private val dp = resources.displayMetrics.density
 
@@ -119,12 +136,7 @@ class MarkedTextView(context: Context) : TextView(context) {
                     canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
                 }
             }
-            for ((i, word) in words.withIndex()) {
-                wordLine.color = OverlayView.WORD_COLORS[i % OverlayView.WORD_COLORS.size]
-                forEachLine(word.first, word.last + 1) { _, _ ->
-                    canvas.drawLine(rect.left + 2 * dp, rect.bottom - dp, rect.right - 2 * dp, rect.bottom - dp, wordLine)
-                }
-            }
+            if (below > 0) drawWords(canvas)
             if (room > 0) drawRubies(canvas)
             canvas.restore()
         }
@@ -160,19 +172,46 @@ class MarkedTextView(context: Context) : TextView(context) {
         rubyPaint.textScaleX = 1f
     }
 
-    /** Sets the line spacing and padding for [furigana] (or back), for the text size set now. */
+    /**
+     * Each word's bracket, as the overlay's: a line under it with a tick up at its start and at
+     * its end, in the text's colour; a word broken over lines is open where it goes on.
+     */
+    private fun drawWords(canvas: Canvas) {
+        wordLine.color = (currentTextColor and 0xFFFFFF) or WORD_ALPHA
+        val tick = below - 2.5f * dp
+        for (word in words) {
+            val end = word.last + 1
+            forEachLine(word.first, end) { from, to ->
+                val y = rect.bottom + below - 1.5f * dp
+                val left = rect.left + 2 * dp
+                val right = rect.right - 2 * dp
+                wordPath.rewind()
+                if (from == word.first) {
+                    wordPath.moveTo(left, y - tick)
+                    wordPath.lineTo(left, y)
+                } else wordPath.moveTo(left, y)
+                wordPath.lineTo(right, y)
+                if (to >= end) wordPath.lineTo(right, y - tick)
+                canvas.drawPath(wordPath, wordLine)
+            }
+        }
+    }
+
+    /** Sets the line spacing and padding for [furigana] and [splitWords] (or back), for the text size set now. */
     private fun makeRoom() {
         rubyPaint.textSize = textSize * RUBY_SIZE
         val wanted = if (!furigana) 0 else rubyPaint.fontMetrics.let { ceil(it.descent - it.ascent).toInt() }
-        if (wanted == room) return
-        setLineSpacing(lineSpacingExtra - room + wanted, lineSpacingMultiplier)
-        setPadding(paddingLeft, paddingTop - room + wanted, paddingRight, paddingBottom)
+        val wantedBelow = if (!splitWords) 0 else ceil(WORD_ROOM * dp).toInt()
+        if (wanted == room && wantedBelow == below) return
+        setLineSpacing(lineSpacingExtra - room - below + wanted + wantedBelow, lineSpacingMultiplier)
+        setPadding(paddingLeft, paddingTop - room + wanted, paddingRight, paddingBottom - below + wantedBelow)
         room = wanted
+        below = wantedBelow
     }
 
     /**
      * Sets [rect] to each line's part of [start]..[end] in turn, which is [draw]n with its start
-     * and end in the text. The room for the next line's furigana isn't part of a line.
+     * and end in the text. The room for words' brackets and the next line's furigana isn't part of a line.
      */
     private inline fun forEachLine(start: Int, end: Int, draw: (from: Int, to: Int) -> Unit) {
         val layout = layout
@@ -183,7 +222,7 @@ class MarkedTextView(context: Context) : TextView(context) {
             val to = minOf(stop, layout.getLineEnd(line))
             val left = layout.getPrimaryHorizontal(from)
             val right = if (to >= layout.getLineEnd(line)) layout.getLineRight(line) else layout.getPrimaryHorizontal(to)
-            val bottom = layout.getLineBottom(line) - if (line < layout.lineCount - 1) room else 0
+            val bottom = layout.getLineBottom(line) - if (line < layout.lineCount - 1) room + below else 0
             rect.set(minOf(left, right), layout.getLineTop(line).toFloat(), maxOf(left, right), bottom.toFloat())
             draw(from, to)
         }
@@ -195,5 +234,11 @@ class MarkedTextView(context: Context) : TextView(context) {
 
         /** How narrow a reading longer than its characters gets, before it's wider than them */
         const val MIN_RUBY_SCALE_X = 0.6f
+
+        /** The room under a line for words' brackets, dp */
+        const val WORD_ROOM = 5f
+
+        /** Words' brackets in the text's colour, a little lighter */
+        const val WORD_ALPHA = 0x99 shl 24
     }
 }
