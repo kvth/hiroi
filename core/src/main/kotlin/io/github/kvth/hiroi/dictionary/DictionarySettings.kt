@@ -32,9 +32,9 @@ class DictionarySettings(private val prefs: KeyValueStore) {
         get() = prefs.getBoolean("sort_ascending", true)
         set(value) = prefs.edit().putBoolean("sort_ascending", value).apply()
 
-    /** One "Average" frequency tag (harmonic mean) instead of one per list, as Yomitan's "Average frequencies". */
+    /** One "Average" frequency tag (harmonic mean) instead of one per list, as Yomitan's "Average frequencies"; tapped, it shows them (on by default) */
     var averageFrequencies: Boolean
-        get() = prefs.getBoolean("average_frequencies", false)
+        get() = prefs.getBoolean("average_frequencies", true)
         set(value) = prefs.edit().putBoolean("average_frequencies", value).apply()
 
     /** Check the dictionaries for updates once a week, when the dictionaries page opens (on by default) */

@@ -175,7 +175,7 @@ class LookupSessionTest {
         assertEquals(1, history.stats("食べる")?.lookups)
         val found = lookUp("食べなかった", screen = 2) as Lookup.Found
         assertEquals(2, history.stats("食べる")?.lookups)
-        assertTrue(found.script, "looked up 2×" in found.script)
+        assertTrue(found.script, ">2×<" in found.script)
         // Lookups from a definition don't count
         session.show(found)
         session.handle("""{"type": "lookUpIn", "text": "猫", "offset": 0}""")

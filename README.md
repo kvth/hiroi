@@ -95,7 +95,7 @@ The order of the dictionaries is their priority, as in Yomitan: results show the
 **How lookups stay fast**: every dictionary file has a table of keys, one per spelling and reading of a term, so a lookup finds the terms for all the forms it tries (as written, as hiragana, deinflected) with one probe each. Definitions are a table of their own: a lookup first reads the small rest of the matching entries, filters them by part of speech and sorts them, and only then reads the definitions of the results it shows. A lookup only searches the dictionaries that have what it needs (terms, frequencies, kanji), and in each only the forms no longer than its longest key, as JL does; the list of dictionaries stays in memory. Importing parses the banks on several threads while one writes them, without a journal, and makes the indexes at the end. Dictionaries imported by earlier versions of Hiroi (before they had files of their own, or while their list was in SQLite) need importing again.
 
 Results look like Yomitan's popup:
-- the headword with furigana, each of its kanji underlined (tap one for its card), and its tags (★, *rarely used form*, …), then the inflections it went through (« causative « -た: tap one for what it means, as Yomitan describes it), then tags for Anki status and frequencies, then the pronunciations: pitch accents and IPA (see [Pronunciations](#pronunciations)),
+- the headword with furigana, each of its kanji underlined (tap one for its card), and its tags (★, *rarely used form*, …), then the inflections it went through (« causative « -た: tap one for what it means, as Yomitan describes it), then a row of tags: Anki status, how often you looked the word up (*3×*), its frequency and its first pronunciation, a pitch accent or IPA (see [Pronunciations](#pronunciations)),
 - the definitions, numbered and labelled with their dictionary, styled by the dictionary's own `styles.css` as in Yomitan (Jitendex's coloured labels and example-sentence boxes, for instance), with the dictionary's images.
 
 A long result shows the first 70 lines of its definitions, fading out, then **Show more ▾** for the rest, so the next result is a short scroll away. **Show less ▴** collapses it again and keeps the button where it was. Results only a few lines longer than that show whole. *Results → Long results* sets the number of lines (10 to 200) or turns it off.
@@ -190,11 +190,11 @@ node scripts/update-yomitan-transforms.mjs 26.11.2.0
 
 ### Frequency lists
 
-Frequency lists (JPDB, BCCWJ, Innocent Corpus, …) show as a tag per list, with all of a list's values for the reading (`JPDB 1234, 5678㋕`), on words and, from `kanji_meta_bank` files, on kanji. With **Average frequencies** on, they're compressed into one *Average* tag, the harmonic mean of each list's lowest value, as Yomitan's option of that name does. Lists of occurrence counts are left out of the mean.
+Frequency lists (JPDB, BCCWJ, Innocent Corpus, …) show as a tag per list, with all of a list's values for the reading (`JPDB 1234, 5678㋕`), on words and, from `kanji_meta_bank` files, on kanji. With **Average frequencies** on (as it is unless you turn it off), a word in more than one list shows one *Average* tag instead, the harmonic mean of each list's lowest value, as Yomitan's option of that name does; tap it (*+3* says how many lists there are) for each list's tag, and again to hide them. Lists of occurrence counts are left out of the mean.
 
 ### Pronunciations
 
-Pitch accent dictionaries (Kanjium, NHK, …) and IPA dictionaries show as Yomitan shows them: a line per dictionary for the word's reading, its tag and then each of its pronunciations, with that pronunciation's own tags (東京, 名, …). IPA shows as the dictionary writes it, `[to̞do̞kɯ̟]`.
+Pitch accent dictionaries (Kanjium, NHK, …) and IPA dictionaries show as Yomitan shows them: a dictionary's tag and then its pronunciation of the word's reading, with that pronunciation's own tags (東京, 名, …). Only the first one shows, in the row of tags; *+2* after it says how many more there are and shows them all, a line per dictionary under the tags, each with all its pronunciations (*−* hides them again). IPA shows as the dictionary writes it, `[to̞do̞kɯ̟]`.
 
 For pitch accents, *Results → Pitch accents* has Yomitan's three forms, alone or together:
 - **downstep notation** (on by default): the reading with a line over its high morae that drops where the pitch does. A nasal mora gets a small circle and its kana loses its dakuten (か゚), and a devoiced one gets a dotted circle, when the dictionary says so;

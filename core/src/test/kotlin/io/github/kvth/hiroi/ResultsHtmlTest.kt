@@ -102,7 +102,7 @@ class ResultsHtmlTest {
         assertFalse("not on the first lookup", "tag lookups" in page(1))
         val html = page(3)
         val date = LookupHistory.date(0)
-        assertTrue(html, "<span class=\"tag lookups\" data-details=\"Looked up 3 times, the first on $date\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">looked up 3×</span></span>" in html)
+        assertTrue(html, "<span class=\"tag lookups\" data-details=\"Looked up 3 times, the first on $date\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">3×</span></span>" in html)
     }
 
     @Test
@@ -345,7 +345,7 @@ class ResultsHtmlTest {
         assertTrue(page, link in 0 until page.indexOf("<div class=\"actions\">"))
         assertFalse("no tag for it", "kanji-toggle" in page)
         val cards = page.indexOf("<div class=\"kanji-breakdown\" id=\"kanji0\"><div class=\"kanji-card\" id=\"kanji0-0\" hidden>")
-        assertTrue(page, cards in page.indexOf(">JPDB<") until page.indexOf(">NHK<"))
+        assertTrue(page, cards in page.indexOf(">NHK<") until page.indexOf("<ol class=\"definitions\""))
         assertTrue(page, "<span class=\"label\">KANJIDIC</span></span> deliver, reach" in page)
         assertTrue(page, "<span class=\"kanji-label\">On</span> カイ · <span class=\"kanji-label\">Kun</span> とど.く" in page)
         assertTrue(page, "<div class=\"kanji-numbers\">8 strokes · grade 6</div>" in page)
@@ -736,16 +736,52 @@ class ResultsHtmlTest {
             LookupResult(0, 2, listOf(term.copy(meta = meta)), emptyList()), null, emptyMap(), cards = false,
             frequencies = ResultsHtml.Frequencies(average, occurrenceBased),
         )
-        return Regex("<span class=\"tag frequency\"[^>]*><span class=\"label\">([^<]*)</span><span class=\"value\">([^<]*)</span>")
-            .findAll(html).map { "${it.groupValues[1]}: ${it.groupValues[2]}" }.toList()
+        // The tags hidden until the Average tag is tapped in brackets
+        val hidden = html.substringAfter("<span class=\"more-tags\" hidden>", "").substringBefore("</span></span></span>") + "</span>"
+        return Regex("<span class=\"tag frequency[^\"]*\"[^>]*><span class=\"label\">([^<]*)</span><span class=\"value\">([^<]*)</span>")
+            .findAll(html).map { "${it.groupValues[1]}: ${it.groupValues[2]}".let { tag -> if (hidden.isNotEmpty() && it.value in hidden) "($tag)" else tag } }.toList()
     }
 
     @Test
     fun groupsFrequenciesByDictionaryOrAveragesThem() {
         assertEquals(listOf("JPDB: 120, 200㋕", "BCCWJ: 480", "Counts: 30000"), frequencyTags(average = false))
         // Harmonic mean of each list's lowest value: 3 / (1/120 + 1/480 + 1/30000)
-        assertEquals(listOf("Average: 287"), frequencyTags(average = true))
-        assertEquals(listOf("Average: 192"), frequencyTags(average = true, occurrenceBased = setOf("Counts")))
+        // Each list's tag after it, shown when it's tapped
+        assertEquals(listOf("Average: 287", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"), frequencyTags(average = true))
+        assertEquals(listOf("Average: 192", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"), frequencyTags(average = true, occurrenceBased = setOf("Counts")))
+    }
+
+    @Test
+    fun theAverageFrequencyTagShowsEachListsWhenTapped() {
+        fun page(meta: List<TermMeta>) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
+            LookupResult(0, 2, listOf(term.copy(meta = meta)), emptyList()), null, emptyMap(), cards = false,
+            frequencies = ResultsHtml.Frequencies(average = true),
+        )
+        val html = page(listOf(TermMeta("届く", "freq", "[120]", "JPDB", 3), TermMeta("届く", "freq", "[480]", "BCCWJ", 5)))
+        assertTrue(html, "<span class=\"tag frequency average\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"moreTags(this)\">" +
+            "<span class=\"label\">Average</span><span class=\"value\">192</span><span class=\"more\" data-more=\"+2\">+2</span></span><span class=\"more-tags\" hidden><span class=\"tag frequency\"" in html)
+        assertTrue(html, "function moreTags(t)" in html)
+        // One list: its own tag, no average of one
+        val one = page(listOf(TermMeta("届く", "freq", "[120]", "JPDB", 3)))
+        assertFalse(one, "Average" in one.substringAfter("<body>"))
+        assertTrue(one, "<span class=\"label\">JPDB</span><span class=\"value\">120</span>" in one)
+    }
+
+    @Test
+    fun showsOnePronunciationInTheTagsUntilPlusShowsAll() {
+        val more = TermMeta("届く", "pitch", """[{"reading":"とどく","pitches":[{"position":0}]}]""", "NHK", 4)
+        val ipa = TermMeta("届く", "ipa", """[{"reading":"とどく","transcriptions":[{"ipa":"[to̞do̞kɯ̟]"}]}]""", "Wiktionary IPA", 5)
+        fun page(meta: List<TermMeta>) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
+            .document(LookupResult(0, 6, listOf(term.copy(meta = meta)), emptyList()), null, emptyMap(), cards = false)
+        // In the tags' row, though there are no other tags
+        val html = page(term.meta.filter { it.mode == "pitch" } + more + ipa)
+        assertTrue(html, "<div class=\"tags\"><ul class=\"pronunciation-group-list\">" in html)
+        // The button after the first, saying how many more there are
+        val button = "<button class=\"more\" data-more=\"+2\" aria-label=\"All pronunciations\" aria-expanded=\"false\" onclick=\"morePronunciations(this)\">+2</button></li>"
+        assertTrue(html, button in html)
+        assertTrue(html, html.indexOf("pronunciation-downstep-notation-number\">2<") < html.indexOf(button) && html.indexOf(button) < html.indexOf("pronunciation-downstep-notation-number\">0<"))
+        assertTrue(html, "function morePronunciations(b)" in html)
+        assertFalse("just one: no button", "morePronunciations(this)" in page(term.meta))
     }
 
     @Test

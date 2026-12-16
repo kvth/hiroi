@@ -416,7 +416,7 @@
     </plurals>
     <string name="custom_css_clear">Clear</string>
     <string name="average_frequencies">Average frequencies</string>
-    <string name="average_frequencies_hint">Compress the frequency tags into one \"Average\" tag, the harmonic mean of each list\'s value, as Yomitan\'s option does. Lists of occurrence counts are left out of it.</string>
+    <string name="average_frequencies_hint">Compress the frequency tags into one \"Average\" tag, the harmonic mean of each list\'s value, as Yomitan\'s option does; tap it for each list\'s tag. Lists of occurrence counts are left out of the mean.</string>
     <string name="pitch_accent_title">Pitch accents</string>
     <string name="pitch_accent_hint">How pitch accents show under the tags, a line per dictionary, as Yomitan\'s options.</string>
     <string name="pitch_accent_text">Downstep notation: the reading with a line over its high part</string>

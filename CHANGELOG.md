@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.1.0
+
+- **A word's header is shorter**: Anki status, frequency and pronunciation share one row of tags.
+- **Average frequencies is on by default**, and the *Average* tag shows each list's tag when tapped (*+3* says how many lists there are). A word in only one list shows that list's tag.
+- **One pronunciation shows**, at the end of the row of tags. *+2* after it shows the others, a line per dictionary, and *−* hides them again.
+- How often you looked a word up says just *3×* instead of *looked up 3×*.
+
 ## 4.0.0
 
 - **The round button opens a row of icons**, without the instructions: Marks, Furigana, Translate the screen, Read an area, All, OCR only, Save (or Compare on a saved screen), Profile, Stats and Help. Hold an icon to see its name. Hold the round button to close Hiroi; dragging it still moves it.

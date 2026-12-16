@@ -42,7 +42,7 @@ class AnkiStatus(val notes: Map<String, List<Long>>, val error: String? = null) 
 
 /**
  * A lookup result as HTML, laid out like Yomitan's popup: the headword with furigana and its tags,
- * the inflections, tags for Anki and frequency, the pronunciations (pitch accents, IPA), then the numbered definitions with their dictionary,
+ * the inflections, a row of tags for Anki, lookups and frequency and the first pronunciation (pitch accent, IPA), then the numbered definitions with their dictionary,
  * styled by the dictionary's own styles.css. What's tapped goes to Hiroi as a message ([SCRIPT]'s
  * hiroi(), which [LookupSession.handle] takes): "＋ Anki" buttons send {type: "addCard", index}.
  */
@@ -577,13 +577,13 @@ class ResultsHtml(
                 }
             }
             lookups(term.expression)?.takeIf { it.lookups > 1 }?.let { stats ->
-                tags.tag("lookups", "looked up ${stats.lookups}×", details = "Looked up ${stats.lookups} times, the first on ${LookupHistory.date(stats.first)}")
+                tags.tag("lookups", "${stats.lookups}×", details = "Looked up ${stats.lookups} times, the first on ${LookupHistory.date(stats.first)}")
             }
             tags.frequencyTags(termFrequencies(term), frequencies)
+            tags.pronunciations(term)
             if (tags.isNotEmpty()) append("<div class=\"tags\">").append(tags).append("</div>")
             comments?.let { comment(index, it(term.expression, term.reading)) }
             kanjiOf(index, term)
-            pronunciations(term)
             append("<ol class=\"definitions\" id=\"definitions$index\">")
         }
 
@@ -630,16 +630,18 @@ class ResultsHtml(
         /**
          * [term]'s pronunciations of its reading: a line per dictionary, its tag then each
          * pronunciation with its own tags, as Yomitan's pronunciation groups. Pitch accents in the
-         * forms [pitchAccents] asks for (none without any), IPA as it is.
+         * forms [pitchAccents] asks for (none without any), IPA as it is. In the tags' row, only the
+         * first shows until its "+N" button shows them all, a line each under the tags (morePronunciations()).
          */
         private fun StringBuilder.pronunciations(term: TermGroup) {
             val groups = Pronunciations.groups(term, pitches = pitchAccents.any).ifEmpty { return }
+            val more = groups.sumOf { it.pronunciations.size } - 1
             append("<ul class=\"pronunciation-group-list\">")
-            for (group in groups) {
+            for ((g, group) in groups.withIndex()) {
                 append("<li class=\"pronunciation-group\">")
                 tag("pitch", name(group.dictionary), details = group.dictionary)
                 append("<ul class=\"pronunciation-list\">")
-                for (pronunciation in group.pronunciations) {
+                for ((p, pronunciation) in group.pronunciations.withIndex()) {
                     when (pronunciation) {
                         is Pronunciations.Pitch -> append("<li class=\"pronunciation\" data-pronunciation-type=\"pitch-accent\" lang=\"ja\">")
                         is Pronunciations.Transcription -> append("<li class=\"pronunciation\" data-pronunciation-type=\"phonetic-transcription\">")
@@ -648,6 +650,9 @@ class ResultsHtml(
                     when (pronunciation) {
                         is Pronunciations.Pitch -> append(Pronunciations.html(term.reading, pronunciation, pitchAccents))
                         is Pronunciations.Transcription -> append("<span class=\"pronunciation-text-container\">").append(Html.escape(pronunciation.ipa)).append("</span>")
+                    }
+                    if (g == 0 && p == 0 && more > 0) {
+                        append("<button class=\"more\" data-more=\"+$more\" aria-label=\"All pronunciations\" aria-expanded=\"false\" onclick=\"morePronunciations(this)\">+$more</button>")
                     }
                     append("</li>")
                 }
@@ -916,21 +921,28 @@ class ResultsHtml(
 
     /**
      * One tag per dictionary with all its values, as Yomitan groups them; or, with
-     * [Frequencies.average], one "Average" tag: the harmonic mean of each list's lowest value.
+     * [Frequencies.average] and more than one list, one "Average" tag: the harmonic mean of each
+     * list's lowest value, which tapped shows the lists' own tags after it (moreTags()).
      */
     private fun StringBuilder.frequencyTags(list: List<Pair<String, Yomitan.Frequency>>, frequencies: Frequencies, kanji: Boolean = false) {
         val byDictionary = list.groupBy({ it.first }, { it.second })
-        if (frequencies.average) {
+        val each = buildString {
+            for ((dictionary, values) in byDictionary) {
+                tag("frequency", name(dictionary), Html.escape(values.map { it.display }.distinct().joinToString(", ")), details = frequencyDetails(dictionary, kanji))
+            }
+        }
+        if (frequencies.average && byDictionary.size > 1) {
             val ranks = byDictionary.filterKeys { it !in frequencies.occurrenceBased }
                 .values.mapNotNull { values -> values.mapNotNull { it.value?.takeIf { v -> v > 0 } }.minOrNull() }
             if (ranks.isNotEmpty()) {
-                tag("frequency", "Average", Yomitan.harmonicMean(ranks).toString(), details = "Average")
+                append("<span class=\"tag frequency average\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"moreTags(this)\">")
+                append("<span class=\"label\">Average</span><span class=\"value\">").append(Yomitan.harmonicMean(ranks)).append("</span>")
+                append("<span class=\"more\" data-more=\"+").append(byDictionary.size).append("\">+").append(byDictionary.size).append("</span></span>")
+                append("<span class=\"more-tags\" hidden>").append(each).append("</span>")
                 return
             }
         }
-        for ((dictionary, values) in byDictionary) {
-            tag("frequency", name(dictionary), Html.escape(values.map { it.display }.distinct().joinToString(", ")), details = frequencyDetails(dictionary, kanji))
-        }
+        append(each)
     }
 
     /** A kanji of the text with its [tags]; [tabs]: the tabs it shows in besides All, if the page has tabs */
@@ -1625,6 +1637,11 @@ class ResultsHtml(
             append("n.innerHTML = '<div class=\"footer-notification-body\"><div class=\"tag-details\"></div><div class=\"tag-details-disambiguation-list\"></div></div>' + ")
             append("'<button class=\"footer-notification-close\" aria-label=\"Close\" onclick=\"closeTag()\">✕</button>'; document.body.appendChild(n); } ")
             append("n.querySelector('.tag-details').textContent = t.dataset.details; n.querySelector('.tag-details-disambiguation-list').innerHTML = t.dataset.headwords || ''; }")
+            // The Average frequency tag shows each list's after it, and hides them again (frequencyTags); "+N" says how many, "−" closes them
+            append("function moreTags(t) { var open = t.nextElementSibling.hidden; t.nextElementSibling.hidden = !open; moreButton(t, open); }")
+            append("function moreButton(t, open) { t.setAttribute('aria-expanded', open); var m = t.querySelector('.more') || t; m.textContent = open ? '−' : m.dataset.more; }")
+            // A result's other pronunciations, a line each under its tags (pronunciations)
+            append("function morePronunciations(b) { var open = b.getAttribute('aria-expanded') !== 'true'; b.closest('.pronunciation-group-list').classList.toggle('all', open); moreButton(b, open); }")
             append("function closeTag() { var n = document.getElementById('tag-notification'); if (n) n.remove(); }")
             // The 🔊 button while its audio loads, and when there's none
             append("function audioState(i, state) { var b = document.getElementById('audio' + i); if (b) b.className = 'audio ' + state; }")
@@ -1881,10 +1898,14 @@ class ResultsHtml(
         .inflection-name { font-weight: bold; }
         .inflection-text { white-space: pre-line; }
         .tags, .definition-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+        .tags { align-items: center; }
         .tag { display: inline-flex; border-radius: 4px; overflow: hidden; font-size: 0.75em; line-height: 1.7; white-space: nowrap; }
         .tag > span { padding: 0 6px; }
         .tag .label { background: #8a8a91; color: white; font-weight: bold; }
         .tag .value { background: ${colors.secondary}26; color: ${colors.text}; }
+        .tag .more { background: ${colors.secondary}14; color: ${colors.secondary}; }
+        .more-tags { display: contents; }
+        .more-tags[hidden] { display: none; }
         .tag.dictionary .label { background: #9057ad; }
         .tag.frequency .label { background: #489148; }
         .tag.pitch .label { background: #6640be; }
@@ -1907,6 +1928,11 @@ class ResultsHtml(
         .tag-details-disambiguation:not(:last-child)::after { content: ", "; }
         .pronunciation-group-list, .pronunciation-list { margin: 0; padding: 0; list-style: none; }
         .pronunciation-group-list { margin-top: 4px; }
+        /* In the tags' row only the first pronunciation, until "+N" shows them all on lines of their own under it */
+        .tags > .pronunciation-group-list { margin: 0 0 0 4px; }
+        .tags > .pronunciation-group-list.all { flex-basis: 100%; margin: 0; }
+        .pronunciation-group-list:not(.all) .pronunciation-group ~ .pronunciation-group, .pronunciation-group-list:not(.all) .pronunciation ~ .pronunciation { display: none; }
+        button.more { flex: none; padding: 0 6px; border: 1px solid ${colors.secondary}80; border-radius: 4px; background: none; color: ${colors.secondary}; font: inherit; font-size: 0.75em; line-height: 1.7; }
         .pronunciation-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
         .pronunciation-group + .pronunciation-group { margin-top: 2px; }
         .pronunciation-list { display: contents; }
