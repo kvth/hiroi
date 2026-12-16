@@ -11,10 +11,12 @@
         android:orientation="vertical"
         android:padding="24dp">
 
-        <TextView
+        <!-- Help's sections, each opened and closed by its title (MainActivity.showHelp) -->
+        <LinearLayout
+            android:id="@+id/help_sections"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/usage_hint" />
+            android:orientation="vertical" />
 
         <TextView
             style="@android:style/TextAppearance.DeviceDefault.Medium"

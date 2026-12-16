@@ -20,9 +20,16 @@ import java.util.concurrent.Executors
  * away, with automatic translation), then the translation. What it translates comes from
  * [source] at that moment (null hides the strip), and DeepL gets the text it's in from
  * [context]. Long-press: other services, the Translate page, a translation app, copying the
- * translation. A long translation scrolls within a few lines.
+ * translation. A long translation scrolls within a few lines. Without [offer], the strip shows
+ * only once something asks for the translation ([toggle], or automatic translation), not the line
+ * offering it: the overlay's panel has a button for it.
  */
-class TranslationStrip(private val activity: Activity, private val context: () -> String? = { null }, private val source: () -> String?) {
+class TranslationStrip(
+    private val activity: Activity,
+    private val context: () -> String? = { null },
+    private val offer: Boolean = true,
+    private val source: () -> String?,
+) {
     private val dp = activity.resources.displayMetrics.density
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -68,13 +75,31 @@ class TranslationStrip(private val activity: Activity, private val context: () -
             view.visibility = View.GONE
             return
         }
-        view.visibility = View.VISIBLE
         if (text == shownFor) return
         generation++
         shownFor = null
         translation = null
-        show(activity.getString(R.string.translation_offer), secondary)
+        if (offer) {
+            view.visibility = View.VISIBLE
+            show(activity.getString(R.string.translation_offer), secondary)
+        } else {
+            view.visibility = View.GONE
+        }
         if (TranslationSettings(activity).auto) main.postDelayed(autoTranslate, AUTO_DELAY_MS)
+    }
+
+    /** The translation shown, as [translate] does, or hidden again if it shows (without [offer]) */
+    fun toggle() {
+        val text = source() ?: return
+        if (!offer && view.visibility == View.VISIBLE && text == shownFor) {
+            main.removeCallbacks(autoTranslate)
+            generation++
+            shownFor = null
+            translation = null
+            view.visibility = View.GONE
+            return
+        }
+        translate()
     }
 
     /** Translates what it's for now, as a tap on it does, unless that's translated already. */
@@ -92,11 +117,15 @@ class TranslationStrip(private val activity: Activity, private val context: () -
             return
         }
         if (list.none { it.inPlace }) {
-            if (!auto) show(activity.getString(R.string.translation_no_services), secondary)
+            if (!auto) {
+                view.visibility = View.VISIBLE
+                show(activity.getString(R.string.translation_no_services), secondary)
+            }
             return
         }
         val generation = ++generation
         val around = context()
+        view.visibility = View.VISIBLE
         shownFor = text
         translation = null
         show(activity.getString(R.string.translation_translating), secondary)
@@ -124,7 +153,8 @@ class TranslationStrip(private val activity: Activity, private val context: () -
         }
     }
 
-    private fun menu() {
+    /** Other services, the Translate page, a translation app, copying the translation */
+    fun menu() {
         val text = source() ?: return
         val services = TranslationSettings(activity).services.filter { it.inPlace }.distinct()
         val items = mutableListOf<Pair<String, () -> Unit>>()

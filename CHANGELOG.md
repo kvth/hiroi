@@ -9,6 +9,17 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.0.0
+
+- **The round button opens a row of icons**, without the instructions: Marks, Furigana, Translate the screen, Read an area, All, OCR only, Save (or Compare on a saved screen), Profile, Stats and Help. Hold an icon to see its name. Hold the round button to close Hiroi; dragging it still moves it.
+- **Stats** shows what the instructions bar showed, and more: the boxes and where they're from, the characters and how many are marked, how the screen was read, and how long OCR took.
+- **OCR only** leaves the app's own text out, so every box is one OCR read on the screen: for this screen, at once, or always in an app.
+- **Save can be undone**: Undo in the bar that shows after saving, or a tap on Save again, removes the saved screen.
+- **A box's buttons are icons too**: the round button at the left (back to its icons; hold it to close Hiroi), then Correct, Read again, Hide, Translate and Share. Translate translates the box (hold it for other services). Read again and Hide are no longer under the pencil.
+- Correcting a box's text happens in the panel: tap in the text to place the cursor, and the tick (or Back) when you're done. There's no Cancel or As read any more; open Hiroi again to start over.
+- Gone from the panel: Look up (sending the text to a dictionary app; Share still sends it to apps), Copy (in Share), All (on the round button), ✕ (hold the round button), and the choice of translating the sentence, the box or all boxes.
+- **How to use is now Help**, in sections, one line for each thing you can do. Help on the round button opens it at the overlay's sections.
+
 ## 3.24.0
 
 - A kanji's card underlines the words its kanji dictionaries list (such as JPDB Kanji's) that are in your Anki deck, in their marks' colour, as "In your deck" does.

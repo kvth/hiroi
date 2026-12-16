@@ -427,7 +427,6 @@
     <string name="kanji_by_dictionary">Each kanji dictionary on its own, as in Yomitan</string>
     <string name="count_kanji">%,d\u00A0kanji</string>
     <string name="count_images">%,d\u00A0images</string>
-    <string name="usage_hint">Trigger Hiroi with the accessibility button, the accessibility shortcut, or the assistant gesture, then tap a word in one of the boxes to look it up. Or put a finger on a box and slide it along the text: the word under it is looked up as it goes, and the one you lift it on stays. Text in pictures is read with OCR as soon as Hiroi opens and gets a dashed box. Long-press another box and lift your finger to join it onto the one in the panel, in the order you long-press them, as one text: for a sentence split over speech bubbles or lines. Boxes stay joined until the screen is read again. Where OCR missed small text or read it wrong, hold a finger still on the screen for a moment, then drag over the text (or tap the round button, then the corners icon, and drag): OCR reads just that area, bigger, and what it finds takes the place of the boxes there, outlined in teal. ✎ in the panel corrects a box\'s text, reads the box again the same way (the arrow going round), or leaves it out if it isn\'t text (the struck-through T); As read puts back what was there. Drag with one finger to move about a screen you\'ve zoomed in on with two, or with a double tap outside the boxes (another zooms back out). Drag with two fingers to scroll the app below: the overlay gets out of the way and comes back on what the app shows then. Swipe sideways over the panel\'s text or the results to go to the next word or the one before. In the panel, long-press to select text yourself; Copy copies the word (or your selection), Share sends the word, sentence, box or selection to the clipboard, an app, DeepL, ChatGPT and so on, and \"Look up\" opens it in a dictionary app. Long-press \"Look up\" to pick a different app. The arrow (or Back) goes from a box back to the round button with how much of the screen is marked and how many boxes there are. So does pulling the panel by its bar past the edge of the screen. Drag that button, or the panel by the bar at its top, if it covers something: it stays there for that app, though the panel still moves off the box you tap. Long-press either to put it back where it hides the least. Back from there (or a swipe in from the edge of the screen) closes Hiroi, as does the ✕ in the panel.</string>
     <string name="step_anki">4. Optional: Anki</string>
     <string name="step_anki_hint">Shows whether a looked-up word already has a note in one of your Anki decks, and adds cards. For \"Open in Anki\", switch AnkiDroid\'s card browser to \"All decks\" once: it only searches the deck it last showed.</string>
     <string name="anki_backend">Anki: %s</string>
@@ -847,12 +846,23 @@ From <a href="https://github.com/yomidevs/yomitan">Yomitan</a> (GPL-3.0-or-later
 The icon is 拾 from <a href="https://github.com/notofonts/noto-cjk">Noto Sans CJK JP</a> (SIL Open Font License). The kanji parts come from <a href="https://github.com/cjkvi/cjkvi-ids">cjkvi-ids</a>, based on the <a href="https://www.chise.org/ids/">CHISE IDS Database</a> (GPL-2.0-or-later). The example dictionary has entries from <a href="https://jitendex.org">Jitendex</a> (CC BY-SA 4.0, by Stephen Kraus, based on JMdict by the Electronic Dictionaries Research Group).<br><br>
 The example sentences on the phone are the <a href="https://www.edrdg.org/wiki/index.php/Tanaka_Corpus">Tanaka Corpus</a> as the EDRDG distributes it, from <a href="https://tatoeba.org">Tatoeba</a> (CC BY 2.0 FR), with Tatoeba\'s furigana.<br><br>
 The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s PP-OCRv5 models (Apache-2.0), run with <a href="https://onnxruntime.ai">ONNX Runtime</a> (MIT). The on-device translation is Mozilla\'s <a href="https://github.com/mozilla/translations">Firefox Translations</a> models (MPL-2.0), downloaded from Mozilla, run with <a href="https://github.com/DavidVentura/slimt">slimt</a> (GPL-2.0-or-later), <a href="https://github.com/google/sentencepiece">SentencePiece</a> and <a href="https://github.com/google/ruy">ruy</a> (Apache-2.0). LFM2, in builds made with it, is Liquid AI\'s <a href="https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT">LFM2-350M-ENJP-MT</a> (LFM Open License v1.0), run with <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> (MIT). The kanji handwriting recognition is Google\'s ML Kit, which is closed source (Google APIs Terms of Service).]]></string>
-    <string name="page_usage">How to use</string>
-    <string name="page_usage_summary">Example sentences to try Hiroi on</string>
+    <string name="page_usage">Help</string>
+    <string name="page_usage_summary">How to use Hiroi, and sentences to try it on</string>
     <string name="page_try">Try it</string>
+    <!-- Help: each section's lines, one thing a line; what's before the first ": " is in bold -->
+    <string name="help_open">Opening Hiroi</string>
+    <string name="help_open_text">Accessibility button or shortcut: opens Hiroi over the screen\nAssistant gesture (holding the power button, or swiping up from a bottom corner): the same, once Hiroi is your digital assistant app\nEvery piece of Japanese text gets a box; text in pictures is read with OCR as soon as Hiroi opens, and gets a dashed box</string>
+    <string name="help_words">Looking up words</string>
+    <string name="help_words_text">Tap a word in a box: looks it up\nSlide a finger along the text: looks up the word under it as it goes; the one you lift it on stays\nSwipe sideways over the panel\'s text or the results: the next word, or the one before\nLong-press the panel\'s text: select it yourself, for Share</string>
+    <string name="help_boxes">Boxes on the screen</string>
+    <string name="help_boxes_text">Long-press another box and lift your finger: joins it onto the one in the panel, for a sentence split over speech bubbles or lines\nHold a finger still, then drag over text: OCR reads just that area, bigger, where it missed small text or read it wrong; what it finds is outlined in teal\nDrag with two fingers: scrolls the app below, and Hiroi comes back on what it shows then\nDouble tap outside the boxes: zooms in (drag with one finger to move about); another zooms back out\nHold a finger outside the boxes: shows the screen under OCR\'s text and the translations\nJoined, corrected and hidden boxes stay until Hiroi opens again</string>
+    <string name="help_round">The round button</string>
+    <string name="help_round_text">The number: how many boxes there are; the ring, how much of the text is marked as in Anki, in the rules\' colours, with that share in the middle\nTap it: its icons, beside it; tap it again, or outside, to close them\nHold it: closes Hiroi\nDrag it: it stays where you let it go, for that app\nHold an icon: shows its name\nMarks, Furigana: what the boxes show\nTranslate the screen: every box\'s text translated over it\nRead an area: drag over text for OCR to read it\nAll: every box\'s text in the panel\nOCR only: the app\'s own text left out, for this screen or always in the app\nSave: keeps the screen among the saved screens; tap it again, or Undo, to remove it\nCompare (on a saved screen): what\'s changed since it was saved\nProfile: which settings profile the app uses\nStats: the boxes, characters, how much is marked, how the screen was read\nHelp: this page</string>
+    <string name="help_panel">A box in the panel</string>
+    <string name="help_panel_text">The round button, at the left: back to its icons; hold it to close Hiroi\nPencil: correct the text, where OCR read a character wrong; tap in it to place the cursor, and the tick (or Back) when you\'re done\nRead again: OCR reads the box on its own, bigger\nHide: leaves the box out, when it isn\'t text\nTranslate: the box translated under it; hold it for other services, the Translate page or an app\nShare: the word, its sentence, the box or what you selected, to the clipboard, an app, DeepL, ChatGPT and so on\nDrag the panel by its bar: it stays there for that app; pulled past the edge, it closes; hold the bar to put it back\nBack, or a tap outside the boxes: back to the round button</string>
+    <string name="help_saved">Saved screens</string>
+    <string name="help_saved_text">Save, on the round button: keeps the screenshot, the boxes and what they were read from\nSaved screens, on the home screen: opens one again, read again as screens are now; hold it for the boxes exactly as saved\nCompare: outlines what\'s different from when it was saved</string>
 
-    <string name="hint_tap">Tap a word in a box, long-press another to join it, scroll with two fingers, double-tap outside the boxes to zoom in, or hold outside them to see the screen under OCR\'s text · %d found. Tap this bar to shrink it.</string>
-    <string name="hint_tap_scanning">Tap a word in a box, long-press another to join it, scroll with two fingers, double-tap outside the boxes to zoom in, or hold outside them to see the screen under OCR\'s text · %d found, looking for more in images… Tap this bar to shrink it.</string>
     <string name="scroll_needs_service">Scrolling the app with two fingers needs Hiroi\'s accessibility service</string>
     <string name="scroll_saved_screen">A saved screen can\'t be scrolled</string>
     <string name="scroll_picture">A picture can\'t be scrolled</string>
@@ -997,31 +1007,56 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
     <string name="translate_screen_failed">Couldn\'t translate some boxes: %1$s</string>
     <string name="hint_none_scanning">Looking for Japanese text in images…</string>
     <string name="copy">Copy</string>
-    <string name="look_up">Look up</string>
-    <string name="all">All</string>
-    <string name="close">Close</string>
-    <string name="overview">Overview</string>
     <string name="edit_text">Correct the text</string>
-    <string name="edit_as_read">As read</string>
     <string name="read_again">Read again: OCR reads this box on its own, bigger</string>
-    <string name="not_text">Not text: leave this box out</string>
-    <string name="not_text_done">Box left out</string>
+    <string name="not_text_done">Box hidden until Hiroi opens again</string>
+    <string name="all_text">All: every box\'s text in the panel</string>
+    <string name="hide_box">Hide this box</string>
+    <string name="translate_box">Translate this box (hold for other services)</string>
+    <string name="stats_button">Stats</string>
+    <string name="help_button">Help</string>
+    <string name="row_badge">%1$s. Tap for the round button\'s icons, hold to close Hiroi</string>
+    <string name="save_screen_undo">Remove the saved screen</string>
+    <string name="save_screen_removed">Saved screen removed</string>
+    <string name="undo">Undo</string>
+    <string name="ocr_only">OCR only</string>
+    <string name="ocr_only_here">Read this screen with OCR only</string>
+    <string name="ocr_only_app">Always OCR only in %1$s</string>
+    <string name="ocr_only_note">OCR only leaves the app\'s own text out, so every box is one OCR read on the screen: for apps whose text is in the wrong place, or isn\'t what the screen shows. A web page\'s furigana goes with it.</string>
+    <plurals name="stats_boxes">
+        <item quantity="one">%d box</item>
+        <item quantity="other">%d boxes</item>
+    </plurals>
+    <string name="stats_from_app">%d from the app</string>
+    <string name="stats_from_ocr">%d read by OCR</string>
+    <string name="stats_from_areas">%d from areas read</string>
+    <string name="stats_scanning">looking for more in images…</string>
+    <plurals name="stats_characters">
+        <item quantity="one">%d Japanese character</item>
+        <item quantity="other">%d Japanese characters</item>
+    </plurals>
+    <string name="stats_read_both">Read from the app\'s text, and pictures by OCR</string>
+    <string name="stats_read_app">Read from the app\'s text (no screenshot for OCR)</string>
+    <string name="stats_read_assistant">Read by the assistant, and pictures by OCR</string>
+    <string name="stats_read_ocr_only">Read by OCR only</string>
+    <string name="stats_read_picture">A picture, read by OCR</string>
+    <string name="stats_ocr_time">OCR took %.1f s</string>
+    <plurals name="stats_hidden">
+        <item quantity="one">%d box hidden</item>
+        <item quantity="other">%d boxes hidden</item>
+    </plurals>
     <string name="read_area">Read an area: drag over text for OCR to read it on its own</string>
     <string name="read_area_drag">Drag over the text to read</string>
     <string name="read_area_reading">Reading…</string>
     <string name="read_area_nothing">No text found there</string>
     <string name="read_area_no_picture">There\'s no picture of this screen to read</string>
-    <string name="edit_cancel">Cancel</string>
-    <string name="edit_done">Done</string>
+    <string name="edit_done">Done correcting</string>
     <string name="panel_handle">Drag to move the panel up or down</string>
     <string name="panel_place_auto">The panel goes where it hides less of the text again</string>
-    <string name="badge_place_auto">The button goes where it hides the least text again</string>
     <string name="copied">Copied</string>
-    <string name="choose_dictionary">Look up with</string>
     <string name="no_dictionaries">No dictionaries installed. Import a Yomitan dictionary in the Hiroi app.</string>
     <string name="no_match">No dictionary entry found</string>
     <string name="looking_up">Looking up…</string>
     <string name="not_japanese">Tap on a Japanese word</string>
     <string name="lookup_failed">Lookup failed: %s</string>
-    <string name="no_dictionary">No dictionary app found that supports text selection lookups</string>
 </resources>

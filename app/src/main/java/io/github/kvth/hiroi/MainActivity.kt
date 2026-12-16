@@ -37,6 +37,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.Html
 import android.text.InputType
+import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextWatcher
@@ -597,6 +598,7 @@ class MainActivity : Activity() {
                 // A database copied there by hand meanwhile
                 if (shown == Page.AUDIO) showLocalAudio()
                 if (shown == Page.ABOUT) showAbout()
+                if (shown == Page.USAGE) showHelp()
                 if (shown == Page.CHANGELOG) showChangelog()
                 if (shown == Page.DICTIONARIES) checkForUpdatesWeekly()
                 if (shown == Page.PROFILES) showProfiles()
@@ -1741,6 +1743,8 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // For the part of Help it asks for
+        setIntent(intent)
         pageFrom(intent)?.let(::showPage)
         importFrom(intent)
     }
@@ -3218,6 +3222,79 @@ class MainActivity : Activity() {
     object Pages {
         /** Translation's settings (from the Translate page) */
         fun translation(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_PAGE, Page.TRANSLATION.name)
+
+        /** Help, with the overlay's sections open (from the overlay's round button) */
+        fun overlayHelp(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .putExtra(EXTRA_PAGE, Page.USAGE.name)
+            .putExtra(EXTRA_HELP_SECTION, HELP_OVERLAY)
+    }
+
+    /** A part of Help: its title, and its lines, one thing a line, what's before the first ": " in bold */
+    private class HelpSection(val title: Int, val text: Int, val overlay: Boolean)
+
+    /**
+     * Help's sections, each opened and closed by a tap on its title: the first open, or, opened
+     * from the overlay ([EXTRA_HELP_SECTION]), those about it, scrolled to.
+     */
+    private fun showHelp() {
+        val fromOverlay = intent.getStringExtra(EXTRA_HELP_SECTION) == HELP_OVERLAY
+        intent.removeExtra(EXTRA_HELP_SECTION)
+        val sections = listOf(
+            HelpSection(R.string.help_open, R.string.help_open_text, overlay = false),
+            HelpSection(R.string.help_words, R.string.help_words_text, overlay = true),
+            HelpSection(R.string.help_boxes, R.string.help_boxes_text, overlay = true),
+            HelpSection(R.string.help_round, R.string.help_round_text, overlay = true),
+            HelpSection(R.string.help_panel, R.string.help_panel_text, overlay = true),
+            HelpSection(R.string.help_saved, R.string.help_saved_text, overlay = false),
+        )
+        val density = resources.displayMetrics.density
+        val container = findViewById<LinearLayout>(R.id.help_sections)
+        container.removeAllViews()
+        var first: View? = null
+        for ((i, section) in sections.withIndex()) {
+            val open = if (fromOverlay) section.overlay else i == 0
+            // A line each, apart, so where one ends shows
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, 0, (12 * density).toInt())
+                for (line in getString(section.text).split('\n')) {
+                    addView(TextView(this@MainActivity).apply {
+                        text = SpannableString(line).apply {
+                            val bold = line.indexOf(": ")
+                            if (bold > 0) setSpan(StyleSpan(Typeface.BOLD), 0, bold, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        setPadding(0, 0, 0, (8 * density).toInt())
+                    })
+                }
+                visibility = if (open) View.VISIBLE else View.GONE
+            }
+            val arrow = TextView(this).apply {
+                text = if (open) "▾" else "▸"
+                textSize = 18f
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val header = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, (12 * density).toInt(), 0, (12 * density).toInt())
+                background = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).run {
+                    getDrawable(0).also { recycle() }
+                }
+                addView(TextView(this@MainActivity).apply {
+                    setText(section.title)
+                    setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium)
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(arrow)
+                setOnClickListener {
+                    val opening = body.visibility != View.VISIBLE
+                    body.visibility = if (opening) View.VISIBLE else View.GONE
+                    arrow.text = if (opening) "▾" else "▸"
+                }
+            }
+            container.addView(header)
+            container.addView(body)
+            if (fromOverlay && section.overlay && first == null) first = header
+        }
+        first?.let { header -> header.post { findViewById<ScrollView>(Page.USAGE.view).scrollTo(0, container.top + header.top) } }
     }
 
     private companion object {
@@ -3226,6 +3303,10 @@ class MainActivity : Activity() {
 
         const val TAG = "HiroiImport"
         const val EXTRA_PAGE = "page"
+
+        /** The part of Help to open: [HELP_OVERLAY], the overlay's */
+        const val EXTRA_HELP_SECTION = "help_section"
+        const val HELP_OVERLAY = "overlay"
 
         /** How many of the markers a field's name suggests are under it */
         private const val MAX_SUGGESTED_MARKERS = 5

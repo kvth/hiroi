@@ -22,8 +22,12 @@ import kotlin.math.floor
  */
 object ScreenOcr {
 
-    /** The app's boxes once OCR has checked them ([appText]), and the text OCR adds ([newLines]: its lines, put together into blocks) */
-    class Scan(val appText: List<TextBlock>, val newLines: List<TextBlock>)
+    /**
+     * The app's boxes once OCR has checked them ([appText]), and the text OCR adds ([newLines]: its
+     * lines, put together into blocks); [lines], all it read, to scan the same screenshot again with
+     * other boxes from the app (none, for OCR only) without reading it again.
+     */
+    class Scan(val appText: List<TextBlock>, val newLines: List<TextBlock>, val lines: List<TextBlock>? = null)
 
     /**
      * Reads [screenshot] for the overlay. With [check], the app's boxes that don't say where
@@ -34,10 +38,12 @@ object ScreenOcr {
      * kana ([OcrCheck.isMisreadSymbol]), and not in an area left out
      * ([ignored]: Android's accessibility button, the status bar). Those left are put together
      * into the blocks they're lines of ([OcrBlocks]: a speech bubble's columns, a paragraph's
-     * rows). Blocks until it's read, so call it off the main thread.
+     * rows). Blocks until it's read, so call it off the main thread. With [read], the lines a
+     * scan of the same screenshot read ([Scan.lines]), it isn't read again.
      */
-    fun scan(context: Context, screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>, check: Boolean): Scan {
-        val lines = PaddleScreenOcr.recognize(context, screenshot).filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
+    fun scan(context: Context, screenshot: Bitmap, appText: List<TextBlock>, ignored: List<Rect>, check: Boolean, read: List<TextBlock>? = null): Scan {
+        val all = read ?: PaddleScreenOcr.recognize(context, screenshot)
+        val lines = all.filter { line -> ignored.none { it.contains(line.bounds.centerX(), line.bounds.centerY()) } }
         var app = appText
         var used = emptySet<Int>()
         if (check && !isBlack(screenshot)) {
@@ -53,7 +59,7 @@ object ScreenOcr {
             i !in used && line.hasJapanese() && !OcrCheck.isMisreadSymbol(line) && !duplicates(lines[i], app) &&
                 !OcrCheck.spelledOut(line, appBlocks) && !OcrCheck.isFurigana(line, appBlocks + lineBlocks)
         }
-        return Scan(app, OcrBlocks.group(newLines).map { it.textBlock() })
+        return Scan(app, OcrBlocks.group(newLines).map { it.textBlock() }, all)
     }
 
     /**

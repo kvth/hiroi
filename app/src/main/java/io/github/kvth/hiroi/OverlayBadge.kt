@@ -16,9 +16,18 @@ import kotlin.math.min
  * The overlay in short, until a box is tapped: a round button with how much of the screen's
  * Japanese text is marked in the middle, the number of boxes under it, and a ring filled that far
  * in the colours of the rules marking it. While images are read, a short arc runs round the ring.
+ * With OCR only, a small OCR tag under the number says why every box is OCR's. [sizeDp]: smaller
+ * in the panel's row of buttons than on its own.
  */
 @SuppressLint("ViewConstructor")
-class OverlayBadge(context: Context, fill: Int, private val textColor: Int, private val secondaryColor: Int) : View(context) {
+class OverlayBadge(
+    context: Context,
+    fill: Int,
+    private val textColor: Int,
+    private val secondaryColor: Int,
+    private val accentColor: Int,
+    private val sizeDp: Int = SIZE_DP,
+) : View(context) {
 
     /** A rule's part of the ring: its colour and the share of the characters it marks */
     class Segment(val color: Int, val fraction: Float)
@@ -27,10 +36,12 @@ class OverlayBadge(context: Context, fill: Int, private val textColor: Int, priv
     private var boxes = ""
     private var segments: List<Segment> = emptyList()
     private var scanning = false
+    private var ocrOnly = false
 
     private val dp = resources.displayMetrics.density
     private val sp = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f, resources.displayMetrics)
-    private val ringWidth = 4 * dp
+    private val scale = sizeDp.toFloat() / SIZE_DP
+    private val ringWidth = 4 * dp * scale
     private val ring = RectF()
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -45,32 +56,40 @@ class OverlayBadge(context: Context, fill: Int, private val textColor: Int, priv
         textAlign = Paint.Align.CENTER
         color = secondaryColor
     }
+    private val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
+    private val tagText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        color = 0xFFFFFFFF.toInt()
+    }
+    private val tag = RectF()
 
     init {
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(fill)
         }
-        elevation = 8 * dp
+        elevation = 8 * dp * scale
         isClickable = true
         isLongClickable = true
     }
 
-    fun show(percent: String?, boxes: Int, segments: List<Segment>, scanning: Boolean) {
+    fun show(percent: String?, boxes: Int, segments: List<Segment>, scanning: Boolean, ocrOnly: Boolean) {
         this.percent = percent
         this.boxes = boxes.toString()
         this.segments = segments
         this.scanning = scanning
+        this.ocrOnly = ocrOnly
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val size = (SIZE_DP * dp).toInt()
+        val size = (sizeDp * dp).toInt()
         setMeasuredDimension(size, size)
     }
 
     override fun onDraw(canvas: Canvas) {
-        val inset = ringWidth / 2 + 3 * dp
+        val inset = ringWidth / 2 + 3 * dp * scale
         ring.set(inset, inset, width - inset, height - inset)
         ringPaint.color = secondaryColor
         ringPaint.alpha = 0x40
@@ -91,16 +110,26 @@ class OverlayBadge(context: Context, fill: Int, private val textColor: Int, priv
 
         val cx = width / 2f
         val cy = height / 2f
-        val room = ring.width() - ringWidth - 4 * dp // the text's width inside the ring
+        val room = ring.width() - ringWidth - 4 * dp * scale // the text's width inside the ring
         val percent = percent
         if (percent == null) {
-            fit(bigText, boxes, 16 * sp, room)
+            fit(bigText, boxes, 16 * sp * scale, room)
             canvas.drawText(boxes, cx, cy - (bigText.ascent() + bigText.descent()) / 2, bigText)
         } else {
-            fit(bigText, percent, 14 * sp, room)
+            fit(bigText, percent, 14 * sp * scale, room)
             canvas.drawText(percent, cx, cy + 1 * dp, bigText)
-            fit(smallText, boxes, 10 * sp, room * 0.7f)
+            fit(smallText, boxes, 10 * sp * scale, room * 0.7f)
             canvas.drawText(boxes, cx, cy + 1 * dp + smallText.textSize + 1 * dp, smallText)
+        }
+        if (ocrOnly) {
+            // Over the ring's bottom, where it shows whatever the ring holds
+            tagText.textSize = 8 * sp * scale
+            val half = tagText.measureText(OCR_TAG) / 2 + 4 * dp * scale
+            val height = tagText.textSize + 3 * dp * scale
+            tag.set(cx - half, 0f, cx + half, height)
+            tag.offset(0f, ring.bottom - height / 2)
+            canvas.drawRoundRect(tag, height / 2, height / 2, tagPaint)
+            canvas.drawText(OCR_TAG, cx, tag.centerY() - (tagText.ascent() + tagText.descent()) / 2, tagText)
         }
     }
 
@@ -113,6 +142,7 @@ class OverlayBadge(context: Context, fill: Int, private val textColor: Int, priv
 
     companion object {
         const val SIZE_DP = 52
+        private const val OCR_TAG = "OCR"
         private const val SCAN_TURN_MS = 1200L
     }
 }
