@@ -739,13 +739,14 @@ class ResultsHtml(
         for ((k, character) in characters.withIndex()) {
             append("<div class=\"kanji-card\" id=\"kanji$index-$k\" hidden><div class=\"kanji-character\" lang=\"ja\">").append(Html.escape(character)).append("</div><div>")
             val entries = term.kanji.filter { it.character == character }
+            val deck = deckWords(character)
             if (entries.isNotEmpty()) {
-                if (kanjiEach) for (kanji in entries) kanjiDictionary(KanjiCards.info(kanji))
-                else kanjiCombined(character, entries)
+                if (kanjiEach) for (kanji in entries) kanjiDictionary(KanjiCards.info(kanji), deck)
+                else kanjiCombined(character, entries, deck)
                 kanjiRanks(entries)
             }
             kanjiParts(character)
-            deckWordsRow(character)
+            deckWordsRow(character, deck)
             strokesRow(character)
             append("</div></div>")
         }
@@ -755,9 +756,9 @@ class ResultsHtml(
     /**
      * What the kanji dictionaries' [entries] say of [character], as one ([KanjiCards.combine]):
      * each one's meanings, the readings once with their share of words, the numbers, the words
-     * written with it and the notes
+     * written with it (those in your [deck] marked) and the notes
      */
-    private fun StringBuilder.kanjiCombined(character: String, entries: List<KanjiEntry>) {
+    private fun StringBuilder.kanjiCombined(character: String, entries: List<KanjiEntry>, deck: List<Pair<String, Int>>) {
         val combined = KanjiCards.combine(entries.map(KanjiCards::info), character, kanjiParts()?.parts(character)?.isNotEmpty() == true)
         for ((dictionary, meanings) in combined.meanings) {
             append("<div class=\"kanji-dictionary\">")
@@ -775,11 +776,11 @@ class ResultsHtml(
             append("</span> ").append(kanjiReadings(combined.inWords)).append("</div>")
         }
         if (combined.numbers.isNotEmpty()) append("<div class=\"kanji-numbers\">").append(combined.numbers.joinToString(" · ") { Html.escape(it) }).append("</div>")
-        kanjiWordsAndNotes(combined.words, combined.notes)
+        kanjiWordsAndNotes(combined.words, combined.notes, deck)
     }
 
-    /** What one kanji dictionary ([info]) says of a kanji, as Yomitan shows each: its meanings by its name, readings, numbers, words and notes */
-    private fun StringBuilder.kanjiDictionary(info: KanjiCards.Info) {
+    /** What one kanji dictionary ([info]) says of a kanji, as Yomitan shows each: its meanings by its name, readings, numbers, words (those in your [deck] marked) and notes */
+    private fun StringBuilder.kanjiDictionary(info: KanjiCards.Info, deck: List<Pair<String, Int>>) {
         append("<div class=\"kanji-dictionary\">")
         tag("dictionary", name(info.dictionary), details = dictionaryDetails(info.dictionary, kanji = true), title = true)
         if (info.meanings.isNotEmpty()) append(" ").append(Html.escape(info.meanings.joinToString(", ")))
@@ -793,19 +794,23 @@ class ResultsHtml(
             append("</div>")
         }
         if (info.stats.isNotEmpty()) append("<div class=\"kanji-numbers\">").append(info.stats.joinToString(" · ") { Html.escape(it.second) }).append("</div>")
-        kanjiWordsAndNotes(info.words, info.notes)
+        kanjiWordsAndNotes(info.words, info.notes, deck)
     }
 
     /**
      * The words written with a kanji, a tap looking the whole word up (not from the letter
-     * tapped, as in a definition), and labelled notes ("漢字分解 扌 員")
+     * tapped, as in a definition), those in your [deck] underlined in their marks' colour, as in
+     * "In your deck"; and labelled notes ("漢字分解 扌 員")
      */
-    private fun StringBuilder.kanjiWordsAndNotes(words: List<String>, notes: List<Pair<String, String>>) {
+    private fun StringBuilder.kanjiWordsAndNotes(words: List<String>, notes: List<Pair<String, String>>, deck: List<Pair<String, Int>>) {
         if (words.isNotEmpty()) {
+            val colors = deck.toMap()
             append("<div class=\"kanji-words\" lang=\"ja\"><span class=\"kanji-label\">Words</span> ")
             for ((i, word) in words.withIndex()) {
                 if (i > 0) append("、")
-                append("<span class=\"kanji-word\" data-query=\"").append(Html.escape(word)).append("\">").append(Html.escape(word)).append("</span>")
+                append("<span class=\"kanji-word")
+                colors[word]?.let { append(" in-deck\" style=\"border-bottom-color: ").append(String.format("#%06X", it and 0xFFFFFF)) }
+                append("\" data-query=\"").append(Html.escape(word)).append("\">").append(Html.escape(word)).append("</span>")
             }
             append("</div>")
         }
@@ -944,19 +949,24 @@ class ResultsHtml(
         }
         append("</table>")
         kanjiParts(kanji.character)
-        deckWordsRow(kanji.character)
+        val deck = deckWords(kanji.character)
+        deckWordsRow(kanji.character, deck)
         strokesRow(kanji.character)
-        kanji.meanings.joinTo(this, "", "<ol class=\"definitions\">", "</ol>") { "<li>${Html.escape(it)}</li>" }
+        // The words some list in place of meanings (JPDB Kanji) that are in your deck, underlined as in "In your deck"
+        val colors = deck.toMap()
+        kanji.meanings.joinTo(this, "", "<ol class=\"definitions\">", "</ol>") { meaning ->
+            val color = colors[meaning.trim()] ?: return@joinTo "<li>${Html.escape(meaning)}</li>"
+            "<li><span class=\"in-deck\" lang=\"ja\" data-query=\"${Html.escape(meaning.trim())}\" style=\"border-bottom-color: ${String.format("#%06X", color and 0xFFFFFF)}\">${Html.escape(meaning)}</span></li>"
+        }
         append("</div>")
     }
 
     /**
-     * "In your deck": your words in Anki with [character] ([deckWords]), the best known first,
+     * "In your deck": your [words] in Anki with [character] ([deckWords]), the best known first,
      * each underlined in its marks' colour; a tap looks one up, as a word in a definition. The
      * first [DECK_WORDS], the rest folded.
      */
-    private fun StringBuilder.deckWordsRow(character: String) {
-        val words = deckWords(character)
+    private fun StringBuilder.deckWordsRow(character: String, words: List<Pair<String, Int>>) {
         kanjiPageRow(character, words.isNotEmpty())
         if (words.isEmpty()) return
         fun StringBuilder.word(word: String, color: Int) {
@@ -1735,6 +1745,7 @@ class ResultsHtml(
         .kanji-dictionary + .kanji-readings, .kanji-numbers + .kanji-dictionary { margin-top: 2px; }
         .kanji-readings, .kanji-numbers, .kanji-words { color: ${colors.secondary}; font-size: 0.8em; }
         .kanji-word { cursor: pointer; white-space: nowrap; border-bottom: 1px dotted; }
+        .in-deck { cursor: pointer; border-bottom: 2px solid; }
         .kanji-share { font-size: 0.9em; opacity: 0.8; }
         .kanji-label { font-weight: bold; }
         .kanji-parts { margin-top: 4px; font-size: 0.9em; line-height: 1.7; }

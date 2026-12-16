@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 3.24.0
+
+- A kanji's card underlines the words its kanji dictionaries list (such as JPDB Kanji's) that are in your Anki deck, in their marks' colour, as "In your deck" does.
+
 ## 3.23.0
 
 - Long-pressing ＋ Anki has **Add without a sentence** in place of *Add with just the word*: the card is added right away with no sentence at all, so `{sentence}`, `{sentence-furigana}`, `{cloze-prefix}`, `{cloze-body}`, `{cloze-suffix}` and `{sentence-translation}` are empty, instead of having the word in them.

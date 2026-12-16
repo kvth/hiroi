@@ -376,6 +376,16 @@ class ResultsHtmlTest {
             "<span class=\"kanji-word\" data-query=\"損傷\">損傷</span></div>" in card)
         assertTrue(card, "<span class=\"kanji-label\">漢字分解</span> 扌 員" in card)
 
+        // Those in your deck underlined in their marks' colour, as in "In your deck"
+        val yours = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), deckWords = { if (it == "損") listOf("損傷" to 0xFF28C85A.toInt()) else emptyList() })
+            .document(LookupResult(0, 3, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
+        assertTrue(yours, "<span class=\"kanji-word\" data-query=\"損ねる\">損ねる</span>、" +
+            "<span class=\"kanji-word in-deck\" style=\"border-bottom-color: #28C85A\" data-query=\"損傷\">損傷</span></div>" in yours)
+        // And in a kanji result, where they're among its meanings
+        val result = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), deckWords = { listOf("損傷" to 0xFF28C85A.toInt()) })
+            .document(LookupResult(0, 1, emptyList(), withKanji.kanji), null, emptyMap(), cards = false)
+        assertTrue(result, "<li>損ねる</li><li><span class=\"in-deck\" lang=\"ja\" data-query=\"損傷\" style=\"border-bottom-color: #28C85A\">損傷</span></li>" in result)
+
         // With each kanji dictionary on its own: both by name, JPDB's readings as readings in words, not kun
         val each = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), kanjiByDictionary = { true })
             .document(LookupResult(0, 3, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
