@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.17.0
+
+- **A kanji's words, the commonest first**: on the kanji page's List, the common words in a kanji's row are now the commonest by your frequency list, of those that start or end with it. Before, they were mostly the shortest, so rare words came before common ones. On a kanji's card, the words the kanji dictionaries list are also sorted by your frequency list, with several dictionaries' words as one list.
+
 ## 4.16.1
 
 - **An editor you're only reading in shows its boxes**: in apps that keep the text field focused after the keyboard closes (notes apps, Flutter apps), the overlay opened right on the whole field's box with the word at the cursor looked up, as if you were typing. It now does that only when the keyboard was up; otherwise the field's text gets boxes like any other text, a box per paragraph where the app reports where its characters are.

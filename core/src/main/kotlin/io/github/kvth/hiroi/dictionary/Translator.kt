@@ -621,6 +621,38 @@ class Translator(
     private fun completes(typed: String): Boolean = typed.length <= MAX_COMPLETED && WordsWith.searched(typed)
 
     /**
+     * Common words written with [kanji], for a kanji's row on the kanji page: those it starts or
+     * ends, the commonest first ([commonestFirst]) of those a wildcard search finds, [limit] at
+     * most, each word once; not [kanji] itself. Words that only have it in the middle aren't
+     * searched for (the dictionaries' keys are found by their start or end).
+     */
+    fun commonWordsWith(kanji: String, limit: Int): List<Headword> =
+        (lookUpWildcard(kanji, suffix = false).terms + lookUpWildcard(kanji, suffix = true).terms)
+            .filter { it.expression != kanji && kanji in it.expression }
+            .sortedWith(commonestFirst())
+            .distinctBy { it.expression }
+            .take(limit)
+            .map { Headword(it.expression, it.reading) }
+
+    /**
+     * [words] the commonest first, by the frequency list results are sorted by, whichever reading
+     * of a word it ranks best; those it doesn't rank after them, as they were. As they are without
+     * a frequency list.
+     */
+    fun commonestFirst(words: List<String>): List<String> {
+        if (words.size < 2) return words
+        val sort = frequencySort() ?: return words
+        val order = HashMap<String, Long>()
+        for (meta in store.findTermMeta(words.toSet())) {
+            if (meta.dictionary != sort.dictionary) continue
+            val value = Yomitan.frequency(meta, null)?.value?.toLong() ?: continue
+            order.merge(meta.expression, if (sort.ascending) value else -value, ::minOf)
+        }
+        if (order.isEmpty()) return words
+        return words.sortedBy { order[it] ?: Long.MAX_VALUE }
+    }
+
+    /**
      * Whether the first of [terms] is a common word, as the frequency dictionary results are
      * sorted by ranks it ([COMMON_RANK]); without one (or with occurrence counts) it counts as one.
      */

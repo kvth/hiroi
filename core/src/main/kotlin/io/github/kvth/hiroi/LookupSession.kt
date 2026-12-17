@@ -315,7 +315,7 @@ class LookupSession(
         colors, { settings.aliases }, { kanjiParts }, { kanjiStrokes }, dictionaries::summaries, settings::look, exampleSources = { anki.exampleSources },
         collapsible = { settings.definitionsCollapsible }, kanjiByDictionary = { settings.kanjiByDictionary }, deckWords = host::deckWords, kanjiRule = host::kanjiRule, wordRule = host::wordRule,
         headwordMarks = { settings.headwordMarks(dictionaries.enabledDictionaries().map { it.title }) },
-        existingForms = dictionaries::existingForms,
+        existingForms = dictionaries::existingForms, commonestFirst = translator::commonestFirst,
     )
 
     /** The dictionaries whose styles the results page has, or are on their way to it */
@@ -558,23 +558,13 @@ class LookupSession(
 
     /**
      * Common words written with [kanji], as expression and reading, for [onResult] on the main
-     * thread: those it starts and those it ends, in turn, each the dictionaries' commonest first,
-     * [limit] at most; not [kanji] itself. Words that only have it in the middle aren't searched
-     * for (the dictionaries' keys are found by their start or end).
+     * thread: those it starts or ends, the commonest first ([Translator.commonWordsWith]), [limit]
+     * at most; not [kanji] itself.
      */
     fun wordsWith(kanji: String, limit: Int, onResult: (List<Pair<String, String>>) -> Unit) {
         worker.execute {
             val words = runCatching {
-                val starting = translator.lookUpWildcard(kanji, suffix = false).terms
-                val ending = translator.lookUpWildcard(kanji, suffix = true).terms
-                val found = LinkedHashMap<String, String>()
-                for (i in 0 until maxOf(starting.size, ending.size)) {
-                    if (found.size >= limit) break
-                    for (term in listOfNotNull(starting.getOrNull(i), ending.getOrNull(i))) {
-                        if (term.expression != kanji && kanji in term.expression) found.putIfAbsent(term.expression, term.reading)
-                    }
-                }
-                found.entries.take(limit).map { it.key to it.value }
+                translator.commonWordsWith(kanji, limit).map { it.expression to it.reading }
             }.onFailure { host.log("Finding words with $kanji failed", it) }.getOrDefault(emptyList())
             host.onMain { onResult(words) }
         }

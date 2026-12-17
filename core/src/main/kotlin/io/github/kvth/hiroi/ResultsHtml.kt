@@ -83,6 +83,8 @@ class ResultsHtml(
     private val kanjiRule: (String) -> Pair<String, Int>? = { null },
     /** The mark rule a word's note matches, for its Anki tag ([ruleTag]) */
     private val wordRule: (String) -> WordRule? = { null },
+    /** Words the commonest first ([io.github.kvth.hiroi.dictionary.Translator.commonestFirst]), for a kanji card's "Words" */
+    private val commonestFirst: (List<String>) -> List<String> = { it },
 ) {
     /** The names of the page being made ([Page]) */
     @Volatile
@@ -832,15 +834,15 @@ class ResultsHtml(
     }
 
     /**
-     * The words written with a kanji, a tap looking the whole word up (not from the letter
-     * tapped, as in a definition), those in your [deck] underlined in their marks' colour, as in
-     * "In your deck"; and labelled notes ("漢字分解 扌 員")
+     * The words written with a kanji, the commonest first ([commonestFirst]), a tap looking the
+     * whole word up (not from the letter tapped, as in a definition), those in your [deck]
+     * underlined in their marks' colour, as in "In your deck"; and labelled notes ("漢字分解 扌 員")
      */
     private fun StringBuilder.kanjiWordsAndNotes(words: List<String>, notes: List<Pair<String, String>>, deck: List<Pair<String, Int>>) {
         if (words.isNotEmpty()) {
             val colors = deck.toMap()
             append("<div class=\"kanji-words\" lang=\"ja\"><span class=\"kanji-label\">Words</span> ")
-            for ((i, word) in words.withIndex()) {
+            for ((i, word) in commonestFirst(words).withIndex()) {
                 if (i > 0) append("、")
                 append("<span class=\"kanji-word")
                 colors[word]?.let { append(" in-deck\" style=\"border-bottom-color: ").append(String.format("#%06X", it and 0xFFFFFF)) }

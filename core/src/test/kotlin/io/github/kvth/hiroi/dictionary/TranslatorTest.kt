@@ -332,6 +332,34 @@ class TranslatorTest {
     }
 
     @Test
+    fun findsAKanjisCommonestWords() {
+        val store = object : DictionaryStore by store {
+            val terms = listOf(
+                term("損", "そん", ""), term("損傷", "そんしょう", ""), term("損害", "そんがい", ""), term("損害", "そこない", ""),
+                term("大損", "おおぞん", ""), term("欠損", "けっそん", ""), term("損得勘定", "そんとくかんじょう", ""),
+            )
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms }
+            override fun findTermsByAffix(affix: String, suffix: Boolean, limit: Int) =
+                terms.filter { t -> listOf(t.expression, t.reading).any { if (suffix) it.endsWith(affix) else it.startsWith(affix) } }.sortedBy { it.expression.length }
+            override fun findTermMeta(expressions: Collection<String>) = listOf(
+                TermMeta("損害", "freq", """[{"reading":"そんがい","frequency":800}]""", "Freq", 2), TermMeta("欠損", "freq", "[3000]", "Freq", 2),
+                TermMeta("損得勘定", "freq", "[20000]", "Freq", 2), TermMeta("損傷", "freq", "[9000]", "Freq", 2), TermMeta("損傷", "freq", "[2000]", "Other", 3),
+            ).filter { it.expression in expressions }
+        }
+        val translator = Translator(store, { FrequencySort("Freq", ascending = true) })
+        // Those it starts and those it ends as one list, the commonest first by the frequency list, each once; not the kanji itself
+        assertEquals(listOf("損害", "欠損", "損傷", "損得勘定", "大損"), translator.commonWordsWith("損", 10).map { it.expression })
+        assertEquals("そんがい", translator.commonWordsWith("損", 10).first().reading)
+        assertEquals(listOf("損害", "欠損"), translator.commonWordsWith("損", 2).map { it.expression })
+
+        // Words alone: by the best rank of any reading, the unranked after them as they were; as they were without a frequency list
+        assertEquals(listOf("損害", "欠損", "損傷", "大損", "損"), translator.commonestFirst(listOf("大損", "損傷", "損", "欠損", "損害")))
+        assertEquals(listOf("大損", "損傷", "欠損"), Translator(store).commonestFirst(listOf("大損", "損傷", "欠損")))
+        // Occurrence counts: the highest first
+        assertEquals(listOf("損得勘定", "損傷", "欠損"), Translator(store, { FrequencySort("Freq", ascending = false) }).commonestFirst(listOf("欠損", "損傷", "損得勘定")))
+    }
+
+    @Test
     fun theCommonestCompletionsComeFirst() {
         // Without a frequency list, by score (★), then by how much a word's definitions say, then the shortest; with one, by its ranks
         val store = object : DictionaryStore by store {

@@ -428,6 +428,11 @@ class ResultsHtmlTest {
         assertTrue(card, "<span class=\"kanji-label\">Words</span> <span class=\"kanji-word\" data-query=\"損ねる\">損ねる</span>、" +
             "<span class=\"kanji-word\" data-query=\"損傷\">損傷</span></div>" in card)
         assertTrue(card, "<span class=\"kanji-label\">漢字分解</span> 扌 員" in card)
+        // The commonest first
+        val common = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), commonestFirst = { it.reversed() })
+            .document(LookupResult(0, 3, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
+        assertTrue(common, "<span class=\"kanji-label\">Words</span> <span class=\"kanji-word\" data-query=\"損傷\">損傷</span>、" +
+            "<span class=\"kanji-word\" data-query=\"損ねる\">損ねる</span></div>" in common)
 
         // Those in your deck underlined in their marks' colour, as in "In your deck"
         val yours = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), deckWords = { if (it == "損") listOf("損傷" to 0xFF28C85A.toInt()) else emptyList() })
