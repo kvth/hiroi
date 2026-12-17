@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.16.1
+
+- **An editor you're only reading in shows its boxes**: in apps that keep the text field focused after the keyboard closes (notes apps, Flutter apps), the overlay opened right on the whole field's box with the word at the cursor looked up, as if you were typing. It now does that only when the keyboard was up; otherwise the field's text gets boxes like any other text, a box per paragraph where the app reports where its characters are.
+
 ## 4.16.0
 
 - **Help shows how**: its sections have screenshots and short animations of Hiroi in use: tapping a word, sliding a finger along a sentence, joining boxes, reading an area, the round button's icons and a box's panel. They play while their section is open, unless Android's animations are off; a tap stops or starts one. The round button's section has a line for *Read the screen again*.

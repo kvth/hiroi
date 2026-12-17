@@ -41,7 +41,15 @@ class Capture(
  * overlay never reads itself.
  */
 object AccessibilityCapture {
-    fun capture(service: AccessibilityService): Capture {
+    /**
+     * [typing]: the keyboard was up when the overlay was asked for (or Hiroi hid it for that), so
+     * the focused field is being typed in, and the overlay starts on the word its cursor is in.
+     * Without it, a focused field's cursor counts for nothing: an editor that keeps the focus
+     * while its text is only read (a notes app's, Flutter's after Back closed the keyboard) shows
+     * its boxes as any text does.
+     */
+    fun capture(service: AccessibilityService, typing: Boolean): Capture {
+        this.typing = typing
         val (raw, unbuilt, built) = snapshot(service)
         val text = ScreenTextReader.read(raw)
         return Capture(text.blocks.map(ScreenBlock::textBlock), text.source, text.ignored.map(Box::rect), raw, unbuilt, built)
@@ -147,7 +155,7 @@ object AccessibilityCapture {
             clickable = info.isClickable,
             hint = info.isShowingHintText,
             selection = selection(info),
-            cursor = cursor(info),
+            cursor = if (typing) cursor(info) else null,
             extras = extras(info.extras),
         )
     }
@@ -288,6 +296,9 @@ object AccessibilityCapture {
 
     /** The views [walk] looked at in this capture, for the log */
     private var visited = 0
+
+    /** Whether the field focused in this capture is being typed in ([capture]) */
+    private var typing = false
 
     private const val MAX_CHARACTERS = 5000
 

@@ -231,6 +231,12 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     private fun keyboardShowing() = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
 
+    /**
+     * Whether the focused field is being typed in: the keyboard is up, or Hiroi hid it for the
+     * overlay (before this capture, or for the overlay that closed to open again)
+     */
+    private fun typing() = keyboardHidden || keyboardShowing()
+
     /** Calls [then] once the keyboard's window is gone and the app below has had time to lay itself out again. */
     private fun afterKeyboardGone(since: Long, then: () -> Unit) {
         if (!keyboardShowing() || SystemClock.uptimeMillis() - since > KEYBOARD_TIMEOUT_MS) {
@@ -261,7 +267,7 @@ class HiroiAccessibilityService : AccessibilityService() {
     private fun captureNow(then: () -> Unit) {
         // Triggered again while a page is waited for: the overlay opens once it's there
         if (awaitingPage) return
-        val capture = AccessibilityCapture.capture(this)
+        val capture = AccessibilityCapture.capture(this, typing())
         val since = SystemClock.uptimeMillis()
         val done = { read: Capture ->
             awaitingPage = false
@@ -302,11 +308,11 @@ class HiroiAccessibilityService : AccessibilityService() {
     private fun awaitPage(capture: Capture, read: Boolean, since: Long, timeout: Long, then: (Capture) -> Unit) {
         val waited = SystemClock.uptimeMillis() - since
         val built = !read && AccessibilityCapture.pageBuilt(capture.unbuiltPages)
-        val again = if (read || built) AccessibilityCapture.capture(this) else null
+        val again = if (read || built) AccessibilityCapture.capture(this, typing()) else null
         when {
             waited >= timeout -> {
                 Log.d(TAG, if (read) "The page still changing after $waited ms" else "WebView without its page's views after $waited ms")
-                then(again ?: AccessibilityCapture.capture(this))
+                then(again ?: AccessibilityCapture.capture(this, typing()))
             }
             again == null -> handler.postDelayed({ awaitPage(capture, false, since, timeout, then) }, PAGE_POLL_MS)
             read && again.blocks == capture.blocks -> {
