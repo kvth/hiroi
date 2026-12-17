@@ -23,6 +23,7 @@ import io.github.kvth.hiroi.audio.WordAudio
 import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionaryImages
 import io.github.kvth.hiroi.dictionary.DictionarySettings
+import io.github.kvth.hiroi.dictionary.DictionaryStore
 import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.LookupResult
 import io.github.kvth.hiroi.dictionary.TermGroup
@@ -302,7 +303,25 @@ class LookupSession(
 
     /** Counts the lookups that replace the results (not those from a definition): Anki isn't asked about words whose results were replaced */
     @Volatile private var lookupNumber = 0
-    val translator = Translator(dictionaries, { settings.frequencySort(dictionaries) }, { settings.grouping() }, { settings.kinds(dictionaries) }) { settings.options() }
+    /** Looks up in all the dictionaries turned on: for the text's furigana, which aren't the results' */
+    val translator = newTranslator(dictionaries)
+
+    private fun newTranslator(store: DictionaryStore) =
+        Translator(store, { settings.frequencySort(dictionaries) }, { settings.grouping() }, { settings.kinds(dictionaries) }) { settings.options() }
+
+    /**
+     * The term dictionaries lookups search, by title, as the search page's choice of dictionaries
+     * has them ([DictionaryDb.scoped]); null for all those turned on. The results, their tabs and
+     * their cards have only these dictionaries' words and definitions.
+     */
+    @Volatile var scope: Set<String>? = null
+        set(value) {
+            field = value
+            searching = value?.let { newTranslator(dictionaries.scoped(it)) } ?: translator
+        }
+
+    /** What finds the results: [translator] in the dictionaries of the [scope] */
+    @Volatile private var searching = translator
     private val styles by lazy { dictionaries.styles() } // read on the lookup thread
     private var generation = 0
     private var shown: Lookup.Found? = null
@@ -333,7 +352,7 @@ class LookupSession(
      * have that furigana, and its link and section.
      */
     fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), onResult: (Lookup) -> Unit) =
-        find("at $offset", text, onResult, markup = page) { translator.lookUp(text, offset)?.byFurigana(text, page.rubies)?.also { count(screen, it) } }
+        find("at $offset", text, onResult, markup = page) { searching.lookUp(text, offset)?.byFurigana(text, page.rubies)?.also { count(screen, it) } }
 
     /**
      * [found]'s word counted as looked up on [screen], as [lookUp] with one counts it: for a word
@@ -377,14 +396,14 @@ class LookupSession(
      * text from there may be the start of first, as tiles ([Translator.lookUpCompleting]).
      */
     fun lookUpCompleting(text: String, offset: Int, onResult: (Lookup) -> Unit) =
-        find("at $offset", text, onResult) { translator.lookUpCompleting(text, offset) { host.text(LookupText.SECTION_COMPLETIONS, it) } }
+        find("at $offset", text, onResult) { searching.lookUpCompleting(text, offset) { host.text(LookupText.SECTION_COMPLETIONS, it) } }
 
     /**
      * The word [expression] read [reading] (any reading if empty), as a link to it asks for
      * (hiroi://word): its results without the other words a lookup of it finds ([Translator.lookUpWord]).
      */
     fun lookUpWord(expression: String, reading: String, onResult: (Lookup) -> Unit) =
-        find("for $expression", expression, onResult) { translator.lookUpWord(expression, reading.ifEmpty { null }) }
+        find("for $expression", expression, onResult) { searching.lookUpWord(expression, reading.ifEmpty { null }) }
 
     /**
      * A wildcard search ([Wildcard]), as [lookUp]; the result spans its longest text, which is
@@ -393,8 +412,8 @@ class LookupSession(
      */
     fun lookUpWildcard(wildcard: Wildcard, onResult: (Lookup) -> Unit) =
         find("for ${wildcard.query}", wildcard.literal, onResult) { post ->
-            if (dictionaries.needsSuffixKeys(wildcard) && !dictionaries.suffixSearchReady()) post(Lookup.Message(host.text(LookupText.SEARCH_PREPARING_SUFFIX)))
-            translator.lookUpWildcard(wildcard)
+            if (dictionaries.needsSuffixKeys(wildcard) && !dictionaries.suffixSearchReady(scope)) post(Lookup.Message(host.text(LookupText.SEARCH_PREPARING_SUFFIX)))
+            searching.lookUpWildcard(wildcard)
         }
 
     /**
@@ -411,8 +430,8 @@ class LookupSession(
         )
         find(
             "for $query", query, onResult,
-            noMatch = { host.text(if (kana != null || dictionaries.meaningSearchAvailable()) LookupText.NO_MATCH else LookupText.SEARCH_MEANING_UNAVAILABLE) },
-        ) { translator.lookUpLatin(query, kana, correctRomaji, titles) }
+            noMatch = { host.text(if (kana != null || dictionaries.meaningSearchAvailable(scope)) LookupText.NO_MATCH else LookupText.SEARCH_MEANING_UNAVAILABLE) },
+        ) { searching.lookUpLatin(query, kana, correctRomaji, titles) }
     }
 
     /**
@@ -493,11 +512,13 @@ class LookupSession(
         }
     }
 
-    /** The tabs results show in: each term dictionary's, in the dictionaries' order, and 漢字 if a kanji dictionary is on */
+    /** The tabs results show in: each term dictionary's of the [scope], in the dictionaries' order, and 漢字 if a kanji dictionary is on */
     private fun tabs(): ResultsHtml.Tabs {
         val byDictionary = settings.tabs(dictionaries)
+        val scope = scope
         val enabled = dictionaries.enabledDictionaries()
-        return ResultsHtml.Tabs(byDictionary, enabled.mapNotNull { byDictionary[it.title] }.distinct(), enabled.any { it.kanji > 0 })
+        val searched = enabled.filter { scope == null || it.title in scope }
+        return ResultsHtml.Tabs(byDictionary, searched.mapNotNull { byDictionary[it.title] }.distinct(), enabled.any { it.kanji > 0 })
     }
 
     /** Shows the tab chosen last, or All if the results shown have none in it (keeping it for the next ones) */
@@ -536,7 +557,7 @@ class LookupSession(
      */
     private fun lookUpIn(text: String, offset: Int) {
         val parent = shown ?: return
-        find("in a definition at $offset", text, { showNested(parent, it) }, nested = true) { translator.lookUp(text, offset) }
+        find("in a definition at $offset", text, { showNested(parent, it) }, nested = true) { searching.lookUp(text, offset) }
     }
 
     /**
@@ -564,7 +585,7 @@ class LookupSession(
     fun wordsWith(kanji: String, limit: Int, onResult: (List<Pair<String, String>>) -> Unit) {
         worker.execute {
             val words = runCatching {
-                translator.commonWordsWith(kanji, limit).map { it.expression to it.reading }
+                searching.commonWordsWith(kanji, limit).map { it.expression to it.reading }
             }.onFailure { host.log("Finding words with $kanji failed", it) }.getOrDefault(emptyList())
             host.onMain { onResult(words) }
         }
@@ -578,9 +599,9 @@ class LookupSession(
     private fun showWordsWith(word: String) {
         fun set(html: String) = host.onMain { host.runScript("setWordsWith(${JSONObject.quote(word)}, ${JSONObject.quote(html)})") }
         worker.execute {
-            if (!dictionaries.suffixSearchReady()) set(Html.escape(host.text(LookupText.SEARCH_PREPARING_SUFFIX)))
+            if (!dictionaries.suffixSearchReady(scope)) set(Html.escape(host.text(LookupText.SEARCH_PREPARING_SUFFIX)))
             val started = now()
-            val words = runCatching { html.wordsWith(word, translator.wordsWith(word, WORDS_WITH), WORDS_WITH) }
+            val words = runCatching { html.wordsWith(word, searching.wordsWith(word, WORDS_WITH), WORDS_WITH) }
                 .onFailure { host.log("Finding words with $word failed", it) }.getOrNull() ?: return@execute
             host.log("Finding words with $word took ${now() - started} ms")
             set(words)
@@ -594,12 +615,12 @@ class LookupSession(
     private fun lookUpWildcardIn(query: String) {
         val parent = shown ?: return
         val wildcard = Wildcard.parse(query) ?: return
-        find("for $query", wildcard.literal, { showNested(parent, it) }, nested = true) { translator.lookUpWildcard(wildcard) }
+        find("for $query", wildcard.literal, { showNested(parent, it) }, nested = true) { searching.lookUpWildcard(wildcard) }
     }
 
     /** [character]'s kanji entries, or the card of its parts if there are none but [kanjiParts] has it; on the lookup thread */
     private fun kanjiCard(character: String): LookupResult {
-        val result = translator.lookUpKanji(character)
+        val result = searching.lookUpKanji(character)
         return if (result.kanji.isNotEmpty() || kanjiParts?.has(character) != true) result
         else result.copy(kanji = listOf(KanjiEntry(character, "", "", "", emptyList())))
     }

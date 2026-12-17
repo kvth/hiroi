@@ -699,7 +699,7 @@
     <string name="search_label">Hiroi search</string>
     <string name="search_hint">Search dictionaries</string>
     <string name="search_clear">Clear</string>
-    <string name="search_intro">Type or paste Japanese: a word, as written or conjugated (食べさせられた), or a whole sentence. Romaji works too (taberu, TEREBI for katakana) while a→あ is on. Results are for the text from its first character; tap another character in the text above to look up the word starting there.\n\nEnglish or German finds the words whose definitions have it (eat, essen), in the dictionaries with definitions in it; with a→あ on, what reads as romaji in full shows its Japanese words first. If nothing is found, what\'s one letter away is: wter finds water, tbaeru 食べる.\n\nA word comes with the words it\'s the start of first (十: 十分, 十年…).\n\nWildcards find words as written: * stands for any characters, ** for at least one, ? for exactly one. 食べ* finds 食べる, 食べ物, …; *べる finds 食べる, 調べる, …; *感謝* the words with 感謝 in them; 食?る 食べる and 食える. In text from another app or the clipboard, a ? is a question mark.\n\nNew Japanese text on the clipboard is searched when this page comes to the front, with Undo; 📋 turns that off.\n\nFor a kanji you can\'t read, Write a kanji on the home screen finds it by writing it by hand.\n\nYou can also select text in any app and choose \"Hiroi search\" in the selection menu.</string>
+    <string name="search_intro">Type or paste Japanese: a word, as written or conjugated (食べさせられた), or a whole sentence. Romaji works too (taberu, TEREBI for katakana) while a→あ is on. Results are for the text from its first character; tap another character in the text above to look up the word starting there.\n\nEnglish or German finds the words whose definitions have it (eat, essen), in the dictionaries with definitions in it; with a→あ on, what reads as romaji in full shows its Japanese words first. If nothing is found, what\'s one letter away is: wter finds water, tbaeru 食べる.\n\nA word comes with the words it\'s the start of first (十: 十分, 十年…).\n\nWildcards find words as written: * stands for any characters, ** for at least one, ? for exactly one. 食べ* finds 食べる, 食べ物, …; *べる finds 食べる, 調べる, …; *感謝* the words with 感謝 in them; 食?る 食べる and 食える. In text from another app or the clipboard, a ? is a question mark.\n\nNew Japanese text on the clipboard is searched when this page comes to the front, with Undo; 📋 turns that off.\n\n📚 searches only the dictionaries you choose, while this page is open.\n\nFor a kanji you can\'t read, Write a kanji on the home screen finds it by writing it by hand.\n\nYou can also select text in any app and choose \"Hiroi search\" in the selection menu.</string>
     <string name="search_not_japanese">Type Japanese text to search for.</string>
     <string name="section_japanese">Japanese: %1$s</string>
     <string name="section_meaning">Meaning</string>
@@ -715,6 +715,13 @@
     <string name="search_preparing_suffix">Preparing suffix search, once: this takes a while with big dictionaries…</string>
     <string name="search_romaji_on">Romaji is searched as kana</string>
     <string name="search_romaji_off">Romaji stays as typed</string>
+    <string name="search_scope">Dictionaries to search</string>
+    <string name="search_scope_all_shown">Searching all dictionaries</string>
+    <string name="search_scope_only">Only in %1$s</string>
+    <string name="search_scope_all">All dictionaries</string>
+    <string name="search_scope_search">Search</string>
+    <string name="search_scope_group">%1$s tab (%2$d)</string>
+    <string name="search_scope_one">There\'s only one dictionary turned on to search</string>
     <string name="kanji_title">Kanji</string>
     <string name="home_kanji_summary">By JLPT level, coloured by the words you have in Anki; by radicals; written by hand</string>
     <string name="kanji_tab_jlpt">JLPT</string>

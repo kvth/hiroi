@@ -270,6 +270,10 @@ class DictionaryDb(
     /** The dictionaries lookups search: those turned on */
     private fun searchable(): List<Entry> = entries().filter { it.info.enabled }
 
+    /** The term dictionaries lookups search: those turned on, and of them only [scope]'s titles if there is one */
+    private fun termDictionaries(scope: Set<String>? = null): List<Entry> =
+        searchable().filter { it.info.terms > 0 && (scope == null || it.info.title in scope) }
+
     private fun byTitle(title: String): Entry? = entries().firstOrNull { it.info.title == title }
 
     /**
@@ -286,15 +290,19 @@ class DictionaryDb(
             }
         }
 
-    override fun findTerms(forms: Collection<String>): List<TermEntry> {
+    override fun findTerms(forms: Collection<String>): List<TermEntry> = findTerms(forms, termDictionaries())
+
+    private fun findTerms(forms: Collection<String>, entries: List<Entry>): List<TermEntry> {
         if (forms.isEmpty()) return emptyList()
-        return each(searchable().filter { it.info.terms > 0 }) { e, f -> f.findTerms(forms, e.info.title, e.position) }
+        return each(entries) { e, f -> f.findTerms(forms, e.info.title, e.position) }
     }
 
     override fun dictionariesWithForms(): Set<String> = searchable().filter { (it.info.forms ?: 0) > 0 }.mapTo(HashSet()) { it.info.title }
 
-    override fun unnumberedDictionaries(): Set<String> =
-        each(searchable().filter { it.info.terms > 0 }) { e, f -> if (f.numbered) emptyList() else listOf(e.info.title) }.toHashSet()
+    override fun unnumberedDictionaries(): Set<String> = unnumberedDictionaries(termDictionaries())
+
+    private fun unnumberedDictionaries(entries: List<Entry>): Set<String> =
+        each(entries) { e, f -> if (f.numbered) emptyList() else listOf(e.info.title) }.toHashSet()
 
     override fun withGlossaries(entries: List<TermEntry>): List<TermEntry> {
         val missing = entries.filter { it.glossary.isEmpty() }
@@ -320,9 +328,10 @@ class DictionaryDb(
     }
 
     /** Suffix search's keys are made on its first use, in each dictionary ([DictionaryFile.buildReverseKeys]). */
-    override fun findTermsByAffix(affix: String, suffix: Boolean, limit: Int): List<TermEntry> {
+    override fun findTermsByAffix(affix: String, suffix: Boolean, limit: Int): List<TermEntry> = findTermsByAffix(affix, suffix, limit, termDictionaries())
+
+    private fun findTermsByAffix(affix: String, suffix: Boolean, limit: Int, entries: List<Entry>): List<TermEntry> {
         if (affix.isEmpty()) return emptyList()
-        val entries = searchable().filter { it.info.terms > 0 }
         if (suffix) synchronized(writing) { for (entry in entries) file(entry).buildReverseKeys() }
         return each(entries) { e, f -> f.findTermsByAffix(affix, suffix, limit, e.info.title, e.position) }
             .sortedBy { it.second }.take(limit).map { it.first }
@@ -330,9 +339,10 @@ class DictionaryDb(
     }
 
     /** A pattern without text at its start but with some at its end looks at suffix search's keys, made on its first use */
-    override fun findTermsMatching(wildcard: Wildcard, limit: Int): List<TermEntry> {
+    override fun findTermsMatching(wildcard: Wildcard, limit: Int): List<TermEntry> = findTermsMatching(wildcard, limit, termDictionaries())
+
+    private fun findTermsMatching(wildcard: Wildcard, limit: Int, entries: List<Entry>): List<TermEntry> {
         if (wildcard.literal.isEmpty()) return emptyList()
-        val entries = searchable().filter { it.info.terms > 0 }
         if (needsSuffixKeys(wildcard)) synchronized(writing) { for (entry in entries) file(entry).buildReverseKeys() }
         return each(entries) { e, f -> f.findTermsMatching(wildcard, limit, e.info.title, e.position) }
             .sortedBy { it.second }.take(limit).map { it.first }
@@ -342,28 +352,70 @@ class DictionaryDb(
     /** Whether [wildcard] is searched by suffix search's keys */
     fun needsSuffixKeys(wildcard: Wildcard): Boolean = wildcard.prefix.isEmpty() && wildcard.suffix.isNotEmpty()
 
-    override fun findKeys(affix: String, suffix: Boolean, limit: Int, accepts: (String) -> Boolean): List<String> {
+    override fun findKeys(affix: String, suffix: Boolean, limit: Int, accepts: (String) -> Boolean): List<String> =
+        findKeys(affix, suffix, limit, accepts, termDictionaries())
+
+    private fun findKeys(affix: String, suffix: Boolean, limit: Int, accepts: (String) -> Boolean, entries: List<Entry>): List<String> {
         if (affix.isEmpty()) return emptyList()
-        return each(searchable().filter { it.info.terms > 0 }) { _, f -> f.findKeys(affix, suffix, limit, accepts) }.distinct()
+        return each(entries) { _, f -> f.findKeys(affix, suffix, limit, accepts) }.distinct()
     }
 
-    override fun findTermsByMeaning(query: String, limit: Int): List<Pair<TermEntry, Int>> {
+    override fun findTermsByMeaning(query: String, limit: Int): List<Pair<TermEntry, Int>> = findTermsByMeaning(query, limit, termDictionaries())
+
+    private fun findTermsByMeaning(query: String, limit: Int, entries: List<Entry>): List<Pair<TermEntry, Int>> {
         val words = Meanings.words(query)
         if (words.isEmpty()) return emptyList()
-        return each(searchable().filter { it.info.terms > 0 }) { e, f -> f.findTermsByMeaning(words, true, limit, e.info.title, e.position) }
+        return each(entries) { e, f -> f.findTermsByMeaning(words, true, limit, e.info.title, e.position) }
             .sortedBy { it.second }.take(limit)
     }
 
-    override fun meaningWordCounts(words: Collection<String>): Map<String, Int> {
+    override fun meaningWordCounts(words: Collection<String>): Map<String, Int> = meaningWordCounts(words, termDictionaries())
+
+    private fun meaningWordCounts(words: Collection<String>, entries: List<Entry>): Map<String, Int> {
         val out = HashMap<String, Int>()
-        for ((word, count) in each(searchable().filter { it.info.terms > 0 }) { _, f -> if (f.hasMeanings()) words.map { it to f.meaningWordCount(it) } else emptyList() }) {
+        for ((word, count) in each(entries) { _, f -> if (f.hasMeanings()) words.map { it to f.meaningWordCount(it) } else emptyList() }) {
             if (count > 0) out.merge(word, count, Int::plus)
         }
         return out
     }
 
-    override fun existingForms(forms: Collection<String>): Set<String> =
-        each(searchable().filter { it.info.terms > 0 }) { _, f -> forms.filter(f::hasForm) }.toSet()
+    override fun existingForms(forms: Collection<String>): Set<String> = existingForms(forms, termDictionaries())
+
+    private fun existingForms(forms: Collection<String>, entries: List<Entry>): Set<String> =
+        each(entries) { _, f -> forms.filter(f::hasForm) }.toSet()
+
+    /**
+     * The dictionaries as lookups see them with only the term dictionaries [titles] of those
+     * turned on searched (the search page's choice of dictionaries): the words and definitions
+     * are theirs, found up to each search's limit among them alone. The frequencies, pitch
+     * accents and kanji stay those of all the dictionaries turned on.
+     */
+    fun scoped(titles: Set<String>): DictionaryStore = Scoped(titles)
+
+    private inner class Scoped(private val titles: Set<String>) : DictionaryStore by this@DictionaryDb {
+        private fun terms() = termDictionaries(titles)
+
+        override fun findTerms(forms: Collection<String>) = findTerms(forms, terms())
+
+        override fun dictionariesWithForms() = this@DictionaryDb.dictionariesWithForms().filterTo(HashSet()) { it in titles }
+
+        override fun unnumberedDictionaries() = unnumberedDictionaries(terms())
+
+        override fun findTermsBySequence(dictionary: String, sequences: Collection<Long>) =
+            if (dictionary in titles) this@DictionaryDb.findTermsBySequence(dictionary, sequences) else emptyList()
+
+        override fun findTermsByAffix(affix: String, suffix: Boolean, limit: Int) = findTermsByAffix(affix, suffix, limit, terms())
+
+        override fun findKeys(affix: String, suffix: Boolean, limit: Int, accepts: (String) -> Boolean) = findKeys(affix, suffix, limit, accepts, terms())
+
+        override fun findTermsMatching(wildcard: Wildcard, limit: Int) = findTermsMatching(wildcard, limit, terms())
+
+        override fun findTermsByMeaning(query: String, limit: Int) = findTermsByMeaning(query, limit, terms())
+
+        override fun meaningWordCounts(words: Collection<String>) = meaningWordCounts(words, terms())
+
+        override fun existingForms(forms: Collection<String>) = existingForms(forms, terms())
+    }
 
     /** Each dictionary's tab by its language ([ResultTabs.forLanguage]), by file: it doesn't change */
     private val languageTabCache = ConcurrentHashMap<String, String>()
@@ -390,11 +442,11 @@ class DictionaryDb(
     /** Whether dictionary [id] can be searched by meaning */
     fun meaningSearchAvailableFor(id: Long): Boolean = entries().firstOrNull { it.info.id == id }?.let { it.info.terms > 0 && file(it).hasMeanings() } ?: false
 
-    /** Whether a dictionary turned on can be searched by meaning (English, German…) */
-    fun meaningSearchAvailable(): Boolean = searchable().any { it.info.terms > 0 && file(it).hasMeanings() }
+    /** Whether a dictionary turned on (of [scope]'s, if there is one) can be searched by meaning (English, German…) */
+    fun meaningSearchAvailable(scope: Set<String>? = null): Boolean = termDictionaries(scope).any { file(it).hasMeanings() }
 
-    /** Whether suffix search is ready; if not, the first one takes a while on big dictionaries. */
-    fun suffixSearchReady(): Boolean = searchable().filter { it.info.terms > 0 }.all { file(it).hasReverseKeys() }
+    /** Whether suffix search is ready (in [scope]'s dictionaries, if there is one); if not, the first one takes a while on big dictionaries. */
+    fun suffixSearchReady(scope: Set<String>? = null): Boolean = termDictionaries(scope).all { file(it).hasReverseKeys() }
 
     override fun findTermMeta(expressions: Collection<String>): List<TermMeta> {
         if (expressions.isEmpty()) return emptyList()

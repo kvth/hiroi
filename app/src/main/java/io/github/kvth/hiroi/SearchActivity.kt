@@ -31,9 +31,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import io.github.kvth.hiroi.dictionary.DictionaryDb
+import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.LookupResult
 import io.github.kvth.hiroi.dictionary.Meanings
+import io.github.kvth.hiroi.dictionary.ResultTabs
 import io.github.kvth.hiroi.dictionary.Wildcard
+import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.japanese.Romaji
 import io.github.kvth.hiroi.japanese.TextVariants
@@ -56,7 +60,7 @@ import java.util.concurrent.Executors
  * nothing is typed, it lists the searches made before. As in Akebi: a word typed comes with the
  * words it's the start of; wildcards (* and ?) find words with text anywhere in them; a link
  * (hiroi://word) opens one word; and new text on the clipboard is searched when the page comes
- * to the front, with Undo.
+ * to the front, with Undo. 📚 searches only the dictionaries chosen, while the page is open.
  */
 class SearchActivity : Activity() {
 
@@ -70,6 +74,9 @@ class SearchActivity : Activity() {
     private lateinit var translation: TranslationStrip
     private lateinit var containing: Button
     private lateinit var pasted: LinearLayout
+    private lateinit var scopeToggle: Button
+    private lateinit var scopeRow: LinearLayout
+    private lateinit var scopeLabel: TextView
 
     private val main = Handler(Looper.getMainLooper())
     private val marker = Executors.newSingleThreadExecutor()
@@ -96,6 +103,17 @@ class SearchActivity : Activity() {
     private var romaji: Boolean
         get() = prefs.getBoolean("search_romaji", true)
         set(value) = prefs.edit().putBoolean("search_romaji", value).apply()
+
+    /**
+     * The term dictionaries searched, by title ([DictionaryLookup.scope]); null for all those
+     * turned on. Only while the page is open: leaving it searches all of them again.
+     */
+    private var scope: Set<String>?
+        get() = lookup.scope
+        set(value) {
+            lookup.scope = value
+            showScope()
+        }
 
     /** The app the text came from, for a card's {document-title}; empty when typed here. */
     private var source = ""
@@ -212,12 +230,41 @@ class SearchActivity : Activity() {
                 Toast.makeText(this@SearchActivity, contentDescription, Toast.LENGTH_SHORT).show()
             }
         }
+        scopeToggle = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "📚"
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener { chooseScope() }
+        }
         val searchRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(scopeToggle)
             addView(romajiToggle)
             addView(pasteToggle)
             addView(clear)
+        }
+
+        // "Only in Jitendex, 大辞林" while dictionaries are chosen, with All to search them all again
+        scopeLabel = TextView(this).apply {
+            textSize = 14f
+            alpha = 0.7f
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setOnClickListener { chooseScope() }
+        }
+        scopeRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            addView(scopeLabel, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(Button(this@SearchActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.search_scope_all)
+                isAllCaps = false
+                setOnClickListener {
+                    scope = null
+                    search()
+                }
+            })
         }
 
         // "Pasted from the clipboard", with Undo, for a while after the clipboard's text was searched
@@ -303,6 +350,7 @@ class SearchActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
             addView(searchRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(scopeRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(pasted, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(queryScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(containing, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -319,7 +367,14 @@ class SearchActivity : Activity() {
             addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         show(Shown.Hint)
+        // Kept when the page is made again (turning the phone), not when it's left
+        scope = savedInstanceState?.getStringArrayList(STATE_SCOPE)?.toSet()
         takeText(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        scope?.let { outState.putStringArrayList(STATE_SCOPE, ArrayList(it)) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -338,6 +393,15 @@ class SearchActivity : Activity() {
         super.onResume()
         profile.resume()
         resumedAt = System.currentTimeMillis()
+        // Dictionaries turned off or deleted meanwhile aren't searched; with none left, all are
+        scope?.let { chosen ->
+            val on = DictionaryDb.get(this).enabledDictionaries().mapTo(HashSet()) { it.title }
+            val kept = chosen.filterTo(HashSet()) { it in on }
+            if (kept != chosen) {
+                scope = kept.ifEmpty { null }
+                search()
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -509,6 +573,77 @@ class SearchActivity : Activity() {
         }
         translation.refresh()
         markQuery(text)
+    }
+
+    /** 📚 dimmed while all the dictionaries are searched; else full, with the line naming those that are */
+    private fun showScope() {
+        val scope = scope
+        scopeToggle.alpha = if (scope == null) 0.4f else 1f
+        scopeToggle.contentDescription = getString(if (scope == null) R.string.search_scope_all_shown else R.string.search_scope)
+        scopeToggle.tooltipText = scopeToggle.contentDescription
+        scopeRow.visibility = if (scope == null) View.GONE else View.VISIBLE
+        if (scope == null) return
+        val aliases = DictionarySettings(this).aliases
+        val names = DictionaryDb.get(this).enabledDictionaries().filter { it.title in scope }.map { aliases[it.title] ?: it.title }
+        scopeLabel.text = getString(R.string.search_scope_only, names.joinToString(", "))
+    }
+
+    /** Lets the user choose the dictionaries to search, once their tabs are known (read from their files, so not here) */
+    private fun chooseScope() {
+        val db = DictionaryDb.get(this)
+        val settings = DictionarySettings(this)
+        marker.execute {
+            val titles = db.enabledDictionaries().filter { it.terms > 0 }.map { it.title }
+            val tabs = runCatching { settings.tabs(db) }.getOrDefault(emptyMap())
+            val aliases = settings.aliases
+            runOnUiThread { if (!isDestroyed) showScopeChoice(titles, tabs, aliases) }
+        }
+    }
+
+    /**
+     * The term dictionaries turned on, [titles], each to tick, with the result tabs that have more
+     * than one of them ([tabs]) first, which tick all of theirs. Search searches those ticked;
+     * none, or all, is all the dictionaries, as All dictionaries is.
+     */
+    private fun showScopeChoice(titles: List<String>, tabs: Map<String, String>, aliases: Map<String, String>) {
+        if (titles.size < 2) {
+            Toast.makeText(this, R.string.search_scope_one, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val groups = titles.groupBy { tabs[it] ?: ResultTabs.JAPANESE }.toList().filter { (_, members) -> members.size in 2 until titles.size }
+        val labels = groups.map { (tab, members) ->
+            val name = ResultTabs.flag(tab)?.let { "${it.emoji} $tab" } ?: tab
+            getString(R.string.search_scope_group, name, members.size)
+        } + titles.map { aliases[it] ?: it }
+        val scope = scope
+        val checked = BooleanArray(labels.size) { i -> i >= groups.size && scope != null && titles[i - groups.size] in scope }
+        fun place(title: String) = groups.size + titles.indexOf(title)
+        fun groupsFollow(list: android.widget.ListView?) = groups.forEachIndexed { g, (_, members) ->
+            checked[g] = members.all { checked[place(it)] }
+            list?.setItemChecked(g, checked[g])
+        }
+        groupsFollow(null)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.search_scope)
+            .setMultiChoiceItems(labels.toTypedArray(), checked) { dialog, which, isChecked ->
+                val list = (dialog as AlertDialog).listView
+                if (which < groups.size) for (title in groups[which].second) {
+                    checked[place(title)] = isChecked
+                    list.setItemChecked(place(title), isChecked)
+                }
+                groupsFollow(list)
+            }
+            .setPositiveButton(R.string.search_scope_search) { _, _ ->
+                val chosen = titles.filterIndexedTo(HashSet()) { i, _ -> checked[groups.size + i] }
+                this.scope = chosen.takeIf { it.isNotEmpty() && it.size < titles.size }
+                search()
+            }
+            .setNeutralButton(R.string.search_scope_all) { _, _ ->
+                this.scope = null
+                search()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /**
@@ -746,6 +881,9 @@ class SearchActivity : Activity() {
         /** The longest word "Words containing" is offered for */
         private const val MAX_CONTAINING = 8
         const val EXTRA_QUERY = "io.github.kvth.hiroi.QUERY"
+
+        /** The dictionaries chosen ([scope]), kept while the page is made again */
+        private const val STATE_SCOPE = "scope"
 
         fun intent(context: Context, query: String? = null): Intent =
             Intent(context, SearchActivity::class.java).apply { if (query != null) putExtra(EXTRA_QUERY, query) }

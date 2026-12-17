@@ -138,6 +138,11 @@ class DictionaryLookup(
 
     fun cancel() = session.cancel()
 
+    /** The term dictionaries lookups search, by title; null for all those turned on ([LookupSession.scope]) */
+    var scope: Set<String>?
+        get() = session.scope
+        set(value) { session.scope = value }
+
     fun back(): Boolean = session.back()
 
     fun show(found: Lookup.Found) = session.show(found)

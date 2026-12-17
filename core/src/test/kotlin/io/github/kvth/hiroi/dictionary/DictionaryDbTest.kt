@@ -263,4 +263,39 @@ class DictionaryDbTest {
         assertEquals(listOf("A"), db().enabledDictionaries().map { it.title })
         assertEquals(listOf("A", "B"), db().dictionaries(0).map { it.title })
     }
+
+    @Test
+    fun aScopedViewSearchesOnlyTheDictionariesChosen() {
+        val db = db()
+        db.import(zip("A", "犬" to "dog", "犬小" to "small dog", "犬小屋" to "kennel")) {}
+        db.import(zip("B", "犬" to "Hund", "犬小屋番" to "Hundehüttenwächter")) {}
+        val b = db.scoped(setOf("B"))
+        assertEquals(listOf("A", "B"), db.findTerms(listOf("犬")).map { it.dictionary })
+        assertEquals(listOf("B"), b.findTerms(listOf("犬")).map { it.dictionary })
+        // The limit is filled from the dictionaries chosen alone, which A's shorter words would take otherwise
+        assertFalse(db.findTermsByAffix("犬小", suffix = false, limit = 2).any { it.dictionary == "B" })
+        assertEquals(listOf("犬小屋番"), b.findTermsByAffix("犬小", suffix = false, limit = 2).map { it.expression })
+        assertEquals(listOf("犬小屋番"), b.findTermsMatching(Wildcard("*屋*"), 10).map { it.expression })
+        assertEquals(setOf("犬"), b.existingForms(listOf("犬", "犬小")))
+        assertEquals(setOf("A"), db.scoped(setOf("A")).findTermsByMeaning("kennel", 10).map { it.first.dictionary }.toSet())
+        assertTrue(b.findTermsByMeaning("kennel", 10).isEmpty())
+        assertTrue(db.meaningSearchAvailable(setOf("B")))
+        // One turned off isn't searched, chosen or not
+        db.setEnabled(db.dictionaries().first { it.title == "B" }.id, false)
+        assertTrue(b.findTerms(listOf("犬")).isEmpty())
+    }
+
+    @Test
+    fun namesShowWhenOnlyTheyAreSearched() {
+        val db = db()
+        db.import(zip("Words", "春" to "spring")) {}
+        db.import(namesZip("Personal")) {}
+        val settings = DictionarySettings(io.github.kvth.hiroi.settings.MemoryStore())
+        fun dictionaries(store: DictionaryStore) =
+            Translator(store, kinds = { settings.kinds(db) }).lookUp("春", 0)?.terms.orEmpty().flatMap { it.definitions.map { d -> d.entry.dictionary } }
+        // A word matches, so the name isn't shown…
+        assertEquals(listOf("Words"), dictionaries(db))
+        // …unless only names are searched
+        assertEquals(listOf("Personal"), dictionaries(db.scoped(setOf("Personal"))))
+    }
 }

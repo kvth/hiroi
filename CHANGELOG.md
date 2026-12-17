@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.18.0
+
+- **Search only some dictionaries**: 📚 beside the search page's box chooses the dictionaries to search, one by one or all of a tab's (国語, EN, 名前…) at once. The search then looks in nothing else, so a small dictionary's words are no longer crowded out of the maximum number of results by the others, and a name dictionary on its own shows its names. Cards get only those dictionaries' definitions, as shown. A line under the box says which are searched, with **All dictionaries** to go back; leaving the page goes back too.
+
 ## 4.17.0
 
 - **A kanji's words, the commonest first**: on the kanji page's List, the common words in a kanji's row are now the commonest by your frequency list, of those that start or end with it. Before, they were mostly the shortest, so rare words came before common ones. On a kanji's card, the words the kanji dictionaries list are also sorted by your frequency list, with several dictionaries' words as one list.
