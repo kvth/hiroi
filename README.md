@@ -658,7 +658,7 @@ The code is in two modules:
 
 ## Emulator
 
-`scripts/emulator.sh` runs Hiroi in an Android 15 emulator inside podman (needs `/dev/kvm`), set up like a phone in use: Japanese system language, the accessibility service on, Hiroi as the digital assistant, and a dictionary imported. The default dictionary is the app's example dictionary; you can pass your own zip instead.
+`scripts/emulator.sh` runs Hiroi in an Android 15 emulator inside podman (needs `/dev/kvm`), set up like a phone in use: Japanese system language, the accessibility service on, Hiroi as the digital assistant, and a dictionary imported. The default dictionary is the app's example dictionary; you can pass your own zip instead. The first start sets all that up (about two minutes) and saves a snapshot of it in the podman volume `hiroi-emulator-state`; later starts take the snapshot and only install the APK again (about 20 seconds). A new emulator image or another dictionary sets it up again, as does `start --fresh`.
 
 ```bash
 scripts/emulator.sh start                 # or: scripts/emulator.sh start ~/Downloads/jitendex-yomitan.zip

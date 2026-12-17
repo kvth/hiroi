@@ -6,8 +6,12 @@
 # image is the `emulator` stage of Containerfile.android.
 #
 # Usage: scripts/emulator.sh <command>
-#   start [dictionary.zip]   boot and set everything up; the dictionary defaults to
-#                            the app's example dictionary (scripts/make-example-dictionary.py)
+#   start [--fresh] [dictionary.zip]
+#                            boot and set everything up; the dictionary defaults to the app's
+#                            example dictionary (scripts/make-example-dictionary.py). The first
+#                            start saves a snapshot of the phone set up, and later ones start from
+#                            it in seconds, with the APK installed again (data kept). A new emulator
+#                            image, another dictionary or --fresh sets it up from scratch again
 #   view                     open a window showing the emulator that you can click and type in
 #                            (closing it leaves the emulator running)
 #   install                  reinstall build/outputs/hiroi-debug.apk, keeping app data
@@ -31,7 +35,8 @@
 #   screenshot [file.png]    save a screenshot (default build/emulator/screenshot.png)
 #   logcat                   Hiroi's log lines and crashes
 #   adb <args...>            run any adb command in the emulator
-#   stop                     shut the emulator down
+#   stop                     shut the emulator down (the snapshot stays, in the podman volume
+#                            hiroi-emulator-state; podman volume rm it to free its few GB)
 #
 # Typical round: start, settings, texts (find a box), trigger, tap X Y (the box),
 # texts (find the panel), tap X Y (a word in it), screenshot.
@@ -47,6 +52,11 @@ ANKIDROID_VERSION=2.25.3
 ANKICONNECT_VERSION=1.15
 LAPIS_VERSION=1.7.0
 VIEWER=hiroi-emulator-view
+# The AVD, its snapshot and adb's key (the snapshot's phone only lets that key in), kept between starts
+VOLUME="$CONTAINER-state"
+SNAPSHOT=ready
+# A snapshot only loads with the memory it was saved with
+MEMORY=2048
 IMAGE=localhost/hiroi-emulator
 PACKAGE=io.github.kvth.hiroi
 APK=build/outputs/hiroi-debug.apk
@@ -61,10 +71,31 @@ require_running() {
     die "the emulator isn't running; start it with: $0 start"
 }
 
-# The viewer shares the emulator's network, so it has to go first.
+# The viewer shares the emulator's network, so it has to go first. The emulator is shut down
+# rather than killed, so its disk images in the volume stay whole.
 remove_containers() {
   podman rm -f "$VIEWER" >/dev/null 2>&1 || true
+  if [ "$(podman inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null)" = true ]; then
+    adb emu kill >/dev/null 2>&1 || true
+    podman stop -t 30 "$CONTAINER" >/dev/null 2>&1 || true
+  fi
   podman rm -f "$CONTAINER" >/dev/null 2>&1 || true
+}
+
+# Starts the emulator with the given snapshot options. Lock files left by an emulator that was
+# killed would keep it from opening the AVD.
+run_emulator() {
+  podman run -d --name "$CONTAINER" --device /dev/kvm -v "$VOLUME:/root/.android" \
+    -v "$REPO_ROOT/build/outputs:/apk:ro,Z" "$IMAGE" \
+    sh -c 'rm -rf /root/.android/avd/test.avd/*.lock; exec emulator "$@"' sh \
+    -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory "$MEMORY" \
+    -no-snapshot-save "$@" >/dev/null
+}
+
+# What the saved snapshot was made from (empty without one).
+snapshot_key() {
+  podman volume exists "$VOLUME" || return 0
+  podman run --rm -v "$VOLUME:/root/.android" "$IMAGE" cat /root/.android/hiroi-snapshot 2>/dev/null || true
 }
 
 wait_for_boot() {
@@ -118,17 +149,33 @@ cmd_import() {
 
 cmd_start() {
   [ -r /dev/kvm ] && [ -w /dev/kvm ] || die "/dev/kvm is not accessible"
+  local fresh=false
+  [ "${1:-}" = --fresh ] && { fresh=true; shift; }
   local dictionary="${1:-}"
   [ -f "$APK" ] || ./podman-build-apk.sh
   [ -n "$dictionary" ] || dictionary=app/src/main/assets/example-dictionary.zip
+  [ -f "$dictionary" ] || die "$dictionary not found"
 
   echo "==> Building the emulator image (cached after the first run)"
   podman build --ulimit nofile=65536:65536 -f Containerfile.android --target emulator -t "$IMAGE" . >/dev/null
 
-  echo "==> Booting Android"
   remove_containers
-  podman run -d --name "$CONTAINER" --device /dev/kvm -v "$REPO_ROOT/build/outputs:/apk:ro,Z" "$IMAGE" \
-    emulator -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 >/dev/null
+  local key
+  key="$(podman image inspect -f '{{.Id}}' "$IMAGE") $(sha256sum < "$dictionary" | cut -d' ' -f1)"
+  if ! $fresh && [ "$(snapshot_key)" = "$key" ]; then
+    echo "==> Booting Android from its snapshot"
+    run_emulator -snapshot "$SNAPSHOT"
+    wait_for_boot
+    echo "==> Installing Hiroi"
+    cmd_install
+    adb shell input keyevent KEYCODE_HOME
+    echo "==> Ready. Watch and click along with: $0 view"
+    return
+  fi
+
+  echo "==> Booting Android (set up from scratch; later starts take a snapshot of it)"
+  podman volume rm -f "$VOLUME" >/dev/null 2>&1 || true
+  run_emulator -no-snapshot-load
   wait_for_boot
 
   echo "==> Switching to Japanese"
@@ -147,14 +194,21 @@ cmd_start() {
   adb shell settings put secure accessibility_enabled 1
   adb shell cmd role add-role-holder android.app.role.ASSISTANT "$PACKAGE" 0
   for _ in $(seq 1 10); do
-    adb shell dumpsys accessibility | grep -q "label=Hiroi screen text" && break
+    adb shell dumpsys accessibility | grep -qE "label=Hiroi.* screen text" && break
     sleep 1
   done
-  adb shell dumpsys accessibility | grep -q "label=Hiroi screen text" ||
+  adb shell dumpsys accessibility | grep -qE "label=Hiroi.* screen text" ||
     echo "warning: the accessibility service didn't start; captures fall back to the assist data" >&2
 
   cmd_import "$dictionary"
   adb shell input keyevent KEYCODE_HOME
+
+  echo "==> Saving a snapshot for the next start"
+  if adb emu avd snapshot save "$SNAPSHOT" | grep -q '^OK'; then
+    podman exec "$CONTAINER" sh -c "echo '$key' > /root/.android/hiroi-snapshot"
+  else
+    echo "warning: the snapshot wasn't saved; the next start sets everything up again" >&2
+  fi
   echo "==> Ready. Watch and click along with: $0 view"
 }
 
