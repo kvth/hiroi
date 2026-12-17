@@ -15,8 +15,14 @@ import io.github.kvth.hiroi.CaptureStore
 import io.github.kvth.hiroi.HiroiAccessibilityService
 import io.github.kvth.hiroi.LookupActivity
 import io.github.kvth.hiroi.ScreenSource
+import io.github.kvth.hiroi.WakeGuard
 
-class HiroiAssistService : VoiceInteractionService()
+class HiroiAssistService : VoiceInteractionService() {
+    override fun onReady() {
+        super.onReady()
+        WakeGuard.watch(this)
+    }
+}
 
 class HiroiSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = HiroiSession(this)
@@ -32,6 +38,9 @@ class HiroiSession(context: Context) : VoiceInteractionSession(context) {
     /** The overlay was open on a frozen screen: what's in front now is Hiroi, not the page */
     private var frozen = false
 
+    /** This trigger only woke the phone ([WakeGuard]): nothing is read or opened */
+    private var ignored = false
+
     override fun onCreate() {
         super.onCreate()
         setUiEnabled(false)
@@ -43,6 +52,11 @@ class HiroiSession(context: Context) : VoiceInteractionSession(context) {
         // was left with Home), so every show starts over.
         launched = false
         frozen = false
+        ignored = !WakeGuard.allowsOpening(context)
+        if (ignored) {
+            hide()
+            return
+        }
         val accessibility = HiroiAccessibilityService.instance
         Log.d(TAG, "onShow flags=$showFlags accessibility=${accessibility != null}")
         // The overlay is open on a frozen screen: it keeps the moment it shows.
@@ -64,7 +78,7 @@ class HiroiSession(context: Context) : VoiceInteractionSession(context) {
 
     /** The assistant's own screenshot, used for OCR when the accessibility service is off. */
     override fun onHandleScreenshot(screenshot: Bitmap?) {
-        if (CaptureStore.screenshot == null && screenshot != null) {
+        if (!ignored && CaptureStore.screenshot == null && screenshot != null) {
             CaptureStore.screenshot = screenshot.copy(Bitmap.Config.ARGB_8888, false)
         }
     }
@@ -76,6 +90,7 @@ class HiroiSession(context: Context) : VoiceInteractionSession(context) {
     }
 
     override fun onHandleAssist(state: AssistState) {
+        if (ignored) return
         // Browsers (Chrome) give the assistant their page's address: kept for {url} also when the
         // accessibility service captured the text, and better than what its address bar shows.
         if (!frozen && state.isFocused) state.assistContent?.webUri?.let { CaptureStore.assistUrl = it.toString() }

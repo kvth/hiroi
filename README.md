@@ -23,6 +23,8 @@ The screenshots are from the emulator (`scripts/emulator.sh`), on Hiroi's exampl
 | **Accessibility button / shortcut** | Once the service is on, Android shows the accessibility button: a floating button with gesture navigation, a nav-bar icon with buttons. You can also set the shortcut to *hold both volume keys*. |
 | **Camera, or a picture** | **Camera** on the home screen (or the launcher icon's long-press menu) reads text through the camera, and **Open a picture** a picture from the phone, in the same overlay: see [Camera and pictures](#camera-and-pictures). |
 
+Hiroi doesn't open on the lock screen, so holding the power button a little too long to turn the screen on doesn't open it. **Open on the lock screen**, in the setup screen, lets it open there too, to read the notifications (for all [profiles](#profiles)). Either way it doesn't open in the first half second after the screen turns on, for a power button that unlocks the phone with a fingerprint as it turns the screen on.
+
 With the keyboard open, Hiroi hides it before it reads the screen. Opening the overlay would close the keyboard anyway, and the app below would then move its text to where the keyboard was, away from the boxes. So Hiroi reads the screen once the app has moved its text, and opens the keyboard again on the same field when the overlay closes.
 
 The screen stays as it was at that moment while the overlay is open: Hiroi shows the screenshot it took then behind the boxes, so a notification or toast that closes itself, a video or an animation doesn't take its text away (only the status and navigation bars stay live). Triggering Hiroi again with the overlay open keeps that moment. It can be turned off in the setup screen; apps that forbid screenshots stay live either way.

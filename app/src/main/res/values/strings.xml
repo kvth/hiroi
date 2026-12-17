@@ -156,6 +156,8 @@
     <string name="audio_no_tts">No Japanese text-to-speech on this phone. Install a voice (e.g. Google\'s speech services) or use another source.</string>
     <string name="audio_menu_title">Audio for %s</string>
     <string name="audio_menu_none">%s (none)</string>
+    <string name="lock_screen">Open on the lock screen</string>
+    <string name="lock_screen_hint">Off, Hiroi doesn\'t open while the phone is locked, so holding the power button a little too long to turn the screen on doesn\'t open it. On, it can read the notifications there. Either way it doesn\'t open in the first half second after the screen turns on. For all profiles.</string>
     <string name="freeze_screen">Freeze the screen while Hiroi is open</string>
     <string name="freeze_screen_hint">Hiroi shows the screen as it was when you triggered it, so a notification or toast that closes itself, a video or an animation stays where its text was. Apps that forbid screenshots stay live.</string>
     <string name="dim_screen">Dim the screen behind the boxes</string>

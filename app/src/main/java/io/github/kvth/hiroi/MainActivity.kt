@@ -183,6 +183,10 @@ class MainActivity : Activity() {
             settings.sortAscending = !settings.sortAscending
             showSorting()
         }
+        findViewById<CheckBox>(R.id.lock_screen).apply {
+            isChecked = WakeGuard.opensOnLockScreen(this@MainActivity)
+            setOnCheckedChangeListener { _, checked -> WakeGuard.setOpensOnLockScreen(this@MainActivity, checked) }
+        }
         findViewById<CheckBox>(R.id.freeze_screen).apply {
             val prefs = profilePreferences(LookupActivity.PREFS)
             isChecked = prefs.getBoolean(LookupActivity.KEY_FREEZE, true)

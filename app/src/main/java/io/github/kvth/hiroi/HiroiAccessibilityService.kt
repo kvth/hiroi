@@ -40,6 +40,7 @@ class HiroiAccessibilityService : AccessibilityService() {
         // For Setup to tell, once it's off, that it was on: the phone stopping Hiroi switches it off
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_WAS_ON, true).apply()
         accessibilityButtonController.registerAccessibilityButtonCallback(buttonCallback)
+        WakeGuard.watch(this)
         // In case Hiroi stopped while it had the keyboard hidden
         softKeyboardController.setShowMode(SHOW_MODE_AUTO)
     }
@@ -99,6 +100,8 @@ class HiroiAccessibilityService : AccessibilityService() {
         windows.firstOrNull { it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root?.packageName?.toString()
 
     private fun captureAndShow() {
+        // The volume keys' shortcut works on the lock screen
+        if (!WakeGuard.allowsOpening(this)) return
         // Not opened as the assistant: no page address from the browser this time (a frozen screen keeps its own)
         if (!LookupActivity.keepsFrozen(this)) CaptureStore.assistUrl = null
         capture {
