@@ -112,6 +112,7 @@ class LookupActivity : Activity() {
     private lateinit var marksButton: ImageButton
     private lateinit var furiganaButton: ImageButton
     private lateinit var translateButton: ImageButton
+    private lateinit var captureAgainButton: ImageButton
     private lateinit var readAreaButton: ImageButton
     private lateinit var allButton: ImageButton
     private lateinit var ocrOnlyButton: ImageButton
@@ -397,6 +398,7 @@ class LookupActivity : Activity() {
                 setOnClickListener { onClick() }
             }
         // The round button's icons, in the tray that opens from it ([showTray])
+        captureAgainButton = icon(R.drawable.ic_capture_again, R.string.capture_again) { captureAgain() }
         marksButton = icon(R.drawable.ic_marks, R.string.marks_button) { showMarksMenu() }
         furiganaButton = icon(R.drawable.ic_furigana, R.string.furigana_button) { showFuriganaMenu() }
         translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }
@@ -969,6 +971,7 @@ class LookupActivity : Activity() {
     private fun showTray() {
         val screenshot = CaptureStore.screenshot != null
         val shown = buildList {
+            if (canCaptureAgain()) add(captureAgainButton)
             if (marksAvailable) add(marksButton)
             add(furiganaButton)
             add(translateButton)
@@ -1901,6 +1904,22 @@ class LookupActivity : Activity() {
             hasText -> showHint()
             statsShown || trayOpen -> closeStats(tray = true)
         }
+    }
+
+    /** Whether the app below can be read again: not a saved screen's or a picture's, and only with the accessibility service */
+    private fun canCaptureAgain() = !CaptureStore.notLive && HiroiAccessibilityService.instance != null
+
+    /**
+     * The screen read again as the app shows it now, on the round button: the overlay closes and
+     * opens again on it, as after a scroll ([HiroiAccessibilityService.captureAgainAndShow]).
+     */
+    private fun captureAgain() {
+        val service = HiroiAccessibilityService.instance ?: return
+        keepTranslating = screenTranslating
+        service.captureAgainAndShow()
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     /**

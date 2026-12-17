@@ -26,8 +26,8 @@ class HiroiAccessibilityService : AccessibilityService() {
     /** Whether Hiroi hid the keyboard for the overlay; it's given back when the overlay closes. */
     private var keyboardHidden = false
 
-    /** While [scrollAndShow] has the overlay closed: the keyboard isn't given back meanwhile. */
-    private var scrolling = false
+    /** While the overlay is closed to open again ([showAgain]): the keyboard isn't given back meanwhile. */
+    private var reopening = false
 
     /** When the last screenshot was taken: Android allows one a second. */
     private var lastScreenshotAt = 0L
@@ -98,15 +98,8 @@ class HiroiAccessibilityService : AccessibilityService() {
      * to another app's, even where its window doesn't take them. The keyboard stays as it was.
      */
     fun scrollAndShow(scroll: AppScroll) {
-        scrolling = true
         val strokes = scroll.strokes(ViewConfiguration.get(this).scaledMinimumFlingVelocity)
-        val show = {
-            scrolling = false
-            // The closed overlay's, if it hasn't gone all the way yet (an assistant session ends with it)
-            CaptureStore.onClosed?.invoke()
-            CaptureStore.onClosed = null
-            startActivity(LookupActivity.intent(this).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
-        }
+        val show = showAgain()
         val settled = {
             lastChangeAt = SystemClock.uptimeMillis()
             afterSettled(SystemClock.uptimeMillis()) { captureFresh(show) }
@@ -131,6 +124,29 @@ class HiroiAccessibilityService : AccessibilityService() {
             dispatch(strokes.dragGesture()) {
                 strokes.holdGesture()?.let { dispatch(it, settled) } ?: settled()
             }
+        }
+    }
+
+    /**
+     * Reads the screen again as the app shows it now, once the overlay has closed, and opens the
+     * overlay again on it: through the overlay, neither the app's text nor a screenshot without
+     * it can be had. A web page is waited for as on a trigger ([captureNow]), and the screenshot
+     * until Android allows another, but not the app to be still: a video's subtitle is read as it is.
+     */
+    fun captureAgainAndShow() {
+        val show = showAgain()
+        afterOverlayGone(SystemClock.uptimeMillis()) { afterScreenshotAllowed { captureFresh(show) } }
+    }
+
+    /** What opens the overlay again once it has closed for the app below; the keyboard isn't given back meanwhile. */
+    private fun showAgain(): () -> Unit {
+        reopening = true
+        return {
+            reopening = false
+            // The closed overlay's, if it hasn't gone all the way yet (an assistant session ends with it)
+            CaptureStore.onClosed?.invoke()
+            CaptureStore.onClosed = null
+            startActivity(LookupActivity.intent(this).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
         }
     }
 
@@ -160,6 +176,12 @@ class HiroiAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Calls [then] once Android allows another screenshot */
+    private fun afterScreenshotAllowed(then: () -> Unit) {
+        val wait = lastScreenshotAt + SCREENSHOT_INTERVAL_MS - SystemClock.uptimeMillis()
+        if (wait > 0) handler.postDelayed(then, wait) else then()
+    }
+
     /** [capture] without keeping a frozen screen */
     private fun captureFresh(then: () -> Unit) {
         if (keyboardShowing() && softKeyboardController.setShowMode(SHOW_MODE_HIDDEN)) {
@@ -186,7 +208,7 @@ class HiroiAccessibilityService : AccessibilityService() {
      * for the field that had it, as a tap on that field would, so typing can go on.
      */
     fun restoreKeyboard() {
-        if (!keyboardHidden || scrolling) return
+        if (!keyboardHidden || reopening) return
         keyboardHidden = false
         softKeyboardController.setShowMode(SHOW_MODE_AUTO)
         // Once the app has its focus back

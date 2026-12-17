@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.10.0
+
+- **Read the screen again from the round button**: its first icon reads the app as it shows it now, such as a subtitle or a game's line that has moved on, or a page that has finished loading, without closing Hiroi and opening it again. Triggering Hiroi again keeps the frozen screen, so before you had to close it first. It needs the accessibility service, and isn't there on a saved screen or a picture.
+
 ## 4.9.1
 
 - **A word with furigana on an Anki card is one box again**: on Kaishi's back, 聞こえる (its 聞 with furigana) was two boxes, 聞 and こえる, because the word sits in the same element as the card's other lines. Text between an element's blocks is now one box.

@@ -1040,6 +1040,7 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
     <string name="edit_text">Correct the text</string>
     <string name="read_again">Read again: OCR reads this box on its own, bigger</string>
     <string name="not_text_done">Box hidden until Hiroi opens again</string>
+    <string name="capture_again">Read the screen again, as the app shows it now</string>
     <string name="all_text">All: every box\'s text in the panel</string>
     <string name="hide_box">Hide this box</string>
     <string name="translate_box">Translate this box (hold for other services)</string>
