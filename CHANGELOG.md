@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.15.0
+
+- **A kanji looked up alone has the overlay's kanji card**: on the kanji page, written by hand, or as a kanji of the text, a kanji was each dictionary's entry as it came, with JPDB's words and *漢字分解: 禾 火* as a list of meanings. It's now one entry with the card a word's kanji opens: the meanings by dictionary, the readings once with their share of words, the numbers, the words and notes. Under it, from more than one kanji dictionary, what each says on its own.
+- **A kanji's words are those written with it**: *In your deck* and the kanji page's list no longer show a word under a kanji only another spelling of it has (your 大阪 under 坂, by 大坂).
+
 ## 4.14.0
 
 - **Hiroi no longer opens when you only wake the phone**: holding the power button a little too long to turn the screen on opened it on the lock screen. It now doesn't open while the phone is locked, nor in the first half second after the screen turns on. **Open on the lock screen**, in the setup screen, lets it open there again, to read the notifications.

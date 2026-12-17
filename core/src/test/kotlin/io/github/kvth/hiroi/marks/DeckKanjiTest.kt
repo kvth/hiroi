@@ -13,8 +13,6 @@ class DeckKanjiTest {
         "虜" to listOf(RuleNote("new", 5)),
     )
     private val deck = DeckKanji(
-        // 擒: another spelling of 虜, from the field script
-        fieldWords + ("擒" to listOf(RuleNote("new", 5))),
         fieldWords,
         // The enabled rules, in order: leech is off
         listOf("mature", "learning", "new"),
@@ -28,14 +26,14 @@ class DeckKanjiTest {
         assertEquals("new", deck.words("事").last().rule)
         // Only by enabled rules; kana aren't kanji
         assertNull(deck.rule("見"))
-        assertEquals(setOf("食", "事", "故", "虜", "擒"), deck.kanji)
+        assertEquals(setOf("食", "事", "故", "虜"), deck.kanji)
     }
 
     @Test
-    fun onlyTheNotesChosenFieldsColourAKanji() {
+    fun aKanjisWordsAreThoseWrittenWithIt() {
         assertEquals("new", deck.rule("虜"))
-        // 擒 is only another spelling of 虜: it lists the word but isn't coloured by it
-        assertEquals(listOf("擒" to "new"), deck.words("擒").map { it.word to it.rule })
+        // 擒, another spelling of 虜 from the field script, isn't the word's kanji: no words, no colour
+        assertEquals(emptyList<DeckKanji.Word>(), deck.words("擒"))
         assertNull(deck.rule("擒"))
     }
 }

@@ -143,7 +143,7 @@ object KnownWords {
         synchronized(state) {
             val key = listOf(state.dictVersion, rules)
             if (key != state.deckKey) {
-                state.deck = DeckKanji(state.dict, state.fieldDict, rules)
+                state.deck = DeckKanji(state.fieldDict, rules)
                 state.deckKey = key
             }
             return state.deck

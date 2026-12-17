@@ -434,10 +434,23 @@ class ResultsHtmlTest {
             .document(LookupResult(0, 3, listOf(withKanji), emptyList()), null, emptyMap(), cards = false)
         assertTrue(yours, "<span class=\"kanji-word\" data-query=\"損ねる\">損ねる</span>、" +
             "<span class=\"kanji-word in-deck\" style=\"border-bottom-color: #28C85A\" data-query=\"損傷\">損傷</span></div>" in yours)
-        // And in a kanji result, where they're among its meanings
+        // A kanji result (the kanji page, a kanji written by hand) once, as the card, then each dictionary on its own
         val result = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), deckWords = { listOf("損傷" to 0xFF28C85A.toInt()) })
             .document(LookupResult(0, 1, emptyList(), withKanji.kanji), null, emptyMap(), cards = false)
-        assertTrue(result, "<li>損ねる</li><li><span class=\"in-deck\" lang=\"ja\" data-query=\"損傷\" style=\"border-bottom-color: #28C85A\">損傷</span></li>" in result)
+        assertEquals(result, 1, Regex("<div class=\"entry kanji\"").findAll(result).count())
+        val summary = result.substringAfter("<div class=\"kanji-summary\">").substringBefore("<div class=\"kanji-dictionaries\">")
+        assertTrue(summary, "<span class=\"label\">KANJIDIC</span></span> damage, loss</div>" in summary)
+        assertTrue(summary, "<span class=\"kanji-label\">On</span> ソン <span class=\"kanji-share\">68%</span>" in summary)
+        assertTrue(summary, "<span class=\"kanji-word in-deck\" style=\"border-bottom-color: #28C85A\" data-query=\"損傷\">損傷</span></div>" in summary)
+        assertTrue(summary, "<span class=\"kanji-label\">漢字分解</span> 扌 員" in summary)
+        assertFalse(summary, "<ol class=\"definitions\">" in result)
+        val dictionaries = result.substringAfter("<div class=\"kanji-dictionaries\">")
+        assertEquals(dictionaries, 2, Regex("<div class=\"kanji-each\">").findAll(dictionaries).count())
+        assertTrue(dictionaries, dictionaries.indexOf(">KANJIDIC</span></span> damage, loss</div>") in 0 until dictionaries.indexOf(">JPDB Kanji</span></span></div>"))
+        assertTrue(dictionaries, "<span class=\"kanji-label\">Readings</span> そん <span class=\"kanji-share\">68%</span>" in dictionaries)
+        // One dictionary: just the card
+        val one = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(LookupResult(0, 1, emptyList(), withKanji.kanji.take(1)), null, emptyMap(), cards = false)
+        assertTrue(one, "kanji-summary\">" in one && "kanji-dictionaries\">" !in one)
 
         // With each kanji dictionary on its own: both by name, JPDB's readings as readings in words, not kun
         val each = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), kanjiByDictionary = { true })

@@ -395,7 +395,7 @@ class ResultsHtml(
             counts.values.removeAll { it == 0 }
             if (counts.isEmpty()) return
             append("<div class=\"tabs\" id=\"tabs\" data-selected=\"\" role=\"tablist\">")
-            tab("", "All", words.size + result.kanji.count { it.character !in wordKanji })
+            tab("", "All", words.size + result.kanji.map { it.character }.distinct().count { it !in wordKanji })
             for ((tab, count) in counts) tab(tab, tab, count)
             append("</div>")
         }
@@ -447,9 +447,10 @@ class ResultsHtml(
                 term++
                 definition = 0
             }
-            // The kanji of the text: in 漢字 too, unless a word's kanji there show it already
-            for (kanji in result.kanji) {
-                kanji(kanji, Tags.expand(findTags, kanji.dictionary, kanji.tags.split(' ')), frequencies, if (tabs?.kanji == true && kanji.character !in wordKanji) ResultTabs.KANJI else "")
+            // The kanji of the text, each once with all its dictionaries': in 漢字 too, unless a word's kanji there show it already
+            for ((character, entries) in result.kanji.groupBy { it.character }) {
+                val tags = Tags.expand(findTags, entries.associate { it.dictionary to it.tags.split(' ') })
+                kanji(character, entries, tags, frequencies, if (tabs?.kanji == true && character !in wordKanji) ResultTabs.KANJI else "")
             }
             complete = true
         }
@@ -973,30 +974,41 @@ class ResultsHtml(
         append(each)
     }
 
-    /** A kanji of the text with its [tags]; [tabs]: the tabs it shows in besides All, if the page has tabs */
-    private fun StringBuilder.kanji(kanji: KanjiEntry, tags: List<Tags.Tag>, frequencies: Frequencies, tabs: String? = null) {
+    /**
+     * A kanji of the text ([character]), as a word's kanji card has it ([kanjiOf]): what its kanji
+     * dictionaries' [entries] say of it as one ([kanjiCombined]), or each on its own if they're
+     * shown so ([kanjiEach]); its parts, your words with it and its strokes; then, from several
+     * dictionaries, what each says on its own ([kanjiDictionary]). Their [tags] and frequencies
+     * once; [tabs]: the tabs it shows in besides All, if the page has tabs.
+     */
+    private fun StringBuilder.kanji(character: String, entries: List<KanjiEntry>, tags: List<Tags.Tag>, frequencies: Frequencies, tabs: String? = null) {
         append("<div class=\"entry kanji\"")
         if (tabs != null) append(" data-tabs=\"").append(Html.escape(tabs)).append('"')
         append("><div class=\"header\"><span class=\"character\" lang=\"ja\">")
-        append(Html.escape(kanji.character)).append("</span>").append(FOLD_BUTTON).append("</div><div class=\"tags\">")
+        append(Html.escape(character)).append("</span>").append(FOLD_BUTTON).append("</div><div class=\"tags\">")
         for (tag in tags) tag(tag)
-        // A kanji no dictionary has (only its parts are known) has no dictionary to name
-        if (kanji.dictionary.isNotEmpty()) tag("dictionary", name(kanji.dictionary), details = dictionaryDetails(kanji.dictionary, kanji = true), title = true)
-        frequencyTags(kanji.frequencies, frequencies, kanji = true)
-        append("</div><table>")
-        for ((label, readings) in listOf("On" to kanji.onyomi, "Kun" to kanji.kunyomi)) {
-            if (readings.isNotBlank()) append("<tr><th>$label</th><td lang=\"ja\">").append(Html.escape(readings.replace(" ", "、"))).append("</td></tr>")
+        frequencyTags(entries.flatMap { it.frequencies }.distinct(), frequencies, kanji = true)
+        append("</div>")
+        // A kanji no dictionary has (only its parts are known) has no dictionary's entry
+        val known = entries.filter { it.dictionary.isNotEmpty() }
+        val deck = deckWords(character)
+        if (known.isNotEmpty()) {
+            append("<div class=\"kanji-summary\">")
+            if (kanjiEach) for (kanji in known) kanjiDictionary(KanjiCards.info(kanji), deck)
+            else kanjiCombined(character, known, deck)
+            append("</div>")
         }
-        append("</table>")
-        kanjiParts(kanji.character)
-        val deck = deckWords(kanji.character)
-        deckWordsRow(kanji.character, deck)
-        strokesRow(kanji.character)
-        // The words some list in place of meanings (JPDB Kanji) that are in your deck, underlined as in "In your deck"
-        val colors = deck.toMap()
-        kanji.meanings.joinTo(this, "", "<ol class=\"definitions\">", "</ol>") { meaning ->
-            val color = colors[meaning.trim()] ?: return@joinTo "<li>${Html.escape(meaning)}</li>"
-            "<li><span class=\"in-deck\" lang=\"ja\" data-query=\"${Html.escape(meaning.trim())}\" style=\"border-bottom-color: ${String.format("#%06X", color and 0xFFFFFF)}\">${Html.escape(meaning)}</span></li>"
+        kanjiParts(character)
+        deckWordsRow(character, deck)
+        strokesRow(character)
+        if (!kanjiEach && known.size > 1) {
+            append("<div class=\"kanji-dictionaries\">")
+            for (kanji in known) {
+                append("<div class=\"kanji-each\">")
+                kanjiDictionary(KanjiCards.info(kanji), deck)
+                append("</div>")
+            }
+            append("</div>")
         }
         append("</div>")
     }
@@ -1288,7 +1300,7 @@ class ResultsHtml(
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
               if (toggleMark(e)) return;
-              var g = t.closest('.glossary, .kanji .definitions, .kanji-card, .kanji-parts, .kanji-deck, .example-sentence, .verb-pair, .words-with-body');
+              var g = t.closest('.glossary, .kanji-summary, .kanji-dictionaries, .kanji-card, .kanji-parts, .kanji-deck, .example-sentence, .verb-pair, .words-with-body');
               if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes, .words-with-all')) return;
               var kanji = t.closest('[data-kanji]');
               if (kanji) { hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
@@ -2042,7 +2054,7 @@ class ResultsHtml(
         .kanji .character { font-size: 3em; line-height: 1.1; }
         .back { display: inline-block; margin-bottom: 10px; padding: 3px 12px; border-radius: 14px; background: ${colors.accent}1f; color: ${colors.accent}; font-size: 0.9em; }
         .link { color: ${colors.accent}; text-decoration: underline; text-underline-offset: 2px; }
-        .kanji table { margin-top: 6px; border-collapse: collapse; }
-        .kanji th { padding-right: 10px; color: ${colors.secondary}; font-weight: normal; text-align: left; }
+        .kanji-summary { margin-top: 4px; }
+        .kanji-each { margin-top: 8px; padding-top: 6px; border-top: 1px solid ${colors.secondary}33; }
     """.trimIndent() + "\n" + Pronunciations.CSS
 }
