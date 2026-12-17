@@ -57,12 +57,46 @@ class HiroiAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType and (AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) == 0) return
+        if (event == null) return
+        if (event.eventType and (AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED) != 0) checkCameBack()
+        if (event.eventType and (AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) == 0) return
         val app = event.packageName?.toString() ?: return
         if (app != packageName && (CaptureStore.sourcePackage == null || app == CaptureStore.sourcePackage)) lastChangeAt = SystemClock.uptimeMillis()
     }
 
     override fun onInterrupt() {}
+
+    /** The overlay was switched away from with Keep open on ([LookupActivity.leftOpen]): what's in front now is away from its app. */
+    fun overlayLeft() {
+        handler.post(::checkCameBack)
+    }
+
+    /**
+     * Brings the overlay left open back once its app is in front again after another app was
+     * ([LookupActivity.LeftOpen.away]): as it was if it showed the screen frozen; else the app may
+     * have moved on, and its screen is read again once it's still, as after a scroll.
+     */
+    private fun checkCameBack() {
+        val left = LookupActivity.leftOpen ?: return
+        if (left.expired(SystemClock.uptimeMillis())) return LookupActivity.forget(left)
+        val front = frontApp() ?: return
+        if (front != left.app) {
+            left.away = true
+            return
+        }
+        if (!left.away) return
+        LookupActivity.forget(left)
+        Log.d(TAG, "Back in ${left.app}: the overlay ${if (left.frozen) "as it was" else "on the screen read again"}")
+        if (left.frozen) return LookupActivity.cameBack(this)
+        LookupActivity.translateNext(left)
+        val show = showAgain()
+        lastChangeAt = SystemClock.uptimeMillis()
+        afterSettled(lastChangeAt) { captureFresh(show) }
+    }
+
+    /** The app whose window is in front and active; null while there's none (a screen turning off) */
+    private fun frontApp(): String? =
+        windows.firstOrNull { it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root?.packageName?.toString()
 
     private fun captureAndShow() {
         // Not opened as the assistant: no page address from the browser this time (a frozen screen keeps its own)

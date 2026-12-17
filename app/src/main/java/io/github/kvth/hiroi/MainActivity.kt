@@ -111,6 +111,7 @@ import io.github.kvth.hiroi.stats.StatsActivity
 import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.AppPicker
+import io.github.kvth.hiroi.settings.KeepOpenSettings
 import io.github.kvth.hiroi.settings.Profile
 import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.SettingsFile
@@ -212,6 +213,7 @@ class MainActivity : Activity() {
             isChecked = prefs.getBoolean(LookupActivity.KEY_PAUSE_MEDIA, false)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_PAUSE_MEDIA, checked).apply() }
         }
+        setUpKeepOpen()
         findViewById<CheckBox>(R.id.average_frequencies).apply {
             isChecked = DictionarySettings(this@MainActivity).averageFrequencies
             setOnCheckedChangeListener { _, checked -> DictionarySettings(this@MainActivity).averageFrequencies = checked }
@@ -1444,6 +1446,54 @@ class MainActivity : Activity() {
             else -> R.string.cards_scope_collection
         },
     )
+
+    /** Keep open: in which apps the overlay comes back when you switch away and back, and how long after */
+    private fun setUpKeepOpen() {
+        val settings = KeepOpenSettings(this)
+        val mode = findViewById<Button>(R.id.keep_open)
+        val apps = findViewById<Button>(R.id.keep_open_apps)
+        val minutes = findViewById<Button>(R.id.keep_open_minutes)
+        fun modeLabel(value: String) = getString(
+            when (value) {
+                KeepOpenSettings.ALL -> R.string.keep_open_all
+                KeepOpenSettings.APPS -> R.string.keep_open_some
+                else -> R.string.keep_open_off
+            },
+        )
+        fun minutesLabel(value: Int) =
+            if (value == KeepOpenSettings.NO_LIMIT) getString(R.string.keep_open_no_limit)
+            else resources.getQuantityString(R.plurals.keep_open_minutes_count, value, value)
+        fun show() {
+            mode.text = getString(R.string.keep_open, modeLabel(settings.mode))
+            apps.visibility = if (settings.mode == KeepOpenSettings.APPS) View.VISIBLE else View.GONE
+            apps.text = getString(R.string.keep_open_apps, settings.apps.map(::appName).sorted().joinToString(", ").ifEmpty { getString(R.string.keep_open_apps_none) })
+            minutes.visibility = if (settings.mode == KeepOpenSettings.OFF) View.GONE else View.VISIBLE
+            minutes.text = getString(R.string.keep_open_minutes, minutesLabel(settings.minutes))
+        }
+        fun chooseApps() {
+            AppPicker.show(this, getString(R.string.keep_open_apps_title), settings.apps) {
+                settings.apps = it
+                show()
+            }
+        }
+        show()
+        mode.setOnClickListener {
+            pickOne(R.string.keep_open_title, KeepOpenSettings.MODES, ::modeLabel, settings.mode) {
+                settings.mode = it
+                show()
+                // Which apps, right away the first time
+                if (it == KeepOpenSettings.APPS && settings.apps.isEmpty()) chooseApps()
+            }
+        }
+        apps.setOnClickListener { chooseApps() }
+        minutes.setOnClickListener {
+            val values = KeepOpenSettings.MINUTES
+            pickOne(R.string.keep_open_minutes_title, values.map(Int::toString), { minutesLabel(it.toInt()) }, settings.minutes.toString()) {
+                settings.minutes = it.toInt()
+                show()
+            }
+        }
+    }
 
     private fun boxStyleLabel(style: OverlayView.BoxStyle) = getString(
         when (style) {

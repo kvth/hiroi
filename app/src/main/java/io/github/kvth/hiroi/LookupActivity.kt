@@ -59,6 +59,7 @@ import io.github.kvth.hiroi.ocr.ScreenOcr
 import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.Snapshot
 import io.github.kvth.hiroi.settings.ActiveProfile
+import io.github.kvth.hiroi.settings.KeepOpenSettings
 import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.RecentApps
 import io.github.kvth.hiroi.settings.copy
@@ -142,6 +143,9 @@ class LookupActivity : Activity() {
     private val untranslated = HashSet<String>() // no service had a translation, until Translate is tapped again
     private var screenTranslationTold = false // that it couldn't translate, or is downloading, once per Translate
     private var translationScreenOf: Bitmap? = null // the frozen screen the overlay has a copy of with readable pixels
+
+    // The app the overlay opened an activity of since it was last in front ("": unknown), for whether it's kept open ([leftOpenHere])
+    private var startedInto: String? = null
 
     private lateinit var lookup: DictionaryLookup
     private lateinit var resultsWebFrame: FrameLayout
@@ -243,6 +247,8 @@ class LookupActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Back over its app as it was left: nothing new to show
+        if (intent.getBooleanExtra(EXTRA_CAME_BACK, false)) return
         setIntent(intent)
         // A screen from an app with another profile: its settings, from the start
         if (Profiles(this).forApp(CaptureStore.sourcePackage) != profile.profile) return recreate()
@@ -280,16 +286,22 @@ class LookupActivity : Activity() {
     override fun onStart() {
         super.onStart()
         showing = true
+        leftOpen = null
     }
 
     override fun onResume() {
         super.onResume()
+        startedInto = null
         profile.resume()
         // Not over a saved screen: the video playing then isn't the one it's from
         if (!CaptureStore.notLive && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, false)) MediaPause.hold(this) else MediaPause.release(this)
     }
 
     override fun onStop() {
+        if (!isFinishing && !isChangingConfigurations) {
+            leftOpen = leftOpenHere()
+            if (leftOpen != null) HiroiAccessibilityService.instance?.overlayLeft()
+        }
         profile.release()
         // Opening again with another profile's settings decides in onResume
         if (!isChangingConfigurations) MediaPause.release(this)
@@ -297,6 +309,28 @@ class LookupActivity : Activity() {
         // The keyboard Hiroi hid for the capture may show again, for the app it belongs to.
         HiroiAccessibilityService.instance?.restoreKeyboard()
         super.onStop()
+    }
+
+    // Every startActivity of the overlay's comes through here
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        startedInto = intent.`package` ?: intent.component?.packageName ?: packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName ?: ""
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    /**
+     * What brings the overlay back when it's switched away from (Home, Recents, another app) and
+     * its app comes to the front again, if Keep open is on for that app ([KeepOpenSettings]):
+     * not for a saved screen or a picture, which have no app below, nor when the overlay itself
+     * opened that app (a link opened in the browser it's over) or one it can't tell (a chooser).
+     */
+    private fun leftOpenHere(): LeftOpen? {
+        val app = sourceApp() ?: return null
+        if (CaptureStore.notLive || HiroiAccessibilityService.instance == null) return null
+        val settings = KeepOpenSettings(this, profile.profile)
+        if (!settings.isOnFor(app)) return null
+        // The resolver's or a chooser's ("android"): what's picked in it may be the app
+        if (startedInto.let { it == app || it == "android" || it == "" }) return null
+        return LeftOpen(app, SystemClock.uptimeMillis(), settings.limitMillis, frozen = overlay.frozen != null, translating = screenTranslating)
     }
 
     /**
@@ -327,6 +361,7 @@ class LookupActivity : Activity() {
         history.listeners -= onHistoryChanged
         profile.release()
         if (isFinishing) {
+            leftOpen = null
             CaptureStore.onClosed?.invoke()
             CaptureStore.onClosed = null
             // ~10 MB; not a new capture's, which a scroll of the app below has taken by now (scrollApp)
@@ -2514,6 +2549,44 @@ class LookupActivity : Activity() {
         /** Translate was on when the app below was scrolled, so the overlay opening again translates the screen too */
         @Volatile
         private var keepTranslating = false
+
+        /** The overlay coming back over its app as it was left ([cameBack]) */
+        private const val EXTRA_CAME_BACK = "io.github.kvth.hiroi.CAME_BACK"
+
+        /**
+         * The overlay switched away from while Keep open is on for its [app] ([KeepOpenSettings]),
+         * [at] uptime millis, to come back when that app is in front again within [limitMillis]
+         * ([HiroiAccessibilityService]). [frozen]: it showed the screen as it was, so it comes back
+         * as it was; else the app may have moved on, and its screen is read again, [translating] if
+         * Translate was on.
+         */
+        class LeftOpen(val app: String, val at: Long, val limitMillis: Long?, val frozen: Boolean, val translating: Boolean) {
+            /** Another app has been in front since: only then is [app] in front a return to it */
+            var away = false
+
+            fun expired(now: Long) = limitMillis != null && now - at > limitMillis
+        }
+
+        /** Set while the overlay is switched away from with Keep open on, until it shows again or closes */
+        @Volatile
+        var leftOpen: LeftOpen? = null
+            private set
+
+        /** [left] isn't waited for any longer */
+        fun forget(left: LeftOpen) {
+            if (leftOpen === left) leftOpen = null
+        }
+
+        /** The overlay back over its app as it was left, frozen screen, box and results and all */
+        fun cameBack(context: Context) {
+            leftOpen = null
+            context.startActivity(intent(context).putExtra(EXTRA_CAME_BACK, true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }
+
+        /** The next screen the overlay opens on is translated as [left]'s was */
+        fun translateNext(left: LeftOpen) {
+            keepTranslating = left.translating
+        }
 
         /** A swipe sideways over the panel's text to the next word or the one before: at least this far (dp), within this long (ms) */
         private const val SWIPE_DP = 48

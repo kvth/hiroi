@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.13.0
+
+- **Hiroi can stay open when you switch apps**: with *Keep Hiroi open when you switch apps* on in the setup screen, going to another app, Home or Recents no longer loses the overlay. Go back to the app it was over and it's there again, with the word you were looking at. A frozen screen comes back as it was; a live one is read again. It's off by default, can be on in every app or only in some, and only comes back within the time you set (5 minutes to start with).
+
 ## 4.12.0
 
 - **Duplicates in your deck on the home screen**: when the deck your cards go to has a word with more than one note (the same first field, and the same context with a context field), the home screen warns about it, with how many words and the first few. Tap it for the whole list: tap a word to see its notes in Anki, or show all of them. *Hide* hides the warning until another duplicate turns up.
