@@ -11,6 +11,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import io.github.kvth.hiroi.R
 import io.github.kvth.hiroi.TranslateActivity
 import java.util.concurrent.Executors
@@ -20,7 +21,8 @@ import java.util.concurrent.Executors
  * away, with automatic translation), then the translation. What it translates comes from
  * [source] at that moment (null hides the strip), and DeepL gets the text it's in from
  * [context]. Long-press: other services, the Translate page, a translation app, copying the
- * translation. A long translation scrolls within a few lines. Without [offer], the strip shows
+ * translation. [translateSlowly] translates with LFM2, and [translation] hands the translation on
+ * (the overlay's Share). A long translation scrolls within a few lines. Without [offer], the strip shows
  * only once something asks for the translation ([toggle], or automatic translation), not the line
  * offering it: the overlay's panel has a button for it.
  */
@@ -40,6 +42,13 @@ class TranslationStrip(
     /** The text the strip shows a translation (or its progress) for; null while it offers one. */
     private var shownFor: String? = null
     private var translation: String? = null
+    private var busy = false // translating what it's shown for
+
+    /** Waiting for the translation of what it shows ([translation]): told when it's there, or there's none */
+    private val waiting = mutableListOf<(Result<String>) -> Unit>()
+
+    /** The translation shown of what it's for now, if there's one */
+    val shown: String? get() = translation?.takeIf { shownFor != null && shownFor == source() }
     private val autoTranslate = Runnable { source()?.let { translate(it, auto = true) } }
 
     private val textView = TextView(activity).apply {
@@ -72,6 +81,8 @@ class TranslationStrip(
         if (text.isNullOrBlank()) {
             generation++
             shownFor = null
+            busy = false
+            told(null)
             view.visibility = View.GONE
             return
         }
@@ -79,6 +90,8 @@ class TranslationStrip(
         generation++
         shownFor = null
         translation = null
+        busy = false
+        told(null)
         if (offer) {
             view.visibility = View.VISIBLE
             show(activity.getString(R.string.translation_offer), secondary)
@@ -96,10 +109,44 @@ class TranslationStrip(
             generation++
             shownFor = null
             translation = null
+            busy = false
+            told(null)
             view.visibility = View.GONE
             return
         }
         translate()
+    }
+
+    /** Translates what it's for now with LFM2, better and slower, whatever the services' order; or says why it can't. */
+    fun translateSlowly() {
+        val text = source() ?: return
+        Lfm2Translation.unavailable(activity)?.let { return Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
+        translate(text, auto = false, services = listOf(TranslationService("lfm2")))
+    }
+
+    /**
+     * [onTranslation] gets the translation of what it's for now, as shown: translated (and shown)
+     * first if it isn't yet, by the services that show one; a failure if none has one.
+     */
+    fun translation(onTranslation: (Result<String>) -> Unit) {
+        val text = source() ?: return onTranslation(Result.failure(TranslationException(activity.getString(R.string.translation_no_services))))
+        shown?.let { return onTranslation(Result.success(it)) }
+        if (text != shownFor || !busy) {
+            if (!translate(text, auto = false, services = TranslationSettings(activity).services.filter { it.inPlace })) {
+                return onTranslation(Result.failure(TranslationException(activity.getString(R.string.translation_no_services))))
+            }
+        }
+        waiting += onTranslation
+    }
+
+    /** Those [waiting] told the translation, or that there's none (null: what it was for isn't shown any more) */
+    private fun told(translated: String?, error: Throwable? = null) {
+        if (waiting.isEmpty()) return
+        val result = translated?.let { Result.success(it) }
+            ?: Result.failure(error ?: TranslationException(activity.getString(R.string.translation_no_services)))
+        val told = waiting.toList()
+        waiting.clear()
+        told.forEach { it(result) }
     }
 
     /** Translates what it's for now, as a tap on it does, unless that's translated already. */
@@ -107,27 +154,31 @@ class TranslationStrip(
         source()?.let { text -> if (text != shownFor || translation == null) translate(text, auto = false) }
     }
 
-    /** Translates [text] with the services in their order; a tap may send it to the app first in the list. */
-    private fun translate(text: String, auto: Boolean, services: List<TranslationService>? = null) {
+    /**
+     * Translates [text] with the services in their order; a tap may send it to the app first in the
+     * list. False if nothing is translated here.
+     */
+    private fun translate(text: String, auto: Boolean, services: List<TranslationService>? = null): Boolean {
         main.removeCallbacks(autoTranslate)
         val settings = TranslationSettings(activity)
         val list = services ?: settings.services
         if (!auto && list.firstOrNull()?.type == "app") {
             Translations.sendToApp(activity, text)
-            return
+            return false
         }
         if (list.none { it.inPlace }) {
             if (!auto) {
                 view.visibility = View.VISIBLE
                 show(activity.getString(R.string.translation_no_services), secondary)
             }
-            return
+            return false
         }
         val generation = ++generation
         val around = context()
         view.visibility = View.VISIBLE
         shownFor = text
         translation = null
+        busy = true
         show(activity.getString(R.string.translation_translating), secondary)
         worker.execute {
             val result = runCatching {
@@ -137,20 +188,24 @@ class TranslationStrip(
             }
             activity.runOnUiThread {
                 if (generation != this.generation || activity.isDestroyed) return@runOnUiThread
+                busy = false
                 result.fold(
                     { translated ->
                         translation = translated.text
                         show(translated.text, primary)
                         textView.contentDescription = activity.getString(R.string.translation_by, translated.text, TranslationServices.label(activity, translated.service, withDetail = false))
+                        told(translated.text)
                     },
                     { error ->
                         // Tapping again tries again.
                         translation = null
                         show(activity.getString(R.string.translation_failed, error.message ?: error.javaClass.simpleName), secondary)
+                        told(null, error)
                     },
                 )
             }
         }
+        return true
     }
 
     /** Other services, the Translate page, a translation app, copying the translation */

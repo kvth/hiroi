@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.20.0
+
+- **Hold 文A for LFM2**, the better, slower translation: holding **文A** among the round button's icons translates the whole screen with LFM2 (about a second a box, the boxes one after another), also over a screen translated already; hold it again, or tap it, for the screen as it is. Holding **文A** in a box's icons translates the box with LFM2. Neither needs LFM2 among your services. Holding the box's 文A no longer opens a menu of services: long-press the translation itself for that.
+- **Share the translation**: Share has **Translation** beside Word, Sentence and Box, to copy or send the box's translation; if it isn't translated yet, choosing it translates it.
+- **Share no longer has *Edit targets***: the share targets are edited under *Settings → Sharing → Share targets*.
+
 ## 4.19.0
 
 - **Send a screen to an app from the overlay**: hold **Save** among the round button's icons to send the screen, as its saved-screen file (`.hiroi.zip`), to an app from the share sheet: a chat, Drive, a file manager. It's sent once OCR has read it, without being kept under *Saved screens*.

@@ -18,25 +18,30 @@ import io.github.kvth.hiroi.R
 
 /**
  * The panel's Share menu: which text (the word, its sentence, the box or all boxes, the
- * selection) and where it goes: the clipboard, Android's share sheet, or a share target.
+ * selection, the translation) and where it goes: the clipboard, Android's share sheet, or a share
+ * target. The share targets are edited in the settings.
  */
 object ShareMenu {
-    /** A text the menu offers, e.g. "Sentence" and the sentence */
-    class Scope(val label: String, val text: String)
+    /**
+     * A text the menu offers, e.g. "Sentence" and the sentence. One with [fetch] is offered without
+     * its text, and asks [fetch] for it when it's chosen (the translation, translated then).
+     */
+    class Scope(val label: String, var text: String, val fetch: ((onText: (Result<String>) -> Unit) -> Unit)? = null)
 
     fun show(activity: Activity, scopes: List<Scope>, chosen: Int) {
-        val offered = scopes.filter { it.text.isNotBlank() }.distinctBy { it.text }
-        if (offered.isEmpty()) return
+        val offered = scopes.filter { it.text.isNotBlank() || it.fetch != null }.distinctBy { it.text.ifBlank { it } }
+        if (offered.none { it.text.isNotBlank() }) return
         val dp = activity.resources.displayMetrics.density
         val pad = (20 * dp).toInt()
         var scope = offered[scopes.getOrNull(chosen)?.let { c -> offered.indexOfFirst { it.text == c.text } }?.takeIf { it >= 0 } ?: 0]
 
+        // The chosen text in the preview, and what's done with it only once it's there
+        var showScope: () -> Unit = {}
         val preview = TextView(activity).apply {
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
             textSize = 16f
             setPadding(0, (4 * dp).toInt(), 0, (8 * dp).toInt())
-            text = scope.text
         }
         val group = RadioGroup(activity).apply {
             orientation = RadioGroup.HORIZONTAL
@@ -48,7 +53,7 @@ object ShareMenu {
                     setOnCheckedChangeListener { _, checked ->
                         if (checked) {
                             scope = offered[i]
-                            preview.text = scope.text
+                            showScope()
                         }
                     }
                 })
@@ -64,8 +69,10 @@ object ShareMenu {
             try { attrs.getColor(0, preview.currentTextColor) } finally { attrs.recycle() }
         }
         lateinit var dialog: AlertDialog
+        val actions = mutableListOf<View>()
         fun action(label: String, onClick: (String) -> Unit) {
             content.addView(TextView(activity).apply {
+                actions += this
                 text = label
                 textSize = 17f
                 setTextColor(primary)
@@ -84,9 +91,22 @@ object ShareMenu {
         for (target in ShareTargets.load(activity)) action(activity.getString(R.string.share_to, target.name)) { ShareTargets.send(activity, target, it) }
         dialog = AlertDialog.Builder(activity)
             .setView(content)
-            .setNeutralButton(R.string.share_edit_targets) { _, _ -> ShareTargets.edit(activity) }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
+        showScope = {
+            val shown = scope
+            preview.text = shown.text.ifBlank { activity.getString(R.string.translation_translating) }
+            actions.forEach { it.isEnabled = shown.text.isNotBlank(); it.alpha = if (it.isEnabled) 1f else 0.4f }
+            if (shown.text.isBlank()) shown.fetch?.invoke { result ->
+                result.onSuccess { shown.text = it }
+                if (!dialog.isShowing || scope !== shown) return@invoke
+                result.fold(
+                    { showScope() },
+                    { preview.text = activity.getString(R.string.translation_failed, it.message ?: it.javaClass.simpleName) },
+                )
+            }
+        }
+        showScope()
         dialog.show()
     }
 

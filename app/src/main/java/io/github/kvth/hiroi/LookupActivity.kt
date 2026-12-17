@@ -68,7 +68,9 @@ import io.github.kvth.hiroi.share.FileTransfer
 import io.github.kvth.hiroi.share.ShareMenu
 import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.get
+import io.github.kvth.hiroi.translation.Lfm2Translation
 import io.github.kvth.hiroi.translation.ScreenTranslation
+import io.github.kvth.hiroi.translation.TranslationService
 import io.github.kvth.hiroi.translation.TranslationSettings
 import io.github.kvth.hiroi.translation.TranslationStrip
 import io.github.kvth.hiroi.translation.Translations
@@ -138,6 +140,9 @@ class LookupActivity : Activity() {
 
     // Translate: every box's text translated over it, as Google Lens does ([refreshScreenTranslation])
     private var screenTranslating = false
+    private var screenSlowly = false // by LFM2 (文A held), else by the services in their order
+    private var screenTranslationsSlowly = false // whether screenTranslations are LFM2's
+    @Volatile private var screenGeneration = 0 // a new one when Translate stops or changes how: what was asked before isn't translated any more
     private val screenTranslator: ExecutorService = Executors.newFixedThreadPool(SCREEN_TRANSLATIONS_AT_ONCE)
     private val screenTranslations = HashMap<String, String>() // a box's text and its translation, while the overlay is open
     private val translatingTexts = HashSet<String>() // being translated
@@ -217,7 +222,9 @@ class LookupActivity : Activity() {
         super.onCreate(savedInstanceState)
         profile = ActiveProfile.use(Profiles(this).forApp(CaptureStore.sourcePackage))
         screenTranslating = keepTranslating
+        screenSlowly = keepTranslating && keepSlowly
         keepTranslating = false
+        keepSlowly = false
         rememberApp()
         loadPlaces()
         // Edge-to-edge is the default from Android 15 on, but still has to be requested on 14.
@@ -255,9 +262,12 @@ class LookupActivity : Activity() {
         // A screen from an app with another profile: its settings, from the start
         if (Profiles(this).forApp(CaptureStore.sourcePackage) != profile.profile) return recreate()
         // A picture opened over the overlay, translated or not
-        if (keepTranslating) screenTranslating = true
-        else if (CaptureStore.picture) screenTranslating = false
+        if (keepTranslating) {
+            screenTranslating = true
+            screenSlowly = keepSlowly
+        } else if (CaptureStore.picture) screenTranslating = false
         keepTranslating = false
+        keepSlowly = false
         rememberApp()
         loadPlaces()
         place()
@@ -333,7 +343,7 @@ class LookupActivity : Activity() {
         if (!settings.isOnFor(app)) return null
         // The resolver's or a chooser's ("android"): what's picked in it may be the app
         if (startedInto.let { it == app || it == "android" || it == "" }) return null
-        return LeftOpen(app, SystemClock.uptimeMillis(), settings.limitMillis, frozen = overlay.frozen != null, translating = screenTranslating)
+        return LeftOpen(app, SystemClock.uptimeMillis(), settings.limitMillis, frozen = overlay.frozen != null, translating = screenTranslating, slowly = screenTranslating && screenSlowly)
     }
 
     /**
@@ -439,7 +449,10 @@ class LookupActivity : Activity() {
         captureAgainButton = icon(R.drawable.ic_capture_again, R.string.capture_again) { captureAgain() }
         marksButton = icon(R.drawable.ic_marks, R.string.marks_button) { showMarksMenu() }
         furiganaButton = icon(R.drawable.ic_furigana, R.string.furigana_button) { showFuriganaMenu() }
-        translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }
+        // Held, by LFM2
+        translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }.apply {
+            if (Lfm2Translation.inApk) setOnLongClickListener { toggleScreenTranslation(slowly = true); true }
+        }
         readAreaButton = icon(R.drawable.ic_read_area, R.string.read_area) { startReadingArea() }
         allButton = icon(R.drawable.ic_all_text, R.string.all_text) { showAll() }
         // Held, its menu: this screen and the app apart
@@ -487,10 +500,13 @@ class LookupActivity : Activity() {
         editButton = rowIcon(icon(R.drawable.ic_edit, R.string.edit_text) { if (editing) applyEdit() else startEdit() })
         readAgainButton = rowIcon(icon(R.drawable.ic_read_again, R.string.read_again) { readAgain() })
         hideButton = rowIcon(icon(R.drawable.ic_hide, R.string.hide_box) { notText() })
-        // Holding it offers the other services, as holding the translation does
+        // Held, by LFM2, better and slower
         val translateBox = rowIcon(icon(R.drawable.ic_translate, R.string.translate_box) { translation.toggle() }).apply {
-            tooltipText = null
-            setOnLongClickListener { translation.menu(); true }
+            if (Lfm2Translation.inApk) {
+                contentDescription = getString(R.string.translate_box_slowly)
+                tooltipText = null
+                setOnLongClickListener { translation.translateSlowly(); true }
+            }
         }
         val share = rowIcon(icon(R.drawable.ic_share, R.string.share) { showShareMenu() })
         // Hidden while the text is corrected, but for Done
@@ -1203,7 +1219,15 @@ class LookupActivity : Activity() {
         if (marksAvailable && stats != null && stats.total > 0) {
             parts += getString(R.string.chip_marked, percent(stats.rules.sumOf { it.chars }, stats.total))
         }
-        if (screenTranslating) parts += getString(if (translatingTexts.isNotEmpty()) R.string.chip_translating else R.string.chip_translated)
+        if (screenTranslating) {
+            parts += getString(
+                when {
+                    translatingTexts.isNotEmpty() -> if (screenSlowly) R.string.chip_translating_lfm2 else R.string.chip_translating
+                    screenSlowly -> R.string.chip_translated_lfm2
+                    else -> R.string.chip_translated
+                },
+            )
+        }
         return parts.joinToString(" · ")
     }
 
@@ -1877,6 +1901,8 @@ class LookupActivity : Activity() {
             ShareMenu.Scope(getString(R.string.scope_sentence), sentence),
             ShareMenu.Scope(getString(panelSource), text.trim()),
             ShareMenu.Scope(getString(R.string.scope_selection), selection),
+            // As the panel shows it, else translated once chosen
+            ShareMenu.Scope(getString(R.string.scope_translation), translation.shown.orEmpty()) { translation.translation(it) },
         )
         val chosen = when {
             selection.isNotEmpty() -> 3
@@ -1957,6 +1983,7 @@ class LookupActivity : Activity() {
     private fun captureAgain() {
         val service = HiroiAccessibilityService.instance ?: return
         keepTranslating = screenTranslating
+        keepSlowly = screenSlowly
         service.captureAgainAndShow()
         finish()
         @Suppress("DEPRECATION")
@@ -1977,6 +2004,7 @@ class LookupActivity : Activity() {
             else -> {
                 // The screen scrolled to is translated too
                 keepTranslating = screenTranslating
+                keepSlowly = screenSlowly
                 service.scrollAndShow(scroll)
                 finish()
                 @Suppress("DEPRECATION")
@@ -2372,11 +2400,19 @@ class LookupActivity : Activity() {
 
     /**
      * Translate, on the round button: every box's text translated and drawn over it, as Google
-     * Lens does ([refreshScreenTranslation]), or the screen as it is again. Boxes no service could
-     * translate are tried again.
+     * Lens does ([refreshScreenTranslation]), or the screen as it is again. Held ([slowly]), by
+     * LFM2, better and slower, also over the services' translations; held again, the screen as it
+     * is. Boxes no service could translate are tried again.
      */
-    private fun toggleScreenTranslation() {
-        screenTranslating = !screenTranslating
+    private fun toggleScreenTranslation(slowly: Boolean = false) {
+        if (slowly && !(screenTranslating && screenSlowly)) {
+            Lfm2Translation.unavailable(this)?.let { return Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+        }
+        screenTranslating = if (slowly) !(screenTranslating && screenSlowly) else !screenTranslating
+        if (screenTranslating) screenSlowly = slowly
+        // What was being translated isn't, LFM2's especially: it would keep the processor busy for a while
+        screenGeneration++
+        translatingTexts.clear()
         untranslated.clear()
         screenTranslationTold = false
         refreshScreenTranslation()
@@ -2393,9 +2429,15 @@ class LookupActivity : Activity() {
             overlay.translations = null
             return
         }
-        // LFM2 only for single sentences: it would take seconds a box
+        if (screenTranslationsSlowly != screenSlowly) {
+            screenGeneration++
+            screenTranslations.clear()
+            translatingTexts.clear()
+            screenTranslationsSlowly = screenSlowly
+        }
+        // LFM2 only when asked for (文A held): it takes about a second a box
         val inPlace = TranslationSettings(this).services.filter { it.inPlace }
-        val services = inPlace.filter { it.type != "lfm2" }
+        val services = if (screenSlowly) listOf(TranslationService("lfm2")) else inPlace.filter { it.type != "lfm2" }
         if (services.isEmpty()) {
             screenTranslating = false
             overlay.translations = null
@@ -2409,17 +2451,20 @@ class LookupActivity : Activity() {
         // DeepL: several boxes in one request, with the screen's text around them, which it doesn't count
         val deepl = services.first().type == "deepl"
         val context = if (deepl) all.joinToString("\n") { ScreenTranslation.source(it) }.take(TRANSLATION_CONTEXT_MAX) else null
+        val generation = screenGeneration
+        val slowly = screenSlowly
         for (chunk in texts.chunked(if (deepl) DEEPL_BOXES_AT_ONCE else 1)) {
             translatingTexts += chunk
             screenTranslator.execute {
+                if (generation != screenGeneration) return@execute
                 val sources = chunk.associateWith { ScreenTranslation.source(it) }
                 val results = runCatching {
-                    Translations(this).translateAll(sources.values.toList(), services, context = context, screen = true) { downloading ->
+                    Translations(this).translateAll(sources.values.toList(), services, context = context, screen = !slowly) { downloading ->
                         runOnUiThread { tellOnce(downloading) }
                     }
                 }
                 runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
+                    if (isDestroyed || generation != screenGeneration) return@runOnUiThread
                     for ((text, source) in sources) screenTranslated(text, results.fold({ it.getValue(source) }, { Result.failure(it) }))
                 }
             }
@@ -2600,6 +2645,10 @@ class LookupActivity : Activity() {
         @Volatile
         private var keepTranslating = false
 
+        /** And by LFM2 (文A held) */
+        @Volatile
+        private var keepSlowly = false
+
         /** The overlay coming back over its app as it was left ([cameBack]) */
         private const val EXTRA_CAME_BACK = "io.github.kvth.hiroi.CAME_BACK"
 
@@ -2608,9 +2657,9 @@ class LookupActivity : Activity() {
          * [at] uptime millis, to come back when that app is in front again within [limitMillis]
          * ([HiroiAccessibilityService]). [frozen]: it showed the screen as it was, so it comes back
          * as it was; else the app may have moved on, and its screen is read again, [translating] if
-         * Translate was on.
+         * Translate was on ([slowly]: by LFM2).
          */
-        class LeftOpen(val app: String, val at: Long, val limitMillis: Long?, val frozen: Boolean, val translating: Boolean) {
+        class LeftOpen(val app: String, val at: Long, val limitMillis: Long?, val frozen: Boolean, val translating: Boolean, val slowly: Boolean) {
             /** Another app has been in front since: only then is [app] in front a return to it */
             var away = false
 
@@ -2636,6 +2685,7 @@ class LookupActivity : Activity() {
         /** The next screen the overlay opens on is translated as [left]'s was */
         fun translateNext(left: LeftOpen) {
             keepTranslating = left.translating
+            keepSlowly = left.slowly
         }
 
         /** A swipe sideways over the panel's text to the next word or the one before: at least this far (dp), within this long (ms) */
@@ -2677,6 +2727,7 @@ class LookupActivity : Activity() {
         /** The overlay on a picture ([CaptureStore.showPicture]): OCR reads it, and with [translate] each box is translated over it */
         fun showPicture(context: Context, translate: Boolean) {
             keepTranslating = translate
+            keepSlowly = false
             context.startActivity(intent(context))
         }
     }

@@ -3,6 +3,7 @@ package io.github.kvth.hiroi.translation
 import android.content.Context
 import android.os.Build
 import io.github.kvth.hiroi.BuildConfig
+import io.github.kvth.hiroi.R
 import java.io.File
 
 /**
@@ -33,6 +34,13 @@ object Lfm2Translation {
 
     /** Whether this APK has LFM2 in it. */
     val inApk get() = BuildConfig.LFM2
+
+    /** Why LFM2 can't translate here, to tell when it's asked for: not in this APK, or the processor too old; null if it can. */
+    fun unavailable(context: Context): String? = when {
+        !inApk -> context.getString(R.string.translation_lfm2_not_in_apk)
+        !supported -> context.getString(R.string.translation_lfm2_unsupported)
+        else -> null
+    }
 
     /**
      * [text] from [source] in [target]: by LFM2 between Japanese and English, and on with
