@@ -419,9 +419,10 @@ class OverlayView(
                 drawJoined(canvas, block, radius)
                 continue
             }
-            rect.set(block.bounds)
-            rect.toView()
             val translation = translationOf(block)
+            // Around its translation too, where that took more room
+            rect.set(shownAt(block, block))
+            rect.toView()
             if (translation != null) drawTranslated(canvas, translation)
             else if (block.ocr && showsText(block)) drawRecognizedText(canvas, block, background = false)
             drawBox(block, outlineOf(block.ocr, block.original != null, block.fromArea())) { canvas.drawRoundRect(rect, radius, radius, it) }
@@ -487,7 +488,7 @@ class OverlayView(
         else if (showsText(block)) for (part in parts) if (part.ocr) drawRecognizedText(canvas, part, background = false)
         val shown = boxShown(block)
         if (shown <= 0f) return
-        val boxes = parts.map { RectF(it.bounds).toView() }
+        val boxes = parts.map { shownAt(block, it).toView() }
         val gap = JOIN_GAP * dp
         val shape = Path()
         fun add(path: Path) = shape.op(path, Path.Op.UNION)
@@ -545,7 +546,8 @@ class OverlayView(
      * [block]'s translation laid out over its text, if it has one and shows it: not the box
      * tapped, nor while a finger peeks at the picture. Boxes joined by hand that are one shape
      * get it all, over them; those apart (speech bubbles) a piece each, as much as their text is
-     * of the whole ([ScreenTranslation.split]).
+     * of the whole ([ScreenTranslation.split]). Laid out away from the other boxes' text where
+     * there's room for it, and from a speech bubble's other bubbles.
      */
     private fun translationOf(block: TextBlock): List<TranslatedText>? {
         if (peeking || block === selected) return null
@@ -557,8 +559,12 @@ class OverlayView(
         val shapeOf = shapes(parts.map { RectF(it.bounds) }, JOIN_GAP * dp)
         val groups = parts.indices.groupBy { shapeOf[it] }.values.map { group -> group.map(parts::get) }
         val pieces = ScreenTranslation.split(text, groups.map { group -> group.sumOf { it.text.length } })
+        val everything = blocks.flatMap { it.captured() }
         return groups.zip(pieces).filter { (_, piece) -> piece.isNotEmpty() }
-            .map { (group, piece) -> TranslatedText.of(group, piece, translationScreen, room, dp, sp) }
+            .map { (group, piece) ->
+                val others = everything.filter { other -> group.none { it === other } }.map(TranslatedText::textArea)
+                TranslatedText.of(group, piece, translationScreen, room, others, dp, sp)
+            }
             .also { translated[block] = it }
     }
 
@@ -572,13 +578,23 @@ class OverlayView(
         canvas.restore()
     }
 
-    /** Whether [line] (in screen coordinates) is in a box whose translation shows over it, and so hides what's drawn there */
+    /** Whether [line] (in screen coordinates) is in a box whose translation shows over it, or under a translation that took more room, and so hides what's drawn there */
     private fun underTranslation(line: RectF): Boolean {
         val shown = translations ?: return false
         if (peeking) return false
         val x = line.centerX().toInt()
         val y = line.centerY().toInt()
-        return blocks.any { block -> block !== selected && shown.containsKey(block.text) && block.captured().any { it.bounds.contains(x, y) } }
+        return blocks.any { block ->
+            block !== selected && shown.containsKey(block.text) &&
+                (block.captured().any { it.bounds.contains(x, y) } || translationOf(block)?.any { it.area.contains(x.toFloat(), y.toFloat()) } == true)
+        }
+    }
+
+    /** Where [part] of [block] shows, in screen coordinates: its box, and the translation drawn over it where that took more room */
+    private fun shownAt(block: TextBlock, part: TextBlock): RectF {
+        val box = RectF(part.bounds)
+        translationOf(block)?.firstOrNull { translation -> translation.over.any { it === part } }?.let { box.union(it.area) }
+        return box
     }
 
     /** A box's outline: dashed for OCR's, in other colours where its text was corrected by hand, or it was read from an area marked by hand */
@@ -1067,16 +1083,17 @@ class OverlayView(
      * and of boxes as small (a link around its text), one that knows where its characters are.
      * The app's text comes before OCR's reading of it where the app says where its characters
      * are (OCR's box hugs the letters, so it's often the smaller); a picture's description doesn't.
-     * A box joined by hand is where its parts are, each as its own box.
+     * A box joined by hand is where its parts are, each as its own box. A box is also where its
+     * translation took more room than it.
      */
     fun blockAt(x: Int, y: Int): TextBlock? {
-        val hits = blocks.flatMap { block -> block.captured().filter { it.bounds.contains(x, y) }.map { block to it } }
+        val hits = blocks.flatMap { block -> block.captured().map { Triple(block, it, shownAt(block, it)) }.filter { (_, _, box) -> box.contains(x.toFloat(), y.toFloat()) } }
         val appCharacters = hits.any { (_, part) -> !part.ocr && part.characters != null }
         return hits.minWithOrNull(
             // Read from an area by hand: what was meant to be read there
-            compareBy<Pair<TextBlock, TextBlock>> { (_, part) -> !part.fromArea() }
+            compareBy<Triple<TextBlock, TextBlock, RectF>> { (_, part) -> !part.fromArea() }
                 .thenBy { (_, part) -> part.ocr && appCharacters }
-                .thenBy { (_, part) -> part.bounds.width().toLong() * part.bounds.height() }
+                .thenBy { (_, _, box) -> box.width() * box.height() }
                 .thenBy { (_, part) -> part.characters == null },
         )?.first
     }

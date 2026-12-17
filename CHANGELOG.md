@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.11.0
+
+- **Translations over the screen fit their box**: with 文A, a translation longer than the text it's over gets smaller first, down to half the size of the characters under it (zoom in to read it), in a narrower font, instead of spilling out of its box. One that still doesn't fit grows towards free space instead of over the text next to it.
+- **The box's outline goes around its translation**: where a translation still needed more room, the outline follows it, and tapping anywhere on the translation opens the box.
+
 ## 4.10.0
 
 - **Read the screen again from the round button**: its first icon reads the app as it shows it now, such as a subtitle or a game's line that has moved on, or a page that has finished loading, without closing Hiroi and opening it again. Triggering Hiroi again keeps the frozen screen, so before you had to close it first. It needs the accessibility service, and isn't there on a saved screen or a picture.
