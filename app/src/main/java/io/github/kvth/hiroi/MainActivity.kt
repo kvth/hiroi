@@ -77,6 +77,7 @@ import io.github.kvth.hiroi.anki.MarkerCatalog
 import io.github.kvth.hiroi.anki.MarkerPicker
 import io.github.kvth.hiroi.anki.MarkerSamples
 import io.github.kvth.hiroi.anki.CardFormat
+import io.github.kvth.hiroi.anki.DeckDuplicates
 import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.OfflineExamples
 import io.github.kvth.hiroi.anki.NoteTypeStyles
@@ -665,7 +666,103 @@ class MainActivity : Activity() {
         val settingsSummary = if (updateCount == 0) getString(R.string.settings_summary)
         else resources.getQuantityString(R.plurals.settings_summary_updates, updateCount, getString(R.string.settings_summary), updateCount)
         list.addView(pageRow(getString(R.string.settings_title), settingsSummary, R.drawable.ic_settings) { showPage(Page.SETTINGS) })
+        showDuplicates()
+        checkDuplicates()
     }
+
+    /** The cards' deck's duplicates as last found ([checkDuplicates]), with the card format they were found for */
+    private var duplicates: Pair<CardFormat, List<DeckDuplicates.Duplicate>>? = null
+
+    private var checkingDuplicates = false
+
+    /**
+     * Asks Anki for the cards' deck's duplicates ([DeckDuplicates]), off the main thread, each
+     * time the home screen shows, and shows the warning if there are any. When Anki can't be
+     * reached, the warning stays as it was, and nothing is said.
+     */
+    private fun checkDuplicates() {
+        val format = anki.cardFormat
+        if (!format.complete || checkingDuplicates) return
+        checkingDuplicates = true
+        ankiChecks.execute {
+            val found = runCatching { DeckDuplicates.find(anki.client(DUPLICATES_TIMEOUT_MS), format) }
+            runOnUiThread {
+                checkingDuplicates = false
+                if (isDestroyed) return@runOnUiThread
+                found.fold({ duplicates = format to it }, { Log.i(TAG, "No duplicate check: ${it.message}") })
+                showDuplicates()
+            }
+        }
+    }
+
+    /**
+     * The home screen's warning: the words with more than one note in the cards' deck, as last
+     * found for the card format as it is, a tap listing them; none while all of them were hidden.
+     */
+    private fun showDuplicates() {
+        val box = findViewById<LinearLayout>(R.id.home_duplicates)
+        box.removeAllViews()
+        val (format, all) = duplicates?.takeIf { it.first == anki.cardFormat } ?: run {
+            box.visibility = View.GONE
+            return
+        }
+        box.visibility = if (DeckDuplicates.unseen(all, hiddenDuplicates()).isEmpty()) View.GONE else View.VISIBLE
+        if (box.visibility == View.GONE) return
+        val words = all.take(DUPLICATES_NAMED).joinToString("、", transform = ::duplicateLabel) + if (all.size > DUPLICATES_NAMED) "…" else ""
+        box.addView(pageRow(
+            getString(R.string.home_duplicates, format.deck),
+            resources.getQuantityString(R.plurals.home_duplicates_summary, all.size, all.size, words),
+            R.drawable.ic_warning,
+        ) { listDuplicates(format.deck, all) })
+    }
+
+    /** A duplicate's word, with its context if it has one */
+    private fun duplicateLabel(duplicate: DeckDuplicates.Duplicate) =
+        if (duplicate.context.isEmpty()) duplicate.word else getString(R.string.duplicates_with_context, duplicate.word, duplicate.context)
+
+    /**
+     * The duplicates, each with how many notes it has: a tap shows its notes in Anki, Show all
+     * shows all of them; Hide hides the warning until another duplicate (or note of one) comes.
+     */
+    private fun listDuplicates(deck: String, all: List<DeckDuplicates.Duplicate>) {
+        val items = all.map { duplicateLabel(it) + " · " + resources.getQuantityString(R.plurals.duplicates_notes, it.ids.size, it.ids.size) }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.duplicates_title, deck))
+            .setItems(items.toTypedArray()) { _, which -> browseNotes(all[which].ids) }
+            .setNeutralButton(R.string.duplicates_browse_all) { _, _ -> browseNotes(all.flatMap { it.ids }) }
+            .setNegativeButton(R.string.duplicates_hide) { _, _ ->
+                duplicatesPrefs().edit().putStringSet(hiddenKey(), all.flatMap { it.ids }.mapTo(HashSet(), Long::toString)).apply()
+                showDuplicates()
+                Toast.makeText(this, R.string.duplicates_hidden, Toast.LENGTH_LONG).show()
+            }
+            .setPositiveButton(R.string.duplicates_close, null)
+            .show()
+    }
+
+    /**
+     * Notes [ids] in Anki's card browser: AnkiDroid's when it's on this phone and reached directly
+     * or at this phone's address, AnkiConnect's guiBrowse otherwise (as a result's ＋ Anki does).
+     */
+    private fun browseNotes(ids: List<Long>) {
+        val query = "nid:" + ids.joinToString(",")
+        val local = anki.ankiDroid || runCatching { Uri.parse(anki.url).host }.getOrNull() in setOf("127.0.0.1", "localhost")
+        ankiChecks.execute {
+            if (local && AnkiDroidApi.browse(this, query, ids.first())) return@execute
+            runCatching { anki.client().guiBrowse(query) }.exceptionOrNull()?.let { error ->
+                runOnUiThread { Toast.makeText(this, getString(R.string.anki_unreachable, error.message ?: error.javaClass.simpleName), Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    /** Where hidden duplicates are kept, apart from the settings and their backup */
+    private fun duplicatesPrefs() = getSharedPreferences(DUPLICATES_PREFS, MODE_PRIVATE)
+
+    /** The settings profile's hidden duplicates' key: each profile has its own cards' deck */
+    private fun hiddenKey() = KEY_HIDDEN_DUPLICATES + profile.profile
+
+    /** The notes of the duplicates last hidden */
+    private fun hiddenDuplicates(): Set<Long> =
+        duplicatesPrefs().getStringSet(hiddenKey(), null).orEmpty().mapNotNullTo(HashSet(), String::toLongOrNull)
 
     /** The installed dictionaries and how many have updates, for their page's row */
     private fun dictionariesSummary(): String {
@@ -3357,6 +3454,18 @@ class MainActivity : Activity() {
 
         /** Update checks, apart from [background], so waiting on the network doesn't hold up the rest */
         val updateChecks = Executors.newSingleThreadExecutor()
+
+        /** Asking Anki for the cards' deck's duplicates, apart from [background], so a slow Anki doesn't hold up imports */
+        private val ankiChecks = Executors.newSingleThreadExecutor()
+
+        /** Long enough to read a deck of thousands of notes */
+        const val DUPLICATES_TIMEOUT_MS = 30_000
+
+        /** The duplicates the home screen's warning names; the list has all of them */
+        const val DUPLICATES_NAMED = 5
+
+        const val DUPLICATES_PREFS = "deck_duplicates"
+        const val KEY_HIDDEN_DUPLICATES = "hidden_"
 
         /** For Firefox's translation models, apart from imports (which can take minutes) */
         private val translationWorker = Executors.newSingleThreadExecutor()

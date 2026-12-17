@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.12.0
+
+- **Duplicates in your deck on the home screen**: when the deck your cards go to has a word with more than one note (the same first field, and the same context with a context field), the home screen warns about it, with how many words and the first few. Tap it for the whole list: tap a word to see its notes in Anki, or show all of them. *Hide* hides the warning until another duplicate turns up.
+
 ## 4.11.1
 
 - **A grammar dictionary's word is one result with the word**: Bunpro gives ざるを得ない, 余り, 以下 and about 500 more no reading, so its definition was a separate result without furigana, after Jitendex's. It now joins the word read with kana. If the term has several readings, it joins only when they're readings of one word (以下: いか, いげ). It stays on its own when they're different words (上: うえ, かみ, じょう).

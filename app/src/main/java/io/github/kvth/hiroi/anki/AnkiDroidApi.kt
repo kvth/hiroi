@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.util.Log
 import io.github.kvth.hiroi.R
 import java.util.UUID
 
@@ -237,6 +238,22 @@ class AnkiDroidApi(context: Context) : AnkiBackend {
             Intent(Intent.ACTION_VIEW, Uri.parse("anki://x-callback-url/browser?search=" + Uri.encode(query)))
                 .setPackage(ANKIDROID)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+        /**
+         * AnkiDroid's own link: Hiroi is in the foreground, so it may open it (AnkiConnect Android
+         * in the background may not). With AnkiDroid's permission, [note]'s deck is made the
+         * current one first, for the browser to show it ([selectDeckOfNote]). False if AnkiDroid
+         * isn't there. Called off the main thread.
+         */
+        fun browse(context: Context, query: String, note: Long): Boolean {
+            val intent = browseIntent(query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent.resolveActivity(context.packageManager) == null) return false
+            if (hasPermission(context)) {
+                runCatching { AnkiDroidApi(context).selectDeckOfNote(note) }.onFailure { Log.w("AnkiDroidApi", "Selecting the note's deck failed", it) }
+            }
+            context.startActivity(intent)
+            return true
+        }
 
         fun joinFields(fields: List<String>) = fields.joinToString(FIELD_SEPARATOR.toString())
 

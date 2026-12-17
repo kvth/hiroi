@@ -653,6 +653,21 @@
     <string name="card_context_none">without a context</string>
     <string name="card_context_same">In Anki: %s. This context is there already, so that note is the duplicate.</string>
     <string name="card_context_own">In Anki: %s. This context makes a note of its own.</string>
+    <string name="home_duplicates">Duplicates in %s</string>
+    <plurals name="home_duplicates_summary">
+        <item quantity="one">%1$d word has more than one note: %2$s</item>
+        <item quantity="other">%1$d words have more than one note: %2$s</item>
+    </plurals>
+    <string name="duplicates_title">Duplicates in %s</string>
+    <string name="duplicates_with_context">%1$s (%2$s)</string>
+    <plurals name="duplicates_notes">
+        <item quantity="one">%d note</item>
+        <item quantity="other">%d notes</item>
+    </plurals>
+    <string name="duplicates_browse_all">Show all in Anki</string>
+    <string name="duplicates_hide">Hide</string>
+    <string name="duplicates_close">Close</string>
+    <string name="duplicates_hidden">Hidden until another duplicate comes</string>
     <plurals name="card_duplicate_in_anki">
         <item quantity="one">In Anki already</item>
         <item quantity="other">In Anki already: %d notes</item>

@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipboardManager
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -218,11 +217,6 @@ class DictionaryLookup(
 
         override fun clipboardText(): String? = this@DictionaryLookup.clipboardText()
 
-        /**
-         * AnkiDroid's own link: Hiroi is in the foreground, so it may open it (AnkiConnect Android
-         * in the background may not). With AnkiDroid's permission, [note]'s deck is made the
-         * current one first, for the browser to show it ([AnkiDroidApi.selectDeckOfNote]).
-         */
         override fun deckWords(kanji: String): List<Pair<String, Int>> {
             val settings = MarkSettings(activity)
             val deck = KnownWords.deckKanji(activity, settings) ?: return emptyList()
@@ -243,15 +237,8 @@ class DictionaryLookup(
             return WordRule(rule.name, rule.argb, rule.query, note.takeIf { it != word })
         }
 
-        override fun browseInLocalAnki(query: String, note: Long): Boolean {
-            val intent = AnkiDroidApi.browseIntent(query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(activity.packageManager) == null) return false
-            if (AnkiDroidApi.hasPermission(activity)) {
-                runCatching { AnkiDroidApi(activity).selectDeckOfNote(note) }.onFailure { Log.w(TAG, "Selecting the note's deck failed", it) }
-            }
-            activity.startActivity(intent)
-            return true
-        }
+        /** AnkiDroid's card browser ([AnkiDroidApi.browse]) */
+        override fun browseInLocalAnki(query: String, note: Long): Boolean = AnkiDroidApi.browse(activity, query, note)
 
         override fun play(audio: ByteArray, volume: Int) = player.play(audio, volume)
 
