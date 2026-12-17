@@ -214,9 +214,10 @@ data class TermGroup(
     /** The whole entry: [entries] followed by [more], as a lookup of the word would have them, for a card */
     fun full(): TermGroup = if (more.isEmpty()) this else copy(entries = entries + more, more = emptyList())
 
-    /** The headword of [entry] in [headwords] */
+    /** The headword of [entry] in [headwords]; for one without a reading (Bunpro's ざるを得ない), its term's */
     fun headwordIndex(entry: TermEntry): Int =
-        headwords.indexOfFirst { it.expression == entry.expression && it.reading == entry.reading }.coerceAtLeast(0)
+        headwords.indexOfFirst { it.expression == entry.expression && it.reading == entry.reading }.takeIf { it >= 0 }
+            ?: headwords.indexOfFirst { it.expression == entry.expression }.coerceAtLeast(0)
 
     /** [entries] with their headwords; one that's the same as another (dictionary, tags, glossary) comes once, for both. */
     val definitions: List<Definition> by lazy {
@@ -737,9 +738,9 @@ class Translator(
         val sorted = groups.mapNotNull { entries ->
             // The best candidate of the entries the text matched (related ones it didn't)
             val candidate = entries.mapNotNull { matched[it] }.minByOrNull { rank.getValue(it) } ?: return@mapNotNull null
-            val headwords = entries.map { Headword(it.expression, it.reading, it in matched) }
+            val headwords = withReadings(entries.map { Headword(it.expression, it.reading, it in matched) }
                 .groupBy { it.expression to it.reading }
-                .map { (_, same) -> same.firstOrNull { it.primary } ?: same.first() }
+                .map { (_, same) -> same.firstOrNull { it.primary } ?: same.first() }, entries)
                 .sortedBy { !it.primary }
             val first = headwords.first()
             val names = headwords.mapTo(HashSet()) { it.expression }
@@ -798,8 +799,10 @@ class Translator(
             .filter { kinds[it.dictionary]?.onlyWithoutWords != true }
         return terms.map { term ->
             val headwords = term.headwords.mapTo(HashSet()) { it.expression to it.reading }
+            // Those without a reading for a term it has one reading of
+            val oneReading = term.headwords.groupBy { it.expression }.filterValues { it.size == 1 }.keys
             val have = term.entries.toHashSet()
-            found.filter { (it.expression to it.reading) in headwords && it !in have }.distinct()
+            found.filter { ((it.expression to it.reading) in headwords || withoutReading(it) && it.expression in oneReading) && it !in have }.distinct()
                 .sortedWith(compareBy<TermEntry> { it.priority }.thenByDescending { it.score })
         }
     }
@@ -918,8 +921,71 @@ class Translator(
     private fun group(entries: Collection<TermEntry>, grouping: Grouping): List<List<TermEntry>> = when (grouping.mode) {
         "split" -> entries.map { listOf(it) }
         "term" -> entries.groupBy { it.expression }.values.toList()
-        "merge" -> related(entries, grouping)
-        else -> entries.groupBy { it.expression to it.reading }.values.toList()
+        "merge" -> joinedWithoutReading(related(entries, grouping))
+        else -> joinedWithoutReading(entries.groupBy { it.expression to it.reading }.values.toList())
+    }
+
+    /**
+     * [groups] with each group of entries without a reading ([withoutReading]: Bunpro's
+     * ざるを得ない) joined to the group with a reading for that term (Jitendex's ざるを得ない,
+     * ざるをえない), the word they're of. If several groups have the term with a reading, only if
+     * they're readings of one word ([oneWord]: 以下, いか and いげ), the one the dictionary scores
+     * highest; not for different words (上: うえ, かみ, じょう), as which of them it is can't be told.
+     */
+    private fun joinedWithoutReading(groups: List<List<TermEntry>>): List<List<TermEntry>> {
+        fun term(group: List<TermEntry>) = group.first().expression.takeIf { t -> group.all { withoutReading(it) && it.expression == t } }
+        if (groups.none { term(it) != null }) return groups
+        // The groups with a reading by their terms
+        val withReading = HashMap<String, MutableList<Int>>()
+        for ((i, group) in groups.withIndex()) {
+            for (term in group.filterNot(::withoutReading).mapTo(LinkedHashSet()) { it.expression }) withReading.getOrPut(term) { mutableListOf() } += i
+        }
+        val unnumbered by lazy { store.unnumberedDictionaries() }
+        val joined = groups.map { it.toMutableList() }
+        val gone = HashSet<Int>()
+        for ((i, group) in groups.withIndex()) {
+            val term = term(group) ?: continue
+            val targets = withReading[term] ?: continue
+            val target = if (targets.size == 1) targets.single() else {
+                val readings = targets.map { t -> groups[t].filter { it.expression == term && !withoutReading(it) } }
+                if (!oneWord(readings, unnumbered)) continue
+                targets[readings.indices.maxBy { r -> readings[r].maxOf { it.score } }]
+            }
+            joined[target] += group
+            gone += i
+        }
+        return joined.filterIndexed { i, _ -> i !in gone }
+    }
+
+    /**
+     * Whether [readings] (each the entries of a reading of one term) are one word: one dictionary
+     * has them all in an entry of one sequence, unless it numbers all its entries alike ([unnumbered]).
+     */
+    private fun oneWord(readings: List<List<TermEntry>>, unnumbered: Set<String>): Boolean {
+        fun words(entries: List<TermEntry>) = entries.filter { it.sequence >= 0 && it.dictionary !in unnumbered }.mapTo(HashSet()) { it.dictionary to it.sequence }
+        return readings.drop(1).fold(words(readings.first())) { common, entries -> common.apply { retainAll(words(entries)) } }.isNotEmpty()
+    }
+
+    /**
+     * [headwords] without those without a reading ([withoutReading]) whose term other headwords
+     * have with a reading: one, or readings of one word ([oneWord]) in [entries]; the first of
+     * them is primary if they were.
+     */
+    private fun withReadings(headwords: List<Headword>, entries: List<TermEntry>): List<Headword> {
+        fun readingLess(h: Headword) = withoutReading(h.expression, h.reading)
+        if (headwords.none(::readingLess)) return headwords
+        val unnumbered by lazy { store.unnumberedDictionaries() }
+        val withReading = headwords.filterNot(::readingLess).groupBy { it.expression }.filterValues { same ->
+            same.size == 1 || oneWord(same.map { h -> entries.filter { it.expression == h.expression && it.reading == h.reading } }, unnumbered)
+        }.mapValues { it.value.first() }
+        val primary = headwords.filter { readingLess(it) && it.primary }.mapNotNullTo(HashSet()) { withReading[it.expression] }
+        return headwords.mapNotNull {
+            when {
+                readingLess(it) -> it.takeIf { it.expression !in withReading }
+                it in primary -> it.copy(primary = true)
+                else -> it
+            }
+        }
     }
 
     /**
@@ -1024,6 +1090,13 @@ class Translator(
         const val AGREEING_FIT = 1 shl 4
         const val AGREEING_WORTH = 1 shl 4
         const val MOST_AGREEING = 3
+
+        /**
+         * An entry the dictionary gives no reading: none (imported as its term) or its term again
+         * (Bunpro's ざるを得ない, ざるを得ない). A term of kana is its own reading.
+         */
+        fun withoutReading(expression: String, reading: String) = reading == expression && !Japanese.isKanaOnly(expression)
+        fun withoutReading(entry: TermEntry) = withoutReading(entry.expression, entry.reading)
 
         /** A wildcard search's order: the words (or readings) matched shortest first, then as [ORDER] */
         val SHORTEST_FIRST: Comparator<Sortable> by lazy { compareBy<Sortable> { it.length }.then(ORDER) }

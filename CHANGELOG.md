@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.11.1
+
+- **A grammar dictionary's word is one result with the word**: Bunpro gives ざるを得ない, 余り, 以下 and about 500 more no reading, so its definition was a separate result without furigana, after Jitendex's. It now joins the word read with kana. If the term has several readings, it joins only when they're readings of one word (以下: いか, いげ). It stays on its own when they're different words (上: うえ, かみ, じょう).
+
 ## 4.11.0
 
 - **Translations over the screen fit their box**: with 文A, a translation longer than the text it's over gets smaller first, down to half the size of the characters under it (zoom in to read it), in a narrower font, instead of spilling out of its box. One that still doesn't fit grows towards free space instead of over the text next to it.

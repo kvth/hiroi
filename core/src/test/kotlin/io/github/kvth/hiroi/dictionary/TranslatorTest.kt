@@ -550,6 +550,47 @@ class TranslatorTest {
     }
 
     @Test
+    fun anEntryWithoutAReadingJoinsItsWord() {
+        // Bunpro gives ざるを得ない its term as its reading, and 余り none; 生's two readings are two words in JM, 以下's one
+        val store = object : DictionaryStore {
+            fun entry(expression: String, reading: String, gloss: String, dictionary: String, sequence: Long, score: Int = 0) =
+                TermEntry(expression, reading, "", "", score, """["$gloss"]""", sequence, "", dictionary, if (dictionary == "JM") 1 else 2)
+            val terms = listOf(
+                entry("ざるを得ない", "ざるをえない", "cannot help but", "JM", 300),
+                entry("ざるを得ない", "ざるを得ない", "have no choice but", "Bunpro", -1),
+                entry("余り", "あまり", "remainder", "JM", 301),
+                entry("余り", "余り", "not very", "Bunpro", -1),
+                entry("生", "なま", "raw", "JM", 302),
+                entry("生", "せい", "life", "JM", 303),
+                entry("生", "生", "a grammar point", "Bunpro", -1),
+                entry("以下", "いげ", "below (rare)", "JM", 304),
+                entry("以下", "いか", "below", "JM", 304, score = 1),
+                entry("以下", "以下", "below or less", "Bunpro", -1),
+            )
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
+            override fun findKanji(character: String) = emptyList<KanjiEntry>()
+            override fun findTermsBySequence(dictionary: String, sequences: Collection<Long>) =
+                terms.filter { it.dictionary == dictionary && it.sequence in sequences }
+        }
+        fun lookUp(text: String, grouping: Grouping) = Translator(store, { null }, { grouping }).lookUp(text, 0)!!.terms
+        for (grouping in listOf(Grouping("group"), Grouping("merge", "JM"))) {
+            val word = lookUp("ざるを得ない", grouping).single()
+            assertEquals(listOf(Headword("ざるを得ない", "ざるをえない")), word.headwords)
+            assertEquals(listOf("cannot help but" to listOf(0), "have no choice but" to listOf(0)), word.glosses())
+            assertEquals(listOf("remainder", "not very"), lookUp("余り", grouping).single().glosses().map { it.first })
+            // Which of 生's words Bunpro's is can't be told: a result of its own
+            assertEquals(setOf("なま", "せい", "生"), lookUp("生", grouping).mapTo(HashSet()) { it.reading })
+            // Readings of one word: the one scored highest (related terms, both are the result's headwords)
+            val below = lookUp("以下", grouping).filter { "below or less" in it.glosses().map { g -> g.first } }.single()
+            assertEquals(if (grouping.mode == "merge") setOf("いか", "いげ") else setOf("いか"), below.headwords.mapTo(HashSet()) { it.reading })
+        }
+        // By term, 生's Bunpro entry stays a headword of its own, ざるを得ない's doesn't
+        assertEquals(listOf("なま", "せい", "生"), lookUp("生", Grouping("term")).single().headwords.map { it.reading })
+        assertEquals(listOf("ざるをえない"), lookUp("ざるを得ない", Grouping("term")).single().headwords.map { it.reading })
+    }
+
+    @Test
     fun otherSpellingsFollowTheirWord() {
         // いつ finds 五 (another word) and 何時 (いつ's rare spelling, same sequence): 何時 moves up after いつ
         val store = object : DictionaryStore {
