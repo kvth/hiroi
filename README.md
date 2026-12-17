@@ -82,7 +82,9 @@ Hiroi's home screen leads to what you use it for: **Search dictionaries** ([Sear
 
 ## Example
 
-The app's *Help* page has Japanese example sentences to try Hiroi on, and a button that imports a small example dictionary with every word in them (`app/src/main/assets/example-dictionary.zip`). Its definitions are entries from [Jitendex](https://jitendex.org) (CC BY-SA 4.0, by Stephen Kraus, based on JMdict by the Electronic Dictionaries Research Group and Tatoeba example sentences). `scripts/make-example-dictionary.py <jitendex-yomitan.zip>` rebuilds it. The last example is a picture: a sentence in front of a photo-like sunset, as people post them, to try OCR on. A second sentence in its bottom right corner is tiny (5 sp), like a credit on a photo, too small for OCR of the whole screen: it's for zooming in with Android's magnification and reading just that area.
+The app's *Help* page has Japanese example sentences to try Hiroi on, under *Try it*. The emulator (`scripts/emulator.sh`) imports a small example dictionary with every word in them (`scripts/example-dictionary.zip`). Its definitions are entries from [Jitendex](https://jitendex.org) (CC BY-SA 4.0, by Stephen Kraus, based on JMdict by the Electronic Dictionaries Research Group and Tatoeba example sentences). `scripts/make-example-dictionary.py <jitendex-yomitan.zip>` rebuilds it. The last example is a picture: a sentence in front of a photo-like sunset, as people post them, to try OCR on. A second sentence in its bottom right corner is tiny (5 sp), like a credit on a photo, too small for OCR of the whole screen: it's for zooming in with Android's magnification and reading just that area.
+
+Help's other sections show Hiroi in use with screenshots and short animations of the overlay over these sentences (`app/src/main/res/raw/help_*.webp`): recorded on the emulator with `screenrecord`, the waits cut shorter and the finger drawn in, as animated WebP. They play while their section is open, unless Android's animations are off, and a tap stops or starts one.
 
 ## Dictionaries
 
@@ -658,7 +660,7 @@ The code is in two modules:
 
 ## Emulator
 
-`scripts/emulator.sh` runs Hiroi in an Android 15 emulator inside podman (needs `/dev/kvm`), set up like a phone in use: Japanese system language, the accessibility service on, Hiroi as the digital assistant, and a dictionary imported. The default dictionary is the app's example dictionary; you can pass your own zip instead. The first start sets all that up (about two minutes) and saves a snapshot of it in the podman volume `hiroi-emulator-state`; later starts take the snapshot and only install the APK again (about 20 seconds). A new emulator image or another dictionary sets it up again, as does `start --fresh`.
+`scripts/emulator.sh` runs Hiroi in an Android 15 emulator inside podman (needs `/dev/kvm`), set up like a phone in use: Japanese system language, the accessibility service on, Hiroi as the digital assistant, and a dictionary imported. The default dictionary is the example dictionary (`scripts/example-dictionary.zip`); you can pass your own zip instead. The first start sets all that up (about two minutes) and saves a snapshot of it in the podman volume `hiroi-emulator-state`; later starts take the snapshot and only install the APK again (about 20 seconds). A new emulator image or another dictionary sets it up again, as does `start --fresh`.
 
 ```bash
 scripts/emulator.sh start                 # or: scripts/emulator.sh start ~/Downloads/jitendex-yomitan.zip

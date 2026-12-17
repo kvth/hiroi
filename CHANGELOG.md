@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.16.0
+
+- **Help shows how**: its sections have screenshots and short animations of Hiroi in use: tapping a word, sliding a finger along a sentence, joining boxes, reading an area, the round button's icons and a box's panel. They play while their section is open, unless Android's animations are off; a tap stops or starts one. The round button's section has a line for *Read the screen again*.
+- **Try it is a section of Help**, opened and closed like the others. Step 5 on the home screen opens Help at it.
+- **No more Import example dictionary**: Try it's sentences are looked up in the dictionaries you imported. An example dictionary imported before stays until you delete it.
+
 ## 4.15.0
 
 - **A kanji looked up alone has the overlay's kanji card**: on the kanji page, written by hand, or as a kanji of the text, a kanji was each dictionary's entry as it came, with JPDB's words and *漢字分解: 禾 火* as a list of meanings. It's now one entry with the card a word's kanji opens: the meanings by dictionary, the readings once with their share of words, the numbers, the words and notes. Under it, from more than one kanji dictionary, what each says on its own.

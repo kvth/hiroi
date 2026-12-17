@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
@@ -17,6 +18,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -25,6 +27,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
@@ -275,9 +278,6 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.import_settings).setOnClickListener {
             @Suppress("DEPRECATION")
             startActivityForResult(FileTransfer.openIntent(), REQUEST_IMPORT_SETTINGS)
-        }
-        findViewById<Button>(R.id.import_example).setOnClickListener {
-            importDictionary { assets.open(EXAMPLE_ASSET) }
         }
         val examples = findViewById<LinearLayout>(R.id.example_sentences)
         // One view per sentence, so each gets its own box in the overlay.
@@ -579,9 +579,15 @@ class MainActivity : Activity() {
     /** Where back goes from [page]: Settings, or the home screen for a page opened there */
     private var back: Page? = null
 
-    /** The page an intent's [EXTRA_PAGE] names, e.g. `usage` (scripts/emulator.sh app) */
-    private fun pageFrom(intent: Intent): Page? =
-        intent.getStringExtra(EXTRA_PAGE)?.let { name -> Page.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+    /** The page an intent's [EXTRA_PAGE] names, e.g. `usage`, or `try` for Help at Try it (scripts/emulator.sh app) */
+    private fun pageFrom(intent: Intent): Page? {
+        val name = intent.getStringExtra(EXTRA_PAGE) ?: return null
+        if (name == PAGE_TRY) {
+            openHelpTry = true
+            return Page.USAGE
+        }
+        return Page.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    }
 
     /**
      * Shows [shown], from its top, or the home screen if null. Back goes to [back]: from a
@@ -666,7 +672,10 @@ class MainActivity : Activity() {
         if (!ready) {
             row(Page.DICTIONARIES, dictionariesSummary(), getString(R.string.step_dictionaries))
             row(Page.ANKI, getString(R.string.page_anki_summary), getString(R.string.step_anki))
-            row(Page.USAGE, getString(R.string.page_usage_summary), getString(R.string.step_example))
+            list.addView(pageRow(getString(R.string.step_example), getString(R.string.page_usage_summary)) {
+                openHelpTry = true
+                showPage(Page.USAGE, back = null)
+            })
         }
         val updateCount = foundUpdates.pending(dictionaries.dictionaries()).size
         val settingsSummary = if (updateCount == 0) getString(R.string.settings_summary)
@@ -2363,8 +2372,6 @@ class MainActivity : Activity() {
         val list = findViewById<LinearLayout>(R.id.dictionary_list)
         list.removeAllViews()
         val installed = dictionaries.dictionaries()
-        findViewById<Button>(R.id.import_example).visibility =
-            if (installed.any { it.title == EXAMPLE_DICTIONARY }) View.GONE else View.VISIBLE
         if (installed.isEmpty()) {
             list.addView(TextView(this).apply { setText(R.string.no_dictionaries_installed) })
         }
@@ -3409,29 +3416,58 @@ class MainActivity : Activity() {
         fun translation(context: Context): Intent = Intent(context, MainActivity::class.java).putExtra(EXTRA_PAGE, Page.TRANSLATION.name)
     }
 
-    /** A part of Help: its title, and its lines, one thing a line, what's before the first ": " in bold */
-    private class HelpSection(val title: Int, val text: Int)
+    /** A picture or an animation in Help (res/raw, WebP), under its section's line [after], or above them all if -1 */
+    private class HelpPicture(val raw: Int, val description: Int, val after: Int = -1)
 
-    /** Help's sections, each opened and closed by a tap on its title, the first open */
+    /**
+     * A part of Help: its title, and its lines, one thing a line, what's before the first ": " in
+     * bold, with [pictures] among them; or, instead of lines, the views [content] (Try it).
+     */
+    private class HelpSection(val title: Int, val text: Int = 0, val pictures: List<HelpPicture> = emptyList(), val content: View? = null)
+
+    /**
+     * Try it's sentences and picture, from the layout. [showHelp] moves them into their section,
+     * which is no longer in the activity's views once Help is shown again.
+     */
+    private val helpTry by lazy { findViewById<View>(R.id.help_try) }
+
+    /** Whether [showHelp] opens Try it, scrolled to, instead of the first section (step 5 on the home screen) */
+    private var openHelpTry = false
+
+    /** Help's sections, each opened and closed by a tap on its title: the first open, or Try it after [openHelpTry] */
     private fun showHelp() {
         val sections = listOf(
-            HelpSection(R.string.help_open, R.string.help_open_text),
-            HelpSection(R.string.help_words, R.string.help_words_text),
-            HelpSection(R.string.help_boxes, R.string.help_boxes_text),
-            HelpSection(R.string.help_round, R.string.help_round_text),
-            HelpSection(R.string.help_panel, R.string.help_panel_text),
+            HelpSection(R.string.help_open, R.string.help_open_text, listOf(HelpPicture(R.raw.help_open, R.string.help_picture_open))),
+            HelpSection(R.string.help_words, R.string.help_words_text, listOf(
+                HelpPicture(R.raw.help_tap, R.string.help_picture_tap, after = 0),
+                HelpPicture(R.raw.help_slide, R.string.help_picture_slide, after = 1),
+            )),
+            HelpSection(R.string.help_boxes, R.string.help_boxes_text, listOf(
+                HelpPicture(R.raw.help_join, R.string.help_picture_join, after = 0),
+                HelpPicture(R.raw.help_area, R.string.help_picture_area, after = 1),
+            )),
+            HelpSection(R.string.help_round, R.string.help_round_text, listOf(HelpPicture(R.raw.help_round, R.string.help_picture_round))),
+            HelpSection(R.string.help_panel, R.string.help_panel_text, listOf(HelpPicture(R.raw.help_panel, R.string.help_picture_panel))),
             HelpSection(R.string.help_saved, R.string.help_saved_text),
+            HelpSection(R.string.page_try, content = helpTry),
         )
+        val openTry = openHelpTry
+        openHelpTry = false
         val density = resources.displayMetrics.density
         val container = findViewById<LinearLayout>(R.id.help_sections)
         container.removeAllViews()
+        var scrollTo: View? = null
         for ((i, section) in sections.withIndex()) {
-            val open = i == 0
+            val open = if (openTry) section.content == helpTry else i == 0
             // A line each, apart, so where one ends shows
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 0, 0, (12 * density).toInt())
-                for (line in getString(section.text).split('\n')) {
+                fun addPictures(after: Int) {
+                    for (picture in section.pictures) if (picture.after == after) addView(helpPicture(picture))
+                }
+                addPictures(-1)
+                if (section.text != 0) for ((n, line) in getString(section.text).split('\n').withIndex()) {
                     addView(TextView(this@MainActivity).apply {
                         text = SpannableString(line).apply {
                             val bold = line.indexOf(": ")
@@ -3439,6 +3475,12 @@ class MainActivity : Activity() {
                         }
                         setPadding(0, 0, 0, (8 * density).toInt())
                     })
+                    addPictures(n)
+                }
+                section.content?.let { content ->
+                    // From the layout, or from this section's body before, if Help was shown already
+                    (content.parent as? ViewGroup)?.removeView(content)
+                    addView(content)
                 }
                 visibility = if (open) View.VISIBLE else View.GONE
             }
@@ -3462,10 +3504,55 @@ class MainActivity : Activity() {
                     val opening = body.visibility != View.VISIBLE
                     body.visibility = if (opening) View.VISIBLE else View.GONE
                     arrow.text = if (opening) "▾" else "▸"
+                    playHelpAnimations(body, opening)
                 }
             }
             container.addView(header)
             container.addView(body)
+            playHelpAnimations(body, open)
+            if (open && openTry) scrollTo = header
+        }
+        scrollTo?.let { header -> header.post { findViewById<ScrollView>(Page.USAGE.view).scrollTo(0, container.top + header.top) } }
+    }
+
+    /**
+     * One of Help's pictures, as wide as the page at most and framed, so a screenshot stands apart
+     * from the page. An animation plays while its section is open, unless Android's animations are
+     * off; a tap stops or starts it.
+     */
+    private fun helpPicture(picture: HelpPicture): View {
+        val density = resources.displayMetrics.density
+        val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(resources, picture.raw))
+        val image = ImageView(this).apply {
+            setImageDrawable(drawable)
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = getString(picture.description)
+            maxHeight = (HELP_PICTURE_MAX_HEIGHT_DP * density).toInt()
+            background = GradientDrawable().apply {
+                cornerRadius = 12 * density
+                setStroke((1 * density).toInt(), (themeColor(android.R.attr.textColorPrimary) and 0xFFFFFF) or (0x33 shl 24))
+            }
+            clipToOutline = true
+            val inset = (1 * density).toInt()
+            setPadding(inset, inset, inset, inset)
+            if (drawable is AnimatedImageDrawable) {
+                drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                tag = drawable
+                setOnClickListener { if (drawable.isRunning) drawable.stop() else drawable.start() }
+            }
+        }
+        return FrameLayout(this).apply {
+            setPadding(0, (4 * density).toInt(), 0, (12 * density).toInt())
+            addView(image, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+        }
+    }
+
+    /** Starts the animations among a section's pictures as it opens (if Android's animations are on), and stops them as it closes */
+    private fun playHelpAnimations(body: ViewGroup, open: Boolean) {
+        for (i in 0 until body.childCount) {
+            val animation = (body.getChildAt(i) as? ViewGroup)?.getChildAt(0)?.tag as? AnimatedImageDrawable ?: continue
+            if (!open) animation.stop() else if (ValueAnimator.areAnimatorsEnabled()) animation.start()
         }
     }
 
@@ -3476,11 +3563,17 @@ class MainActivity : Activity() {
         const val TAG = "HiroiImport"
         const val EXTRA_PAGE = "page"
 
+        /** [EXTRA_PAGE] for Help opened at Try it */
+        const val PAGE_TRY = "try"
+
         /** How many of the markers a field's name suggests are under it */
         private const val MAX_SUGGESTED_MARKERS = 5
 
         /** How long after a field's last change its preview is filled in again */
         private const val PREVIEW_DELAY_MS = 600L
+
+        /** How tall Help's pictures are at most, so a phone's screen fits beside its text */
+        const val HELP_PICTURE_MAX_HEIGHT_DP = 480
 
         /** The opacity of the home screen's cards: the text colour, faint */
         const val CARD_ALPHA = 0x14
@@ -3495,13 +3588,11 @@ class MainActivity : Activity() {
         const val REQUEST_ANKIDROID = 7
         const val REQUEST_LOCAL_AUDIO = 8
 
-        const val EXAMPLE_ASSET = "example-dictionary.zip"
         const val CHANGELOG_ASSET = "CHANGELOG.md"
 
         /** The version What's new was last opened in ([seenVersion]), kept apart from the settings and their backup */
         const val CHANGELOG_PREFS = "changelog"
         const val KEY_SEEN_VERSION = "seen"
-        const val EXAMPLE_DICTIONARY = "Hiroi example dictionary" // title in scripts/make-example-dictionary.py
 
         /** Imports and deletes run one at a time, and outlive the activity if the user leaves. */
         val background = Executors.newSingleThreadExecutor()

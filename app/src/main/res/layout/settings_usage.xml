@@ -18,46 +18,41 @@
             android:layout_height="wrap_content"
             android:orientation="vertical" />
 
-        <TextView
-            style="@android:style/TextAppearance.DeviceDefault.Medium"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/page_try" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/step_example_hint" />
-
-        <Button
-            android:id="@+id/import_example"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/import_example" />
-
+        <!-- Try it: sentences and a picture to try Hiroi on, moved into its section of Help
+             (MainActivity.showHelp) -->
         <LinearLayout
-            android:id="@+id/example_sentences"
+            android:id="@+id/help_try"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical" />
+            android:orientation="vertical">
 
-        <!-- Drawn text to try OCR on, wrapped like an Instagram post: a container describing the
-             picture, which mustn't hide the text in it -->
-        <FrameLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:contentDescription="@string/example_image_description"
-            android:focusable="true">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/step_example_hint" />
 
-            <ImageView
-                android:id="@+id/example_image"
+            <LinearLayout
+                android:id="@+id/example_sentences"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
+
+            <!-- Drawn text to try OCR on, wrapped like an Instagram post: a container describing the
+                 picture, which mustn't hide the text in it -->
+            <FrameLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:importantForAccessibility="no" />
-        </FrameLayout>
+                android:layout_marginTop="12dp"
+                android:contentDescription="@string/example_image_description"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/example_image"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no" />
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

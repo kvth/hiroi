@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Builds app/src/main/assets/example-dictionary.zip: the Jitendex entries for
-the words in the app's example section (and on the Japanese Android Settings
-screen, for scripts/emulator.sh), plus a little pitch and frequency data and a
-few kanji, so the example works without importing a full dictionary.
+"""Builds scripts/example-dictionary.zip: the Jitendex entries for the words in
+the app's Try it section (and on the Japanese Android Settings screen), plus a
+little pitch and frequency data and a few kanji, which scripts/emulator.sh
+imports so the emulator works without a full dictionary.
 
 Usage: scripts/make-example-dictionary.py <jitendex-yomitan.zip> [out.zip]
 Jitendex: https://jitendex.org (CC BY-SA 4.0, see the attribution below)
@@ -12,7 +12,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-TITLE = "Hiroi example dictionary"  # MainActivity.EXAMPLE_DICTIONARY must match
+TITLE = "Hiroi example dictionary"
 
 # Every word in the example sentences (res/values/strings.xml, example_sentences)
 EXAMPLE_WORDS = [
@@ -45,7 +45,7 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     source = zipfile.ZipFile(sys.argv[1])
-    out = Path(sys.argv[2] if len(sys.argv) > 2 else "app/src/main/assets/example-dictionary.zip")
+    out = Path(sys.argv[2] if len(sys.argv) > 2 else "scripts/example-dictionary.zip")
     jitendex = json.loads(source.read("index.json"))
 
     wanted = set(EXAMPLE_WORDS + SETTINGS_WORDS)

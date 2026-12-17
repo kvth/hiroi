@@ -7,8 +7,8 @@
 #
 # Usage: scripts/emulator.sh <command>
 #   start [--fresh] [dictionary.zip]
-#                            boot and set everything up; the dictionary defaults to the app's
-#                            example dictionary (scripts/make-example-dictionary.py). The first
+#                            boot and set everything up; the dictionary defaults to
+#                            scripts/example-dictionary.zip (scripts/make-example-dictionary.py). The first
 #                            start saves a snapshot of the phone set up, and later ones start from
 #                            it in seconds, with the APK installed again (data kept). A new emulator
 #                            image, another dictionary or --fresh sets it up from scratch again
@@ -26,7 +26,7 @@
 #                            the deck Japanese::Core and the field Word in Hiroi's Anki section;
 #                            with FAKE_ANKI_DELAY=<seconds>, its duplicate check takes that long
 #   settings                 open the Settings app (Japanese text to try Hiroi on)
-#   app                      open Hiroi at its example sentences (How to use)
+#   app                      open Hiroi at its example sentences (Help → Try it)
 #   trigger                  open the Hiroi overlay on the current screen, as long-pressing power does
 #   tap <x> <y>              tap at screen pixels (the screen is 1080x2400)
 #   texts                    list the text on screen with the position to tap it. Run it
@@ -153,7 +153,7 @@ cmd_start() {
   [ "${1:-}" = --fresh ] && { fresh=true; shift; }
   local dictionary="${1:-}"
   [ -f "$APK" ] || ./podman-build-apk.sh
-  [ -n "$dictionary" ] || dictionary=app/src/main/assets/example-dictionary.zip
+  [ -n "$dictionary" ] || dictionary=scripts/example-dictionary.zip
   [ -f "$dictionary" ] || die "$dictionary not found"
 
   echo "==> Building the emulator image (cached after the first run)"
@@ -351,7 +351,7 @@ cmd_view() {
 
 cmd_app() {
   require_running
-  adb shell am start -n "$PACKAGE/.MainActivity" --es page usage >/dev/null 2>&1
+  adb shell am start -n "$PACKAGE/.MainActivity" --es page try >/dev/null 2>&1
 }
 
 cmd_texts() {
