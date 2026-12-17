@@ -81,14 +81,26 @@ class AnkiDroidApi(context: Context) : AnkiBackend {
         }
         val uri = call { resolver.insert(NOTES, values) } ?: throw AnkiException("AnkiDroid didn't add the note")
         val id = uri.lastPathSegment?.toLongOrNull() ?: throw AnkiException("AnkiDroid didn't add the note")
-        val cards = Uri.withAppendedPath(uri, "cards")
+        moveCards(id, deckId)
+        return id
+    }
+
+    /** Note [id]'s cards into deck [deckId], those not in it already */
+    private fun moveCards(id: Long, deckId: Long) {
+        val cards = Uri.withAppendedPath(NOTES, "$id/cards")
         // Just these columns: by default AnkiDroid renders each card's question and answer too
         val ords = query(cards, arrayOf(CARD_ORD, CARD_DECK_ID)) { c -> c.getString(0) to c.getLong(1) }
         for ((ord, did) in ords) {
             if (did != deckId) call { resolver.update(Uri.withAppendedPath(cards, ord), ContentValues().apply { put(CARD_DECK_ID, deckId) }, null, null) }
         }
-        return id
     }
+
+    override fun replaceNoteTags(id: Long, tags: List<String>) {
+        val values = ContentValues().apply { put(NOTE_TAGS, tags.joinToString(" ")) }
+        call { resolver.update(Uri.withAppendedPath(NOTES, id.toString()), values, null, null) }
+    }
+
+    override fun changeDeck(id: Long, deck: String) = moveCards(id, decks[deck] ?: throw AnkiException("deck was not found: $deck"))
 
     /** AnkiDroid only takes all fields at once: the note's are read and the given ones replaced. */
     override fun updateNoteFields(id: Long, fields: Map<String, String>) {

@@ -38,6 +38,24 @@ class AnkiConnect(
         request("updateNoteFields", JSONObject().put("note", JSONObject().put("id", id).put("fields", JSONObject(fields as Map<*, *>))))
     }
 
+    override fun replaceNoteTags(id: Long, tags: List<String>) = unlessUnsupported {
+        request("updateNoteTags", JSONObject().put("note", id).put("tags", JSONArray(tags)))
+    }
+
+    /** changeDeck makes the deck if it isn't there */
+    override fun changeDeck(id: Long, deck: String) = unlessUnsupported {
+        val cards = request("findCards", JSONObject().put("query", "nid:$id")) as? JSONArray
+        if (cards != null && cards.length() > 0) request("changeDeck", JSONObject().put("cards", cards).put("deck", deck))
+    }
+
+    /** Desktop Anki's actions that AnkiConnect Android lacks: there, nothing happens */
+    private fun unlessUnsupported(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: AnkiException) {
+        }
+    }
+
     override fun addNote(note: AnkiBackend.NewNote): Long =
         (request("addNote", JSONObject().put("note", noteJson(note))) as Number).toLong()
 

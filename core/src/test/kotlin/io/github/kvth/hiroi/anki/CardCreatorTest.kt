@@ -53,7 +53,8 @@ class CardCreatorTest {
                         .put("Notes", JSONObject().put("value", notes).put("order", 2)),
                 ),
             )
-            "updateNoteFields" -> JSONObject.NULL
+            "updateNoteFields", "updateNoteTags", "changeDeck" -> JSONObject.NULL
+            "findCards" -> JSONArray(listOf(70L, 71L))
             "addNote" -> 42
             "storeMediaFile" -> params.getString("filename")
             "modelStyling" -> stylingError?.let { return@AnkiConnect JSONObject().put("result", JSONObject.NULL).put("error", it).toString() }
@@ -271,6 +272,47 @@ class CardCreatorTest {
             mapOf("Meaning" to "my &lt;own&gt;<br>meaning", "Notes" to "選択"),
             requests.last().getJSONObject("params").getJSONObject("note").getJSONObject("fields").toMap(),
         )
+    }
+
+    @Test
+    fun overwritingWithoutASentenceTakesTheOldOneOff() {
+        notes = "old sentence"
+        val withSentence = format.copy(fields = linkedMapOf("Word" to "{expression}", "Meaning" to "new meaning", "Notes" to "{sentence}"))
+        val sentenceRenderer = NoteRenderer { data, _, _ ->
+            RenderedNote(withSentence.fields.mapValues { (_, template) -> template.replace("{expression}", data.term.expression).replace("{sentence}", data.sentence.text) }, emptyList(), JSONArray())
+        }
+        fun overwrite(format: CardFormat, sentence: CardSentence?) {
+            requests.clear()
+            CardCreator(format, anki, sentenceRenderer).overwrite(7, CardData(term("食べる"), "食べる。", 0, 3, edits = CardEdits(sentence)), null)
+        }
+        fun updated() = requests.lastOrNull { it.getString("action") == "updateNoteFields" }?.getJSONObject("params")?.getJSONObject("note")?.getJSONObject("fields")?.toMap()
+
+        // Left off in the card's dialog: the field with only the sentence is emptied, whatever its mode says
+        overwrite(withSentence, CardSentence("", 0))
+        assertEquals(mapOf("Notes" to ""), updated())
+        overwrite(withSentence.copy(overwriteModes = mapOf("Notes" to "coalesce-new")), CardSentence("", 0))
+        assertEquals(mapOf("Notes" to ""), updated())
+        // But not one that's never overwritten
+        overwrite(withSentence.copy(overwriteModes = mapOf("Notes" to "skip")), CardSentence("", 0))
+        assertNull(updated())
+        // The sentence around the word goes by the field's mode, as before: kept where there is one
+        overwrite(withSentence, null)
+        assertNull(updated())
+    }
+
+    @Test
+    fun replacingANoteMakesItTheCardAsItWouldBeAdded() {
+        notes = "old notes"
+        // Even skipped, and emptied: every field as the card has it
+        val replacing = format.copy(fields = linkedMapOf("Word" to "{expression}", "Meaning" to "new meaning"), overwriteModes = mapOf("Meaning" to "skip"))
+        creator(replacing).overwrite(7, CardData(term("食べる"), "食べる", 0, 3, edits = CardEdits(tags = listOf("manga"), deck = "Mining::Manga")), null, replace = true)
+        val actions = requests.map { it.getString("action") }
+        assertEquals(listOf("updateNoteFields", "updateNoteTags", "findCards", "changeDeck"), actions.dropWhile { it != "updateNoteFields" })
+        fun params(action: String) = requests.last { it.getString("action") == action }.getJSONObject("params")
+        assertEquals(mapOf("Meaning" to "new meaning", "Notes" to ""), params("updateNoteFields").getJSONObject("note").getJSONObject("fields").toMap())
+        assertEquals(listOf("hiroi", "manga"), params("updateNoteTags").getJSONArray("tags").toList())
+        assertEquals("Mining::Manga", params("changeDeck").getString("deck"))
+        assertEquals(listOf(70L, 71L), params("changeDeck").getJSONArray("cards").toList().map { (it as Number).toLong() })
     }
 
     @Test

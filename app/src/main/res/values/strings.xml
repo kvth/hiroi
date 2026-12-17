@@ -549,7 +549,7 @@
     <string name="cards_context_field_title">Context field</string>
     <string name="cards_context_field_none">none</string>
     <string name="cards_context_field_hint">A field for the note\'s context, typed above the sentence when you long-press ＋ Anki (\"hang\", \"multiply\"). A word can then have a note per context: one with the same first field but another context isn\'t a duplicate. The field gets just the context, empty without one.</string>
-    <string name="cards_duplicates_hint">As in Yomitan: results that would duplicate a note show it on their button (\"Already in Anki\", \"Overwrite\" or \"＋ Anki again\") and get \"Open in Anki\". With \"Replace a note not studied yet\", a duplicate whose cards are all still new says \"Replace\" instead: the card takes its place, each field the new one unless that\'s empty, its deck, tags and cards staying.</string>
+    <string name="cards_duplicates_hint">As in Yomitan: results that would duplicate a note show it on their button (\"Already in Anki\", \"Overwrite\" or \"＋ Anki again\") and get \"Open in Anki\". With \"Replace a note not studied yet\", a duplicate whose cards are all still new says \"Replace\" instead: the card takes its place as if the note were deleted and the card added: every field the card\'s, empty ones too, and the card\'s tags and deck (not with AnkiConnect Android). It stays the same note, with its cards.</string>
     <string name="cards_overwrite_mode">When overwriting:</string>
     <!-- Yomitan's overwrite modes, in CardFormat.OVERWRITE_MODES order -->
     <string-array name="cards_overwrite_modes">

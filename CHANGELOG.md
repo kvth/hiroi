@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.21.0
+
+- **Replace makes the note the card, as if it were added anew**: replacing a note not studied yet (the *Replace* button) gave each field the card's value only where that wasn't empty, so the note kept old values the card left out, its old sentence among them, and its tags and deck. Now every field is the card's, empty ones too, whatever the field's overwrite mode, and the note gets the card's tags and deck (not with AnkiConnect Android, which can't change those). It stays the same note.
+- **Overwriting without a sentence takes the old one off**: **Overwrite** with **Add without a sentence** left the note's old sentence where it was, as the field's overwrite mode keeps a field the card leaves empty. The fields made only of the sentence (`{sentence}`, `{cloze-prefix}`, `{sentence-furigana}`, `{sentence-translation}` and the like) are now emptied, unless their mode is *Skip*.
+
 ## 4.20.0
 
 - **Hold 文A for LFM2**, the better, slower translation: holding **文A** among the round button's icons translates the whole screen with LFM2 (about a second a box, the boxes one after another), also over a screen translated already; hold it again, or tap it, for the screen as it is. Holding **文A** in a box's icons translates the box with LFM2. Neither needs LFM2 among your services. Holding the box's 文A no longer opens a menu of services: long-press the translation itself for that.

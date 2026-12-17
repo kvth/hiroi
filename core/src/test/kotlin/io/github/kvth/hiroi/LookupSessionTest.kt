@@ -372,7 +372,7 @@ class LookupSessionTest {
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_REPLACED\"") }
         assertTrue(host.scripts.contains("setCard(0, \"ANKI_REPLACING\", true)"))
-        // Each field the new one, unless that's empty
+        // Each field the new one
         assertEquals(7L, updated.single().getLong("id"))
         assertEquals("新しい文", updated.single().getJSONObject("fields").getString("Sentence"))
         // Studied, it's in Anki as before

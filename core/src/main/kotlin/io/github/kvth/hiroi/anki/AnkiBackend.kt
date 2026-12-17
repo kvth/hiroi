@@ -58,6 +58,12 @@ interface AnkiBackend {
     /** Replaces the given fields of note [id]; the others stay. */
     fun updateNoteFields(id: Long, fields: Map<String, String>)
 
+    /** Gives note [id] just [tags], where Anki can (AnkiConnect Android can't: the tags stay). */
+    fun replaceNoteTags(id: Long, tags: List<String>)
+
+    /** Moves note [id]'s cards to [deck], where Anki can (AnkiConnect Android can't: they stay). */
+    fun changeDeck(id: Long, deck: String)
+
     /** Stores a media file and returns the name Anki gave it, which may differ from [name]. */
     fun storeMediaFile(name: String, data: ByteArray): String
 

@@ -22,6 +22,12 @@ object AnkiMarkers {
     /** {sentence-translation}: Hiroi's own marker (Yomitan has none for it), the sentence translated. */
     const val SENTENCE_TRANSLATION = "{sentence-translation}"
 
+    /** The markers made of the card's sentence, empty on a card without one */
+    val SENTENCE_MARKERS = setOf(
+        "sentence", "sentence-furigana", "sentence-furigana-plain", "sentence-translation",
+        "cloze-prefix", "cloze-body", "cloze-body-kana", "cloze-suffix",
+    )
+
     /** {screenshot-region}: the screenshot cut to the box tapped or the region dragged out; {screenshot} is the whole screen */
     const val SCREENSHOT_REGION = "{screenshot-region}"
 

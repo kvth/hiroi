@@ -588,9 +588,12 @@ class CardCreator(
     /**
      * Overwrites note [id] with the note [data] makes, as Yomitan does with duplicates: each field
      * by its overwrite mode (by default only where the existing note's field is empty), fields
-     * written by hand too. The note keeps its deck and tags. [cancelled] as for [add]. To
-     * [replace] it ([CardFormat.replaceNew]), each field gets the new value unless that's empty,
-     * if none of its cards is studied by then.
+     * written by hand too. The note keeps its deck and tags. A sentence left off in the card's
+     * dialog is taken off the note too: the fields made only of the sentence get the new value,
+     * unless they're skipped. [cancelled] as for [add]. To [replace] it ([CardFormat.replaceNew]),
+     * if none of its cards is studied by then, it becomes the note [add] would add: every field
+     * the new value, empty ones too, whatever the modes, and the card's tags and deck where Anki
+     * can change those (AnkiConnect Android can't). It keeps its id.
      */
     fun overwrite(
         id: Long,
@@ -601,16 +604,28 @@ class CardCreator(
         cancelled: () -> Boolean = { false },
         replace: Boolean = false,
     ): Result {
-        val existing = anki.notesInfo(listOf(id)).singleOrNull()?.fields ?: throw AnkiException("Note $id is gone")
+        val old = anki.notesInfo(listOf(id)).singleOrNull() ?: throw AnkiException("Note $id is gone")
+        val existing = old.fields
         if (replace && studied(listOf(id)).isNotEmpty()) throw AnkiException("Note $id was studied since, so it isn't replaced")
         val note = render(data, screenshot, region, picture, cancelled)
         val (newFields, stylesChanged) = withoutStyles(edited(note.fields, data.edits))
-        val fields = newFields
-            .filterKeys { it in existing }
-            .mapValues { (name, value) -> CardFormat.overwrite(if (replace) "coalesce-new" else format.overwriteMode(name), existing.getValue(name), value) }
+        // Empty, a field would keep the old sentence in every mode but overwrite
+        val sentenceOff = data.edits.sentence?.text?.isEmpty() == true
+        fun mode(name: String): String {
+            val mode = format.overwriteMode(name)
+            return if (sentenceOff && mode != "skip" && onlySentence(name, data.edits)) "overwrite" else mode
+        }
+        // Replaced, those the format leaves out are emptied too, as on a note added
+        val fields = (if (replace) existing.mapValues { (name, _) -> newFields[name].orEmpty() }
+        else newFields.filterKeys { it in existing }.mapValues { (name, value) -> CardFormat.overwrite(mode(name), existing.getValue(name), value) })
             .filter { (name, value) -> value != existing[name] }
         if (cancelled()) throw CancellationException()
         if (fields.isNotEmpty()) anki.updateNoteFields(id, fields)
+        if (replace) {
+            val added = note(format, newFields, data.edits)
+            if (added.tags.toSet() != old.tags.toSet()) anki.replaceNoteTags(id, added.tags)
+            anki.changeDeck(id, added.deck)
+        }
         return withNoteType(Result(id, note.errors, stylesChanged))
     }
 
@@ -701,6 +716,13 @@ class CardCreator(
             if (name == format.context) CardEdits.fieldHtml(edits.context.trim())
             else edits.fields[name]?.let(CardEdits::fieldHtml) ?: value
         }
+
+    /** Whether field [name] is made of the card's sentence alone: all its markers are the sentence's ([AnkiMarkers.SENTENCE_MARKERS]), and it wasn't written by hand */
+    private fun onlySentence(name: String, edits: CardEdits): Boolean {
+        if (name == format.context || name in edits.fields) return false
+        val markers = AnkiMarkers.MARKER.findAll(format.fields[name].orEmpty()).map { it.groupValues[1] }.toList()
+        return markers.isNotEmpty() && markers.all { it in AnkiMarkers.SENTENCE_MARKERS }
+    }
 
     /** [fields] without the dictionaries' stylesheets, which go to [styles], if that's on; and whether they changed it. */
     private fun withoutStyles(fields: Map<String, String>): Pair<Map<String, String>, Boolean> {
