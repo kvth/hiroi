@@ -137,6 +137,46 @@ class ScreenTextReaderTest {
         assertEquals(listOf("という", "事", "か?"), read(app(page(apart))).blocks.map { it.text })
     }
 
+    /** Chrome's <br>: no wider than the cursor, so it says it's off screen */
+    private fun lineBreak(left: Int, top: Int) = RawNode(
+        "android.view.View", text = "\n", box = Box(left, top, left, top + 70), visible = false, extras = mapOf(RawNode.CHROME_ROLE to "lineBreak"),
+    )
+
+    private fun role(node: RawNode, role: String) = node.copy(extras = node.extras + (RawNode.CHROME_ROLE to role))
+
+    private fun block(vararg children: RawNode) =
+        RawNode("android.view.View", box = children.map { it.box }.reduce(Box::union), extras = mapOf(RawNode.CHROME_DISPLAY to "block"), children = children.toList())
+
+    @Test
+    fun joinsAParagraphWithLineBreaksInIt() {
+        // Game Gengo's sentence: …<ruby>出現</ruby>し、<br><ruby>暴</ruby>れ…, the <br> in a corner of the element
+        val sentence = RawNode(
+            "android.view.View",
+            children = listOf(role(ruby("出現", 0, 100), "ruby"), row("し、", 140, 100), lineBreak(800, 400), role(ruby("暴", 0, 190), "ruby"), row("れた。", 70, 190)),
+        )
+        val block = read(app(page(sentence))).blocks.single()
+        assertEquals("出現し、\n暴れた。", block.text)
+        assertEquals(Box(0, 70, 280, 260), block.bounds)
+        assertNull(block.characters!![4])
+        assertEquals(BoxF(0f, 190f, 70f, 260f), block.characters!![5])
+        // Alone, it's nothing
+        assertEquals(listOf("見出し"), read(app(page(RawNode("android.view.View", children = listOf(row("見出し", 0, 100), lineBreak(210, 100)))))).blocks.map { it.text })
+    }
+
+    @Test
+    fun joinsTheTextBetweenTheBlocksOfAnElement() {
+        // Kaishi's Anki card: <div><ruby>聞</ruby>こえる<br><div>キコエル</div><div>can hear</div><div>…</div></div>
+        val card = block(
+            role(ruby("聞", 300, 100), "ruby"), role(row("こえる", 370, 100), "staticText"), lineBreak(580, 100),
+            block(row("キコエル", 300, 200)), RawNode("android.view.View", text = "can hear", box = Box(0, 300, 1080, 370), extras = mapOf(RawNode.CHROME_DISPLAY to "block")),
+            block(role(ruby("隣", 0, 450), "ruby"), row("の", 70, 450)),
+        )
+        assertEquals(listOf("聞こえる", "キコエル", "隣の"), ScreenTextReader.boxes(read(app(page(card))).blocks).map { it.text })
+        // A table's row with an empty cell: its cells stay apart, as Chrome gives them no display either
+        val cells = listOf(role(row("強い雨", 0, 100), "cell"), role(row("どしゃ降り", 210, 100), "cell"), RawNode("android.view.View", text = "", box = Box(560, 100, 700, 170)))
+        assertEquals(listOf("強い雨", "どしゃ降り"), read(app(page(RawNode("android.view.View", children = cells)))).blocks.map { it.text })
+    }
+
     @Test
     fun keepsWhatsSelectedInTheApp() {
         val selected = text("吾輩は猫である", Box(0, 100, 700, 170)).copy(selection = 3..3)

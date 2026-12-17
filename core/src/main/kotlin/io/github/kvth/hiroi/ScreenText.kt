@@ -363,6 +363,12 @@ object ScreenTextReader {
         if (web && node.isHeading) sections.anchor = node.headingId
         // Every address on the page tells what its address bar leaves out
         if (web && source != null) node.extras[RawNode.CHROME_URL]?.let(source::address)
+        // A <br> among a paragraph's pieces is where its text breaks: Chrome says it's off
+        // screen, as it's no wider than the cursor
+        if (lines != null && isLineBreak(node)) {
+            out += Found(node, "\n", null, lines, link, sections.anchor)
+            return
+        }
         // An element of a web page off screen can have what shows in it (see RawNode): not its
         // own text, but theirs
         if (!node.visible) {
@@ -380,7 +386,9 @@ object ScreenTextReader {
         // Chrome reports a block's lines as nodes of their own when the page sets each line
         // apart, as mokuro's speech bubbles do: one text-less node with only lines in it. It
         // also cuts a paragraph into pieces around each <ruby> (今日は, 漢字, を…), and a link
-        // among them is a node with its own pieces in it, which are the paragraph's too.
+        // among them is a node with its own pieces in it, which are the paragraph's too. An
+        // element with blocks in it as well has each run of pieces in a line between them as a
+        // paragraph's (an Anki card's word, <ruby>聞</ruby>こえる, before the <div> of its meaning).
         val pieces = inWeb && text.isNullOrBlank() && node.children.isNotEmpty() && node.children.all(::isPiece)
         val childLines = when {
             pieces && lines != null -> lines
@@ -397,8 +405,21 @@ object ScreenTextReader {
             toolbar = inToolbar || source.toolbar(view)
             source.visit(view, toolbar)
         }
-        for (child in node.children) collect(child, out, source, toolbar, labels, sections, inWeb, childLines, inLink)
+        val runs = inWeb && text.isNullOrBlank() && !pieces
+        var run: Int? = null
+        for (child in node.children) {
+            val inRun = runs && isPiece(child) && inLine(child)
+            if (!inRun) run = null else if (run == null) run = out.size
+            collect(child, out, source, toolbar, labels, sections, inWeb, if (runs) run else childLines, inLink)
+        }
     }
+
+    /** A web page's <br> */
+    private fun isLineBreak(node: RawNode) = node.extras[RawNode.CHROME_ROLE] == "lineBreak" && node.children.isEmpty()
+
+    /** Set in a line: text, a <ruby>, a <br>, or an element displayed inline (a <span>, a link), not a block or a table's cell */
+    private fun inLine(node: RawNode) =
+        node.extras[RawNode.CHROME_ROLE] in INLINE_ROLES || node.extras[RawNode.CHROME_DISPLAY]?.startsWith("inline") == true
 
     /** Plain text with nothing in it: not a link, a button or a field */
     private fun isLine(node: RawNode) =
@@ -408,9 +429,9 @@ object ScreenTextReader {
      * A line, or a link or an element in a line (<sup>, <span>) with only pieces in it (its text
      * is theirs): Wikipedia's [28] is a link in a <sup>, its [, 28 and ] in a <span>. Also such a
      * line or element scrolled off screen, with nothing in it captured: the rest of a paragraph
-     * that runs on past the screen's edge.
+     * that runs on past the screen's edge. And a <br> between them.
      */
-    private fun isPiece(node: RawNode): Boolean = isLine(node) ||
+    private fun isPiece(node: RawNode): Boolean = isLine(node) || isLineBreak(node) ||
         (!node.visible && node.children.isEmpty() && (node.extras[RawNode.CHROME_DISPLAY] == "inline" || !node.shownText.isNullOrBlank())) ||
         (node.visible && (node.clickable || node.extras[RawNode.CHROME_DISPLAY] == "inline") && !node.editable && node.shownText.isNullOrBlank() &&
             node.children.isNotEmpty() && node.children.all(::isPiece))
@@ -430,21 +451,30 @@ object ScreenTextReader {
      * waiting (a Jitendex example sentence's もっと and べきです。 around its <ruby>, the first time
      * it's on screen): those pieces still join, each with its characters spread over its box
      * ([estimated]), so a word across pieces (果物) isn't cut.
+     *
+     * A <br>'s line break among them is in the text, but not where the lines are: Chrome puts it
+     * anywhere in the element. Without the lines around it, it goes.
      */
     private fun joinLines(lines: List<ScreenBlock>, placed: Boolean = false): List<ScreenBlock> {
-        if (lines.size < 2) return lines
-        val known = lines.flatMap { it.characters.orEmpty().filterNotNull() }
-        if (known.isEmpty()) return lines
+        val shown = lines.filter { it.text.isNotBlank() }
+        if (shown.size < 2) return shown
+        val known = shown.flatMap { it.characters.orEmpty().filterNotNull() }
+        if (known.isEmpty()) return shown
         val size = known.map { minOf(it.width, it.height) }.sorted()[known.size / 2]
         val slack = if (placed) size * 3 / 2 else size * 3 / 4
-        if (!lines.zipWithNext().all { (a, b) -> readsOn(a.bounds.toBoxF(), b.bounds.toBoxF(), slack) }) return lines
+        if (!shown.zipWithNext().all { (a, b) -> readsOn(a.bounds.toBoxF(), b.bounds.toBoxF(), slack) }) return shown
         val text = StringBuilder()
         val joined = mutableListOf<BoxF?>()
         var selection: IntRange? = null
         val rubies = mutableListOf<Ruby>()
         val links = mutableListOf<PageLink>()
-        var bounds = lines[0].bounds
+        var bounds = shown[0].bounds
         for (piece in lines) {
+            if (piece.text.isBlank()) {
+                text.append(piece.text)
+                piece.text.forEach { _ -> joined += null }
+                continue
+            }
             val line = if (piece.characters == null && piece.hasJapanese()) estimated(piece, size) else piece
             val first = line.text.first()
             // A space only between two words in Latin script, never inside Japanese
@@ -462,7 +492,7 @@ object ScreenTextReader {
             joined += line.text.indices.map { line.characters?.getOrNull(it) }
             bounds = bounds.union(line.bounds)
         }
-        return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection, rubies = rubies, links = links, anchor = lines[0].anchor))
+        return listOf(ScreenBlock(text.toString(), bounds, joined, selection = selection, rubies = rubies, links = links, anchor = shown[0].anchor))
     }
 
     /**
@@ -535,4 +565,7 @@ object ScreenTextReader {
     }
 
     private const val SYSTEM_UI = "com.android.systemui"
+
+    /** Chrome's roles for what it gives no display: text, a <ruby>'s base and a <br> */
+    private val INLINE_ROLES = setOf("staticText", "ruby", "lineBreak")
 }

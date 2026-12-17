@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.9.1
+
+- **A word with furigana on an Anki card is one box again**: on Kaishi's back, 聞こえる (its 聞 with furigana) was two boxes, 聞 and こえる, because the word sits in the same element as the card's other lines. Text between an element's blocks is now one box.
+- **A sentence with line breaks is one box**: on Game Gengo's cards (and other web pages), a sentence with furigana broken over several lines (`<br>`) came as a box per piece between its furigana. It's one box now, its lines kept.
+
 ## 4.9.0
 
 - **The round button's icons are a single row that grows out of it**: tapped, the button becomes the end of one bar of icons, toward where the screen has the most room (left, right, up or down), instead of two rows beside it. Where they wouldn't all fit, the icons get smaller.
