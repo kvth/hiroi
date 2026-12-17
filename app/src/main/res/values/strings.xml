@@ -980,6 +980,8 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
         <item quantity="other">Screen saved, %d boxes</item>
     </plurals>
     <string name="save_screen_failed">Couldn\'t save the screen: %1$s</string>
+    <string name="share_screen_waiting">Sending once the images are read…</string>
+    <string name="save_screen_send_failed">Couldn\'t send the screen: %1$s</string>
     <string name="replay_hint">Saved screen: %1$s, %2$s</string>
     <string name="replay_as_saved">boxes as saved</string>
     <string name="replay_changed">the app\'s boxes: %1$d when saved, %2$d now</string>

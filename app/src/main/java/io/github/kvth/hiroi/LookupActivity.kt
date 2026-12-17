@@ -64,6 +64,7 @@ import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.RecentApps
 import io.github.kvth.hiroi.settings.copy
 import io.github.kvth.hiroi.settings.profilePreferences
+import io.github.kvth.hiroi.share.FileTransfer
 import io.github.kvth.hiroi.share.ShareMenu
 import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.get
@@ -188,6 +189,7 @@ class LookupActivity : Activity() {
     private var scanning = false
     private var pendingTap: Pair<Int, Int>? = null // a tap outside the boxes while scanning
     private var pendingSave = false // Save tapped while scanning: saved once the scan is done
+    private var pendingShare = false // Save held while scanning: sent to an app once the scan is done
     private var shownScreenshot: Bitmap? = null // CaptureStore's when this screen was shown
     private val saver: ExecutorService = Executors.newSingleThreadExecutor()
     private var captureGeneration = 0 // tells a scan's result from an older capture's, or the same screen's before OCR only was switched
@@ -273,6 +275,7 @@ class LookupActivity : Activity() {
     private fun newScreen() {
         screenNumber++
         savedFile = null
+        pendingShare = false
         undoBar.removeCallbacks(hideUndo)
         undoBar.visibility = View.GONE
         ocrOnlyHere = null
@@ -443,7 +446,10 @@ class LookupActivity : Activity() {
         ocrOnlyButton = icon(R.drawable.ic_ocr_only, R.string.ocr_only) { toggleOcrOnly() }.apply {
             setOnLongClickListener { showOcrOnlyMenu(); true }
         }
-        saveButton = icon(R.drawable.ic_saved_screens, R.string.save_screen) { saveScreen() }
+        // Held, the screen sent to an app
+        saveButton = icon(R.drawable.ic_saved_screens, R.string.save_screen) { saveScreen() }.apply {
+            setOnLongClickListener { shareScreen(); true }
+        }
         compareButton = icon(R.drawable.ic_compare, R.string.compare) { toggleCompare() }
         profileButton = icon(R.drawable.ic_profile, R.string.profile_button) { showProfileMenu() }
         statsButton = icon(R.drawable.ic_stats, R.string.stats_button) { toggleStats() }
@@ -2018,7 +2024,10 @@ class LookupActivity : Activity() {
     private fun startScan(keepFixes: Boolean = false) {
         scanning = false
         pendingTap = null
-        if (!keepFixes) pendingSave = false
+        if (!keepFixes) {
+            pendingSave = false
+            pendingShare = false
+        }
         comparing = false
         showComparison()
         val generation = ++captureGeneration
@@ -2070,6 +2079,10 @@ class LookupActivity : Activity() {
             pendingSave = false
             saveNow()
         }
+        if (pendingShare) {
+            pendingShare = false
+            shareNow()
+        }
         keepRecent()
         if (comparing) showComparison()
         val tap = pendingTap
@@ -2097,6 +2110,43 @@ class LookupActivity : Activity() {
             else -> saveNow()
         }
         showTray()
+    }
+
+    /**
+     * The screen sent to an app from the share sheet, as the file Save would save (as Saved
+     * screens exports one), once OCR has read it all; not kept among the saved screens. Saved
+     * already, the saved file.
+     */
+    private fun shareScreen() {
+        val saved = savedFile
+        when {
+            saved != null -> send { app -> FileTransfer.sendFile(app, saved.name).also { saved.copyTo(it, overwrite = true) } }
+            scanning -> {
+                pendingShare = true
+                Toast.makeText(this, R.string.share_screen_waiting, Toast.LENGTH_SHORT).show()
+            }
+            else -> shareNow()
+        }
+    }
+
+    private fun shareNow() {
+        val snapshot = snapshot()
+        send { app -> SavedScreens(app).write(snapshot) { name -> FileTransfer.sendFile(app, name) } }
+    }
+
+    /** The file [write] writes (in the background) sent to an app, if the screen is still shown */
+    private fun send(write: (Context) -> File) {
+        val app = applicationContext
+        val screen = screenNumber
+        saver.execute {
+            val sent = runCatching { write(app) }.onFailure { Log.e(TAG, "Sending the screen failed", it) }
+            runOnUiThread {
+                sent.fold(
+                    { if (screen == screenNumber && !isDestroyed) FileTransfer.send(this, it) },
+                    { error -> Toast.makeText(app, app.getString(R.string.save_screen_send_failed, error.message ?: error.javaClass.simpleName), Toast.LENGTH_SHORT).show() },
+                )
+            }
+        }
     }
 
     /**

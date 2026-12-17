@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.19.0
+
+- **Send a screen to an app from the overlay**: hold **Save** among the round button's icons to send the screen, as its saved-screen file (`.hiroi.zip`), to an app from the share sheet: a chat, Drive, a file manager. It's sent once OCR has read it, without being kept under *Saved screens*.
+
 ## 4.18.0
 
 - **Search only some dictionaries**: 📚 beside the search page's box chooses the dictionaries to search, one by one or all of a tab's (国語, EN, 名前…) at once. The search then looks in nothing else, so a small dictionary's words are no longer crowded out of the maximum number of results by the others, and a name dictionary on its own shows its names. Cards get only those dictionaries' definitions, as shown. A line under the box says which are searched, with **All dictionaries** to go back; leaving the page goes back too.

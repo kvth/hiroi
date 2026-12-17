@@ -161,10 +161,31 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
     fun save(snapshot: Snapshot): SavedScreen {
         dir.mkdirs()
         val now = OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS)
-        val name = now.format(FILE_TIME) + (snapshot.appLabel ?: snapshot.sourcePackage)?.let { "_" + fileName(it) }.orEmpty()
-        val file = unused(name)
+        val file = unused(name(snapshot, now))
         val partial = File(dir, file.name + ".partial")
-        ZipOutputStream(partial.outputStream().buffered()).use { zip ->
+        write(snapshot, now, partial)
+        if (!partial.renameTo(file)) {
+            partial.delete()
+            error("Couldn't save ${file.name}")
+        }
+        if (recent) files().sortedByDescending { it.name }.drop(RECENT).forEach { it.delete() }
+        return info(file)
+    }
+
+    /**
+     * [snapshot] written as [save] writes it, into the file [file] gives for the name it would be
+     * saved under, but not kept among the saved screens: to send it to an app.
+     */
+    fun write(snapshot: Snapshot, file: (name: String) -> File): File {
+        val now = OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS)
+        return file(name(snapshot, now) + EXTENSION).also { write(snapshot, now, it) }
+    }
+
+    private fun name(snapshot: Snapshot, savedAt: OffsetDateTime) =
+        savedAt.format(FILE_TIME) + (snapshot.appLabel ?: snapshot.sourcePackage)?.let { "_" + fileName(it) }.orEmpty()
+
+    private fun write(snapshot: Snapshot, now: OffsetDateTime, file: File) {
+        ZipOutputStream(file.outputStream().buffered()).use { zip ->
             fun entry(name: String, write: (OutputStream) -> Unit) {
                 zip.putNextEntry(ZipEntry(name))
                 write(zip)
@@ -185,12 +206,6 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
                 entry(THUMBNAIL) { thumbnail.compress(Bitmap.CompressFormat.JPEG, 80, it) }
             }
         }
-        if (!partial.renameTo(file)) {
-            partial.delete()
-            error("Couldn't save ${file.name}")
-        }
-        if (recent) files().sortedByDescending { it.name }.drop(RECENT).forEach { it.delete() }
-        return info(file)
     }
 
     /** One of the recent screens moved to the saved ones; what the list shows of it there */
