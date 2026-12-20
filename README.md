@@ -665,10 +665,12 @@ The code is in two modules:
 
 ## Emulator
 
-`scripts/emulator.sh` runs Hiroi in an Android 15 emulator inside podman (needs `/dev/kvm`), set up like a phone in use: Japanese system language, the accessibility service on, Hiroi as the digital assistant, and a dictionary imported. The default dictionary is the example dictionary (`scripts/example-dictionary.zip`); you can pass your own zip instead. The first start sets all that up (about two minutes) and saves a snapshot of it in the podman volume `hiroi-emulator-state`; later starts take the snapshot and only install the APK again (about 20 seconds). A new emulator image or another dictionary sets it up again, as does `start --fresh`.
+`scripts/emulator.sh` runs Hiroi in an Android 15 emulator inside podman (needs `/dev/kvm`), set up like a phone in use: Japanese system language, the accessibility service on, Hiroi as the digital assistant, and dictionaries. The default dictionary is the example dictionary (`scripts/example-dictionary.zip`); you can pass your own zips or folders of them instead. The dictionaries are imported on the computer, with core's own code (`./gradlew :core:importDictionaries`, on JDK 17 to 21), which is much quicker than on the emulator (Jitendex in 11 seconds rather than a minute; 35 dictionaries in two and a half minutes, against half an hour), kept in `~/.cache/hiroi/emulator-dictionaries` and copied into the app. The first start sets all that up (about a minute and a half, plus the import) and saves a snapshot of it in the podman volume `hiroi-emulator-state`; later starts take the snapshot and install the APK only when it's a new one (about 40 seconds, most of it loading the snapshot). Other dictionaries, or a change to Hiroi's dictionary code, are copied onto the snapshot's phone and the snapshot saved again; a new emulator or system image, another renderer or `start --fresh` sets it all up again.
+
+The emulator renders with the NVIDIA GPU when podman can hand it over (the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) and `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`) and the driver works (`nvidia-smi`), otherwise in software; `start` says which and why. Whether the emulator renders with the GPU is tried once per driver version, in a throwaway emulator (about a minute), so a GPU that doesn't work leaves the snapshot alone; the answer is kept in `~/.cache/hiroi/emulator-gpu`. `EMULATOR_GPU=host`, `swiftshader_indirect` or `swangle_indirect` picks the renderer. `start` stops when the computer has too little memory for another emulator (`EMULATOR_LOW_MEMORY=1` starts anyway).
 
 ```bash
-scripts/emulator.sh start                 # or: scripts/emulator.sh start ~/Downloads/jitendex-yomitan.zip
+scripts/emulator.sh start                 # or: scripts/emulator.sh start ~/Downloads/dictionaries   (a folder's zips, by name)
 scripts/emulator.sh view                  # a window showing the emulator; click and type in it yourself
 scripts/emulator.sh app                   # Hiroi's example sentences
 scripts/emulator.sh settings              # the Settings app, which has Japanese text
@@ -683,7 +685,7 @@ scripts/emulator.sh fake-anki             # or: a fake AnkiConnect deck (Japanes
 scripts/emulator.sh logcat                # Hiroi's log and crashes
 ```
 
-After a code change: `./podman-build-apk.sh && scripts/emulator.sh install`. Run `scripts/emulator.sh` without arguments for all commands.
+After a code change: `./podman-build-apk.sh --no-lfm2 && scripts/emulator.sh install` (with LFM2 the APK is nearly three times as big (380 MB) and takes that much longer to install). Run `scripts/emulator.sh` without arguments for all commands.
 
 ## License
 
