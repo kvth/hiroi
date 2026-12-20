@@ -935,13 +935,14 @@ class LookupSession(
 
     /**
      * The ⚠ by the card buttons of [found]'s words with another form in Anki ([LookupResult.otherForms]):
-     * a result of its own with notes, or a headword with a note in the deck.
+     * a result of its own with notes, or a headword with a note in the deck. Not for a word in Anki itself.
      */
     private fun showOtherForms(found: Lookup.Found) {
         val terms = found.result.terms
         fun inAnki(form: String) = !found.deckStatus?.notes?.get(form).isNullOrEmpty() ||
             terms.indices.any { terms[it].expression == form && !found.notes[it].isNullOrEmpty() }
         for (i in terms.indices) {
+            if (!found.notes[i].isNullOrEmpty() || inAnki(terms[i].expression)) continue
             val forms = found.result.otherForms(i).filter(::inAnki)
             if (forms.isNotEmpty()) host.runScript("otherForms($i, ${JSONObject.quote(host.text(LookupText.ANKI_OTHER_FORMS, forms.joinToString("、")))})")
         }

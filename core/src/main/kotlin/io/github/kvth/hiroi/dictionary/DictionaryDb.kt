@@ -301,6 +301,8 @@ class DictionaryDb(
 
     override fun unnumberedDictionaries(): Set<String> = unnumberedDictionaries(termDictionaries())
 
+    override fun termDictionaryTitles(): List<String> = termDictionaries().map { it.info.title }
+
     private fun unnumberedDictionaries(entries: List<Entry>): Set<String> =
         each(entries) { e, f -> if (f.numbered) emptyList() else listOf(e.info.title) }.toHashSet()
 
@@ -400,6 +402,8 @@ class DictionaryDb(
         override fun dictionariesWithForms() = this@DictionaryDb.dictionariesWithForms().filterTo(HashSet()) { it in titles }
 
         override fun unnumberedDictionaries() = unnumberedDictionaries(terms())
+
+        override fun termDictionaryTitles() = terms().map { it.info.title }
 
         override fun findTermsBySequence(dictionary: String, sequences: Collection<Long>) =
             if (dictionary in titles) this@DictionaryDb.findTermsBySequence(dictionary, sequences) else emptyList()

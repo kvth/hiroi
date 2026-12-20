@@ -117,6 +117,12 @@ class ResultsHtmlTest {
         assertTrue("data-details=\"Already in Anki as another form: いつ\">" in page(AnkiStatus.ASKING, rule = "いつ"))
         // Without card buttons, none
         assertFalse("other-form\"" in page(AnkiStatus(mapOf("何時" to listOf(7L))), cards = false))
+        // いつ in Anki itself: no ⚠, its tag says so; nor once a card adds it (inAnki())
+        val both = page(AnkiStatus(mapOf("何時" to listOf(7L), "いつ" to listOf(8L))))
+        assertTrue(both, "id=\"forms0\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in both)
+        assertTrue(both, "id=\"forms1\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in both)
+        assertTrue(both, "var w = document.getElementById('forms' + i); if (w) w.hidden = true;" in both)
+        assertTrue("id=\"forms0\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in page(AnkiStatus(mapOf("何時" to listOf(7L))), rule = "いつ"))
         // A result's other headwords (related terms grouped) are its other forms too
         val merged = TermGroup("いつ", "いつ", "いつ", emptyList(), listOf(entry("いつ"), entry("何時")), emptyList(), headwords = listOf(Headword("いつ", "いつ"), Headword("何時", "いつ")))
         assertEquals(listOf("何時"), LookupResult(0, 2, listOf(merged), emptyList()).otherForms(0))

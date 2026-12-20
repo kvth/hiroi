@@ -33,6 +33,9 @@ interface DictionaryStore {
      */
     fun unnumberedDictionaries(): Set<String> = emptySet()
 
+    /** The term dictionaries lookups search (turned on), by title, in their order */
+    fun termDictionaryTitles(): List<String> = emptyList()
+
     fun findKanji(character: String): List<KanjiEntry>
 
     /** Kanji meta bank rows (frequencies) for [character]; [TermMeta.expression] is the character. */
@@ -770,9 +773,9 @@ class Translator(
         val sorted = groups.mapNotNull { entries ->
             // The best candidate of the entries the text matched (related ones it didn't)
             val candidate = entries.mapNotNull { matched[it] }.minByOrNull { rank.getValue(it) } ?: return@mapNotNull null
-            val headwords = withReadings(entries.map { Headword(it.expression, it.reading, it in matched) }
+            val headwords = withReadings(foldedKanaReadings(entries.map { Headword(it.expression, it.reading, it in matched) }
                 .groupBy { it.expression to it.reading }
-                .map { (_, same) -> same.firstOrNull { it.primary } ?: same.first() }, entries)
+                .map { (_, same) -> same.firstOrNull { it.primary } ?: same.first() }, entries), entries)
                 .sortedBy { !it.primary }
             val first = headwords.first()
             val names = headwords.mapTo(HashSet()) { it.expression }
@@ -853,17 +856,15 @@ class Translator(
     }
 
     /**
-     * [terms] with each one that's another spelling of an earlier one (an entry of the same
-     * dictionary and sequence, read the same: 何時 of いつ, 鮨 of 寿司) moved to follow it, marked
-     * as such ([TermGroup.spellingOf]), in their order. Among homophones they'd be hard to find.
-     * Not by a dictionary that gives all its terms one sequence ([DictionaryStore.unnumberedDictionaries]):
-     * 擦る and 刷る aren't spellings of する because 和独辞典 numbers them all 0.
+     * [terms] with each one that's another spelling of an earlier one ([spellingsDictionary]'s entries
+     * of the same sequence, read the same: 何時 of いつ, 逼る of 迫る) moved to follow it, marked as such
+     * ([TermGroup.spellingOf]), in their order. Among homophones they'd be hard to find.
      */
     private fun spellingsAfterWords(terms: List<TermGroup>): List<TermGroup> {
-        val unnumbered = store.unnumberedDictionaries()
-        fun keys(term: TermGroup) = term.entries.filter { it.sequence >= 0 && it.dictionary !in unnumbered }.mapTo(HashSet()) { Triple(it.dictionary, it.sequence, Japanese.toHiragana(it.reading)) }
+        val dictionary = spellingsDictionary() ?: return terms
+        fun keys(term: TermGroup) = term.entries.filter { it.dictionary == dictionary && it.sequence >= 0 }.mapTo(HashSet()) { it.sequence to Japanese.toHiragana(it.reading) }
         val words = ArrayList<Pair<TermGroup, MutableList<TermGroup>>>()
-        val wordOf = HashMap<Triple<String, Long, String>, Int>()
+        val wordOf = HashMap<Pair<Long, String>, Int>()
         for (term in terms) {
             val keys = keys(term)
             val word = keys.firstNotNullOfOrNull { wordOf[it] }
@@ -879,31 +880,47 @@ class Translator(
     }
 
     /**
+     * The dictionary whose sequences tell a word's spellings ([withOtherSpellings], [spellingsAfterWords]):
+     * the main dictionary ([Grouping.mainDictionary]) if one is set, else the first word dictionary
+     * that numbers its entries, Jitendex's or JMdict's, whose sequence is a word's entry, the forms its
+     * forms table lists. Only its: 漢検漢字辞典 gives 撒く, 巻く, 蒔く… one sequence as homophones, which
+     * aren't spellings of one word, and 和独辞典 numbers all its terms 0 ([DictionaryStore.unnumberedDictionaries]).
+     */
+    private fun spellingsDictionary(): String? {
+        val titles = store.termDictionaryTitles()
+        val unnumbered = store.unnumberedDictionaries()
+        val main = grouping().mainDictionary
+        if (main in titles && main !in unnumbered) return main
+        val kinds = kinds()
+        return titles.firstOrNull { it !in unnumbered && (kinds[it] ?: DictionaryKind.WORDS) == DictionaryKind.WORDS }
+    }
+
+    /**
      * [words] followed by the other spellings of those that can show that the text didn't match
-     * (足が付く of 足がつく, 鮨 of 寿司): the entries of the same dictionary and sequence, read the same,
-     * as the dictionary lists them, each spelling's entries in all dictionaries, as found the way its
-     * word was. [spellingsAfterWords] puts them after their words. Not when grouping related terms,
-     * which makes them the results' headwords.
+     * (足が付く of 足がつく, 逼る of 迫る): [spellingsDictionary]'s entries of the same sequence, read the
+     * same, as it lists them, each spelling's entries in all dictionaries, as found the way its word
+     * was. [spellingsAfterWords] puts them after their words. Not when grouping related terms, which
+     * makes them the results' headwords.
      */
     private fun withOtherSpellings(words: List<TermGroup>): List<TermGroup> {
         val grouping = grouping()
         if (grouping.mode == "merge" || words.isEmpty()) return words
+        val dictionary = spellingsDictionary() ?: return words
         fun key(expression: String, reading: String) = expression to Japanese.toHiragana(reading)
-        val unnumbered = store.unnumberedDictionaries()
         val shown = words.take(options().maxResults)
-        // Each word by its entries' dictionary, sequence and reading, the first word for each
-        val wordOf = HashMap<Triple<String, Long, String>, TermGroup>()
+        // Each word by its entries' sequence and reading, the first word for each
+        val wordOf = HashMap<Pair<Long, String>, TermGroup>()
         for (word in shown) for (entry in word.entries) {
-            if (entry.sequence >= 0 && entry.dictionary !in unnumbered) wordOf.putIfAbsent(Triple(entry.dictionary, entry.sequence, Japanese.toHiragana(entry.reading)), word)
+            if (entry.dictionary == dictionary && entry.sequence >= 0) wordOf.putIfAbsent(entry.sequence to Japanese.toHiragana(entry.reading), word)
         }
-        val have = words.flatMapTo(HashSet()) { word -> word.headwords.map { key(it.expression, it.reading) } }
+        if (wordOf.isEmpty()) return words
+        // The results' headwords, and their entries (one without a reading isn't a spelling of its own)
+        val have = words.flatMapTo(HashSet()) { word -> word.headwords.map { key(it.expression, it.reading) } + word.entries.map { key(it.expression, it.reading) } }
         val spellingOf = LinkedHashMap<Pair<String, String>, TermGroup>()
-        for ((dictionary, keys) in wordOf.keys.groupBy { it.first }) {
-            for (entry in store.findTermsBySequence(dictionary, keys.mapTo(HashSet()) { it.second })) {
-                val word = wordOf[Triple(dictionary, entry.sequence, Japanese.toHiragana(entry.reading))] ?: continue
-                val spelling = key(entry.expression, entry.reading)
-                if (spelling !in have) spellingOf.putIfAbsent(spelling, word)
-            }
+        for (entry in store.findTermsBySequence(dictionary, wordOf.keys.mapTo(HashSet()) { it.first })) {
+            val word = wordOf[entry.sequence to Japanese.toHiragana(entry.reading)] ?: continue
+            val spelling = key(entry.expression, entry.reading)
+            if (spelling !in have) spellingOf.putIfAbsent(spelling, word)
         }
         if (spellingOf.isEmpty()) return words
         val kinds = kinds()
@@ -913,7 +930,7 @@ class Translator(
         val meta = store.findTermMeta(entries.mapTo(HashSet()) { it.expression })
         // Not one of another dictionary's entries alone (without grouping), which wouldn't be a spelling of the word
         val spellings = group(entries, grouping).filter { group ->
-            group.any { wordOf.containsKey(Triple(it.dictionary, it.sequence, Japanese.toHiragana(it.reading))) }
+            group.any { it.dictionary == dictionary && wordOf.containsKey(it.sequence to Japanese.toHiragana(it.reading)) }
         }.map { group ->
             val first = group.first()
             val word = spellingOf.getValue(key(first.expression, first.reading))
@@ -953,15 +970,74 @@ class Translator(
     private fun group(entries: Collection<TermEntry>, grouping: Grouping): List<List<TermEntry>> = when (grouping.mode) {
         "split" -> entries.map { listOf(it) }
         "term" -> entries.groupBy { it.expression }.values.toList()
-        "merge" -> joinedWithoutReading(related(entries, grouping))
-        else -> joinedWithoutReading(entries.groupBy { it.expression to it.reading }.values.toList())
+        "merge" -> joinedWithoutReading(joinedKanaReadings(related(entries, grouping)))
+        else -> joinedWithoutReading(joinedKanaReadings(entries.groupBy { it.expression to it.reading }.values.toList()))
+    }
+
+    /**
+     * Whether a headword read [reading] goes into one of the same term read [other], the same
+     * kana in the other script (スシ, すし): unless [spellingsDictionary] lists it ([listed]), if
+     * it lists the other, else if the other is hiragana. Jitendex's readings stay apart (煙草's
+     * たばこ and タバコ); another dictionary's that Jitendex doesn't have join them (Babylon's 寿司
+     * read スシ joins すし).
+     */
+    private fun foldsInto(reading: String, other: String, listed: (String) -> Boolean): Boolean =
+        reading != other && Japanese.toHiragana(reading) == Japanese.toHiragana(other) && !listed(reading) &&
+            (listed(other) || other == Japanese.toHiragana(other))
+
+    /**
+     * [groups] with each group of one term and reading joined to a group with that term read the
+     * same in the other script ([foldsInto]): Babylon's 寿司 read スシ, which Jitendex reads すし.
+     */
+    private fun joinedKanaReadings(groups: List<List<TermEntry>>): List<List<TermEntry>> {
+        fun kana(reading: String) = Japanese.toHiragana(reading)
+        // The groups by the terms they have, with the readings as hiragana
+        val withTerm = HashMap<Pair<String, String>, MutableList<Int>>()
+        for ((i, group) in groups.withIndex()) {
+            for (entry in group) if (!withoutReading(entry)) withTerm.getOrPut(entry.expression to kana(entry.reading)) { mutableListOf() }.let { if (i !in it) it += i }
+        }
+        if (withTerm.values.none { it.size > 1 }) return groups
+        val dictionary = spellingsDictionary()
+        val joined = groups.map { it.toMutableList() }
+        val gone = HashSet<Int>()
+        for ((i, group) in groups.withIndex()) {
+            val first = group.first()
+            if (withoutReading(first) || group.any { it.expression != first.expression || it.reading != first.reading }) continue
+            fun listedIn(g: List<TermEntry>, reading: String) = g.any { it.dictionary == dictionary && it.expression == first.expression && it.reading == reading }
+            val target = withTerm.getValue(first.expression to kana(first.reading)).filter { it != i && it !in gone }.firstNotNullOfOrNull { t ->
+                val other = groups[t].firstOrNull { it.expression == first.expression && kana(it.reading) == kana(first.reading) && it.reading != first.reading }?.reading
+                    ?: return@firstNotNullOfOrNull null
+                t.takeIf { foldsInto(first.reading, other) { listedIn(if (it == first.reading) group else groups[t], it) } }
+            } ?: continue
+            joined[target] += group
+            gone += i
+        }
+        return joined.filterIndexed { i, _ -> i !in gone }
+    }
+
+    /** [headwords] without those that went into another of the same term ([foldsInto]: 寿司 read スシ into すし); that one is primary if they were */
+    private fun foldedKanaReadings(headwords: List<Headword>, entries: List<TermEntry>): List<Headword> {
+        if (headwords.size < 2) return headwords
+        val folded = HashMap<Headword, Headword>()
+        val dictionary by lazy { spellingsDictionary() }
+        for (h in headwords) {
+            val into = headwords.firstOrNull { o ->
+                o.expression == h.expression && o.reading != h.reading && Japanese.toHiragana(o.reading) == Japanese.toHiragana(h.reading) &&
+                    foldsInto(h.reading, o.reading) { r -> entries.any { it.dictionary == dictionary && it.expression == h.expression && it.reading == r } }
+            } ?: continue
+            folded[h] = into
+        }
+        if (folded.isEmpty()) return headwords
+        val primary = folded.filterKeys { it.primary }.values.toHashSet()
+        return headwords.mapNotNull { h -> if (h in folded) null else if (h in primary) h.copy(primary = true) else h }
     }
 
     /**
      * [groups] with each group of entries without a reading ([withoutReading]: Bunpro's
      * ざるを得ない) joined to the group with a reading for that term (Jitendex's ざるを得ない,
-     * ざるをえない), the word they're of. If several groups have the term with a reading, only if
-     * they're readings of one word ([oneWord]: 以下, いか and いげ), the one the dictionary scores
+     * ざるをえない), the word they're of. If several groups have the term with a reading, the one
+     * the entries' definitions give ([Yomitan.readingHints]: Babylon's 迫る says "Hira=せまる", not せる), else
+     * only if they're readings of one word ([oneWord]: 以下, いか and いげ), the one the dictionary scores
      * highest; not for different words (上: うえ, かみ, じょう), as which of them it is can't be told.
      */
     private fun joinedWithoutReading(groups: List<List<TermEntry>>): List<List<TermEntry>> {
@@ -980,8 +1056,13 @@ class Translator(
             val targets = withReading[term] ?: continue
             val target = if (targets.size == 1) targets.single() else {
                 val readings = targets.map { t -> groups[t].filter { it.expression == term && !withoutReading(it) } }
-                if (!oneWord(readings, unnumbered)) continue
-                targets[readings.indices.maxBy { r -> readings[r].maxOf { it.score } }]
+                val hints = store.withGlossaries(group).flatMapTo(HashSet()) { Yomitan.readingHints(it.glossary) }
+                val hinted = readings.indices.filter { r -> Japanese.toHiragana(readings[r].first().reading) in hints }
+                when {
+                    hinted.size == 1 -> targets[hinted.single()]
+                    !oneWord(readings, unnumbered) -> continue
+                    else -> targets[readings.indices.maxBy { r -> readings[r].maxOf { it.score } }]
+                }
             }
             joined[target] += group
             gone += i

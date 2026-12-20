@@ -4,6 +4,7 @@ import io.github.kvth.hiroi.dictionary.BankReader.Companion.int
 import io.github.kvth.hiroi.dictionary.BankReader.Companion.long
 import io.github.kvth.hiroi.dictionary.BankReader.Companion.str
 import io.github.kvth.hiroi.dictionary.BankReader.Companion.text
+import io.github.kvth.hiroi.japanese.Japanese
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -178,6 +179,18 @@ object Yomitan {
 
     /** A glossary's definitions ([rest], null if it has none) and the forms of other words among them ([forms]) */
     class Forms(val rest: String?, val forms: List<FormOf>)
+
+    /**
+     * The readings an entry without one gives in its definition, as hiragana: Babylon's (made by
+     * PyGlossary) start "v. (Alt=逼る, Hira=せまる) draw near", some with katakana (Kata=, Kana=)
+     * or several (Hira=うえかわ,かみかわ). Only kana: Kana=にディーケー, not Hira=2れつじゅうたいで.
+     */
+    fun readingHints(glossary: String): Set<String> = READING_HINT.findAll(glossary)
+        .flatMap { it.groupValues[1].split(',') }
+        .filter(Japanese::isKanaOnly)
+        .mapTo(HashSet()) { Japanese.toHiragana(it) }
+
+    private val READING_HINT = Regex("""\b(?:Hira|Kata|Kana)=([^\s,()"\\]+(?:,[^\s,()"\\]+)*)""")
 
     /** [glossary] split as [Forms]; [rest] is [glossary] itself when it lists no forms. */
     fun forms(glossary: String): Forms {

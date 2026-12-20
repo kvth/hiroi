@@ -597,11 +597,11 @@ class LookupSessionTest {
         assertTrue(host.scripts.toString(), host.scripts.contains("otherForms(0, \"ANKI_OTHER_FORMS 何時\")"))
         assertTrue(host.scripts.none { it.startsWith("otherForms(1, ") || it.startsWith("otherForms(2, ") })
         assertTrue(host.scripts.last().startsWith("cardsChecked("))
-        // Once いつ is added, 何時's shows too
+        // Once いつ is added, neither shows: each is in Anki itself (inAnki() hides いつ's)
         host.scripts.clear()
         session.handle("""{"type": "addCard", "index": 0}""")
-        host.await { it.startsWith("otherForms(1, ") }
-        assertTrue(host.scripts.toString(), host.scripts.contains("otherForms(1, \"ANKI_OTHER_FORMS いつ\")"))
+        host.await { it.startsWith("openNotes(0, ") }
+        assertTrue(host.scripts.toString(), host.scripts.none { it.startsWith("otherForms(") })
     }
 
     @Test

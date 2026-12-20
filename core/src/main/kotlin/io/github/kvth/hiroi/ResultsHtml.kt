@@ -606,11 +606,13 @@ class ResultsHtml(
          * A ⚠ before the card button of a word with other forms ([LookupResult.otherForms]: 何時 of
          * いつ), shown when one of them is in Anki, which it says when tapped, so the word doesn't get
          * a second note by another spelling. Hidden until then: Anki's answer shows it (otherForms()).
+         * Not when this spelling is in Anki itself (or has a rule), which its tag says (inAnki() hides it).
          */
         private fun StringBuilder.otherForms(index: Int) {
             val forms = result.otherForms(index)
             if (forms.isEmpty()) return
-            val inAnki = forms.filter { !anki?.notes?.get(it).isNullOrEmpty() || wordRule(it) != null }
+            fun inAnki(form: String) = !anki?.notes?.get(form).isNullOrEmpty() || wordRule(form) != null
+            val inAnki = if (inAnki(result.terms[index].expression)) emptyList() else forms.filter(::inAnki)
             append("<span class=\"other-form\" id=\"forms$index\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\"")
             if (inAnki.isEmpty()) append(" hidden") else append(" data-details=\"").append(Html.escape(otherFormsDetails(inAnki))).append('"')
             append(">⚠︎</span>")
@@ -1685,6 +1687,8 @@ class ResultsHtml(
             append("function blockCard(b, blocked) { b.disabled = false; b.classList.toggle('blocked', blocked); b.setAttribute('aria-disabled', blocked); }")
             append("function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; blockCard(b, !enabled); } }")
             append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t && !t.classList.contains('rule')) { t.className = 'tag anki'; t.firstChild.textContent = label; } ")
+            // The word is in Anki itself: no ⚠ for another form of it
+            append("var w = document.getElementById('forms' + i); if (w) w.hidden = true; ")
             append("var o = document.getElementById('open' + i); if (o) o.style.display = ''; }")
             // Another form of the word is in Anki: its ⚠ shows, and says which when tapped
             append("function otherForms(i, details) { var w = document.getElementById('forms' + i); if (w) { w.hidden = false; w.dataset.details = details; } }")

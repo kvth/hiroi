@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.25.0
+
+- **A word's other forms are only those Jitendex lists**: a word's other spellings, shown with it and checked for the ⚠ *Already in Anki as another form*, came from any dictionary that numbered entries alike. 漢検漢字辞典 lists homophones together (まく: 撒く, 巻く, 蒔く, 播く…), so 撒く showed them as its spellings. Now they come from one dictionary only, the primary dictionary if you set one, else the first word dictionary in your list that numbers its entries (Jitendex or JMdict): 撒く has none, 巻く has 捲く.
+- **Babylon's definitions join their word**: a definition without a reading, such as Babylon's, showed a second time on its own as another spelling (迫る after 迫る【せまる】). It now shows once, with the word. When the term has several readings, it joins the one its definition gives (*Hira=せまる*): Babylon's 上 is with 上 read うえ.
+- **A reading in katakana joins the same in hiragana**: Babylon's 寿司 read スシ was a result of its own beside 寿司 read すし; it's now one result, read すし. Readings Jitendex lists itself stay apart, as 煙草's たばこ and タバコ.
+- **No ⚠ for a word that's in Anki itself**: the ⚠ only shows when another spelling is in Anki and the one shown isn't. Adding a card for it hides the ⚠.
+
 ## 4.24.1
 
 - **Keep Hiroi open comes back every time, as you left it**: switching back to the app soon after leaving it, before Android had put the overlay away, didn't bring it back, as it seemed you'd never left. Opened by holding the power button (as the assistant), it came back as a new overlay on the screen read anew, without the word you were looking at, while the one you left stayed behind. It's now the same overlay, frozen screen, word and results and all.

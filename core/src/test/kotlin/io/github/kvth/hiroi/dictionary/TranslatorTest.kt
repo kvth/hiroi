@@ -543,6 +543,7 @@ class TranslatorTest {
         override fun findKanji(character: String) = emptyList<KanjiEntry>()
         override fun findTermsBySequence(dictionary: String, sequences: Collection<Long>) =
             terms.filter { it.dictionary == dictionary && it.sequence in sequences }
+        override fun termDictionaryTitles() = listOf("JM", "Other")
     }
 
     private fun lookUp(text: String, grouping: Grouping) = Translator(groupingStore, { null }, { grouping }).lookUp(text, 0)!!.terms
@@ -628,6 +629,7 @@ class TranslatorTest {
             override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
             override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
             override fun findKanji(character: String) = emptyList<KanjiEntry>()
+            override fun termDictionaryTitles() = listOf("JM")
         }
         val terms = Translator(store).lookUp("いつ", 0)!!.terms
         assertEquals(listOf("いつ" to null, "何時" to "いつ", "五" to null), terms.map { it.expression to it.spellingOf?.expression })
@@ -648,6 +650,7 @@ class TranslatorTest {
             override fun findTermsBySequence(dictionary: String, sequences: Collection<Long>) = terms.filter { it.dictionary == dictionary && it.sequence in sequences }
             override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
             override fun findKanji(character: String) = emptyList<KanjiEntry>()
+            override fun termDictionaryTitles() = listOf("JM", "Other")
         }
         val terms = Translator(store).lookUp("足がついた", 0)!!.terms
         assertEquals(listOf("足がつく" to null, "足が付く" to "足がつく", "足" to null), terms.map { it.expression to it.spellingOf?.expression })
@@ -659,6 +662,106 @@ class TranslatorTest {
         val related = Translator(store, grouping = { Grouping("merge", "JM") }).lookUp("足がついた", 0)!!.terms
         assertTrue("足が付く" in related.first().headwords.map { it.expression })
         assertTrue(related.all { it.spellingOf == null })
+    }
+
+    @Test
+    fun onlyTheSpellingsDictionarysEntriesAreSpellings() {
+        // Jitendex has 撒く alone and 蒔く, 播く as one word; 漢検 gives its まく entry of 撒く, 蒔く, 播く one
+        // sequence, as homophones, which aren't spellings of 撒く. Babylon's entries have no readings.
+        val store = object : DictionaryStore {
+            fun entry(expression: String, reading: String, sequence: Long, dictionary: String) =
+                TermEntry(expression, reading, "", "v5", 0, """["$expression $dictionary"]""", sequence, "", dictionary, listOf("Kanken", "Jitendex", "Babylon").indexOf(dictionary))
+            val terms = listOf(
+                entry("撒く", "まく", 582300000, "Kanken"), entry("蒔く", "まく", 582300000, "Kanken"), entry("播く", "まく", 582300000, "Kanken"),
+                entry("撒く", "まく", 1303400, "Jitendex"), entry("蒔く", "まく", 2611890, "Jitendex"), entry("播く", "まく", 2611890, "Jitendex"),
+                entry("撒く", "撒く", 164766, "Babylon").copy(rules = ""), entry("蒔く", "蒔く", 195082, "Babylon").copy(rules = ""),
+            )
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermsBySequence(dictionary: String, sequences: Collection<Long>) = terms.filter { it.dictionary == dictionary && it.sequence in sequences }
+            override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
+            override fun findKanji(character: String) = emptyList<KanjiEntry>()
+            // 漢検 comes first, but it isn't a word dictionary: Jitendex tells spellings
+            override fun termDictionaryTitles() = listOf("Kanken", "Jitendex", "Babylon")
+        }
+        val kinds = mapOf("Kanken" to DictionaryKind.GRAMMAR)
+        fun lookUp(text: String, grouping: Grouping = Grouping()) = Translator(store, { null }, { grouping }, { kinds }).lookUp(text, 0)!!
+        // 撒く: one result, every dictionary's 撒く in it, Babylon's once; no other forms
+        val scatter = lookUp("撒く")
+        assertEquals(listOf("撒く"), scatter.terms.map { it.expression })
+        assertEquals(listOf("Kanken", "Jitendex", "Babylon"), scatter.terms.single().entries.map { it.dictionary })
+        assertEquals(emptyList<String>(), scatter.otherForms(0))
+        // 蒔く: 播く follows it, Jitendex's spelling of it, with its 漢検 entry
+        val sow = lookUp("蒔く")
+        assertEquals(listOf("蒔く" to null, "播く" to "蒔く"), sow.terms.map { it.expression to it.spellingOf?.expression })
+        assertEquals(listOf("播く"), sow.otherForms(0))
+        assertEquals(listOf("Kanken", "Jitendex"), sow.terms[1].entries.map { it.dictionary })
+        // The main dictionary tells them if one is set: 漢検 makes 撒く's homophones its spellings then
+        assertEquals(listOf("蒔く", "播く"), lookUp("撒く", Grouping("group", "Kanken")).otherForms(0))
+        // None if no dictionary says what its terms are
+        assertTrue(Translator(object : DictionaryStore by store { override fun termDictionaryTitles() = emptyList<String>() }).lookUp("蒔く", 0)!!.terms.size == 1)
+    }
+
+    @Test
+    fun anEntryWithoutAReadingJoinsTheReadingItsDefinitionGives() {
+        // Babylon's 迫る says it's read せまる; JM has 迫る as せまる and as せる, two words here, and 上 as うえ and かみ
+        val store = object : DictionaryStore {
+            fun entry(expression: String, reading: String, gloss: String, dictionary: String, sequence: Long) =
+                TermEntry(expression, reading, "", "", 0, """["$gloss"]""", sequence, "", dictionary, if (dictionary == "JM") 1 else 2, id = sequence)
+            val terms = listOf(
+                entry("迫る", "せまる", "to approach", "JM", 1),
+                entry("迫る", "せる", "to compete", "JM", 2),
+                entry("迫る", "迫る", "v. (Alt=逼る, Hira=せまる) draw near", "Babylon", 10),
+                entry("上", "うえ", "above", "JM", 3),
+                entry("上", "かみ", "upper part", "JM", 4),
+                entry("上", "上", "n. upper", "Babylon", 11),
+            )
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }.map { it.copy(glossary = "") }
+            override fun withGlossaries(entries: List<TermEntry>) = entries.map { e -> terms.first { it.id == e.id } }
+            override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
+            override fun findKanji(character: String) = emptyList<KanjiEntry>()
+            override fun termDictionaryTitles() = listOf("JM", "Babylon")
+        }
+        val near = Translator(store).lookUp("迫る", 0)!!.terms
+        assertEquals(listOf("to approach", "v. (Alt=逼る, Hira=せまる) draw near"), near.single { it.reading == "せまる" }.glosses().map { it.first })
+        assertEquals(setOf("せまる", "せる"), near.mapTo(HashSet()) { it.reading })
+        // Without a hint, which word it is can't be told: a result of its own
+        assertEquals(setOf("うえ", "かみ", "上"), Translator(store).lookUp("上", 0)!!.terms.mapTo(HashSet()) { it.reading })
+    }
+
+    @Test
+    fun aReadingInKatakanaJoinsTheSameInHiraganaUnlessJitendexHasBoth() {
+        // Babylon reads 寿司 スシ, Jitendex すし; Jitendex has 煙草 as たばこ and as タバコ, Babylon as タバコ too
+        val store = object : DictionaryStore {
+            fun entry(expression: String, reading: String, dictionary: String, sequence: Long) =
+                TermEntry(expression, reading, "", "", 0, """["$expression $reading $dictionary"]""", sequence, "", dictionary, if (dictionary == "Jitendex") 1 else 2)
+            val terms = listOf(
+                entry("寿司", "すし", "Jitendex", 1), entry("寿司", "スシ", "Babylon", 10),
+                entry("煙草", "たばこ", "Jitendex", 2), entry("煙草", "タバコ", "Jitendex", 2), entry("煙草", "タバコ", "Babylon", 11),
+            )
+            override fun findTerms(forms: Collection<String>) = terms.filter { it.expression in forms || it.reading in forms }
+            override fun findTermsBySequence(dictionary: String, sequences: Collection<Long>) = terms.filter { it.dictionary == dictionary && it.sequence in sequences }
+            override fun findTermMeta(expressions: Collection<String>) = emptyList<TermMeta>()
+            override fun findKanji(character: String) = emptyList<KanjiEntry>()
+            override fun termDictionaryTitles() = listOf("Jitendex", "Babylon")
+        }
+        for (grouping in listOf(Grouping("group"), Grouping("term"), Grouping("merge", "Jitendex"))) {
+            val sushi = Translator(store, { null }, { grouping }).lookUp("寿司", 0)!!.terms.single()
+            assertEquals(grouping.mode, listOf(Headword("寿司", "すし")), sushi.headwords)
+            assertEquals(grouping.mode, listOf("Jitendex", "Babylon"), sushi.entries.map { it.dictionary })
+        }
+        // Jitendex's readings stay as they were: two results by term and reading, Babylon's with タバコ
+        val tobacco = Translator(store).lookUp("煙草", 0)!!.terms
+        assertEquals(setOf("たばこ" to listOf("Jitendex"), "タバコ" to listOf("Jitendex", "Babylon")), tobacco.mapTo(HashSet()) { it.reading to it.entries.map { e -> e.dictionary } })
+        assertEquals(listOf("たばこ", "タバコ"), Translator(store, { null }, { Grouping("term") }).lookUp("煙草", 0)!!.terms.single().headwords.map { it.reading })
+    }
+
+    @Test
+    fun readsTheReadingsBabylonsDefinitionsGive() {
+        assertEquals(setOf("せまる"), Yomitan.readingHints("""["v. (Alt=逼る, Hira=せまる) draw near, get near"]"""))
+        assertEquals(setOf("うえかわ", "かみかわ"), Yomitan.readingHints("""["n. (Alt=カミカワ, Hira=うえかわ,かみかわ, Kanji=上川) Uekawa"]"""))
+        assertEquals(setOf("あかつめくさ"), Yomitan.readingHints("""["n. (Hira=あかつめくさ, Kata=アカツメクサ) clover"]"""))
+        assertEquals(emptySet<String>(), Yomitan.readingHints("""["adv. (Hira=2れつじゅうたいで) in double file"]"""))
+        assertEquals(emptySet<String>(), Yomitan.readingHints("""["n. (Medicine) hepatitis B"]"""))
     }
 
     @Test
