@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.27.0
+
+- **How well you know a word, in its Anki tag**: a word your marks know shows its memory level as dots, *✓ Mature ●●●●○○*, by FSRS stability: under a week, 1–3 weeks, 3 weeks–2 months, 2–6 months, 6 months–1 year, a year or more (by interval without FSRS), and *· due* when a card is due. Tapped, the tag also says whether it's in learning steps, whether its chance of recall is low and whether it's a hard word for you. The sync finds it with about 11 more searches; *Show how well you know a word* in the marks settings turns it off.
+- **Stability rules among the examples**: *Solid (FSRS)* `prop:s>=60` and *Long-term (FSRS)* `prop:s>=365`, to colour words by stability too.
+
 ## 4.26.0
 
 - **The average frequency tag is shorter**: it's a bar-chart icon and the number, without *Rank* or the *+3* counting the lists. Tapped, it still shows each list's tag, with a − to hide them again.

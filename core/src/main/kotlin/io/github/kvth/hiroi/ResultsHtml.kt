@@ -18,6 +18,7 @@ import io.github.kvth.hiroi.dictionary.Meanings
 import io.github.kvth.hiroi.dictionary.ResultTabs
 import io.github.kvth.hiroi.dictionary.TagInfo
 import io.github.kvth.hiroi.dictionary.Tags
+import io.github.kvth.hiroi.marks.NoteMemory
 import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.WordStats
 import io.github.kvth.hiroi.dictionary.TermEntry
@@ -42,9 +43,10 @@ class AnkiStatus(val notes: Map<String, List<Long>>, val error: String? = null) 
 
 /**
  * The mark rule a word's note in Anki matches first (Mature, Learning…): its name, colour and
- * search; [note], the note's spelling when that's the word in the other kana (ゴミ for ごみ).
+ * search; [note], the note's spelling when that's the word in the other kana (ゴミ for ごみ);
+ * [memory], how well the note is known as of the last sync, if it's shown.
  */
-class WordRule(val name: String, val color: Int, val query: String, val note: String? = null)
+class WordRule(val name: String, val color: Int, val query: String, val note: String? = null, val memory: NoteMemory? = null)
 
 /**
  * A lookup result as HTML, laid out like Yomitan's popup: the headword with furigana and its tags,
@@ -1244,22 +1246,31 @@ class ResultsHtml(
 
     /**
      * The Anki tag of a word whose note a mark rule matches: "✓ Mature" in the rule's colour,
-     * tapped, the rule's search and the note's spelling if it's the other kana. The marks know
-     * it from the last sync, so it doesn't wait for Anki, and inAnki() leaves it as it is.
+     * with the note's memory level as dots (●●●○○○) and "due" when it is; tapped, the rule's
+     * search, the note's spelling if it's the other kana and what's known of its memory. The marks
+     * know it from the last sync, so it doesn't wait for Anki, and inAnki() leaves it as it is.
      */
     private fun StringBuilder.ruleTag(index: Int, rule: WordRule) {
         val name = if (rule.name.length <= RULE_NAME_MAX) rule.name else rule.name.take(RULE_NAME_MAX - 1).trimEnd() + "…"
+        val memory = rule.memory
         val details = buildString {
             append("In Anki, marked ").append(rule.name)
             if (rule.query.isNotBlank()) append(": ").append(rule.query)
             rule.note?.let { append("\nThe note is ").append(it).append(", in the other kana") }
+            if (memory != null) append('\n').append(memory.details())
         }
         val rgb = rule.color and 0xFFFFFF
         // Dark text on a light colour, as on the marks' own swatches
         val light = 0.299 * (rgb shr 16) + 0.587 * (rgb shr 8 and 0xFF) + 0.114 * (rgb and 0xFF) > 160
         append("<span class=\"tag anki rule\" id=\"anki").append(index).append("\" data-details=\"").append(Html.escape(details))
         append("\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\" style=\"background: ")
-        append(String.format("#%06X", rgb)).append(if (light) "; color: #000" else "").append("\">✓ ").append(Html.escape(name)).append("</span></span>")
+        append(String.format("#%06X", rgb)).append(if (light) "; color: #000" else "").append("\">✓ ").append(Html.escape(name))
+        memory?.level?.let { level ->
+            val count = NoteMemory.LEVEL_DAYS.size
+            append("<span class=\"level\" role=\"img\" aria-label=\"level ").append(level + 1).append(" of ").append(count).append("\">").append("●".repeat(level + 1)).append("○".repeat(count - level - 1)).append("</span>")
+        }
+        if (memory?.due == true) append(" · due")
+        append("</span></span>")
     }
 
     /**
@@ -2014,6 +2025,7 @@ class ResultsHtml(
         .tag { display: inline-flex; border-radius: 4px; overflow: hidden; font-size: 0.75em; line-height: 1.7; white-space: nowrap; }
         .tag > span { padding: 0 6px; }
         .tag .label { background: #8a8a91; color: white; font-weight: bold; }
+        .tag .level { margin-left: 0.35em; font-size: 0.8em; letter-spacing: -0.05em; }
         .tag .value { background: ${colors.secondary}26; color: ${colors.text}; }
         .tag .more { background: ${colors.secondary}14; color: ${colors.secondary}; }
         .tag.average[aria-expanded="false"] .more { display: none; }

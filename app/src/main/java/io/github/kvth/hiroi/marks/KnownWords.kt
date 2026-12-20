@@ -35,6 +35,8 @@ object KnownWords {
         /** The words of [dict] in the notes' chosen fields, without the field script's ([MarkSync.Result.fieldDict]) */
         var fieldDict: Map<String, List<RuleNote>> = emptyMap()
         var dictVersion = 0
+        /** How well each note is known ([NoteMemory]), by note id */
+        var memory: Map<Long, NoteMemory> = emptyMap()
         var info: SyncInfo? = null
         var matcherKey: Any? = null
         var matcher: WordMatcher<RuleNote>? = null
@@ -68,6 +70,7 @@ object KnownWords {
             state.dict = parseDict(json.getJSONObject("dict"))
             // Synced before they were kept apart: all of them, until the next sync
             state.fieldDict = json.optJSONObject("fieldDict")?.let(::parseDict) ?: state.dict
+            state.memory = json.optJSONObject("memory")?.let(::parseMemory).orEmpty()
         }.onFailure { Log.w(TAG, "Couldn't read the marked words", it) }
         return state
     }
@@ -82,19 +85,24 @@ object KnownWords {
     private fun inAnki(dict: Map<String, *>, word: String) =
         word in dict || Japanese.isKanaOnly(word) && (Japanese.toHiragana(word) in dict || Japanese.toKatakana(word) in dict)
 
+    /** A word's rule ([rule]): the note's [spelling], and how well the note is known as of the last sync, if it was searched */
+    data class RuleMatch(val rule: MarkRule, val spelling: String, val memory: NoteMemory?)
+
     /**
      * The first enabled rule (top to bottom) that one of [word]'s notes matches, and the note's
      * spelling: [word], or with [MarkSettings.kanaVariants] a kana word in the other kana, as the
      * marks match it. Null if none. Call it off the main thread.
      */
     @Synchronized
-    fun rule(context: Context, settings: MarkSettings, word: String, profile: Int = context.activeProfile()): Pair<MarkRule, String>? {
-        val dict = load(context, profile).dict
+    fun rule(context: Context, settings: MarkSettings, word: String, profile: Int = context.activeProfile()): RuleMatch? {
+        val state = load(context, profile)
         val rules = settings.rules.filter { it.enabled }
         val variants = if (settings.kanaVariants && Japanese.isKanaOnly(word)) listOf(Japanese.toHiragana(word), Japanese.toKatakana(word)) else emptyList()
         for (spelling in (listOf(word) + variants).distinct()) {
-            val ids = dict[spelling]?.mapTo(HashSet()) { it.ruleId } ?: continue
-            rules.firstOrNull { it.id in ids }?.let { return it to spelling }
+            val notes = state.dict[spelling] ?: continue
+            val rule = rules.firstOrNull { rule -> notes.any { it.ruleId == rule.id } } ?: continue
+            val note = notes.first { it.ruleId == rule.id }.noteId
+            return RuleMatch(rule, spelling, state.memory[note])
         }
         return null
     }
@@ -210,7 +218,7 @@ object KnownWords {
         val state = load(context, profile)
         val settings = MarkSettings(context, profile)
         val anki = AnkiSettings(context, profile)
-        val config = MarkSync.Config(settings.baseQuery, settings.rules, settings.fields, settings.fieldScript, anki.source, settings.notesBatch)
+        val config = MarkSync.Config(settings.baseQuery, settings.rules, settings.fields, settings.fieldScript, anki.source, settings.notesBatch, settings.memoryLevels)
         val cache = runCatching { cacheFile(context, profile).takeIf { it.exists() }?.readText()?.let { MarkSync.NoteCache.fromJson(JSONObject(it)) } }.getOrNull()
         val result = FieldScript(context).use { script ->
             MarkSync(anki.client(SYNC_TIMEOUT_MS), script::run).run(config, cache)
@@ -224,10 +232,15 @@ object KnownWords {
                 state.dictVersion++
             }
             state.info = result.info
+            state.memory = result.memory
             changed
         }
-        dictFile(context, profile).writeText(JSONObject().put("syncInfo", result.info.toJson()).put("dict", dictJson(result.dict)).put("fieldDict", dictJson(result.fieldDict)).toString())
-        Log.i(TAG, "Synced ${result.info.words} words from ${result.info.notes} notes (${result.info.read} read)")
+        val memory = JSONObject().apply { for ((id, m) in result.memory) put(id.toString(), m.toJson()) }
+        dictFile(context, profile).writeText(
+            JSONObject().put("syncInfo", result.info.toJson()).put("dict", dictJson(result.dict)).put("fieldDict", dictJson(result.fieldDict)).put("memory", memory).toString(),
+        )
+        val searched = if (config.memory) ", memory of ${result.memory.size} notes in ${result.memoryMs} ms" else ""
+        Log.i(TAG, "Synced ${result.info.words} words from ${result.info.notes} notes (${result.info.read} read$searched)")
         if (changed) main.post { listeners.forEach { it() } }
         return result.info
     }
@@ -235,6 +248,12 @@ object KnownWords {
     private fun dictJson(dict: Map<String, List<RuleNote>>): JSONObject {
         val out = JSONObject()
         for ((word, matches) in dict) out.put(word, JSONArray(matches.map { JSONArray().put(it.ruleId).put(it.noteId) }))
+        return out
+    }
+
+    private fun parseMemory(json: JSONObject): Map<Long, NoteMemory> {
+        val out = HashMap<Long, NoteMemory>()
+        for (id in json.keys()) runCatching { out[id.toLong()] = NoteMemory.fromJson(json.getJSONArray(id)) }
         return out
     }
 

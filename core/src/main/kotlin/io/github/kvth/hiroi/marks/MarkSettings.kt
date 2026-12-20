@@ -127,6 +127,14 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
     val markColors: Map<String, Int>
         get() = rules.filter { it.enabled }.associate { it.id to it.argb } + (LOOKED_UP to MarkRule.parseColor(lookedUpColor))
 
+    /**
+     * The results' Anki tag shows how well a word is known: its note's level by FSRS stability
+     * (by interval without FSRS), and tapped, more ([NoteMemory]). The sync searches it.
+     */
+    var memoryLevels: Boolean
+        get() = prefs.getBoolean("memory_levels", true)
+        set(value) = prefs.edit().putBoolean("memory_levels", value).apply()
+
     /** Notes per notesInfo request */
     var notesBatch: Int
         get() = prefs.getInt("notes_batch", 100)
@@ -141,7 +149,7 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
     }
 
     /** What a sync depends on; when this changes, the word list is stale. */
-    fun syncSignature(): String = syncSignature(baseQuery, rules, fields, fieldScript)
+    fun syncSignature(): String = syncSignature(baseQuery, rules, fields, fieldScript, memoryLevels)
 
     /** The settings as a file AnkiMark can import too (it ignores excludedApps). The address and key stay out. */
     fun export(version: String): JSONObject = JSONObject()
@@ -161,6 +169,7 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         .put("lookedUp", lookedUp)
         .put("lookedUpMin", lookedUpMin)
         .put("lookedUpColor", lookedUpColor)
+        .put("memoryLevels", memoryLevels)
 
     /** Applies [parsed] (from [parseImport]): replaces the settings found in the file, leaves the rest. */
     fun apply(parsed: Imported) {
@@ -179,6 +188,7 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         parsed.lookedUp?.let { lookedUp = it }
         parsed.lookedUpMin?.let { lookedUpMin = it }
         parsed.lookedUpColor?.let { lookedUpColor = it }
+        parsed.memoryLevels?.let { memoryLevels = it }
     }
 
     data class Imported(
@@ -197,6 +207,7 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         val lookedUp: Boolean? = null,
         val lookedUpMin: Int? = null,
         val lookedUpColor: String? = null,
+        val memoryLevels: Boolean? = null,
     )
 
     companion object {
@@ -251,6 +262,8 @@ return forms;
             MarkRule("", "Forgot this week", "rated:7:1", "#ff6b3d"),
             MarkRule("", "Suspended", "is:suspended", "#9a9aa3"),
             MarkRule("", "Low recall (FSRS)", "prop:r<0.8", "#e5484d"),
+            MarkRule("", "Solid (FSRS)", "prop:s>=60", "#138a5e"),
+            MarkRule("", "Long-term (FSRS)", "prop:s>=365", "#0b6e8a"),
             MarkRule("", "Tagged", "tag:important", "#00b3b3"),
             MarkRule("", "Everything else", "", "#9a9aa3"),
         )
@@ -267,12 +280,14 @@ return forms;
             return if (queries.isEmpty()) null else queries.joinToString(" OR ") { "($it)" }
         }
 
-        fun syncSignature(base: String, rules: List<MarkRule>, fields: List<String>, fieldScript: String): String {
+        /** [memory] only when on: turned off, the words synced before it are as good as ever */
+        fun syncSignature(base: String, rules: List<MarkRule>, fields: List<String>, fieldScript: String, memory: Boolean = false): String {
             val out = JSONArray()
                 .put(base.trim())
                 .put(JSONArray(rules.map { JSONArray().put(it.id).put(it.query.trim()) }))
                 .put(JSONArray(fields.sorted()))
             if (fieldScript.isNotBlank()) out.put(fieldScript.trim())
+            if (memory) out.put("memory")
             return out.toString()
         }
 
@@ -326,6 +341,7 @@ return forms;
                 lookedUp = bool("lookedUp"),
                 lookedUpMin = int("lookedUpMin", LOOKED_UP_MIN),
                 lookedUpColor = str("lookedUpColor")?.takeIf(MarkRule::isColor)?.lowercase(),
+                memoryLevels = bool("memoryLevels"),
             )
             require(out != Imported()) { "No settings found in this file." }
             return out

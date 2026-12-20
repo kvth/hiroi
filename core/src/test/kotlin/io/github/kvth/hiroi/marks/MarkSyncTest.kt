@@ -84,6 +84,20 @@ class MarkSyncTest {
     }
 
     @Test
+    fun searchesTheNotesMemoryOnlyWhenAsked() {
+        val searches = { actions.count { it == "findNotes" } }
+        val without = sync()
+        assertEquals(emptyMap<Long, NoteMemory>(), without.memory)
+        val before = searches()
+        // The fake finds every note for these searches: the lowest level, due, learning…
+        val with = sync(config.copy(memory = true))
+        assertEquals(setOf(1L, 2L, 3L), with.memory.keys)
+        assertEquals(0, with.memory.getValue(1).level)
+        assertEquals(2 + 11, searches() - before)
+        assertTrue(with.info.signature != without.info.signature)
+    }
+
+    @Test
     fun readsOnlyNotesThatAreNewOrEdited() {
         val first = sync()
         read.clear()

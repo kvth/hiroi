@@ -38,6 +38,8 @@ class MarkSync(
         /** Which Anki the notes come from ([io.github.kvth.hiroi.anki.AnkiSettings.source]) */
         val ankiSource: String,
         val notesBatch: Int = 100,
+        /** Search how well each note is known too ([NoteMemory]) */
+        val memory: Boolean = false,
     )
 
     /** A note's [words]: the first [fields] of them from its chosen fields, the rest the field script's; -1 when not known (cached before it was kept) */
@@ -67,9 +69,17 @@ class MarkSync(
     /**
      * [dict]: every word with one entry per rule it matched; all rules, so toggling and reordering
      * needs no sync. [fieldDict]: the same for the words in the notes' chosen fields only, without
-     * the field script's (a word's other spellings).
+     * the field script's (a word's other spellings). [memory]: how well each note is known, with
+     * [Config.memory], and how long its searches took.
      */
-    data class Result(val dict: Map<String, List<RuleNote>>, val info: SyncInfo, val cache: NoteCache, val fieldDict: Map<String, List<RuleNote>>)
+    data class Result(
+        val dict: Map<String, List<RuleNote>>,
+        val info: SyncInfo,
+        val cache: NoteCache,
+        val fieldDict: Map<String, List<RuleNote>>,
+        val memory: Map<Long, NoteMemory> = emptyMap(),
+        val memoryMs: Long = 0,
+    )
 
     fun run(config: Config, cache: NoteCache?, now: Long = System.currentTimeMillis()): Result {
         val rulesByNote = LinkedHashMap<Long, MutableList<String>>()
@@ -77,6 +87,9 @@ class MarkSync(
             for (id in findRuleNotes(config.baseQuery, rule)) rulesByNote.getOrPut(id) { mutableListOf() } += rule.id
         }
         val ids = rulesByNote.keys.toList()
+        val memoryStart = System.nanoTime()
+        val memory = if (config.memory) NoteMemory.search(client, config.baseQuery, ids.toSet()) else emptyMap()
+        val memoryMs = (System.nanoTime() - memoryStart) / 1_000_000
 
         // A changed field list, field script or Anki invalidates every cached note.
         val script = config.fieldScript.trim()
@@ -116,9 +129,9 @@ class MarkSync(
         }
         val info = SyncInfo(
             ids.size, dict.size, stale.size, now,
-            MarkSettings.syncSignature(config.baseQuery, config.rules, config.fields, config.fieldScript),
+            MarkSettings.syncSignature(config.baseQuery, config.rules, config.fields, config.fieldScript, config.memory),
         )
-        return Result(dict, info, NoteCache(source, fullAt, notes), fieldDict)
+        return Result(dict, info, NoteCache(source, fullAt, notes), fieldDict, memory, memoryMs)
     }
 
     /** Note count per rule id, or the search's error, for the settings screen. */

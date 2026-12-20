@@ -778,6 +778,8 @@
     <string name="marks_everything">(everything in the base filter)</string>
     <string name="marks_reset">Reset to defaults</string>
     <string name="marks_reset_confirm">Replace all rules with the default new / learning / mature rules?</string>
+    <string name="marks_memory_levels">Show how well you know a word</string>
+    <string name="marks_memory_levels_hint" formatted="false">In the results, a word\'s Anki tag shows its memory level as dots, ●●●○○○, by FSRS stability (the time until your chance of recall falls to 90%): under a week, 1–3 weeks, 3 weeks–2 months, 2–6 months, 6 months–1 year, a year or more. Without FSRS, by interval. \"due\" when a card is due. Tapped, the tag also says whether it\'s in learning steps, if its chance of recall is low and if it\'s a hard word for you. Of a note\'s cards, the least known counts. The sync searches it, about 11 more searches.</string>
     <string name="marks_color">Colour</string>
     <string name="marks_looked_up_title">Words you keep looking up</string>
     <string name="marks_looked_up_hint">Words you looked up in the overlay on at least this many screens, with no note in Anki (as of the last sync) and no card added with Hiroi: words you keep meeting, which may want a card. Searches on the search page don\'t count. Lookups on the main screen lists them with how often each was looked up.</string>

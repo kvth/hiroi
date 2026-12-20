@@ -7,11 +7,12 @@ findNotes, notesInfo, notesModTime and canAddNotes on 127.0.0.1:8765; canAddNote
 Words with notes: 食べる, 届く, 友達, 教える (in HTML) and 使う (with furigana),
 all in the deck "Japanese::Core" with the note type Japanese and the fields Word and Meaning. Their cards are
 mature (食べる, 友達), learning (届く, 教える) or new (使う), so the default mark
-rules give them different colours.
+rules give them different colours. The studied ones have FSRS's stability, recall and
+difficulty (FSRS below), and 届く and 教える are due, 届く in its learning steps.
 
-Searches: AND, OR and parentheses over deck:, note:, Field:text, Field:*text*, is:new, is:due (none),
-is:suspended (none), prop:ivl / prop:lapses comparisons, each optionally negated
-with -. Anything else is an invalid search, as Anki would report it.
+Searches: AND, OR and parentheses over deck:, note:, Field:text, Field:*text*, is:new, is:due,
+is:learn, is:suspended (none), prop:ivl / prop:lapses / prop:s / prop:r / prop:d comparisons,
+each optionally negated with -. Anything else is an invalid search, as Anki would report it.
 """
 import json
 import operator
@@ -28,6 +29,14 @@ NOTES = {
     4: ("Japanese::Core", {"Word": "<b>教える</b>", "Meaning": "to teach"}, 7, 9),
     5: ("Japanese::Core", {"Word": "使う[つかう]", "Meaning": "to use"}, 0, 0),
     6: ("Default", {"Front": "設定", "Back": "setting"}, 0, 0),
+}
+
+# id: (stability in days, chance of recall now, difficulty 0–1, due, in learning steps)
+FSRS = {
+    1: (45, 0.95, 0.4, False, False),
+    2: (2.5, 0.8, 0.75, True, True),
+    3: (120, 0.97, 0.2, False, False),
+    4: (8, 0.65, 0.9, True, False),
 }
 
 DELAY = float(os.environ.get("FAKE_ANKI_DELAY") or 0)
@@ -101,6 +110,7 @@ def matches(note, query):
 
 def term_matches(note, term):
     deck, fields, ivl, lapses = note
+    memory = next((FSRS[i] for i, n in NOTES.items() if n is note and i in FSRS), None)
     if term.startswith("deck:"):
         name = unescape(term[5:])
         return deck == name or deck.startswith(name + "::")
@@ -108,12 +118,22 @@ def term_matches(note, term):
         return model(note) == unescape(term[5:])
     if term == "is:new":
         return ivl == 0
-    if term in ("is:due", "is:suspended"):
+    if term == "is:due":
+        return bool(memory and memory[3])
+    if term == "is:learn":
+        return bool(memory and memory[4])
+    if term == "is:suspended":
         return False
-    prop = re.fullmatch(r"prop:(ivl|lapses)(>=|<=|!=|>|<|=)(\d+)", term)
+    prop = re.fullmatch(r"prop:(ivl|lapses|s|r|d)(>=|<=|!=|>|<|=)(\d+(?:\.\d+)?)", term)
     if prop:
-        value = ivl if prop.group(1) == "ivl" else lapses
-        return COMPARE[prop.group(2)](value, int(prop.group(3)))
+        name = prop.group(1)
+        if name in ("ivl", "lapses"):
+            value = ivl if name == "ivl" else lapses
+        elif memory is None:
+            return False
+        else:
+            value = memory["srd".index(name)]
+        return COMPARE[prop.group(2)](value, float(prop.group(3)))
     field = re.fullmatch(r"((?:[^:\\]|\\.)+):\*((?:[^\\]|\\.)*)\*", term)
     if field:
         return unescape(field.group(2)) in fields.get(unescape(field.group(1)), "")

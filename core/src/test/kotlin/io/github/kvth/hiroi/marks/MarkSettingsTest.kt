@@ -75,6 +75,17 @@ class MarkSettingsTest {
         assertEquals(base, MarkSettings.syncSignature("deck:A ", rules.map { it.copy(color = "#000000", enabled = false) }, listOf("Word"), " "))
         assertTrue(base != MarkSettings.syncSignature("deck:B", rules, listOf("Word"), ""))
         assertTrue(base != MarkSettings.syncSignature("deck:A", rules, listOf("Word"), "return [];"))
+        // Searching the notes' memory too; without it, as before
+        assertTrue(base != MarkSettings.syncSignature("deck:A", rules, listOf("Word"), "", memory = true))
+        assertEquals(base, MarkSettings.syncSignature("deck:A", rules, listOf("Word"), "", memory = false))
+    }
+
+    @Test
+    fun memoryLevelsAreOnByDefaultAndTravelWithTheSettings() {
+        val settings = MarkSettings(MemoryStore(), AnkiSettings(MemoryStore()))
+        assertTrue(settings.memoryLevels)
+        settings.memoryLevels = false
+        assertEquals(false, MarkSettings.parseImport(settings.export("1.0.0").toString()).memoryLevels)
     }
 
     @Test

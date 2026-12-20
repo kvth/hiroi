@@ -156,6 +156,9 @@ class MarksActivity : Activity() {
             },
         )
 
+        check(R.string.marks_memory_levels, settings.memoryLevels) { settings.memoryLevels = it }
+        hint(R.string.marks_memory_levels_hint)
+
         title(R.string.marks_looked_up_title)
         hint(R.string.marks_looked_up_hint)
         val lookedUp = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }

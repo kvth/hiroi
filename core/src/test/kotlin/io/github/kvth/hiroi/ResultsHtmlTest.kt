@@ -17,6 +17,7 @@ import io.github.kvth.hiroi.dictionary.WordsWith
 import io.github.kvth.hiroi.japanese.KanjiLevels
 import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
+import io.github.kvth.hiroi.marks.NoteMemory
 import io.github.kvth.hiroi.stats.LookupHistory
 import io.github.kvth.hiroi.stats.WordStats
 import org.junit.Assert.assertEquals
@@ -72,6 +73,27 @@ class ResultsHtmlTest {
         assertTrue(other, "<span class=\"label\" style=\"background: #FFE066; color: #000\">✓ Words I nea…</span>" in other)
         // No rule: the Anki tag as it was
         assertTrue("<span class=\"tag not-anki asking\" id=\"anki0\">" in page(null))
+    }
+
+    @Test
+    fun theAnkiTagShowsHowWellTheWordIsKnown() {
+        fun page(memory: NoteMemory?) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), wordRule = { if (it == "届く") WordRule("Mature", 0xFF28C85A.toInt(), "prop:ivl>=21", memory = memory) else null })
+            .document(LookupResult(0, 6, listOf(term), emptyList()), AnkiStatus.ASKING, emptyMap(), cards = false)
+        // Level 4 of 6 as dots, and due
+        val due = page(NoteMemory(3, due = true, recallLow = true, hard = true))
+        assertTrue(due, "✓ Mature<span class=\"level\" role=\"img\" aria-label=\"level 4 of 6\">●●●●○○</span> · due</span></span>" in due)
+        assertTrue(
+            due,
+            "data-details=\"In Anki, marked Mature: prop:ivl&gt;=21\nFSRS stability 2–6 months (level 4 of 6)\n" +
+                "Due · recall now below 85% · hard for you (difficulty above 70%)\"" in due,
+        )
+        // Without FSRS, by interval; nothing known (or not shown), the tag as it was
+        assertEquals(
+            "Interval a year or more (level 6 of 6)\nIn learning steps",
+            NoteMemory(5, byInterval = true, learning = true).details(),
+        )
+        assertEquals("FSRS stability under a week (level 1 of 6)\nRecall now below 70%", NoteMemory(0, recallLow = true, recallVeryLow = true).details())
+        assertTrue(page(null), "✓ Mature</span></span>" in page(null))
     }
 
     @Test
