@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.28.0
+
+- **Hold power again to close Hiroi**: the assistant gesture (holding the power button, or swiping up from a bottom corner) closes the overlay when it's open, from the overview or a box, as holding the round button does. It used to keep the frozen screen, or read a live one again; *Read the screen again* among the round button's icons does that. Left open with Home (*Keep Hiroi open*), it still comes back as it was.
+- **The round button starts in the bottom right**, where the thumb reaches it, wherever no corner hides less text; it used to prefer the top right. The Undo bar after *Save* then shows at the top, away from it. A place you dragged it to for an app stays.
+- **The round button in a box's row is at the right**, after Share, instead of at the left.
+
 ## 4.27.0
 
 - **How well you know a word, in its Anki tag**: a word your marks know shows its memory level as dots, *✓ Mature ●●●●○○*, by FSRS stability: under a week, 1–3 weeks, 3 weeks–2 months, 2–6 months, 6 months–1 year, a year or more (by interval without FSRS), and *· due* when a card is due. Tapped, the tag also says whether it's in learning steps, whether its chance of recall is low and whether it's a hard word for you. The sync finds it with about 11 more searches; *Show how well you know a word* in the marks settings turns it off.

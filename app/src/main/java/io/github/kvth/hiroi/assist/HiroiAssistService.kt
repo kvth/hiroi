@@ -38,7 +38,7 @@ class HiroiSession(context: Context) : VoiceInteractionSession(context) {
     /** The overlay was open on a frozen screen: what's in front now is Hiroi, not the page */
     private var frozen = false
 
-    /** This trigger only woke the phone ([WakeGuard]): nothing is read or opened */
+    /** This trigger only woke the phone ([WakeGuard]), or closed the overlay: nothing is read or opened */
     private var ignored = false
 
     override fun onCreate() {
@@ -54,6 +54,13 @@ class HiroiSession(context: Context) : VoiceInteractionSession(context) {
         frozen = false
         ignored = !WakeGuard.allowsOpening(context)
         if (ignored) {
+            hide()
+            return
+        }
+        // Held again with the overlay in front: it closes, so the power button opens and leaves Hiroi
+        if (LookupActivity.closeInFront()) {
+            Log.d(TAG, "onShow: closing the overlay in front")
+            ignored = true
             hide()
             return
         }

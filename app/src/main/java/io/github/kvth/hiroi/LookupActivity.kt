@@ -100,8 +100,9 @@ class LookupActivity : Activity() {
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
 
-    // A box's row of buttons, under its text in the panel: the round button, then Correct (Done
-    // while correcting), Read again, Hide, Join (Done while joining), Translate and Share ([boxActions])
+    // A box's row of buttons, under its text in the panel: Correct (Done while correcting), Read
+    // again, Hide, Join (Done while joining), Translate and Share ([boxActions]), then the round
+    // button at the right, where the thumb reaches it
     private lateinit var buttons: LinearLayout
     private lateinit var rowBadge: OverlayBadge
     private lateinit var editButton: ImageButton
@@ -321,9 +322,15 @@ class LookupActivity : Activity() {
         super.onResume()
         startedInto = null
         resumedAt = SystemClock.uptimeMillis()
+        inFront = WeakReference(this)
         profile.resume()
         // Not over a saved screen: the video playing then isn't the one it's from
         if (!CaptureStore.notLive && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, false)) MediaPause.hold(this) else MediaPause.release(this)
+    }
+
+    override fun onPause() {
+        if (inFront?.get() === this) inFront = null
+        super.onPause()
     }
 
     override fun onStop() {
@@ -498,7 +505,7 @@ class LookupActivity : Activity() {
             visibility = View.GONE
         }
 
-        // A box's: the round button (back to its icons), then what's done with the box's text
+        // A box's: what's done with the box's text, then the round button (back to its icons)
         rowBadge = OverlayBadge(
             this,
             themeColor(android.R.attr.colorBackground),
@@ -515,7 +522,6 @@ class LookupActivity : Activity() {
             }
             setOnLongClickListener { finish(); true }
         }
-        buttons.addView(rowBadge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(0, (4 * dp).toInt(), 0, (4 * dp).toInt()) })
         buttons.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
         fun rowIcon(button: ImageButton) = button.also { buttons.addView(it, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt())) }
         editButton = rowIcon(icon(R.drawable.ic_edit, R.string.edit_text) { if (editing) applyEdit() else startEdit() })
@@ -531,6 +537,7 @@ class LookupActivity : Activity() {
             }
         }
         val share = rowIcon(icon(R.drawable.ic_share, R.string.share) { showShareMenu() })
+        buttons.addView(rowBadge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins((4 * dp).toInt(), (4 * dp).toInt(), 0, (4 * dp).toInt()) })
         // Hidden while the text is corrected, but for Done
         boxActions = listOf(readAgainButton, hideButton, joinButton, translateBox, share)
 
@@ -1062,7 +1069,7 @@ class LookupActivity : Activity() {
     private fun showHint() {
         setJoining(false)
         overlay.selected = null
-        if (statsShown) setPanelText(statsText(), atTop = statsAtTop(), isText = false)
+        if (statsShown) setPanelText(statsText(), atTop = badgeBelow(), isText = false)
         else setPanelText("", atTop = false, isText = false)
         updateBadge()
         placeBadge()
@@ -1149,8 +1156,8 @@ class LookupActivity : Activity() {
         }
     }
 
-    /** The stats: the side of the screen away from the round button and its icons */
-    private fun statsAtTop(): Boolean {
+    /** Whether the round button is in the bottom half: the stats and the Undo bar go to the other side, away from it and its icons */
+    private fun badgeBelow(): Boolean {
         val size = OverlayBadge.SIZE_DP * dp
         return badge.y + size / 2 > room().exactCenterY()
     }
@@ -1281,7 +1288,8 @@ class LookupActivity : Activity() {
 
     /**
      * The corner where the badge hides the least of the boxes (by area), as a place in the room; on
-     * a tie the first of top right, top left, bottom right, bottom left.
+     * a tie the first of bottom right, bottom left, top right, top left, the thumb reaching the
+     * bottom corners best.
      */
     private fun autoBadgePlace(): Pair<Float, Float> {
         val room = room()
@@ -1293,7 +1301,7 @@ class LookupActivity : Activity() {
             val overlap = Rect()
             return overlay.blocks.sumOf { if (overlap.setIntersect(it.bounds, area)) overlap.width().toLong() * overlap.height() else 0L }
         }
-        return listOf(1f to 0f, 0f to 0f, 1f to 1f, 0f to 1f).minBy(::hidden)
+        return listOf(1f to 1f, 0f to 1f, 1f to 0f, 0f to 0f).minBy(::hidden)
     }
 
     /**
@@ -2331,8 +2339,10 @@ class LookupActivity : Activity() {
     private fun showUndo(message: String) {
         undoText.text = message
         val margin = (12 * dp).toInt()
-        undoBar.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
-            setMargins(systemBars.left + margin, 0, systemBars.right + margin, systemBars.bottom + margin)
+        val atTop = badgeBelow()
+        undoBar.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, if (atTop) Gravity.TOP else Gravity.BOTTOM).apply {
+            if (atTop) setMargins(systemBars.left + margin, systemBars.top + margin, systemBars.right + margin, 0)
+            else setMargins(systemBars.left + margin, 0, systemBars.right + margin, systemBars.bottom + margin)
         }
         undoBar.visibility = View.VISIBLE
         undoBar.removeCallbacks(hideUndo)
@@ -2874,6 +2884,19 @@ class LookupActivity : Activity() {
         /** Whether the overlay is open showing the screen frozen as it was, which a new trigger keeps. */
         fun keepsFrozen(context: Context) = showing && CaptureStore.screenshot != null &&
             (CaptureStore.notLive || context.profilePreferences(PREFS).getBoolean(KEY_FREEZE, true))
+
+        /** The overlay in front of everything, resumed: the assistant triggered again closes it ([closeInFront]) */
+        private var inFront: WeakReference<LookupActivity>? = null
+
+        /**
+         * Closes the overlay if it's in front, as holding the round button does: the power button
+         * held again leaves Hiroi. Left with Home (Keep open), it isn't, and comes back instead.
+         */
+        fun closeInFront(): Boolean {
+            val shown = inFront?.get()?.takeUnless { it.isFinishing } ?: return false
+            shown.finish()
+            return true
+        }
 
         /** True while the overlay is on screen; captures then skip Hiroi's own windows. */
         @Volatile
