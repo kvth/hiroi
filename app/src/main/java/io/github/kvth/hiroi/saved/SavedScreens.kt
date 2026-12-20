@@ -24,15 +24,11 @@ import io.github.kvth.hiroi.screenBlock
 import io.github.kvth.hiroi.textBlock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStream
-import java.io.OutputStream
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 import kotlin.math.roundToInt
 
 /**
@@ -136,13 +132,17 @@ class Replay(val saved: SavedScreen, val savedBlocks: List<TextBlock>, val saved
 }
 
 /**
- * Screens saved from the overlay, to replay later: one zip each, in the app's files.
+ * Screens saved from the overlay, to replay later, in the app's files: each a WebP of the
+ * screenshot that any image viewer shows, with what Hiroi read in a chunk of its own
+ * ([HiroiWebp]), a zip of:
  *
  * - capture.json: the format, Hiroi's version, when, the app, the screen and the phone, the boxes' count
  * - blocks.json: the boxes, the app's and OCR's, with their characters' positions
  * - source.json: what the app showed about where its text is from, and the areas left out
  * - tree.json: the windows and views the app's boxes were read from ([RawScreen]), if they were
- * - screenshot.webp (lossless) and thumbnail.jpg, if there was a screenshot
+ *
+ * The picture is lossless (lossy for a photo, [Snapshot.lossy]); without a screenshot (an app
+ * that forbids them) it's black, and capture.json says there was none.
  *
  * [recent]: the last screens the overlay opened on, kept on their own ([KEEP_RECENT]) until newer
  * ones take their place or one is kept ([keep]).
@@ -168,7 +168,7 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
             partial.delete()
             error("Couldn't save ${file.name}")
         }
-        if (recent) files().sortedByDescending { it.name }.drop(RECENT).forEach { it.delete() }
+        if (recent) delete(files().sortedByDescending { it.name }.drop(RECENT))
         return info(file)
     }
 
@@ -185,27 +185,19 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
         savedAt.format(FILE_TIME) + (snapshot.appLabel ?: snapshot.sourcePackage)?.let { "_" + fileName(it) }.orEmpty()
 
     private fun write(snapshot: Snapshot, now: OffsetDateTime, file: File) {
-        ZipOutputStream(file.outputStream().buffered()).use { zip ->
-            fun entry(name: String, write: (OutputStream) -> Unit) {
-                zip.putNextEntry(ZipEntry(name))
-                write(zip)
-                zip.closeEntry()
-            }
-            fun json(name: String, json: Any) = entry(name) { it.write(json.toString().toByteArray()) }
-            json(CAPTURE, captureJson(snapshot, now))
-            json(BLOCKS, ScreenJson.blocks(snapshot.blocks.map { it.screenBlock() } + snapshot.removed.map { it.screenBlock().copy(removed = true) }))
-            json(SOURCE, ScreenJson.source(snapshot.source, snapshot.ignored.map { it.box() }))
-            snapshot.tree?.let { json(TREE, ScreenJson.tree(it)) }
-            snapshot.screenshot?.let { picture ->
-                entry(SCREENSHOT) {
-                    if (snapshot.lossy) picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, PICTURE_QUALITY, it)
-                    else picture.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, SCREENSHOT_EFFORT, it)
-                }
-                val width = minOf(THUMBNAIL_WIDTH, picture.width)
-                val thumbnail = Bitmap.createScaledBitmap(picture, width, picture.height * width / picture.width, true)
-                entry(THUMBNAIL) { thumbnail.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-            }
-        }
+        val entries = LinkedHashMap<String, ByteArray>()
+        fun json(name: String, json: Any) { entries[name] = json.toString().toByteArray() }
+        json(CAPTURE, captureJson(snapshot, now))
+        json(BLOCKS, ScreenJson.blocks(snapshot.blocks.map { it.screenBlock() } + snapshot.removed.map { it.screenBlock().copy(removed = true) }))
+        json(SOURCE, ScreenJson.source(snapshot.source, snapshot.ignored.map { it.box() }))
+        snapshot.tree?.let { json(TREE, ScreenJson.tree(it)) }
+        val picture = snapshot.screenshot
+            ?: Bitmap.createBitmap(snapshot.width.coerceAtLeast(1), snapshot.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
+        val image = ByteArrayOutputStream().also {
+            if (snapshot.lossy) picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, PICTURE_QUALITY, it)
+            else picture.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, SCREENSHOT_EFFORT, it)
+        }.toByteArray()
+        file.outputStream().buffered().use { HiroiWebp.write(image, entries, it) }
     }
 
     /** One of the recent screens moved to the saved ones; what the list shows of it there */
@@ -218,19 +210,20 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
     }
 
     /** Deletes all of them (the recent ones, when they're no longer kept) */
-    fun clear() = files().forEach { it.delete() }
+    fun clear() = delete(files())
 
-    fun load(file: File): Snapshot = ZipFile(file).use { zip ->
+    fun load(file: File): Snapshot {
+        val zip = entries(file)
         val capture = JSONObject(zip.text(CAPTURE))
         checkFormat(capture)
         val (source, ignored) = ScreenJson.source(JSONObject(zip.text(SOURCE)))
         val app = capture.optJSONObject("app")
         val screen = capture.getJSONObject("screen")
         val (removed, blocks) = ScreenJson.blocks(JSONArray(zip.text(BLOCKS))).partition { it.removed }
-        Snapshot(
+        return Snapshot(
             blocks = blocks.map { it.textBlock() },
             removed = removed.map { it.copy(removed = false).textBlock() },
-            screenshot = zip.getEntry(SCREENSHOT)?.let { entry -> zip.getInputStream(entry).use(BitmapFactory::decodeStream) },
+            screenshot = if (capture.optBoolean("screenshot", true)) BitmapFactory.decodeFile(file.path) else null,
             width = screen.getInt("width"),
             height = screen.getInt("height"),
             source = source,
@@ -240,80 +233,55 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
             assistUrl = capture.string("assistUrl"),
             via = capture.optString("via", CaptureStore.VIA_ACCESSIBILITY),
             ocrDone = capture.optBoolean("ocrDone", true),
-            tree = zip.getEntry(TREE)?.let { ScreenJson.tree(JSONObject(zip.text(TREE))) },
+            tree = zip[TREE]?.let { ScreenJson.tree(JSONObject(zip.text(TREE))) },
             ocr = capture.string("ocr") ?: "mlkit",
         )
     }
 
+    /**
+     * [file]'s picture made small for the list. Decoding a screenshot takes as long at a quarter
+     * of its size as whole (45 ms on the emulator), so it's kept in the cache, made again when the
+     * file is newer.
+     */
     fun thumbnail(file: File): Bitmap? = runCatching {
-        ZipFile(file).use { zip -> zip.getEntry(THUMBNAIL)?.let { zip.getInputStream(it).use(BitmapFactory::decodeStream) } }
+        val cached = File(context.cacheDir, "thumbnails/${file.name}.jpg")
+        if (cached.lastModified() >= file.lastModified()) BitmapFactory.decodeFile(cached.path)?.let { return@runCatching it }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= THUMBNAIL_WIDTH) sample *= 2
+        val picture = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        val width = minOf(THUMBNAIL_WIDTH, picture.width)
+        val thumbnail = Bitmap.createScaledBitmap(picture, width, picture.height * width / picture.width, true)
+        cached.parentFile?.mkdirs()
+        runCatching { cached.outputStream().use { thumbnail.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
+        thumbnail
     }.getOrNull()
 
-    fun delete(files: List<File>) = files.forEach { it.delete() }
-
-    /** [files] into [out]: one as it is, several in a zip of their own */
-    fun export(files: List<File>, out: OutputStream) {
-        if (files.size == 1) {
-            files.single().inputStream().use { it.copyTo(out) }
-            return
-        }
-        ZipOutputStream(out.buffered()).use { zip ->
-            for (file in files) {
-                zip.putNextEntry(ZipEntry(file.name))
-                file.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
-            }
-        }
+    fun delete(files: List<File>) = files.forEach { file ->
+        file.delete()
+        File(context.cacheDir, "thumbnails/${file.name}.jpg").delete()
     }
 
-    /** The name an export of [files] is offered under */
-    fun exportName(files: List<SavedScreen>): String =
-        files.singleOrNull()?.file?.name ?: "hiroi-screens-${files.size}.zip"
+    /** Whether [file] is a saved screen: a WebP with Hiroi's data in it, rather than a picture alone */
+    fun isSaved(file: File): Boolean = runCatching { entries(file).containsKey(CAPTURE) }.getOrDefault(false)
 
-    /**
-     * Saved screens from [input]: one saved screen, or a zip of them as [export] makes; each is
-     * checked before it's added. What was added.
-     */
-    fun import(input: InputStream): List<SavedScreen> {
+    /** [file] (a saved screen, checked) copied in, under [name] (its file's, without the extension) if it has one, else when it was saved */
+    fun add(file: File, name: String?): SavedScreen {
         dir.mkdirs()
-        val temp = File.createTempFile("import", ".zip", context.cacheDir)
-        try {
-            temp.outputStream().use { input.copyTo(it) }
-            val single = runCatching { ZipFile(temp).use { it.getEntry(CAPTURE) != null } }.getOrElse { error("Not a saved screen, nor a zip of them") }
-            if (single) return listOf(add(temp, null))
-            val added = mutableListOf<SavedScreen>()
-            ZipFile(temp).use { zip ->
-                for (entry in zip.entries().toList().filter { !it.isDirectory && it.name.endsWith(EXTENSION) }) {
-                    val inner = File.createTempFile("import", ".zip", context.cacheDir)
-                    try {
-                        zip.getInputStream(entry).use { from -> inner.outputStream().use { from.copyTo(it) } }
-                        added += add(inner, entry.name.substringAfterLast('/'))
-                    } finally {
-                        inner.delete()
-                    }
-                }
-            }
-            if (added.isEmpty()) error("No saved screens in it")
-            return added
-        } finally {
-            temp.delete()
-        }
+        val info = info(file)
+        val base = name?.removeSuffix(EXTENSION)?.removeSuffix(".webp")?.let(::fileName)?.takeIf { it.isNotEmpty() } ?: info.savedAt.format(FILE_TIME)
+        val copy = unused(base)
+        file.copyTo(copy)
+        return info(copy)
     }
 
-    /** [zip] (a saved screen, checked) copied in, under its [name] if it has one, else when it was saved */
-    private fun add(zip: File, name: String?): SavedScreen {
-        val info = info(zip)
-        val base = name?.removeSuffix(EXTENSION)?.let(::fileName)?.takeIf { it.isNotEmpty() } ?: info.savedAt.format(FILE_TIME)
-        val file = unused(base)
-        zip.copyTo(file)
-        return info(file)
-    }
-
-    private fun info(file: File): SavedScreen = ZipFile(file).use { zip ->
+    private fun info(file: File): SavedScreen {
+        val zip = entries(file)
         val capture = JSONObject(zip.text(CAPTURE))
         checkFormat(capture)
-        zip.getEntry(BLOCKS) ?: error("No boxes in ${file.name}")
-        SavedScreen(
+        zip[BLOCKS] ?: error("No boxes in ${file.name}")
+        return SavedScreen(
             file,
             OffsetDateTime.parse(capture.getString("savedAt")),
             capture.optJSONObject("app")?.let { it.string("label") ?: it.string("package") },
@@ -321,9 +289,12 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
             capture.optInt("boxes"),
             capture.optInt("ocrBoxes"),
             capture.optString("hiroiVersion"),
-            zip.getEntry(TREE) != null,
+            zip[TREE] != null,
         )
     }
+
+    /** The files in [file]'s Hiroi data */
+    private fun entries(file: File): Map<String, ByteArray> = HiroiWebp.entries(file) ?: error("Not a saved screen")
 
     private fun checkFormat(capture: JSONObject) {
         val format = capture.optInt("format", -1)
@@ -348,8 +319,7 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
 
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 
-    private fun ZipFile.text(name: String): String =
-        getInputStream(getEntry(name) ?: error("No $name in it")).use { String(it.readBytes()) }
+    private fun Map<String, ByteArray>.text(name: String): String = String(this[name] ?: error("No $name in it"))
 
     /** [name] as a file name: letters (any script), digits, - and _ */
     private fun fileName(name: String) = name.replace(Regex("[^\\p{L}\\p{N}_-]+"), "-").trim('-').take(40)
@@ -365,7 +335,7 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
     companion object {
         /** The version of the files' format; a newer Hiroi still reads older ones */
         const val FORMAT = 1
-        const val EXTENSION = ".hiroi.zip"
+        const val EXTENSION = ".hiroi.webp"
 
         /** [Snapshot.ocr] of a screen read with PaddleOCR */
         const val OCR_PADDLE = "paddle"
@@ -380,12 +350,14 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
         private const val BLOCKS = "blocks.json"
         private const val SOURCE = "source.json"
         private const val TREE = "tree.json"
-        private const val SCREENSHOT = "screenshot.webp"
-        private const val THUMBNAIL = "thumbnail.jpg"
         private const val THUMBNAIL_WIDTH = 270
 
-        /** Lossless either way; lower is faster and a bit bigger */
-        private const val SCREENSHOT_EFFORT = 30
+        /**
+         * Lossless either way; lower is faster and bigger. Android's encoder is libwebp's fastest
+         * method whatever this is: on the emulator 100 took 190 ms for a screen where 30 took 95,
+         * and made the picture a third smaller (450 KB on average for the test captures).
+         */
+        private const val SCREENSHOT_EFFORT = 100
 
         /** A picture's quality, saved lossily ([Snapshot.lossy]) */
         private const val PICTURE_QUALITY = 90

@@ -9,6 +9,14 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.0.0
+
+- **Saved screens are pictures**: a saved screen is now a WebP of the screenshot (`….hiroi.webp`) that any gallery or image viewer shows, with what Hiroi read in it, instead of a zip. Saved screens from before (`….hiroi.zip`) can't be imported any more, and the screens already saved on the phone are gone with this update. Chats that make pictures smaller before sending them drop what Hiroi read; send a saved screen as a file to keep it.
+- **Exports go through the share sheet**: saved screens, settings and the marks' settings had a choice between saving to a file and sending to an app. Saved screens (*Share*, each as its own file) and settings now go straight to the share sheet, where file managers, Drive and chats take them. Only the dictionary collection, which can be gigabytes, can still be saved to a file directly.
+- **Open pictures with Hiroi**: share a picture to Hiroi, or open one with it, and it opens in the overlay, read with OCR, as *Open a picture* does. A saved screen opened or shared that way goes under *Saved screens* and opens in the overlay; several shared at once go under *Saved screens*. *Saved screens → Import…* takes any picture too, read with OCR and saved as a screen.
+- **Settings backups have your comments and lookups**: *Export settings* writes `hiroi-settings-<date>.zip`, with the settings, your comments on words and the history of lookups and cards. Importing one adds the comments and lookups to those on the phone (a word's comment in the file wins). Settings files from before (`….json`) can't be imported any more. A settings file can also be opened with Hiroi, or shared to it.
+- **The marks' own export and import are gone**: the marks' settings were in the settings backup already, which is now the one way to move them. AnkiMark's settings files can no longer be imported.
+
 ## 4.29.0
 
 - **The word you type is among the tiles on the search page**: typing a word (はし) showed the tiles of the words it starts first, and the word itself (橋, 箸, 端) only below them, often under the keyboard. It's now the first tile, outlined, and tapping it scrolls down to its entry. Up to five such tiles show, or four and *+3 more ↓*; a conjugated form shows the word it's a form of (食べた: 食べる, « -た).

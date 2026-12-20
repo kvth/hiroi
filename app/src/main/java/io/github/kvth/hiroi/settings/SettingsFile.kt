@@ -3,14 +3,34 @@ package io.github.kvth.hiroi.settings
 import android.content.Context
 import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.get
+import io.github.kvth.hiroi.marks.MarkSettings
+import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.WordComments
+import io.github.kvth.hiroi.stats.get
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 
-/** Exports Hiroi's settings to a file and imports them from one (see [SettingsBackup]). */
+/**
+ * Exports Hiroi's settings to a file and imports them from one: every profile's settings
+ * ([SettingsBackup]), the comments written on words and the lookups and cards, in a zip
+ * ([SettingsArchive]).
+ */
 object SettingsFile {
-    /** Writes every profile's settings, the default one's first */
+    /** A settings file read: the settings, and the comments and lookups in it (none if it has none) */
+    class Read(val backup: SettingsBackup.Backup, val comments: Map<String, String>, val lookups: String) {
+        /** The lookups, words and cards in it */
+        val history by lazy { LookupHistory.summary(lookups) }
+
+        /** Whether a profile's marks have a field script of their own (which runs when the marks sync) */
+        val fieldScript: Boolean
+            get() = (listOf(backup.preferences) + backup.profiles.map { it.preferences }).any { prefs ->
+                (prefs["marks"]?.get("field_script") as? String)?.let { it.isNotBlank() && it != MarkSettings.FORMS_SCRIPT } == true
+            }
+    }
+
+    /** Writes every profile's settings, the default one's first, then the comments and lookups */
     fun export(context: Context, out: OutputStream, includeKeys: Boolean) {
         val profiles = Profiles(context)
         val db = DictionaryDb.get(context)
@@ -24,10 +44,25 @@ object SettingsFile {
             )
         }
         val json = SettingsBackup.toJson(settings, includeKeys, version(context), OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
-        out.write(json.toString(2).toByteArray())
+        val contents = SettingsArchive.Contents(json.toString(2), WordComments.get(context).json(), LookupHistory.get(context).text())
+        SettingsArchive.write(out, contents)
     }
 
-    fun read(input: InputStream): SettingsBackup.Backup = SettingsBackup.parse(input.bufferedReader().use { it.readText() })
+    fun read(input: InputStream): Read {
+        val contents = SettingsArchive.read(input)
+        return Read(
+            SettingsBackup.parse(contents.settings),
+            contents.comments?.let(WordComments::parse).orEmpty(),
+            contents.lookups.orEmpty(),
+        )
+    }
+
+    /** The comments and lookups of [read] added to those here; how many comments and lookups were new */
+    fun addWords(context: Context, read: Read): Pair<Int, Int> {
+        val comments = if (read.comments.isEmpty()) 0 else WordComments.get(context).merge(read.comments)
+        val lookups = if (read.lookups.isBlank()) 0 else LookupHistory.get(context).merge(read.lookups)
+        return comments to lookups
+    }
 
     /**
      * Replaces the settings with [backup]'s. A file with profiles replaces all of them, the

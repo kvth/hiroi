@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.saved.HiroiWebp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,7 +9,6 @@ import org.junit.Assert.assertTrue
 import org.json.JSONObject
 import org.junit.Test
 import java.io.File
-import java.util.zip.ZipFile
 
 class OcrCheckTest {
     /** A line OCR read, a character [size] square each from [left], [top] */
@@ -73,8 +73,8 @@ class OcrCheckTest {
      */
     @Test
     fun keepsThePartOfAScrolledFieldOcrRead() {
-        val file = File(javaClass.getResource("/captures/2026-12-05_12-08-01_dev-GitJournal.hiroi.zip")!!.toURI())
-        val tree = ZipFile(file).use { zip -> zip.getInputStream(zip.getEntry("tree.json")).use { JSONObject(String(it.readBytes())) } }
+        val file = File(javaClass.getResource("/captures/2026-12-05_12-08-01_dev-GitJournal.hiroi.webp")!!.toURI())
+        val tree = JSONObject(String(HiroiWebp.entries(file)!!.getValue("tree.json")))
         val note = ScreenTextReader.boxes(ScreenTextReader.read(ScreenJson.tree(tree)).blocks).single { it.text.startsWith("software developer kanji") }
         val lines = listOf(
             line("software developer kanji", 48, 490, 22), line("扶養料", 21, 774, 62), line("無かろう", 51, 965, 47), line("ずに", 48, 1140, 51),
@@ -95,8 +95,8 @@ class OcrCheckTest {
     /** The note's part OCR read, which knows where its characters are now, as ScreenOcr splits it: a box per paragraph */
     @Test
     fun thePartOfAScrolledFieldOcrReadIsABoxPerParagraph() {
-        val file = File(javaClass.getResource("/captures/2026-12-05_12-08-01_dev-GitJournal.hiroi.zip")!!.toURI())
-        val tree = ZipFile(file).use { zip -> zip.getInputStream(zip.getEntry("tree.json")).use { JSONObject(String(it.readBytes())) } }
+        val file = File(javaClass.getResource("/captures/2026-12-05_12-08-01_dev-GitJournal.hiroi.webp")!!.toURI())
+        val tree = JSONObject(String(HiroiWebp.entries(file)!!.getValue("tree.json")))
         // Saved when a field kept focused had its cursor, which one not typed in no longer has
         val note = ScreenTextReader.boxes(ScreenTextReader.read(ScreenJson.tree(tree)).blocks).single { it.text.startsWith("software developer kanji") }
             .copy(cursor = null)

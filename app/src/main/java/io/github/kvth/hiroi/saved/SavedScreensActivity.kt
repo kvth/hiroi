@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Bundle
 import android.text.format.DateUtils
@@ -21,15 +22,17 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.kvth.hiroi.CaptureStore
 import io.github.kvth.hiroi.LookupActivity
+import io.github.kvth.hiroi.Pictures
 import io.github.kvth.hiroi.R
 import io.github.kvth.hiroi.share.FileTransfer
-import java.io.OutputStream
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
  * The screens saved from the overlay (its Save button) or by themselves (pictures opened in
- * Hiroi), and the last ones it opened on if those are kept: tapping one opens the overlay on it again; ticked ones can be exported or deleted;
- * exports can be imported.
+ * Hiroi), and the last ones it opened on if those are kept: tapping one opens the overlay on it
+ * again; ticked ones can be shared or deleted. Import adds saved screens (.hiroi.webp) and any
+ * other picture, read with OCR; so do files opened with Hiroi ([EXTRA_IMPORT]).
  */
 class SavedScreensActivity : Activity() {
 
@@ -50,9 +53,7 @@ class SavedScreensActivity : Activity() {
     private var recentScreens: List<SavedScreen> = emptyList()
     private val ticked = LinkedHashSet<SavedScreen>()
     private val thumbnails = HashMap<String, Bitmap?>()
-
-    /** What an export writes, kept while the file picker is open */
-    private var exporting: List<SavedScreen> = emptyList()
+    private lateinit var status: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,10 +83,12 @@ class SavedScreensActivity : Activity() {
             actions.addView(this)
         }
         allButton = action(R.string.saved_screens_all) { tickAll() }
-        exportButton = action(R.string.saved_screens_export) { pickExport() }
+        exportButton = action(R.string.saved_screens_export) { share() }
         deleteButton = action(R.string.saved_screens_delete) { confirmDelete() }
         action(R.string.saved_screens_import) { pickImport() }
         content.addView(actions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        status = TextView(this).apply { visibility = View.GONE }
+        content.addView(status)
         empty = TextView(this).apply {
             setText(R.string.saved_screens_none)
             setPadding(0, pad / 2, 0, 0)
@@ -113,6 +116,19 @@ class SavedScreensActivity : Activity() {
             fitsSystemWindows = true
             addView(content)
         })
+        if (savedInstanceState == null) imported(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        imported(intent)
+    }
+
+    /** The files [intent] hands over to import ([EXTRA_IMPORT]), one saved screen opened once it's in */
+    private fun imported(intent: Intent) {
+        @Suppress("DEPRECATION")
+        val uris = intent.getParcelableArrayListExtra<Uri>(EXTRA_IMPORT).orEmpty()
+        if (uris.isNotEmpty()) import(uris, open = uris.size == 1)
     }
 
     override fun onResume() {
@@ -268,38 +284,15 @@ class SavedScreensActivity : Activity() {
         }
     }
 
-    /** The ticked screens saved to a file, or sent to an app */
-    private fun pickExport() {
-        exporting = screens.filter { it in ticked }
-        if (exporting.isEmpty()) return
-        val name = saved.exportName(exporting)
-        FileTransfer.askSaveOrSend(
-            this, exportButton.text,
-            save = {
-                @Suppress("DEPRECATION")
-                startActivityForResult(FileTransfer.saveIntent(name), REQUEST_EXPORT)
-            },
-            send = {
-                val file = FileTransfer.sendFile(this, name)
-                export({ file.outputStream() }) { FileTransfer.send(this, file) }
-            },
-        )
-    }
-
-    /** The screens being exported written to what [open] opens; [done] after, if it went well. */
-    private fun export(open: () -> OutputStream, done: () -> Unit = {}) {
-        val files = exporting.map { it.file }
+    /** The ticked screens sent to an app from the share sheet */
+    private fun share() {
+        val files = screens.filter { it in ticked }.map { it.file }
+        if (files.isEmpty()) return
         worker.execute {
-            val result = runCatching { open().use { saved.export(files, it) } }
+            val copies = runCatching { FileTransfer.sendCopies(this, files) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                result.fold(
-                    {
-                        Toast.makeText(this, resources.getQuantityString(R.plurals.saved_screens_exported, files.size, files.size), Toast.LENGTH_SHORT).show()
-                        done()
-                    },
-                    { error -> failed(R.string.saved_screens_export_failed, error) },
-                )
+                copies.fold({ FileTransfer.send(this, it) }, { error -> failed(R.string.saved_screens_export_failed, error) })
             }
         }
     }
@@ -309,28 +302,52 @@ class SavedScreensActivity : Activity() {
         startActivityForResult(FileTransfer.openIntent(multiple = true), REQUEST_IMPORT)
     }
 
-    /** Each of [uris] imported on its own, so one that isn't a saved screen doesn't stop the rest. */
-    private fun import(uris: List<Uri>) {
+    /**
+     * Each of [uris] imported on its own, so one that can't be doesn't stop the rest: a saved
+     * screen as it is, any other picture read with OCR first. With [open], the one saved screen
+     * imported is opened in the overlay.
+     */
+    private fun import(uris: List<Uri>, open: Boolean = false) {
+        val bounds = windowManager.currentWindowMetrics.bounds
+        status.visibility = View.VISIBLE
+        status.text = getString(R.string.saved_screens_importing, 1, uris.size)
         worker.execute {
-            var added = 0
+            val added = mutableListOf<SavedScreen>()
+            var pictures = 0
             val errors = mutableListOf<String>()
-            for (uri in uris) {
-                runCatching { contentResolver.openInputStream(uri)!!.use { saved.import(it) } }.fold(
-                    { added += it.size },
-                    { error ->
-                        Log.w(TAG, "Import of $uri failed", error)
-                        errors += error.message ?: error.javaClass.simpleName
-                    },
-                )
+            for ((i, uri) in uris.withIndex()) {
+                fun show(text: Int) = runOnUiThread { if (!isDestroyed) status.text = getString(text, i + 1, uris.size) }
+                show(R.string.saved_screens_importing)
+                val temp = File.createTempFile("import", null, cacheDir)
+                runCatching {
+                    contentResolver.openInputStream(uri)!!.use { input -> temp.outputStream().use { input.copyTo(it) } }
+                    val name = Pictures.fileName(this, uri)
+                    if (saved.isSaved(temp)) {
+                        added += saved.add(temp, name)
+                    } else {
+                        show(R.string.saved_screens_reading)
+                        val label = Pictures.nameOf(this, uri) ?: getString(R.string.picture_short)
+                        val snapshot = Pictures.readWithOcr(this, ImageDecoder.createSource(temp), label, bounds.width(), bounds.height())
+                        saved.save(snapshot)
+                        pictures++
+                    }
+                }.onFailure { error ->
+                    Log.w(TAG, "Import of $uri failed", error)
+                    errors += error.message ?: error.javaClass.simpleName
+                }
+                temp.delete()
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
+                status.visibility = View.GONE
                 val message = listOfNotNull(
-                    resources.getQuantityString(R.plurals.saved_screens_imported, added, added),
+                    resources.getQuantityString(R.plurals.saved_screens_imported, added.size, added.size).takeIf { added.isNotEmpty() || pictures == 0 },
+                    resources.getQuantityString(R.plurals.saved_screens_imported_pictures, pictures, pictures).takeIf { pictures > 0 },
                     errors.distinct().takeIf { it.isNotEmpty() }?.let { getString(R.string.saved_screens_import_failed, it.joinToString("; ")) },
                 ).joinToString("\n")
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                 reload()
+                if (open) added.singleOrNull()?.let { replay(it, reread = true) }
             }
         }
     }
@@ -360,7 +377,6 @@ class SavedScreensActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         when (requestCode) {
-            REQUEST_EXPORT -> data.data?.let { uri -> export({ contentResolver.openOutputStream(uri, "wt")!! }) }
             REQUEST_IMPORT -> {
                 val clip = data.clipData
                 val uris = if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri } else listOfNotNull(data.data)
@@ -369,9 +385,11 @@ class SavedScreensActivity : Activity() {
         }
     }
 
-    private companion object {
-        const val TAG = "HiroiSaved"
-        const val REQUEST_EXPORT = 1
-        const val REQUEST_IMPORT = 2
+    companion object {
+        private const val TAG = "HiroiSaved"
+        private const val REQUEST_IMPORT = 2
+
+        /** Files to import (a list of content URIs, readable by Hiroi), as Import does: from Open with Hiroi */
+        const val EXTRA_IMPORT = "import"
     }
 }

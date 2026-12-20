@@ -149,6 +149,25 @@
             </intent-filter>
         </activity>
 
+        <!-- "Open with" / "Share" a picture: a saved screen (.hiroi.webp) goes to Saved screens and
+             opens in the overlay, any other picture opens in the overlay, read with OCR; several go
+             to Saved screens -->
+        <activity
+            android:name=".OpenActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- The camera: a photo opens in the overlay, looked up or translated; also picks a picture to open -->
         <activity
             android:name=".CameraActivity"

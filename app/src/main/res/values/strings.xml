@@ -23,9 +23,6 @@
     <string name="export_collection">Export collection</string>
     <string name="file_save">Save to a file…</string>
     <string name="file_send">Send to an app…</string>
-    <!-- The same, short enough for a dialog's buttons -->
-    <string name="file_save_short">Save…</string>
-    <string name="file_send_short">Send…</string>
     <string name="import_collection">Import collection</string>
     <string name="collection_hint">A collection is all dictionaries in one file, ready to use: importing one onto another phone (or this one again) takes no parsing, so it\'s much faster than importing each dictionary. It adds the dictionaries that aren\'t here yet, after these, on or off as they were. ▲▼ set the order: dictionaries higher up come first in the results, as in Yomitan.</string>
     <string name="collection_exporting">Exporting…</string>
@@ -224,7 +221,7 @@
         <item quantity="other">%1$d profiles; settings shown: %2$s</item>
     </plurals>
     <string name="settings_backup_title">Settings backup</string>
-    <string name="settings_backup_hint">All of Hiroi\'s settings in one file, to move them to another phone or keep a copy: Anki and card formats with their templates, marks, audio, translation, sorting, and the dictionaries\' order and switches (the dictionaries themselves go in a collection: see Dictionaries), for every profile. Importing replaces the settings here.</string>
+    <string name="settings_backup_hint">All of Hiroi\'s settings in one file, to move them to another phone or keep a copy: Anki and card formats with their templates, marks, audio, translation, sorting, and the dictionaries\' order and switches (the dictionaries themselves go in a collection: see Dictionaries), for every profile; and your comments on words and the lookups and cards you added. Importing replaces the settings here and adds the comments and lookups to these.</string>
     <string name="settings_export">Export settings</string>
     <string name="settings_import">Import settings</string>
     <string name="settings_export_keys">Include API keys (AnkiConnect, DeepL, LibreTranslate)</string>
@@ -236,9 +233,12 @@
     <string name="settings_import_no_keys">It has no API keys: the ones here are kept.</string>
     <string name="settings_import_profiles">Its profiles replace all of them here: %1$s.</string>
     <string name="settings_import_one_profile">It has one profile\'s settings: they replace those of %1$s.</string>
+    <string name="settings_import_words">Comments on words: %1$d, lookups: %2$d, cards added: %3$d. They\'re added to those here.</string>
+    <string name="settings_import_script">Its marks have a field script of their own, which runs when they sync: check what it does under Marks.</string>
     <string name="settings_import_button">Replace</string>
     <string name="settings_imported">Settings imported.</string>
     <string name="settings_imported_missing">Settings imported. Not installed here (import them to use their order): %1$s</string>
+    <string name="settings_imported_words">New comments: %1$d, new lookups and cards: %2$d.</string>
     <string name="settings_failed">Failed: %1$s</string>
     <string name="translation_title">Translation</string>
     <string name="translation_hint">文A in a box\'s row of icons translates the box in the overlay\'s panel, and the search page offers a translation of what you typed. Long-press the translation (or the box\'s 文A) for other services or the Translate page. 文A on the overlay\'s round button translates the whole screen, drawn over the text as Google Lens does; long-pressing a box translates just that one there, with LFM2 if it can (or, with the screen translated, shows its Japanese). A box tapped while it shows its translation keeps it, and the panel shows it too. Cards can have it too, with {sentence-translation}. DeepL also gets the text around what it translates (the rest of the screen), which it doesn\'t count, and translates many boxes in one request. The Translate page (on the home screen) translates either way between Japanese and the language below.</string>
@@ -746,11 +746,11 @@
     <string name="search_history_clear_confirm">Forget every recent search?</string>
 
     <string name="marks_section">Mark words you have</string>
-    <string name="marks_section_hint">Like AnkiMark: words with a note in Anki get a colour in the overlay, by rule (new, learning, mature, …), and the bar shows how much of the screen\'s text you know.</string>
+    <string name="marks_section_hint">Words with a note in Anki get a colour in the overlay, by rule (new, learning, mature, …), and the bar shows how much of the screen\'s text you know.</string>
     <string name="marks_open">Marks…</string>
 
     <string name="marks_title">Mark words from Anki</string>
-    <string name="marks_intro">Words you have notes for in Anki are marked in Hiroi\'s boxes and in the panel, in the colour of the first rule they match, as AnkiMark does on web pages. The AnkiConnect address and API key are the ones under Anki on the main screen.</string>
+    <string name="marks_intro">Words you have notes for in Anki are marked in Hiroi\'s boxes and in the panel, in the colour of the first rule they match. The AnkiConnect address and API key are the ones under Anki on the main screen.</string>
     <string name="marks_enabled">Mark words in the overlay</string>
     <string name="marks_not_synced">Not synced yet.</string>
     <string name="marks_status">%1$d words from %2$d notes · synced %3$s</string>
@@ -827,18 +827,6 @@
     <string name="marks_sync_hint">A sync only reads notes that are new or edited since the last one (AnkiConnect Android: new ones, plus everything once a day), so frequent syncs stay cheap. The overlay marks with the last sync\'s words meanwhile.</string>
     <string name="marks_batch">Notes per request</string>
     <string name="marks_batch_hint">How many notes a sync reads from Anki at once (default 100). Lower it if AnkiConnect Android stops during a sync; desktop Anki copes with more.</string>
-    <string name="marks_backup_title">Backup</string>
-    <string name="marks_backup_hint">Save these settings as a JSON file, or load them from one. Files exported from AnkiMark work too, and AnkiMark can import Hiroi\'s. Importing replaces the settings found in the file. The Anki address and API key are not included.</string>
-    <string name="marks_export">Export settings</string>
-    <string name="marks_import">Import settings…</string>
-    <string name="marks_exported">Settings exported.</string>
-    <string name="marks_imported">Imported settings%s. Sync once to use them.</string>
-    <plurals name="marks_imported_rules">
-        <item quantity="one">\u0020(%d rule)</item>
-        <item quantity="other">\u0020(%d rules)</item>
-    </plurals>
-    <string name="marks_imported_script">It includes a field script; check what it does before syncing.</string>
-    <string name="marks_backup_failed">Failed: %s</string>
     <string name="marks_button">Marks</string>
     <string name="marks_on">Mark words from Anki</string>
     <string name="marks_on_in">Mark words in %s</string>
@@ -943,7 +931,7 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
     <string name="help_picture_round">The round button tapped: its icons in a row from it, each with its name</string>
     <string name="help_picture_panel">A box in the panel: its text, the results, and its row of icons with their names</string>
     <string name="help_saved">Saved screens</string>
-    <string name="help_saved_text">Save, on the round button: keeps the screenshot, the boxes and what they were read from\nSaved screens, on the home screen: opens one again, read again as screens are now; hold it for the boxes exactly as saved\nCompare: outlines what\'s different from when it was saved</string>
+    <string name="help_saved_text">Save, on the round button: keeps the screenshot, the boxes and what they were read from\nSaved screens, on the home screen: opens one again, read again as screens are now; hold it for the boxes exactly as saved\nCompare: outlines what\'s different from when it was saved\nShare a picture to Hiroi, or open it with Hiroi: it opens in the overlay, read with OCR; a saved screen (.hiroi.webp) goes to Saved screens</string>
 
     <string name="scroll_needs_service">Scrolling the app with two fingers needs Hiroi\'s accessibility service</string>
     <string name="scroll_saved_screen">A saved screen can\'t be scrolled</string>
@@ -1049,7 +1037,7 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
         <item quantity="one">%d screen saved from the overlay, to look at again</item>
         <item quantity="other">%d screens saved from the overlay, to look at again</item>
     </plurals>
-    <string name="saved_screens_hint">Screens saved with Save on the overlay\'s round button (tap it for its icons), and photos and pictures opened in Hiroi: the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. In the overlay, Compare (on the round button) outlines what differs from when it was saved. Tick some to export them, one file each or a zip of several, e.g. for a bug report. They have everything that was on screen, so look before you share them.</string>
+    <string name="saved_screens_hint">Screens saved with Save on the overlay\'s round button (tap it for its icons), and photos and pictures opened in Hiroi: the screenshot, the text boxes from the app and from OCR, and where the text is from. Tap one to open the overlay on it again: Hiroi reads its text again from the app\'s views as they were, and OCR the screenshot, so a change to either shows. Long-press for the boxes as they were saved. In the overlay, Compare (on the round button) outlines what differs from when it was saved. Tick some to share them, e.g. for a bug report: each is a picture (.hiroi.webp) that any gallery shows, with Hiroi\'s data in it. They have everything that was on screen, and more than the picture shows, so look before you share them. Import… takes saved screens and any other pictures, which OCR reads first.</string>
     <string name="saved_screens_none">No saved screens yet.</string>
     <string name="saved_screens_unknown_app">Unknown app</string>
     <plurals name="saved_screens_boxes">
@@ -1059,8 +1047,8 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
     <string name="saved_screens_tick">Select</string>
     <string name="saved_screens_all">All</string>
     <string name="saved_screens_none_ticked">None</string>
-    <string name="saved_screens_export">Export</string>
-    <string name="saved_screens_export_n">Export (%d)</string>
+    <string name="saved_screens_export">Share</string>
+    <string name="saved_screens_export_n">Share (%d)</string>
     <string name="saved_screens_delete">Delete</string>
     <string name="saved_screens_delete_n">Delete (%d)</string>
     <string name="saved_screens_import">Import…</string>
@@ -1068,14 +1056,16 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
         <item quantity="one">Delete %d saved screen?</item>
         <item quantity="other">Delete %d saved screens?</item>
     </plurals>
-    <plurals name="saved_screens_exported">
-        <item quantity="one">%d screen exported</item>
-        <item quantity="other">%d screens exported</item>
-    </plurals>
     <plurals name="saved_screens_imported">
         <item quantity="one">%d screen imported</item>
         <item quantity="other">%d screens imported</item>
     </plurals>
+    <plurals name="saved_screens_imported_pictures">
+        <item quantity="one">%d picture read with OCR</item>
+        <item quantity="other">%d pictures read with OCR</item>
+    </plurals>
+    <string name="saved_screens_importing">Importing %1$d of %2$d…</string>
+    <string name="saved_screens_reading">Reading %1$d of %2$d with OCR…</string>
     <string name="saved_screens_import_failed">Not imported: %1$s</string>
     <string name="saved_screens_export_failed">Export failed: %1$s</string>
     <string name="saved_screens_open_failed">Couldn\'t open it: %1$s</string>

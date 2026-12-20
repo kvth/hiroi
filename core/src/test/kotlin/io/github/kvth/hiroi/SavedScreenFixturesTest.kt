@@ -1,17 +1,16 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.saved.HiroiWebp
+import io.github.kvth.hiroi.saved.HiroiWebpTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 
 /**
- * Saved screens exported from the app (Saved screens → Export), in test resources' captures/:
+ * Saved screens shared from the app (Saved screens → Share), in test resources' captures/:
  * Hiroi still reads each one's tree as it did when it was saved. A change to reading screens that
  * changes what one shows fails here; if the change is meant, save that screen again.
  */
@@ -19,7 +18,7 @@ class SavedScreenFixturesTest {
 
     @Test
     fun readsTheSavedScreensAsWhenTheyWereSaved() {
-        val fixtures = File(javaClass.getResource("/captures")?.toURI() ?: return).listFiles { file -> file.name.endsWith(".hiroi.zip") }.orEmpty()
+        val fixtures = File(javaClass.getResource("/captures")?.toURI() ?: return).listFiles { file -> file.name.endsWith(".hiroi.webp") }.orEmpty()
         for (fixture in fixtures.sortedBy { it.name }) check(fixture)
     }
 
@@ -43,25 +42,21 @@ class SavedScreenFixturesTest {
         val blocks = ScreenTextReader.boxes(text.blocks) + ScreenBlock("写真の字", Box(0, 500, 300, 600), ocr = true)
         val dir = File(System.getProperty("java.io.tmpdir"), "hiroi-fixtures-${System.nanoTime()}").apply { mkdirs() }
         try {
-            check(zip(File(dir, "kindle.hiroi.zip"), tree, blocks, text.source, text.ignored))
+            check(saved(File(dir, "kindle.hiroi.webp"), tree, blocks, text.source, text.ignored))
             val changed = blocks.map { if (it.ocr) it else it.copy(text = "我輩は猫である。") }
-            assertThrows(AssertionError::class.java) { check(zip(File(dir, "changed.hiroi.zip"), tree, changed, text.source, text.ignored)) }
+            assertThrows(AssertionError::class.java) { check(saved(File(dir, "changed.hiroi.webp"), tree, changed, text.source, text.ignored)) }
             val elsewhere = text.source.copy(title = "Other")
-            assertThrows(AssertionError::class.java) { check(zip(File(dir, "elsewhere.hiroi.zip"), tree, blocks, elsewhere, text.ignored)) }
+            assertThrows(AssertionError::class.java) { check(saved(File(dir, "elsewhere.hiroi.webp"), tree, blocks, elsewhere, text.ignored)) }
         } finally {
             dir.deleteRecursively()
         }
     }
 
-    /** A saved screen with just the files [check] reads */
-    private fun zip(file: File, tree: RawScreen, blocks: List<ScreenBlock>, source: ScreenSource, ignored: List<Box>): File {
-        ZipOutputStream(file.outputStream()).use { zip ->
-            for ((name, json) in listOf("tree.json" to ScreenJson.tree(tree), "blocks.json" to ScreenJson.blocks(blocks), "source.json" to ScreenJson.source(source, ignored))) {
-                zip.putNextEntry(ZipEntry(name))
-                zip.write(json.toString().toByteArray())
-                zip.closeEntry()
-            }
-        }
+    /** A saved screen with just the files [check] reads, and a picture of a pixel */
+    private fun saved(file: File, tree: RawScreen, blocks: List<ScreenBlock>, source: ScreenSource, ignored: List<Box>): File {
+        val entries = listOf("tree.json" to ScreenJson.tree(tree), "blocks.json" to ScreenJson.blocks(blocks), "source.json" to ScreenJson.source(source, ignored))
+            .associate { (name, json) -> name to json.toString().toByteArray() }
+        file.outputStream().use { HiroiWebp.write(HiroiWebpTest.LOSSLESS, entries, it) }
         return file
     }
 
@@ -69,8 +64,9 @@ class SavedScreenFixturesTest {
      * The app's boxes (OCR's aside), where the text is from and the areas left out, as [file]'s
      * tree reads now, are what it saved; those OCR checked, as it may have.
      */
-    private fun check(file: File) = ZipFile(file).use { zip ->
-        fun json(name: String) = zip.getInputStream(zip.getEntry(name) ?: throw AssertionError("${file.name} has no $name")).use { String(it.readBytes()) }
+    private fun check(file: File) {
+        val entries = HiroiWebp.entries(file) ?: throw AssertionError("${file.name} has no saved screen in it")
+        fun json(name: String) = String(entries[name] ?: throw AssertionError("${file.name} has no $name"))
         val text = ScreenTextReader.read(ScreenJson.tree(JSONObject(json("tree.json"))))
         val all = ScreenJson.blocks(JSONArray(json("blocks.json"))).filterNot { it.ocr }
         val read = ScreenTextReader.boxes(text.blocks)

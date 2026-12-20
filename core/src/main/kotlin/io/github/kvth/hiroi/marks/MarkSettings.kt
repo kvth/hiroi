@@ -25,8 +25,7 @@ data class MarkRule(val id: String, val name: String, val query: String, val col
 }
 
 /**
- * Marking the words you have in Anki, like AnkiMark (github: ankimark) does on web pages, with
- * the same options. The AnkiConnect address and API key are [AnkiSettings]'.
+ * Marking the words you have in Anki. The AnkiConnect address and API key are [AnkiSettings]'.
  */
 class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSettings) {
 
@@ -151,65 +150,6 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
     /** What a sync depends on; when this changes, the word list is stale. */
     fun syncSignature(): String = syncSignature(baseQuery, rules, fields, fieldScript, memoryLevels)
 
-    /** The settings as a file AnkiMark can import too (it ignores excludedApps). The address and key stay out. */
-    fun export(version: String): JSONObject = JSONObject()
-        .put("hiroi", version)
-        .put("baseQuery", baseQuery)
-        .put("rules", JSONArray(rules.map { it.toJson() }))
-        .put("fields", JSONArray(fields))
-        .put("fieldScript", fieldScript)
-        .put("style", style)
-        .put("opacity", opacity)
-        .put("conjugations", conjugations)
-        .put("kanaVariants", kanaVariants)
-        .put("kanaMinLen", kanaMinLen)
-        .put("enabled", enabled)
-        .put("excludedApps", JSONArray(excludedApps.sorted()))
-        .put("syncMinutes", syncMinutes)
-        .put("lookedUp", lookedUp)
-        .put("lookedUpMin", lookedUpMin)
-        .put("lookedUpColor", lookedUpColor)
-        .put("memoryLevels", memoryLevels)
-
-    /** Applies [parsed] (from [parseImport]): replaces the settings found in the file, leaves the rest. */
-    fun apply(parsed: Imported) {
-        parsed.baseQuery?.let { baseQuery = it }
-        parsed.rules?.let { rules = it }
-        parsed.fields?.let { fields = it }
-        parsed.fieldScript?.let { fieldScript = it }
-        parsed.style?.let { style = it }
-        parsed.opacity?.let { opacity = it }
-        parsed.conjugations?.let { conjugations = it }
-        parsed.kanaVariants?.let { kanaVariants = it }
-        parsed.kanaMinLen?.let { kanaMinLen = it }
-        parsed.enabled?.let { enabled = it }
-        parsed.excludedApps?.let { excludedApps = it }
-        parsed.syncMinutes?.let { syncMinutes = it }
-        parsed.lookedUp?.let { lookedUp = it }
-        parsed.lookedUpMin?.let { lookedUpMin = it }
-        parsed.lookedUpColor?.let { lookedUpColor = it }
-        parsed.memoryLevels?.let { memoryLevels = it }
-    }
-
-    data class Imported(
-        val baseQuery: String? = null,
-        val rules: List<MarkRule>? = null,
-        val fields: List<String>? = null,
-        val fieldScript: String? = null,
-        val style: String? = null,
-        val opacity: Int? = null,
-        val conjugations: Boolean? = null,
-        val kanaVariants: Boolean? = null,
-        val kanaMinLen: Int? = null,
-        val enabled: Boolean? = null,
-        val excludedApps: Set<String>? = null,
-        val syncMinutes: Int? = null,
-        val lookedUp: Boolean? = null,
-        val lookedUpMin: Int? = null,
-        val lookedUpColor: String? = null,
-        val memoryLevels: Boolean? = null,
-    )
-
     companion object {
         const val FURIGANA_OFF = "off"
         const val FURIGANA_UNKNOWN = "unknown"
@@ -237,7 +177,7 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         )
 
         // Yomitan puts every dictionary's entry into one Glossary field; some list the word's
-        // other spellings as "forms". (AnkiMark's example.) The default field script.
+        // other spellings as "forms". The default field script.
         const val FORMS_SCRIPT = """// Yomitan's Glossary field: add the spellings the dictionaries list as "forms".
 const html = note.fields.Glossary;
 if (!html) return [];
@@ -255,7 +195,7 @@ for (const label of doc.querySelectorAll("li > i")) {
 return forms;
 """
 
-        /** One-tap rules for the settings screen, as in AnkiMark. */
+        /** One-tap rules for the settings screen */
         val EXAMPLES = listOf(
             MarkRule("", "Leech", "prop:lapses>=8", "#e5484d"),
             MarkRule("", "Due today", "is:due", "#b45cff"),
@@ -294,57 +234,6 @@ return forms;
         private fun rulesFromJson(array: JSONArray) = List(array.length()) { i ->
             val r = array.getJSONObject(i)
             MarkRule(r.getString("id"), r.optString("name"), r.optString("query"), r.optString("color", "#888888"), r.optBoolean("enabled", true))
-        }
-
-        /**
-         * Checks a settings file (Hiroi's or AnkiMark's export) and returns only valid settings;
-         * throws if it doesn't look like one at all.
-         */
-        fun parseImport(text: String): Imported {
-            val data = runCatching { JSONObject(text) }.getOrElse { throw IllegalArgumentException("Not a settings file (no JSON object).") }
-            fun str(key: String) = data.opt(key) as? String
-            fun strList(key: String) = (data.opt(key) as? JSONArray)?.takeIf { a -> (0 until a.length()).all { a.opt(it) is String } }?.strings()
-            fun bool(key: String) = data.opt(key) as? Boolean
-            fun int(key: String, range: IntRange) = (data.opt(key) as? Number)?.toDouble()?.takeIf { it.isFinite() }?.let { Math.round(it).toInt().coerceIn(range) }
-
-            val rules = data.opt("rules")?.let { value ->
-                require(value is JSONArray) { "\"rules\" must be a list." }
-                val ids = HashSet<String>()
-                List(value.length()) { i ->
-                    val r = value.opt(i) as? JSONObject
-                    val query = r?.opt("query") as? String ?: throw IllegalArgumentException("Rule ${i + 1} needs a \"query\" text.")
-                    val id = (r.opt("id") as? String)?.takeIf { Regex("^[\\w-]+$").matches(it) && it !in ids } ?: MarkRule.newId()
-                    ids += id
-                    val color = r.opt("color") as? String
-                    MarkRule(
-                        id = id,
-                        name = (r.opt("name") as? String)?.takeIf { it.isNotBlank() } ?: "Rule ${i + 1}",
-                        query = query,
-                        color = if (color != null && MarkRule.isColor(color)) color.lowercase() else "#888888",
-                        enabled = r.opt("enabled") != false,
-                    )
-                }
-            }
-            val out = Imported(
-                baseQuery = str("baseQuery"),
-                rules = rules,
-                fields = strList("fields"),
-                fieldScript = str("fieldScript"),
-                style = str("style")?.takeIf { it in STYLES },
-                opacity = int("opacity", 10..80),
-                conjugations = bool("conjugations"),
-                kanaVariants = bool("kanaVariants"),
-                kanaMinLen = int("kanaMinLen", 1..10),
-                enabled = bool("enabled"),
-                excludedApps = strList("excludedApps")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet(),
-                syncMinutes = (data.opt("syncMinutes") as? Number)?.toInt()?.takeIf { it in SYNC_MINUTES },
-                lookedUp = bool("lookedUp"),
-                lookedUpMin = int("lookedUpMin", LOOKED_UP_MIN),
-                lookedUpColor = str("lookedUpColor")?.takeIf(MarkRule::isColor)?.lowercase(),
-                memoryLevels = bool("memoryLevels"),
-            )
-            require(out != Imported()) { "No settings found in this file." }
-            return out
         }
 
         private fun JSONArray.strings() = List(length()) { getString(it) }

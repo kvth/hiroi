@@ -78,4 +78,27 @@ class LookupHistoryTest {
         assertEquals(emptyList<WordStats>(), history.words())
         assertEquals(emptyList<WordStats>(), LookupHistory(file).words())
     }
+
+    @Test
+    fun lookupsFromAnotherPhoneAreAddedOnce() {
+        val here = LookupHistory(file)
+        here.lookedUp("猫", "ねこ", at("2026-11-01"))
+        here.lookedUp("犬", "いぬ", at("2026-11-03"))
+        val there = LookupHistory(File(temp.root, "there.tsv"))
+        there.lookedUp("猫", "ねこ", at("2026-11-01"))
+        there.lookedUp("猫", "ねこ", at("2026-11-02"))
+        there.cardAdded("猫", "ねこ", at("2026-11-04"))
+        assertEquals(PeriodStats(2, 1, 1), LookupHistory.summary(there.text() + "nonsense\n"))
+        var changed = 0
+        here.listeners += { changed++ }
+        assertEquals(2, here.merge(there.text()))
+        assertEquals(1, changed)
+        assertEquals(WordStats("猫", "ねこ", 2, at("2026-11-01"), at("2026-11-02"), 1), here.stats("猫"))
+        // In the file, in order of time
+        val again = LookupHistory(file)
+        assertEquals(here.words(), again.words())
+        assertEquals(listOf(at("2026-11-01"), at("2026-11-02"), at("2026-11-03"), at("2026-11-04")), file.readLines().map { it.substringBefore('\t').toLong() })
+        assertEquals(0, again.merge(there.text()))
+        assertEquals(PeriodStats(0, 0, 0), LookupHistory.summary(""))
+    }
 }

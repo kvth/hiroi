@@ -1,11 +1,11 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.saved.HiroiWebp
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.File
-import java.util.zip.ZipFile
 
 class CharacterHitTest {
     /** One line's characters, [size] each, from ([x], [y]) */
@@ -41,8 +41,8 @@ class CharacterHitTest {
      */
     @Test
     fun aTapOnAWrappedParagraphsSecondLine() {
-        val zip = File(javaClass.getResource("/captures/2026-12-06_20-32-03_WebView-Shell.hiroi.zip")!!.toURI())
-        val tree = ZipFile(zip).use { z -> z.getInputStream(z.getEntry("tree.json")).use { String(it.readBytes()) } }
+        val file = File(javaClass.getResource("/captures/2026-12-06_20-32-03_WebView-Shell.hiroi.webp")!!.toURI())
+        val tree = String(HiroiWebp.entries(file)!!.getValue("tree.json"))
         val blocks = ScreenTextReader.boxes(ScreenTextReader.read(ScreenJson.tree(JSONObject(tree))).blocks)
         val block = blocks.first { "書く。 b) これより前" in it.text }
         val characters = block.characters!!

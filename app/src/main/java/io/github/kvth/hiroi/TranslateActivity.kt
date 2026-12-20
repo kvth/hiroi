@@ -555,7 +555,14 @@ class TranslateActivity : Activity() {
     }
 
     /** [uri]'s picture in the overlay: OCR reads it and Translate draws each box's translation over it, as on a screen */
-    private fun openPicture(uri: Uri) = Pictures.open(this, uri, translate = true, worker)
+    /** [uri]'s picture in the overlay, translated; a saved screen (.hiroi.webp) goes to Saved screens and opens from there */
+    private fun openPicture(uri: Uri) = worker.execute {
+        val saved = OpenActivity.isSavedScreen(this, uri)
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            if (saved) OpenActivity.importSaved(this, listOf(uri)) else Pictures.open(this, uri, translate = true, worker)
+        }
+    }
 
     private fun small(text: String, onClick: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
         this.text = text

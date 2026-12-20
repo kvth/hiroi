@@ -1,10 +1,10 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.saved.HiroiWebp
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
-import java.util.zip.ZipFile
 
 /**
  * The page of manga drawn for the tests (scripts/make-test-manga.py), read by mokuro
@@ -22,8 +22,8 @@ class MokuroReaderTest {
             val lines = blocks.getJSONObject(i).getJSONArray("lines")
             letters((0 until lines.length()).joinToString("") { lines.getString(it) })
         }
-        val zip = File(javaClass.getResource("/captures/$PAGE.hiroi.zip")!!.toURI())
-        val tree = ZipFile(zip).use { z -> z.getInputStream(z.getEntry("tree.json")).use { String(it.readBytes()) } }
+        val file = File(javaClass.getResource("/captures/$PAGE.hiroi.webp")!!.toURI())
+        val tree = String(HiroiWebp.entries(file)!!.getValue("tree.json"))
         val boxes = ScreenTextReader.boxes(ScreenTextReader.read(ScreenJson.tree(JSONObject(tree))).blocks).map { letters(it.text) }
         assertEquals(expected.sorted(), boxes.sorted())
     }

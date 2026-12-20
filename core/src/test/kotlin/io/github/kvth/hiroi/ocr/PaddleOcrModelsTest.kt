@@ -15,7 +15,6 @@ import org.junit.Test
 import java.io.File
 import java.nio.FloatBuffer
 import java.text.Normalizer
-import java.util.zip.ZipFile
 import kotlin.math.abs
 import javax.imageio.ImageIO
 
@@ -301,9 +300,7 @@ class PaddleOcrModelsTest {
     /** A page in ocr/, or a saved screen's screenshot in captures/ */
     private fun picture(name: String): Picture? {
         val image = javaClass.getResource("/ocr/$name.png")?.let { ImageIO.read(it) }
-            ?: javaClass.getResource("/captures/$name.hiroi.zip")?.let { url ->
-                ZipFile(File(url.toURI())).use { zip -> zip.getInputStream(zip.getEntry("screenshot.webp")).use { ImageIO.read(it) } }
-            }
+            ?: javaClass.getResource("/captures/$name.hiroi.webp")?.let { ImageIO.read(it) }
             ?: return null
         return Picture(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
     }

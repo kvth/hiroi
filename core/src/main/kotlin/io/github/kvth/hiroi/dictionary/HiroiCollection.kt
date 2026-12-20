@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi.dictionary
 
 import org.json.JSONArray
+import io.github.kvth.hiroi.share.ZipStart
 import org.json.JSONObject
 import java.io.InputStream
 
@@ -54,32 +55,5 @@ object HiroiCollection {
      * first entry is [MANIFEST], as collections have it. Only that entry's header is read, and
      * [input] is reset to where it was; it must support mark.
      */
-    fun isCollection(input: InputStream): Boolean {
-        input.mark(HEADER + 0xffff)
-        try {
-            val header = input.readUpTo(HEADER) ?: return false
-            fun short(at: Int) = (header[at].toInt() and 0xff) or ((header[at + 1].toInt() and 0xff) shl 8)
-            // A zip entry's header: "PK\u0003\u0004", then its name's length at 26
-            if (header[0] != 'P'.code.toByte() || header[1] != 'K'.code.toByte() || header[2] != 3.toByte() || header[3] != 4.toByte()) return false
-            val name = input.readUpTo(short(26)) ?: return false
-            return String(name, Charsets.UTF_8) == MANIFEST
-        } finally {
-            input.reset()
-        }
-    }
-
-    /** A zip entry's header before its name */
-    private const val HEADER = 30
-
-    /** The next [n] bytes, or null if the stream ends first */
-    private fun InputStream.readUpTo(n: Int): ByteArray? {
-        val bytes = ByteArray(n)
-        var read = 0
-        while (read < n) {
-            val got = read(bytes, read, n - read)
-            if (got < 0) return null
-            read += got
-        }
-        return bytes
-    }
+    fun isCollection(input: InputStream): Boolean = ZipStart.firstEntry(input) == MANIFEST
 }

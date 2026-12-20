@@ -26,6 +26,13 @@ class LookupHistory(private val file: File) {
 
     private class Event(val time: Long, val card: Boolean, val word: String)
 
+    /** A line of the file */
+    private class Line(val time: Long, val card: Boolean, val word: String, val reading: String) {
+        val key get() = "$time\t$card\t$word"
+
+        override fun toString() = "$time\t${if (card) 'C' else 'L'}\t$word\t$reading"
+    }
+
     private var loaded = false
     private val events = ArrayList<Event>()
     private val words = LinkedHashMap<String, WordStats>()
@@ -103,6 +110,41 @@ class LookupHistory(private val file: File) {
         listeners.forEach { it() }
     }
 
+    /** The file's text: every lookup and card */
+    @Synchronized
+    fun text(): String = if (file.exists()) file.readText() else ""
+
+    /**
+     * The lookups and cards of [text] (as [text] gives them) added to these, those already here
+     * (the same time, kind and word) once; how many were new.
+     */
+    fun merge(text: String): Int {
+        val added = synchronized(this) {
+            load()
+            val lines = LinkedHashMap<String, Line>()
+            if (file.exists()) file.forEachLine { line -> parse(line)?.let { lines.putIfAbsent(it.key, it) } }
+            val before = lines.size
+            text.lineSequence().forEach { line -> parse(line)?.let { lines.putIfAbsent(it.key, it) } }
+            val added = lines.size - before
+            if (added > 0) {
+                val sorted = lines.values.sortedBy { it.time }
+                file.parentFile?.mkdirs()
+                val temp = File(file.path + ".new")
+                temp.bufferedWriter().use { out -> sorted.forEach { out.write(it.toString()); out.write("\n") } }
+                if (!temp.renameTo(file)) {
+                    file.delete()
+                    temp.renameTo(file)
+                }
+                events.clear()
+                words.clear()
+                sorted.forEach { add(Event(it.time, it.card, it.word), it.reading) }
+            }
+            added
+        }
+        if (added > 0) listeners.forEach { it() }
+        return added
+    }
+
     private fun add(event: Event, reading: String) {
         events += event
         val old = words[event.word]
@@ -125,23 +167,32 @@ class LookupHistory(private val file: File) {
         loaded = true
         if (!file.exists()) return
         runCatching {
-            file.forEachLine { line ->
-                val parts = line.split('\t')
-                val time = parts.getOrNull(0)?.toLongOrNull() ?: return@forEachLine
-                val card = when (parts.getOrNull(1)) {
-                    "L" -> false
-                    "C" -> true
-                    else -> return@forEachLine
-                }
-                val word = parts.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: return@forEachLine
-                add(Event(time, card, word), parts.getOrNull(3).orEmpty())
-            }
+            file.forEachLine { text -> parse(text)?.let { add(Event(it.time, it.card, it.word), it.reading) } }
         }
     }
 
     private fun clean(text: String) = text.replace(Regex("[\t\r\n]"), " ").trim()
 
     companion object {
+        /** A line of the file; null if it can't be read */
+        private fun parse(line: String): Line? {
+            val parts = line.split('\t')
+            val time = parts.getOrNull(0)?.toLongOrNull() ?: return null
+            val card = when (parts.getOrNull(1)) {
+                "L" -> false
+                "C" -> true
+                else -> return null
+            }
+            val word = parts.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: return null
+            return Line(time, card, word, parts.getOrNull(3).orEmpty())
+        }
+
+        /** The lookups, different words looked up and cards in [text], as [LookupHistory.text] gives it */
+        fun summary(text: String): PeriodStats {
+            val lines = text.lineSequence().mapNotNull(::parse).toList()
+            return PeriodStats(lines.count { !it.card }, lines.filter { !it.card }.map { it.word }.toSet().size, lines.count { it.card })
+        }
+
         /** [time] as a local date */
         fun date(time: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
     }

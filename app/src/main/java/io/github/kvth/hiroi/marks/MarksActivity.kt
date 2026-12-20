@@ -2,7 +2,6 @@ package io.github.kvth.hiroi.marks
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -10,7 +9,6 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.text.format.DateUtils
-import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -30,14 +28,11 @@ import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.AppPicker
 import io.github.kvth.hiroi.settings.Profiles
-import io.github.kvth.hiroi.share.FileTransfer
-import java.io.OutputStream
-import java.time.LocalDate
 import java.util.concurrent.Executors
 
 /**
- * Settings for marking the words you have in Anki, the same as AnkiMark's: rules, base filter,
- * fields and field script, display, the apps it's off for, syncing and backup.
+ * Settings for marking the words you have in Anki: rules, base filter, fields and field script,
+ * display, the apps it's off for and syncing.
  */
 class MarksActivity : Activity() {
 
@@ -290,28 +285,6 @@ class MarksActivity : Activity() {
         content.addView(batch)
         hint(R.string.marks_batch_hint)
 
-        title(R.string.marks_backup_title)
-        hint(R.string.marks_backup_hint)
-        row(
-            button(R.string.marks_export) {
-                val name = "hiroi-marks-${LocalDate.now()}.json"
-                FileTransfer.askSaveOrSend(
-                    this, getString(R.string.marks_export),
-                    save = {
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(FileTransfer.saveIntent(name), REQUEST_EXPORT)
-                    },
-                    send = {
-                        val file = FileTransfer.sendFile(this, name)
-                        if (backup { exportTo(file.outputStream()) }) FileTransfer.send(this, file)
-                    },
-                )
-            },
-            button(R.string.marks_import) {
-                @Suppress("DEPRECATION")
-                startActivityForResult(FileTransfer.openIntent(), REQUEST_IMPORT)
-            },
-        )
         showStatus()
     }
 
@@ -434,7 +407,7 @@ class MarksActivity : Activity() {
         }
     }
 
-    /** The colours of AnkiMark's rules and examples, and a few more; or any "#rrggbb". */
+    /** The colours of the default rules and examples, and a few more; or any "#rrggbb". */
     private fun pickColor(current: String, onPicked: (String) -> Unit) {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -593,48 +566,6 @@ class MarksActivity : Activity() {
             .show()
     }
 
-    // ---- Backup -----------------------------------------------------------------
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION")
-        super.onActivityResult(requestCode, resultCode, data)
-        val uri = data?.data ?: return
-        if (resultCode != RESULT_OK) return
-        backup {
-            when (requestCode) {
-                REQUEST_EXPORT -> exportTo(contentResolver.openOutputStream(uri, "wt")!!)
-                REQUEST_IMPORT -> {
-                    val parsed = MarkSettings.parseImport(contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() })
-                    settings.apply(parsed)
-                    ruleResults = emptyMap()
-                    loadedFields = emptyList()
-                    build()
-                    val rules = parsed.rules?.let { resources.getQuantityString(R.plurals.marks_imported_rules, it.size, it.size) }.orEmpty()
-                    val warning = if (parsed.fieldScript.orEmpty().isNotBlank()) " " + getString(R.string.marks_imported_script) else ""
-                    showMessage(getString(R.string.marks_imported, rules) + warning)
-                }
-            }
-        }
-    }
-
-    /** [work] done, saying so if it failed; whether it went well. */
-    private fun backup(work: () -> Unit): Boolean = try {
-        work()
-        true
-    } catch (e: Exception) {
-        Log.w(TAG, "Backup failed", e)
-        showMessage(getString(R.string.marks_backup_failed, e.message ?: e.javaClass.simpleName), error = true)
-        false
-    }
-
-    /** These settings written to [out], which is closed after. */
-    private fun exportTo(out: OutputStream) {
-        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "dev"
-        out.use { it.write((settings.export(version).toString(2) + "\n").toByteArray()) }
-        showMessage(getString(R.string.marks_exported))
-    }
-
     // ---- Helpers ------------------------------------------------------------------
 
     private fun <T> askAnki(call: (AnkiBackend) -> T, onResult: (T) -> Unit) {
@@ -743,9 +674,6 @@ class MarksActivity : Activity() {
         /** The profile whose marks to edit (the overlay's); the one the settings pages show without it */
         const val EXTRA_PROFILE = "profile"
 
-        private const val TAG = "HiroiMarks"
-        private const val REQUEST_EXPORT = 1
-        private const val REQUEST_IMPORT = 2
         private const val ERROR_COLOR = 0xFFE5484D.toInt()
 
         private val PALETTE = listOf(

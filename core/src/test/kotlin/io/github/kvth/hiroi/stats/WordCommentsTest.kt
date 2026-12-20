@@ -44,4 +44,21 @@ class WordCommentsTest {
         comments.set("猫", "ねこ", "cat")
         assertEquals("cat", WordComments(file).get("猫", "ねこ"))
     }
+
+    @Test
+    fun commentsFromAnotherPhoneAreAddedTheirsWinning() {
+        val here = WordComments(file)
+        here.set("猫", "ねこ", "cat")
+        here.set("犬", "いぬ", "dog")
+        val there = WordComments(File(temp.root, "there.json"))
+        there.set("犬", "いぬ", "a dog")
+        there.set("鳥", "とり", "bird")
+        assertEquals(2, here.merge(WordComments.parse(there.json())))
+        val again = WordComments(file)
+        assertEquals("cat", again.get("猫", "ねこ"))
+        assertEquals("a dog", again.get("犬", "いぬ"))
+        assertEquals("bird", again.get("鳥", "とり"))
+        // The same again changes nothing
+        assertEquals(0, again.merge(WordComments.parse(there.json())))
+    }
 }

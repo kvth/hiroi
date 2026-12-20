@@ -117,6 +117,7 @@ import io.github.kvth.hiroi.settings.AppPicker
 import io.github.kvth.hiroi.settings.KeepOpenSettings
 import io.github.kvth.hiroi.settings.Profile
 import io.github.kvth.hiroi.settings.Profiles
+import io.github.kvth.hiroi.settings.SettingsArchive
 import io.github.kvth.hiroi.settings.SettingsFile
 import io.github.kvth.hiroi.settings.copy
 import io.github.kvth.hiroi.settings.profilePreferences
@@ -1943,7 +1944,7 @@ class MainActivity : Activity() {
         importFrom(intent)
     }
 
-    /** "Open with" / "Share" a dictionary zip, e.g. right after downloading it in a browser. */
+    /** "Open with" / "Share" a dictionary zip, e.g. right after downloading it in a browser, or a settings export. */
     private fun importFrom(intent: Intent) {
         val uri = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
@@ -1961,8 +1962,14 @@ class MainActivity : Activity() {
             // A JSON file is a Yomitan settings export (scripts/emulator.sh yomitan); anything else a
             // dictionary, or a collection of them.
             if (intent.type != "application/json" && !uri.path.orEmpty().endsWith(".json")) {
-                showPage(Page.DICTIONARIES)
-                importDictionary(sizeOf(uri)) { contentResolver.openInputStream(uri)!! }
+                val settings = runCatching { contentResolver.openInputStream(uri)!!.buffered().use(SettingsArchive::isSettings) }.getOrDefault(false)
+                if (settings) {
+                    showPage(Page.BACKUP)
+                    importSettings(uri)
+                } else {
+                    showPage(Page.DICTIONARIES)
+                    importDictionary(sizeOf(uri)) { contentResolver.openInputStream(uri)!! }
+                }
             } else {
                 showPage(Page.ANKI)
                 importYomitanSettings(uri)
@@ -1981,7 +1988,6 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_YOMITAN_SETTINGS && resultCode == RESULT_OK && uri != null) importYomitanSettings(uri)
         if (requestCode == REQUEST_EXPORT_COLLECTION && resultCode == RESULT_OK && uri != null) exportCollection({ contentResolver.openOutputStream(uri, "wt")!! })
         if (requestCode == REQUEST_IMPORT_COLLECTION && resultCode == RESULT_OK && uri != null) importCollection(uri)
-        if (requestCode == REQUEST_EXPORT_SETTINGS && resultCode == RESULT_OK && uri != null) exportSettings { contentResolver.openOutputStream(uri, "wt")!! }
         if (requestCode == REQUEST_IMPORT_SETTINGS && resultCode == RESULT_OK && uri != null) importSettings(uri)
         if (requestCode == REQUEST_LOCAL_AUDIO && resultCode == RESULT_OK && uri != null) importLocalAudio(uri)
     }
@@ -2117,12 +2123,9 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Whether the settings file being exported gets the API keys (asked before picking the file) */
-    private var exportKeys = false
-
-    /** Asks whether the API keys go in the settings file, and whether it is saved or sent to an app. */
+    /** Asks whether the API keys go in the settings file, then sends it to an app from the share sheet. */
     private fun askExportSettings() {
-        val name = "hiroi-settings-${java.time.LocalDate.now()}.json"
+        val name = SettingsArchive.fileName(java.time.LocalDate.now().toString())
         val pad = (20 * resources.displayMetrics.density).toInt()
         val keys = CheckBox(this).apply { setText(R.string.settings_export_keys) }
         val form = LinearLayout(this).apply {
@@ -2134,25 +2137,19 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.settings_export)
             .setView(form)
-            .setPositiveButton(R.string.file_save_short) { _, _ ->
-                exportKeys = keys.isChecked
-                @Suppress("DEPRECATION")
-                startActivityForResult(FileTransfer.saveIntent(name), REQUEST_EXPORT_SETTINGS)
-            }
-            .setNeutralButton(R.string.file_send_short) { _, _ ->
-                exportKeys = keys.isChecked
+            .setPositiveButton(R.string.share) { _, _ ->
                 val file = FileTransfer.sendFile(this, name)
-                if (exportSettings { file.outputStream() }) FileTransfer.send(this, file)
+                if (exportSettings(keys.isChecked) { file.outputStream() }) FileTransfer.send(this, file)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    /** The settings written to what [open] opens; whether that went well (it says how it went). */
-    private fun exportSettings(open: () -> OutputStream): Boolean {
-        val result = runCatching { open().use { SettingsFile.export(this, it, exportKeys) } }
+    /** The settings, with the API keys if [withKeys], written to what [open] opens; whether that went well (it says how it went). */
+    private fun exportSettings(withKeys: Boolean, open: () -> OutputStream): Boolean {
+        val result = runCatching { open().use { SettingsFile.export(this, it, withKeys) } }
         val message = result.fold(
-            { getString(if (exportKeys) R.string.settings_exported_keys else R.string.settings_exported) },
+            { getString(if (withKeys) R.string.settings_exported_keys else R.string.settings_exported) },
             {
                 Log.w(TAG, "Settings export failed", it)
                 getString(R.string.settings_failed, it.message ?: it.javaClass.simpleName)
@@ -2164,10 +2161,11 @@ class MainActivity : Activity() {
 
     /** Reads a settings file, asks before replacing the settings, then shows them. */
     private fun importSettings(uri: Uri) {
-        val backup = runCatching { contentResolver.openInputStream(uri)!!.use(SettingsFile::read) }.getOrElse {
+        val read = runCatching { contentResolver.openInputStream(uri)!!.use(SettingsFile::read) }.getOrElse {
             Toast.makeText(this, getString(R.string.settings_failed, it.message ?: it.javaClass.simpleName), Toast.LENGTH_LONG).show()
             return
         }
+        val backup = read.backup
         val profiles = Profiles(this)
         val about = listOfNotNull(
             getString(R.string.settings_import_from, backup.exported.substringBefore('T'), backup.app),
@@ -2178,6 +2176,9 @@ class MainActivity : Activity() {
                 backup.profiles.isEmpty() && profiles.list().size > 1 -> getString(R.string.settings_import_one_profile, profiles.get(profile.profile)?.name)
                 else -> null
             },
+            getString(R.string.settings_import_words, read.comments.size, read.history.lookups, read.history.cards)
+                .takeIf { read.comments.isNotEmpty() || read.history.lookups + read.history.cards > 0 },
+            getString(R.string.settings_import_script).takeIf { read.fieldScript },
         ).joinToString(" ")
         AlertDialog.Builder(this)
             .setTitle(R.string.settings_import)
@@ -2185,7 +2186,11 @@ class MainActivity : Activity() {
             .setPositiveButton(R.string.settings_import_button) { _, _ ->
                 val message = runCatching {
                     val missing = SettingsFile.apply(this, backup, profile.profile)
-                    if (missing.isEmpty()) getString(R.string.settings_imported) else getString(R.string.settings_imported_missing, missing.joinToString(", "))
+                    val (comments, lookups) = SettingsFile.addWords(this, read)
+                    listOfNotNull(
+                        if (missing.isEmpty()) getString(R.string.settings_imported) else getString(R.string.settings_imported_missing, missing.joinToString(", ")),
+                        getString(R.string.settings_imported_words, comments, lookups).takeIf { comments + lookups > 0 },
+                    ).joinToString(" ")
                 }.getOrElse {
                     Log.w(TAG, "Settings import failed", it)
                     getString(R.string.settings_failed, it.message ?: it.javaClass.simpleName)
@@ -3584,7 +3589,6 @@ class MainActivity : Activity() {
         const val REQUEST_YOMITAN_SETTINGS = 2
         const val REQUEST_EXPORT_COLLECTION = 3
         const val REQUEST_IMPORT_COLLECTION = 4
-        const val REQUEST_EXPORT_SETTINGS = 5
         const val REQUEST_IMPORT_SETTINGS = 6
         const val REQUEST_ANKIDROID = 7
         const val REQUEST_LOCAL_AUDIO = 8
