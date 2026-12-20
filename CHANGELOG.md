@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.28.1
+
+- **Closing an overlay Keep Hiroi open brought back returns to the app**: opened by holding the power button, left and brought back by going back to the app, the overlay came back over the home screen (with a picture of the app), so closing it showed the home screen instead of the app.
+
 ## 4.28.0
 
 - **Hold power again to close Hiroi**: the assistant gesture (holding the power button, or swiping up from a bottom corner) closes the overlay when it's open, from the overview or a box, as holding the round button does. It used to keep the frozen screen, or read a live one again; *Read the screen again* among the round button's icons does that. Left open with Home (*Keep Hiroi open*), it still comes back as it was.

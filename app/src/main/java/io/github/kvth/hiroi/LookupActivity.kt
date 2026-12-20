@@ -2827,17 +2827,30 @@ class LookupActivity : Activity() {
          * The overlay back over its app as it was left, frozen screen, box and results and all: its
          * task brought to the front. Opened as the assistant, that task is the assistant's, which an
          * intent from elsewhere doesn't go to: it would open a second overlay, on the screen anew.
+         *
+         * Not by [ActivityManager.AppTask.moveToFront]: that goes the way of a task picked in
+         * Recents, which puts the home screen in front first, so the overlay came back over the
+         * launcher with its app behind, and closing it showed the launcher. Nor as a move the user
+         * made ([ActivityManager.MOVE_TASK_NO_USER_ACTION]): the app below isn't left, and a video
+         * isn't sent to picture-in-picture.
          */
         fun cameBack(context: Context, left: LeftOpen) {
             leftOpen = null
-            val task = context.getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
+            val activities = context.getSystemService(ActivityManager::class.java)
+            val task = activities.appTasks.firstOrNull {
                 try {
                     it.taskInfo.taskId == left.taskId
                 } catch (e: IllegalArgumentException) {
                     false // gone meanwhile
                 }
             }
-            if (task != null) return task.moveToFront()
+            if (task != null) {
+                try {
+                    return activities.moveTaskToFront(left.taskId, ActivityManager.MOVE_TASK_NO_USER_ACTION)
+                } catch (e: SecurityException) {
+                    return task.moveToFront() // without REORDER_TASKS
+                }
+            }
             context.startActivity(intent(context).putExtra(EXTRA_CAME_BACK, true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
         }
 
