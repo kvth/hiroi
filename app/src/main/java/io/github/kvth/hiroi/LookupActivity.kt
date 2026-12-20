@@ -1267,7 +1267,7 @@ class LookupActivity : Activity() {
                     else -> R.string.chip_translated
                 },
             )
-        } else if (translatingTexts.isNotEmpty()) parts += getString(R.string.chip_translating)
+        } else if (translatingTexts.isNotEmpty()) parts += getString(if (screenTranslationsSlowly) R.string.chip_translating_lfm2 else R.string.chip_translating)
         return parts.joinToString(" · ")
     }
 
@@ -1822,8 +1822,9 @@ class LookupActivity : Activity() {
 
     /**
      * A box held: its translation drawn over it, or its text again ([TranslatedBoxes]), the other
-     * way from the rest of the screen. Translated, the panel shows its translation too, if it's
-     * the panel's box. Tried again if no service could translate it before.
+     * way from the rest of the screen; translated by LFM2 where it can, else by the services.
+     * Translated, the panel shows its translation too, if it's the panel's box. Tried again if no
+     * service could translate it before.
      */
     private fun holdBlock(block: TextBlock) {
         translatedBoxes.hold(block.text)
@@ -2525,8 +2526,9 @@ class LookupActivity : Activity() {
     /**
      * While the screen is translated, or boxes are held for their translation ([TranslatedBoxes]):
      * those boxes' texts not translated yet sent to the translation services, in their order (a
-     * few at a time), each drawn over its box as soon as it's back. Translations are kept while
-     * the overlay is open, for boxes read again, joined, corrected or held again.
+     * few at a time), or to LFM2 (文A held, or boxes held where it can), each drawn over its box
+     * as soon as it's back. Translations are kept while the overlay is open, for boxes read
+     * again, joined, corrected or held again.
      */
     private fun refreshScreenTranslation() {
         if (!translatedBoxes.any()) {
@@ -2534,8 +2536,9 @@ class LookupActivity : Activity() {
             overlay.pending = emptySet()
             return
         }
-        // LFM2 only when asked for (文A held), for the screen: it takes about a second a box
-        val slowly = screenTranslating && screenSlowly
+        // LFM2 for the screen only when asked for (文A held), as it takes about a second a box;
+        // for boxes held, a few, whenever it can
+        val slowly = if (screenTranslating) screenSlowly else Lfm2Translation.unavailable(this) == null
         if (screenTranslationsSlowly != slowly) {
             screenGeneration++
             screenTranslations.clear()

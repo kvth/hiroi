@@ -40,7 +40,10 @@ class OverlayView(
     private val onEmptyTap: (Int, Int) -> Unit,
     /** Two fingers dragged over the screen, to scroll the app below; false if it can't be */
     private val onScroll: (AppScroll) -> Boolean = { false },
-    /** A box held (a long press lifted on it), for its translation over it, or its text again */
+    /**
+     * A box held (a long press on it), for its translation over it, or its text again; again,
+     * to let it go, when the finger goes on to mark an area
+     */
     private val onBlockHold: (TextBlock) -> Unit = {},
     /** An area marked by hand (in screen coordinates), for OCR to read */
     private val onArea: (Rect) -> Unit = {},
@@ -877,18 +880,20 @@ class OverlayView(
     private var zoomAnimation: ValueAnimator? = null
 
     /**
-     * A finger held still: dragged on from there, it marks an area for OCR to read ([onArea]);
-     * lifted on a box, it shows that box's translation over it, or its text again
-     * ([onBlockHold]). Outside the boxes, with OCR's text drawn, it peeks at the picture below
-     * until it's lifted; with the boxes hidden, it shows where they are.
+     * A finger held still: on a box, it shows that box's translation over it, or its text again
+     * ([onBlockHold]), there and then, not once it's lifted; dragged on from there, it marks an
+     * area for OCR to read ([onArea]), the box held let go again. Outside the boxes, with OCR's
+     * text drawn, it peeks at the picture below until it's lifted; with the boxes hidden, it
+     * shows where they are.
      */
     private var longPressed = false
-    private var pressedBlock: TextBlock? = null
+    private var pressedBlock: TextBlock? = null // the box held, until a drag makes it an area
     private val longPress = Runnable {
         val block = blockAt(downX, downY)
         longPressed = true
         pressedBlock = block
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        block?.let(onBlockHold)
         // The boxes now, not the constructor's
         if (block == null && (translations != null || boxStyle == BoxStyle.HIDDEN || this.blocks.any { it.captured().any(TextBlock::ocr) })) {
             peeking = true
@@ -917,8 +922,8 @@ class OverlayView(
     private enum class TwoFingers { UNDECIDED, SCROLL, ZOOM, NONE }
 
     /**
-     * A tap picks a box; a long press translates one, or shows its text again ([onBlockHold]),
-     * or outside the boxes shows the picture without OCR's text while held; held and then dragged, it marks an
+     * A tap picks a box; a long press translates one at once, or shows its text again
+     * ([onBlockHold]), or outside the boxes shows the picture without OCR's text while held; held and then dragged, it marks an
      * area for OCR to read ([onArea]), as a drag does after Read area ([markingArea]); a drag moves
      * the frozen screen about while it's zoomed in, else from a box it slides over the text
      * ([onSlide]), whose words are looked up as it goes. A drag with two fingers scrolls the app below:
@@ -959,6 +964,9 @@ class OverlayView(
                         marking = true
                         peeking = false
                         removeCallbacks(longPress)
+                        // An area, not the box: as it was
+                        pressedBlock?.let(onBlockHold)
+                        pressedBlock = null
                     }
                     marked.set(min(downView.x, event.x), min(downView.y, event.y), max(downView.x, event.x), max(downView.y, event.y))
                     invalidate()
@@ -994,7 +1002,6 @@ class OverlayView(
                     if (marked.width() >= MIN_AREA * dp && marked.height() >= MIN_AREA * dp) onArea(onScreen(marked))
                 } else if (longPressed) {
                     longPressed = false
-                    pressedBlock?.let(onBlockHold)
                 } else if (!dragging) {
                     val hit = blockAt(x, y)
                     when {

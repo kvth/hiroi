@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.24.0
+
+- **A long-pressed box translates while you still hold it**: its translation (the three dots first) shows as soon as the press counts as long, no longer only once you lift your finger. Dragging on from there still marks an area for OCR to read, and the box goes back as it was.
+- **…and with LFM2**: a box long-pressed is translated by LFM2, the better, slower model, rather than Firefox's models, whether or not it's among your services, where this Hiroi has it and the phone can run it. *Translate the screen* still uses your services unless you hold its 文A.
+
 ## 4.23.2
 
 - **A note OCR placed is a box per paragraph**: a note in an app that doesn't say where its characters are (GitJournal, a Flutter app) was one big box over all of it, even with empty lines between its words, once OCR had found where its text is. It's now split into paragraphs as other text is.
