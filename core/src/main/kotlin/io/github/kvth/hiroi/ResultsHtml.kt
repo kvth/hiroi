@@ -1296,6 +1296,11 @@ class ResultsHtml(
          * than on a Japanese letter: Jitendex's ◇ △ ✕ in its table of spellings and readings, its
          * ① and ＊ for the senses they're for, its labels. In that table it's shown wherever it's
          * tapped, since the spellings there are the word's own.
+         *
+         * A link tapped (a word of "Words with", a kanji) is marked: "tapped" until another lookup
+         * from these results, which coming back to them scrolls to (backToTapped, rather than to
+         * where they were scrolled, which a definition's button may have moved since), and
+         * "visited" for good, so the words of a list already looked at show.
          */
         val NESTED_LOOKUP = """
             document.addEventListener('click', function (e) {
@@ -1305,9 +1310,9 @@ class ResultsHtml(
               var g = t.closest('.glossary, .kanji-summary, .kanji-dictionaries, .kanji-card, .kanji-parts, .kanji-deck, .example-sentence, .verb-pair, .words-with-body');
               if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes, .words-with-all')) return;
               var kanji = t.closest('[data-kanji]');
-              if (kanji) { hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
+              if (kanji) { markTapped(kanji); hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
               var link = t.closest('[data-query]');
-              if (link) { hiroi({type: 'lookUpIn', text: link.dataset.query, offset: 0}); return; }
+              if (link) { markTapped(link); hiroi({type: 'lookUpIn', text: link.dataset.query, offset: 0}); return; }
               var titled = t.closest('[title]') || (/^T[DH]$/.test(t.tagName) && t.querySelector(':scope > [title]'));
               if (titled && !g.contains(titled)) titled = null;
               var r = document.caretRangeFromPoint(e.clientX, e.clientY);
@@ -1336,8 +1341,16 @@ class ResultsHtml(
                 for (var c = n.firstChild; c; c = c.nextSibling) walk(c);
                 if (block) text += '\n';
               })(g);
-              if (offset >= 0) hiroi({type: 'lookUpIn', text: text, offset: offset});
+              if (offset >= 0) { markTapped(null); hiroi({type: 'lookUpIn', text: text, offset: offset}); }
             });
+            function markTapped(el) {
+              document.querySelectorAll('.tapped').forEach(function (m) { m.classList.remove('tapped'); });
+              if (el) el.classList.add('tapped', 'visited');
+            }
+            function backToTapped(y) {
+              var m = document.querySelector('.tapped');
+              if (m && m.offsetParent !== null) m.scrollIntoView({block: 'center'}); else window.scrollTo(0, y);
+            }
         """.trimIndent().replace("\n", " ")
 
         /**
@@ -1524,7 +1537,7 @@ class ResultsHtml(
             }
             document.addEventListener('click', function (e) {
               var all = e.target.closest && e.target.closest('.words-with-all');
-              if (all) hiroi({type: 'wildcardIn', query: all.dataset.wildcard});
+              if (all) { markTapped(all); hiroi({type: 'wildcardIn', query: all.dataset.wildcard}); }
             });
         """.trimIndent()
 
@@ -1766,7 +1779,12 @@ class ResultsHtml(
             // Results looked up from a definition (Yomitan's nested popups) go in place of these, which wait on a stack to come back
             append("var stack = [];")
             append("function pushResults() { closeTag(); stack.push({html: document.body.innerHTML, y: window.scrollY}); }")
-            append("function popResults() { var s = stack.pop(); if (!s) return; document.body.innerHTML = s.html; window.scrollTo(0, s.y); collapsibleSoon(); }")
+            append("function popResults() { var s = stack.pop(); if (!s) return; document.body.innerHTML = s.html; collapsibleSoon(); returnTo(s.y); }")
+            // The WebView takes a scroll only a few frames after the page changed under it (a scroll at once
+            // left the results at their top), so it's done again each frame for a second, until a finger's on the page
+            append("function returnTo(y) { var until = performance.now() + 1000, touched = false; ")
+            append("document.addEventListener('touchstart', function () { touched = true; }, {once: true, passive: true}); ")
+            append("(function again() { if (touched) return; backToTapped(y); if (performance.now() < until) requestAnimationFrame(again); })(); }")
             append("function clearStack() { stack = []; }")
             append("function backBar(label) { var b = document.createElement('div'); b.className = 'back'; b.setAttribute('role', 'button'); ")
             append("b.textContent = '‹ ' + label; b.onclick = function () { hiroi({type: 'back'}); }; document.body.insertBefore(b, document.body.firstChild); }")
@@ -1905,6 +1923,9 @@ class ResultsHtml(
         .words-with-line .kanji-label { font-size: 0.85em; margin-right: 4px; }
         .word-with { color: ${colors.text}; font-size: 1.1em; cursor: pointer; margin-right: 6px; white-space: nowrap; }
         .words-with-all { color: ${colors.accent}; cursor: pointer; white-space: nowrap; }
+        /* Words of a list looked up already, and the one looked up last, which going back returns to */
+        .word-with.visited { color: ${colors.secondary}; }
+        .word-with.tapped, .words-with-all.tapped { color: ${colors.accent}; text-decoration: underline; text-underline-offset: 3px; }
         .conjugations .guessed { color: ${colors.secondary}; font-size: 0.85em; font-style: italic; }
         .verb-pair .pair-word { color: ${colors.accent}; font-size: 1.1em; cursor: pointer; }
         .conjugation-more { margin-top: 6px; }

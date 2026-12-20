@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.22.0
+
+- **Back to the word you looked at**: after tapping a word in *Words with* (or a kanji's word, or *All ›*) and going back with **‹**, the results show again at that word, underlined, instead of at the top. The words of a list you've already looked up are greyed, so you can go on with the next one. After a word looked up in a definition, going back also returns to where you were, which went to the top too.
+
 ## 4.21.0
 
 - **Replace makes the note the card, as if it were added anew**: replacing a note not studied yet (the *Replace* button) gave each field the card's value only where that wasn't empty, so the note kept old values the card left out, its old sentence among them, and its tags and deck. Now every field is the card's, empty ones too, whatever the field's overwrite mode, and the note gets the card's tags and deck (not with AnkiConnect Android, which can't change those). It stays the same note.
