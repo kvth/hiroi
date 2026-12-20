@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.28.2
+
+- **A clearer Furigana icon** among the round button's icons: an あ over the bracket *Split into words* puts under a word, instead of a line over a box.
+
 ## 4.28.1
 
 - **Closing an overlay Keep Hiroi open brought back returns to the app**: opened by holding the power button, left and brought back by going back to the app, the overlay came back over the home screen (with a picture of the app), so closing it showed the home screen instead of the app.
