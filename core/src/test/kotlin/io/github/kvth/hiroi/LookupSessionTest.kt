@@ -137,7 +137,8 @@ class LookupSessionTest {
     @After
     fun close() = session.close()
 
-    private fun import() {
+    /** The test dictionary, with [more] terms (each a JSON array after a comma) */
+    private fun import(more: String = "") {
         val zip = temp.newFile("test.zip")
         ZipOutputStream(zip.outputStream()).use { out ->
             fun put(name: String, text: String) {
@@ -146,7 +147,7 @@ class LookupSessionTest {
                 out.closeEntry()
             }
             put("index.json", """{"title":"Test","revision":"1","format":3}""")
-            put("term_bank_1.json", """[["食べる","たべる","","v1",0,["to eat"],0,""],["猫","ねこ","","n",0,["cat"],0,""]]""")
+            put("term_bank_1.json", """[["食べる","たべる","","v1",0,["to eat"],0,""],["猫","ねこ","","n",0,["cat"],0,""]$more]""")
         }
         dictionaries.import(zip) {}
     }
@@ -338,6 +339,40 @@ class LookupSessionTest {
         host.await { it.startsWith("cardsChecked(") }
         assertEquals("cardsChecked({})", host.scripts.last())
         assertTrue(host.scripts.none { it.startsWith("duplicate(") })
+    }
+
+    @Test
+    fun tilesThatSearchTheirWordHaveNoResultInThePageNorAskAnki() {
+        import(""",["食べ物","たべもの","","n",0,["food"],0,""]""")
+        val asked = java.util.Collections.synchronizedList(ArrayList<Int>())
+        val format = CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"))
+        anki.cardFormat = format
+        val ankiConnect = AnkiConnect(null) { body ->
+            val request = JSONObject(body)
+            val result: Any = when (request.getString("action")) {
+                "canAddNotes" -> request.getJSONObject("params").getJSONArray("notes").length().let { n ->
+                    asked += n
+                    JSONArray().apply { repeat(n) { put(true) } }
+                }
+                "findNotes" -> JSONArray()
+                else -> JSONObject.NULL
+            }
+            JSONObject().put("result", result).put("error", JSONObject.NULL).toString()
+        }
+        host.creator = { CardCreator(format, ankiConnect, { _, _, _ -> error("no cards here") }, wordAudio = false) }
+        var searched: Pair<String, String>? = null
+        session.onTileSearch = { word, reading -> searched = word to reading }
+        val outcome = CompletableFuture<Lookup>()
+        session.lookUpCompleting("食べ", 0) { outcome.complete(it) }
+        val found = outcome.get(10, TimeUnit.SECONDS) as Lookup.Found
+        // 食べる, the result, and 食べ物 as a tile starting with it, which only has its word, reading and gloss
+        assertEquals(listOf("食べる", "食べ物"), found.result.terms.map { it.expression })
+        assertFalse(found.script, "tile-full" in found.script)
+        session.show(found)
+        host.await { it.startsWith("cardsChecked(") }
+        assertEquals("only 食べる's card is checked", listOf(1), asked)
+        session.handle("""{"type": "searchTile", "index": 1}""")
+        assertEquals("食べ物" to "たべもの", searched)
     }
 
     @Test

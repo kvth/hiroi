@@ -60,7 +60,9 @@ import java.util.concurrent.Executors
  * nothing is typed, it lists the searches made before. As in Akebi: a word typed comes with the
  * words it's the start of; wildcards (* and ?) find words with text anywhere in them; a link
  * (hiroi://word) opens one word; and new text on the clipboard is searched when the page comes
- * to the front, with Undo. 📚 searches only the dictionaries chosen, while the page is open.
+ * to the front, with Undo. 📚 searches only the dictionaries chosen, while the page is open. A
+ * tile's word is searched when it's tapped, and Back goes back through the searches made
+ * ([SearchSteps]) before it leaves the page.
  */
 class SearchActivity : Activity() {
 
@@ -144,6 +146,15 @@ class SearchActivity : Activity() {
     /** When the page came to the front last: text copied since was copied here, so it's not searched */
     private var resumedAt = 0L
 
+    /** The searches made on this visit, which Back goes back through */
+    private val steps = SearchSteps()
+
+    /** While a search gone back to is shown again ([goTo]), which is no new step */
+    private var stepping = false
+
+    /** Where the results of the search gone back to were scrolled, to scroll them there once they show */
+    private var returnScroll: Int? = null
+
     /** What the box had before the clipboard's text, for Undo */
     private var beforePaste: String? = null
     private val hidePasted = Runnable { pasted.visibility = View.GONE }
@@ -153,6 +164,7 @@ class SearchActivity : Activity() {
         super.onCreate(savedInstanceState)
         profile = ActiveProfile.use(activeProfile())
         lookup = DictionaryLookup(this, { source }, { null })
+        lookup.onTileSearch = { word, reading -> searchWord(word, reading) }
         val pad = (16 * dp).toInt()
 
         input = EditText(this).apply {
@@ -310,6 +322,8 @@ class SearchActivity : Activity() {
                 if (offset >= 0) {
                     hideKeyboard()
                     rememberNow = true
+                    steps.show(step(at = offset), lookup.scrollY)
+                    returnScroll = null
                     lookUpAt(offset)
                 }
                 return true
@@ -369,12 +383,22 @@ class SearchActivity : Activity() {
         show(Shown.Hint)
         // Kept when the page is made again (turning the phone), not when it's left
         scope = savedInstanceState?.getStringArrayList(STATE_SCOPE)?.toSet()
-        takeText(intent)
+        val shown = savedInstanceState?.getString(STATE_STEPS)?.let {
+            steps.restore(it)
+            steps.current
+        }
+        if (shown != null) {
+            source = sourceApp()
+            goTo(shown)
+        } else {
+            takeText(intent)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         scope?.let { outState.putStringArrayList(STATE_SCOPE, ArrayList(it)) }
+        outState.putString(STATE_STEPS, steps.save(lookup.scrollY))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -383,10 +407,45 @@ class SearchActivity : Activity() {
         takeText(intent)
     }
 
-    /** Back from results looked up in a definition to those they're from, else as usual */
+    /** Back from results looked up in a definition to those they're from, else to the search before, else as usual */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (!(::lookup.isInitialized && lookup.back())) @Suppress("DEPRECATION") super.onBackPressed()
+        if (::lookup.isInitialized && lookup.back()) return
+        val before = steps.back()
+        if (before != null) goTo(before) else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    /**
+     * Shows [step], a search made before, again as it was: its text in the box, its word if it
+     * was a tile's, the character tapped if one was, the results scrolled where they were left.
+     */
+    private fun goTo(step: SearchSteps.Step) {
+        hideKeyboard()
+        linked = step.word.takeIf { it.isNotEmpty() }?.let { it to step.reading }
+        settingText = true
+        input.setText(step.query)
+        input.setSelection(input.text.length)
+        settingText = false
+        handed = step.handed
+        main.removeCallbacks(searchSoon)
+        rememberNow = false
+        stepping = true
+        search()
+        stepping = false
+        returnScroll = step.scroll.takeIf { it > 0 }
+        if (step.at >= 0 && step.at < queryView.text.length) lookUpAt(step.at)
+    }
+
+    /** The search the page has now, [at] the character of the query tapped, if one was ([SearchSteps.Step]) */
+    private fun step(at: Int = -1) = SearchSteps.Step(
+        input.text.toString().trim(), linked?.first.orEmpty(), linked?.second.orEmpty(), handed, at,
+    )
+
+    /** A tile's [word] (with its [reading]), tapped: it's searched, only that word showing, as a link to it does */
+    private fun searchWord(word: String, reading: String) {
+        hideKeyboard()
+        linked = word to reading
+        searchFor(word, handed = true)
     }
 
     override fun onResume() {
@@ -442,7 +501,7 @@ class SearchActivity : Activity() {
         val word = link?.takeIf { it.host == "word" }?.getQueryParameter("term")?.trim()?.takeIf { it.isNotEmpty() }
         val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) ?: intent.getStringExtra(EXTRA_QUERY)
             ?: link?.getQueryParameter("q") ?: word
-        source = referrer?.host?.takeIf { it != packageName }?.let(::appLabel).orEmpty()
+        source = sourceApp()
         if (text.isNullOrBlank()) {
             input.requestFocus()
             window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
@@ -505,6 +564,7 @@ class SearchActivity : Activity() {
         pasted.visibility = View.GONE
         val text = input.text.toString().trim()
         forgetPending()
+        steps.forgetCurrent()
         history.remove(text)
         if (remembered == text) remembered = null
         if (before.isEmpty()) {
@@ -536,6 +596,10 @@ class SearchActivity : Activity() {
         val first = text.indexOfFirst(Japanese::isJapanese)
         val wildcard = Wildcard.parse(text, questionMarks = !handed)
         if (linked?.first != text) linked = null
+        if (!stepping) {
+            steps.show(step(), lookup.scrollY)
+            returnScroll = null
+        }
         containing.visibility = View.GONE
         when {
             text.isEmpty() -> {
@@ -703,6 +767,8 @@ class SearchActivity : Activity() {
                 queryView.highlight = outcome.result.start + shift to outcome.result.end + shift
                 show(Shown.Results)
                 lookup.show(outcome)
+                returnScroll?.let { lookup.scrollTo(it) }
+                returnScroll = null
                 found(text, outcome.result)
             }
         }
@@ -860,6 +926,9 @@ class SearchActivity : Activity() {
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
     }
 
+    /** The app that sent the page here, if not Hiroi itself, for a card's {document-title} */
+    private fun sourceApp(): String = referrer?.host?.takeIf { it != packageName }?.let(::appLabel).orEmpty()
+
     private fun appLabel(packageName: String): String =
         runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString() }.getOrDefault(packageName)
 
@@ -884,6 +953,9 @@ class SearchActivity : Activity() {
 
         /** The dictionaries chosen ([scope]), kept while the page is made again */
         private const val STATE_SCOPE = "scope"
+
+        /** The searches Back goes back through ([steps]), kept while the page is made again */
+        private const val STATE_STEPS = "steps"
 
         fun intent(context: Context, query: String? = null): Intent =
             Intent(context, SearchActivity::class.java).apply { if (query != null) putExtra(EXTRA_QUERY, query) }

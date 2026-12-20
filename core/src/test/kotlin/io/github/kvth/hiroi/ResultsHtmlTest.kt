@@ -314,6 +314,38 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun theWordsTypedAreTilesTooThatTakeYouToTheirEntry() {
+        val completion = term.copy(expression = "届け物", reading = "とどけもの")
+        val result = LookupResult(
+            0, 2, listOf(term, completion), emptyList(),
+            listOf(ResultSection(1, "届 and words starting with it", count = 1, results = listOf(0)), ResultSection(0, "", count = 1, tiles = false)),
+        )
+        val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(result, null, emptyMap(), cards = false, tilesSearch = true)
+        // Outlined, before the words it starts, with the form typed; without the result inside, which is below
+        val typed = page.indexOf("<div class=\"tile common typed\"><div class=\"tile-head\" onclick=\"jumpTo(0)\">")
+        val completed = page.indexOf("<div class=\"tile common\" id=\"tile1\"><div class=\"tile-head\" onclick=\"hiroi({type: 'searchTile', index: 1})\">")
+        assertTrue(page, typed >= 0 && typed < completed)
+        assertTrue(page, "<div class=\"tile-gloss\">« negative « -た · 5-dan; to reach</div></div></div>" in page)
+        // The words it starts don't have their result in the page, which their tap searches
+        assertEquals(1, Regex("<div class=\"entry\">").findAll(page).count())
+        assertFalse(page, "tile-full\"><div" in page)
+        assertTrue(page, "function jumpTo(i)" in page && ".tile.typed .tile-head { box-shadow: inset 0 0 0 1.5px #0055AA; }" in page)
+        // Elsewhere a tile opens in place, its result inside
+        val opening = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(result, null, emptyMap(), cards = false)
+        assertTrue(opening, "onclick=\"openTile(1)\"" in opening && "<div class=\"tile-full\"><div class=\"entry\">" in opening)
+
+        // More than five: four, then one for the rest, which takes you to the first of them
+        val words = (0 until 7).map { term.copy(expression = "届$it") }
+        val many = LookupResult(
+            0, 2, words + completion, emptyList(),
+            listOf(ResultSection(7, "届", count = 1, results = words.indices.toList()), ResultSection(0, "", count = 7, tiles = false)),
+        )
+        val manyPage = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(many, null, emptyMap(), cards = false, tilesSearch = true)
+        assertEquals(listOf(0, 1, 2, 3), Regex("onclick=\"jumpTo\\((\\d)\\)\"><div").findAll(manyPage).map { it.groupValues[1].toInt() }.toList())
+        assertTrue(manyPage, "<div class=\"tile typed more\"><div class=\"tile-head\" onclick=\"jumpTo(4)\">+3 more ↓</div></div>" in manyPage)
+    }
+
+    @Test
     fun aTileShowsTheGlossThatWasSearchedForFirst() {
         val result = LookupResult(0, 6, listOf(term), emptyList(), listOf(ResultSection(0, "Meaning", listOf("arrive"))))
         val sectioned = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(result, null, emptyMap(), cards = false)

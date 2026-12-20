@@ -145,6 +145,19 @@ class DictionaryLookup(
 
     fun back(): Boolean = session.back()
 
+    /** What a tile's tap does, with its word and reading ([LookupSession.onTileSearch]); null to open it in place */
+    var onTileSearch: ((expression: String, reading: String) -> Unit)?
+        get() = session.onTileSearch
+        set(value) { session.onTileSearch = value }
+
+    /** Scrolls the results to [y] (CSS pixels), as they were left, once the page has taken them ([scrollY]) */
+    fun scrollTo(y: Int) {
+        if (loaded) web.evaluateJavascript("returnTo($y)", null) else pending += "returnTo($y)"
+    }
+
+    /** How far the results are scrolled, in CSS pixels */
+    val scrollY: Int get() = (web.scrollY / web.resources.displayMetrics.density).toInt()
+
     fun show(found: Lookup.Found) = session.show(found)
 
     fun close() {
@@ -328,6 +341,7 @@ class DictionaryLookup(
             LookupText.SECTION_MEANING -> R.string.section_meaning
             LookupText.SECTION_DID_YOU_MEAN -> R.string.section_did_you_mean
             LookupText.SECTION_COMPLETIONS -> R.string.section_completions
+            LookupText.SECTION_TYPED_AND_COMPLETIONS -> R.string.section_typed_and_completions
             LookupText.NO_MATCH -> R.string.no_match
             LookupText.SEARCH_MEANING_UNAVAILABLE -> R.string.search_meaning_unavailable
             LookupText.NO_DICTIONARIES -> R.string.no_dictionaries

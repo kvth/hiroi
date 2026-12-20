@@ -708,6 +708,7 @@
     <string name="search_meaning_unavailable">None of the dictionaries turned on can be searched in English or German. Dictionaries with English or German definitions imported before Hiroi could search them by meaning need importing again.</string>
     <string name="search_wildcard_empty">Type some text with the wildcards: 食べ* starts with 食べ, *べる ends with べる, *感謝* has 感謝 in it, 食?る has one character between.</string>
     <string name="section_completions">Starting with %1$s</string>
+    <string name="section_typed_and_completions">%1$s and words starting with it</string>
     <string name="search_containing">Words containing %1$s ›</string>
     <string name="search_auto_paste_on">New text on the clipboard is searched</string>
     <string name="search_auto_paste_off">The clipboard isn\'t searched</string>

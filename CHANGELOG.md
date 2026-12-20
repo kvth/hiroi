@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.29.0
+
+- **The word you type is among the tiles on the search page**: typing a word (はし) showed the tiles of the words it starts first, and the word itself (橋, 箸, 端) only below them, often under the keyboard. It's now the first tile, outlined, and tapping it scrolls down to its entry. Up to five such tiles show, or four and *+3 more ↓*; a conjugated form shows the word it's a form of (食べた: 食べる, « -た).
+- **A tile's tap searches its word**: tapping one of the words a search starts (走る under はし), or a tile of a search in English, no longer opens it inside the grid. The search box gets that word, and only that word's results show. The tiles no longer carry their whole entry hidden, nor ask Anki about their word, which makes each search quicker while you type.
+- **Back goes back through your searches**: Back on the search page goes back to the search before, with its text in the box and its results scrolled where you left them, instead of leaving the page. Typing on or deleting back counts as the same search, and clearing the box with ✕ keeps the search it had. Back leaves the page once there's no search before.
+
 ## 4.28.2
 
 - **A clearer Furigana icon** among the round button's icons: an あ over the bracket *Split into words* puts under a word, instead of a line over a box.

@@ -274,22 +274,24 @@ class TranslatorTest {
     @Test
     fun aSearchShowsTheWordsItsTextIsTheStartOfFirst() {
         // 食べ: 食べる (its stem, the result) and, starting with it, 食べ物
-        val result = translator.lookUpCompleting("食べ", 0) { "Starting with $it" }!!
+        val result = translator.lookUpCompleting("食べ", 0) { typed, itself -> "Starting with $typed $itself" }!!
         assertEquals(listOf("食べる", "食べ物"), result.terms.map { it.expression })
         assertEquals(
-            listOf(ResultSection(1, "Starting with 食べ", count = 1), ResultSection(0, "", count = 1, tiles = false)),
+            listOf(ResultSection(1, "Starting with 食べ true", count = 1, results = listOf(0)), ResultSection(0, "", count = 1, tiles = false)),
             result.sections,
         )
         // A word with nothing more found: no sections
-        assertTrue(translator.lookUpCompleting("食べ物", 0) { it }!!.sections.isEmpty())
+        assertTrue(translator.lookUpCompleting("食べ物", 0) { typed, _ -> typed }!!.sections.isEmpty())
         // One kanji is enough, one kana isn't; a sentence is no word's start
-        val kanji = translator.lookUpCompleting("書", 0) { it }!!
+        val kanji = translator.lookUpCompleting("書", 0) { typed, _ -> typed }!!
         assertEquals(listOf("書", "書く"), kanji.terms.map { it.expression })
         assertEquals(2, kanji.sections.size)
-        assertTrue(translator.lookUpCompleting("ね", 0) { it }?.sections.isNullOrEmpty())
-        assertTrue(translator.lookUpCompleting("猫は食べ物を食べるか", 0) { it }!!.sections.isEmpty())
+        // 書 is a word too, a tile of its own among them
+        assertEquals(listOf(0), kanji.sections.first().results)
+        assertTrue(translator.lookUpCompleting("ね", 0) { typed, _ -> typed }?.sections.isNullOrEmpty())
+        assertTrue(translator.lookUpCompleting("猫は食べ物を食べるか", 0) { typed, _ -> typed }!!.sections.isEmpty())
         // The start of a word that isn't one yet: what it finds, and the word
-        val start = translator.lookUpCompleting("たべも", 0) { it }!!
+        val start = translator.lookUpCompleting("たべも", 0) { typed, _ -> typed }!!
         assertEquals(listOf("食べる", "食べ物"), start.terms.map { it.expression })
         assertEquals(listOf(ResultSection(1, "たべも", count = 1), ResultSection(0, "", count = 1, tiles = false)), start.sections)
     }
@@ -372,7 +374,7 @@ class TranslatorTest {
             override fun findTermMeta(expressions: Collection<String>) =
                 listOf(TermMeta("十年", "freq", "[50]", "Freq", 2), TermMeta("十字架", "freq", "[9000]", "Freq", 2)).filter { it.expression in expressions }
         }
-        fun completions(translator: Translator) = translator.lookUpCompleting("十", 0) { it }!!.let { r -> r.terms.drop(r.sections.last().count).map { it.expression } }
+        fun completions(translator: Translator) = translator.lookUpCompleting("十", 0) { typed, _ -> typed }!!.let { r -> r.terms.drop(r.sections.last().count).map { it.expression } }
         // 十分 says more than 十一, both ★
         assertEquals(listOf("十分", "十字架", "十一", "十年"), completions(Translator(store)))
         assertEquals(listOf("十年", "十字架", "十分", "十一"), completions(Translator(store, { FrequencySort("Freq", ascending = true) })))

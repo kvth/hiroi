@@ -191,9 +191,10 @@ class ResultsHtml(
         compactTags: Boolean = false,
         lookups: (word: String) -> WordStats? = { null },
         comments: ((word: String, reading: String) -> String?)? = null,
+        tilesSearch: Boolean = false,
     ): String = Page(
         result, anki, styles, cards, frequencies, media, audio, tabs = tabs, pitchAccents = pitchAccents, findTags = tags, compactTags = compactTags, lookups = lookups,
-        comments = comments,
+        comments = comments, tilesSearch = tilesSearch,
     ).first()
 
     /**
@@ -243,6 +244,8 @@ class ResultsHtml(
         private val comments: ((word: String, reading: String) -> String?)? = null,
         /** Whether Anki is asked for the notes each card would duplicate: the card buttons wait for its answer, hidden, until the page's cardsChecked() */
         private val checkingCards: Boolean = false,
+        /** Whether a tile's tap searches its word (the search page's, [LookupSession.onTileSearch]) rather than opening it in place */
+        private val tilesSearch: Boolean = false,
     ) {
         private val tabs = tabs?.takeIf { it.shown }
 
@@ -368,7 +371,14 @@ class ResultsHtml(
                         break
                     }
                     body.append("<div class=\"tiles\">")
+                    body.typedTiles(section.results)
                     for (i in section.first until last) {
+                        if (tilesSearch) {
+                            // Its result isn't in the page: a tap searches its word instead
+                            body.tileHead(i, result.terms[i], frequencies, section.words, "hiroi({type: 'searchTile', index: $i})", tabs = tabs?.let { tabsOf(result.terms[i]) })
+                            body.append("</div>")
+                            continue
+                        }
                         body.tile(i, result.terms[i], frequencies, section.words)
                         definition = 0
                         body.term(i, result.terms[i])
@@ -383,6 +393,25 @@ class ResultsHtml(
                 }
             }
             return body.toString()
+        }
+
+        /**
+         * The tiles of [results], what was searched itself, outlined, before a section's tiles: a
+         * word's other spellings not on their own, up to [MAX_TYPED_TILES], then one for the rest.
+         * Each takes you to its entry below (jumpTo()), the rest's to the first of them.
+         */
+        private fun StringBuilder.typedTiles(results: List<Int>) {
+            val words = results.filter { i -> spellings[i]?.first().let { it == null || it == i } }
+            val shown = if (words.size > MAX_TYPED_TILES) words.take(MAX_TYPED_TILES - 1) else words
+            for (i in shown) {
+                val term = result.terms[i]
+                val form = term.inflections.takeIf { it.isNotEmpty() }?.joinToString(" « ", "« ")
+                tileHead(i, term, frequencies, emptyList(), "jumpTo($i)", typed = true, note = form)
+                append("</div>")
+            }
+            val rest = words.drop(shown.size).ifEmpty { return }
+            append("<div class=\"tile typed more\"><div class=\"tile-head\" onclick=\"jumpTo(").append(rest.first()).append(")\">")
+            append("+").append(rest.size).append(" more ↓</div></div>")
         }
 
         /**
@@ -876,6 +905,26 @@ class ResultsHtml(
      * up to two closing divs, is shown in its place once it's tapped.
      */
     private fun StringBuilder.tile(index: Int, term: TermGroup, frequencies: Frequencies, words: List<String>) {
+        tileHead(index, term, frequencies, words, "openTile($index)")
+        append("<div class=\"tile-full\">")
+    }
+
+    /**
+     * A tile's top, the part that shows until it's opened, with [onclick]: [term]'s reading,
+     * word and glosses ([tile]); outlined if it's what was [typed] itself, with its [note] (the
+     * form typed) before the glosses; [tabs]: those it shows in, for a tile without its result,
+     * whose result would say. Its tile's div stays open.
+     */
+    private fun StringBuilder.tileHead(
+        index: Int,
+        term: TermGroup,
+        frequencies: Frequencies,
+        words: List<String>,
+        onclick: String,
+        typed: Boolean = false,
+        note: String? = null,
+        tabs: List<String>? = null,
+    ) {
         val ranks = term.meta.filter { it.dictionary !in frequencies.occurrenceBased }.mapNotNull { Yomitan.frequency(it, term.reading)?.value }
         val common = ranks.isNotEmpty() && ranks.min() <= COMMON_RANK
         val glosses = term.entries.take(TILE_ENTRIES).flatMap { Meanings.glosses(it.glossary) }.distinct()
@@ -883,12 +932,15 @@ class ResultsHtml(
             val its = Meanings.words(gloss)
             words.dropLast(1).all { it in its } && its.any { it.startsWith(words.last()) }
         }
-        val gloss = (listOfNotNull(matching) + glosses.filter { it != matching }).take(2).joinToString("; ")
-        append("<div class=\"tile").append(if (common) " common" else "").append("\" id=\"tile$index\">")
-        append("<div class=\"tile-head\" onclick=\"openTile($index)\">")
+        val gloss = listOfNotNull(note, (listOfNotNull(matching) + glosses.filter { it != matching }).take(2).joinToString("; ")).joinToString(" · ")
+        append("<div class=\"tile").append(if (common) " common" else "").append(if (typed) " typed" else "")
+        // The typed word's tile has no result inside, which is below; its id is the tile's of a result that has one
+        if (!typed) append("\" id=\"tile$index")
+        if (tabs != null) append("\" data-tabs=\"").append(Html.escape(tabs.joinToString(" ")))
+        append("\"><div class=\"tile-head\" onclick=\"").append(onclick).append("\">")
         append("<div class=\"tile-reading\" lang=\"ja\">").append(if (term.reading != term.expression) Html.escape(term.reading) else "&nbsp;").append("</div>")
         append("<div class=\"tile-word\" lang=\"ja\">").append(Html.escape(term.expression)).append("</div>")
-        append("<div class=\"tile-gloss\">").append(Html.escape(gloss)).append("</div></div><div class=\"tile-full\">")
+        append("<div class=\"tile-gloss\">").append(Html.escape(gloss)).append("</div></div>")
     }
 
     /** A headword as it's told apart from the others: its spelling, or its reading where the spellings are the same. */
@@ -1418,6 +1470,7 @@ class ResultsHtml(
                 e.hidden = tab !== '' && e.dataset.tabs.split(' ').indexOf(tab) < 0;
                 var tile = e.closest('.tile'); if (tile) tile.hidden = e.hidden;
               });
+              document.querySelectorAll('.tile[data-tabs]').forEach(function (t) { t.hidden = tab !== '' && t.dataset.tabs.split(' ').indexOf(tab) < 0; });
               document.querySelectorAll('ol.definitions > li[data-tab]').forEach(function (li) {
                 li.hidden = tab !== '' && tab !== '${ResultTabs.KANJI}' && li.dataset.tab !== tab;
               });
@@ -1787,6 +1840,13 @@ class ResultsHtml(
             append("function spellTile(c) { var t = c.closest('.tile'); if (t.id === 'tile' + c.dataset.index) return; t.classList.remove('open'); openTile(c.dataset.index); }")
             // A tile opens into its result (and closes when its headword is tapped)
             append("function openTile(i) { var t = document.getElementById('tile' + i); t.classList.add('open'); collapsibleSoon(); t.scrollIntoView({block: 'nearest'}); }")
+            // A tile of what was searched itself takes you to its entry below (the spelling of it shown, in All if its tab hides it),
+            // under the tabs, which stay at the top; it waits for an entry the page doesn't have yet (rest())
+            append("function jumpTo(i) { var until = performance.now() + 3000; (function again() { var d = document.getElementById('definitions' + i), e = d && d.closest('.entry'); ")
+            append("if (!e) { if (performance.now() < until) requestAnimationFrame(again); return; } ")
+            append("var g = e.dataset.spellings; if (g !== undefined) e = document.querySelector('.entry[data-spellings=\"' + g + '\"]:not(.unchosen)') || e; ")
+            append("if (e.hidden) useTab(''); var bar = document.getElementById('tabs'); ")
+            append("window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight + 8 : 0)); })(); }")
             append("document.addEventListener('click', function (e) { var h = e.target.closest && e.target.closest('.tile.open .headword'); ")
             append("if (h) h.closest('.tile').classList.remove('open'); });")
             // A result found by meaning unfolds into its whole entry, and folds again
@@ -1827,6 +1887,9 @@ class ResultsHtml(
 
         /** The entries of a result whose glosses its tile looks through */
         const val TILE_ENTRIES = 4
+
+        /** The most tiles of what was searched itself ([Page.typedTiles]), the last of them the rest's if there are more */
+        const val MAX_TYPED_TILES = 5
     }
 
     private fun cssString(text: String) = text.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -1860,6 +1923,9 @@ class ResultsHtml(
         .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr)); gap: 4px; }
         .tile-head { padding: 6px 4px; border-radius: 6px; background: ${colors.accent}14; text-align: center; overflow: hidden; }
         .tile.common .tile-head { background: ${colors.accent}33; }
+        .tile.typed .tile-head { box-shadow: inset 0 0 0 1.5px ${colors.accent}; }
+        .tile.typed.more { display: flex; }
+        .tile.typed.more .tile-head { flex: 1; display: flex; align-items: center; justify-content: center; background: transparent; color: ${colors.accent}; font-size: 0.85em; }
         .tile-reading { color: ${colors.secondary}; font-size: 0.75em; line-height: 1.3; }
         .tile-word { font-size: 1.45em; line-height: 1.25; overflow-wrap: anywhere; }
         .tile-gloss { font-size: 0.8em; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

@@ -113,6 +113,8 @@ enum class LookupText {
     SECTION_DID_YOU_MEAN,
     /** The text the words start with (an argument) */
     SECTION_COMPLETIONS,
+    /** The text typed, which is a word too, and the words it starts (an argument) */
+    SECTION_TYPED_AND_COMPLETIONS,
     NO_MATCH,
     SEARCH_MEANING_UNAVAILABLE,
     NO_DICTIONARIES,
@@ -320,6 +322,22 @@ class LookupSession(
             searching = value?.let { newTranslator(dictionaries.scoped(it)) } ?: translator
         }
 
+    /**
+     * What a tile's tap does, with its word and reading: the search page searches the word
+     * ([ResultsHtml.Page]'s tilesSearch); null to open the tile in place, as elsewhere.
+     */
+    @Volatile var onTileSearch: ((expression: String, reading: String) -> Unit)? = null
+
+    /**
+     * The results of [result] that are in the page with their card buttons, which Anki is asked
+     * about: not the tiles that search their word ([onTileSearch]), which come after them.
+     */
+    private fun listed(result: LookupResult): List<TermGroup> {
+        if (onTileSearch == null) return result.terms
+        val tiles = result.sections.filter { it.tiles }.minOfOrNull { it.first } ?: return result.terms
+        return result.terms.take(tiles)
+    }
+
     /** What finds the results: [translator] in the dictionaries of the [scope] */
     @Volatile private var searching = translator
     private val styles by lazy { dictionaries.styles() } // read on the lookup thread
@@ -396,7 +414,9 @@ class LookupSession(
      * text from there may be the start of first, as tiles ([Translator.lookUpCompleting]).
      */
     fun lookUpCompleting(text: String, offset: Int, onResult: (Lookup) -> Unit) =
-        find("at $offset", text, onResult) { searching.lookUpCompleting(text, offset) { host.text(LookupText.SECTION_COMPLETIONS, it) } }
+        find("at $offset", text, onResult) { searching.lookUpCompleting(text, offset) { typed, itself ->
+            host.text(if (itself) LookupText.SECTION_TYPED_AND_COMPLETIONS else LookupText.SECTION_COMPLETIONS, typed)
+        } }
 
     /**
      * The word [expression] read [reading] (any reading if empty), as a link to it asks for
@@ -477,12 +497,13 @@ class LookupSession(
                                 occurrenceBased = dictionaries.enabledDictionaries().filter { it.frequencyMode == "occurrence-based" }.mapTo(HashSet()) { it.title },
                             )
                             // Anki is asked now, while the page is made; its Anki tags and card buttons wait for the answers, hidden
-                            val duplicateCheck = checkDuplicates(result.terms, lookup)
-                            val deckCheck = checkDeck(result.terms, lookup)
+                            val duplicateCheck = checkDuplicates(listed(result), lookup)
+                            val deckCheck = checkDeck(listed(result), lookup)
                             val results = html.Page(
                                 result, AnkiStatus.ASKING.takeIf { anki.enabled }, styles, anki.cardFormat.complete, frequencies,
                                 dictionaries::findMedia, audioSettings.enabled, pageStyles::contains, tabs(), settings.pitchAccents(), dictionaries::findTags, anki.compactTags,
                                 lookups = { history?.stats(it) }, comments = comments?.let { it::get }, checkingCards = duplicateCheck != null,
+                                tilesSearch = onTileSearch != null,
                             ).also { page = it }
                             val script = results.show(FIRST_PART)
                             Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup).also {
@@ -662,7 +683,7 @@ class LookupSession(
         showRest(parent)
         // Anki's answers that came while they weren't shown (or changed by cards added since), and comments changed since
         showComments(parent)
-        val terms = parent.result.terms
+        val terms = listed(parent.result)
         parent.duplicateCheck = checkDuplicates(terms, lookupNumber)
         parent.deckCheck = checkDeck(terms, lookupNumber)
         showAnki(parent)
@@ -707,6 +728,7 @@ class LookupSession(
             // A tab was chosen: the next results show in it too
             "selectTab" -> settings.lastTab = m.optString("tab")
             "back" -> back()
+            "searchTile" -> shown?.result?.terms?.getOrNull(m.optInt("index", -1))?.let { onTileSearch?.invoke(it.expression, it.reading) }
             "comment" -> editComment(m.optInt("index", -1))
         }
     }

@@ -260,9 +260,18 @@ data class LookupResult(
 /**
  * A heading ([title], none if empty) over [terms][LookupResult.terms] from [first] on, [count] of them (-1: up to the next
  * section's, or the end); [words]: what its definitions were searched for, if they were. Shown as small [tiles] that open
- * into the whole result, or else as results are (only the last section can be).
+ * into the whole result (or search its word, on the search page), or else as results are (only the last section can be,
+ * its results first in the terms). Tiles can begin with [results], those of the results listed as such (by index) that
+ * are what was searched itself, which take you to their entry.
  */
-data class ResultSection(val first: Int, val title: String, val words: List<String> = emptyList(), val count: Int = -1, val tiles: Boolean = true)
+data class ResultSection(
+    val first: Int,
+    val title: String,
+    val words: List<String> = emptyList(),
+    val count: Int = -1,
+    val tiles: Boolean = true,
+    val results: List<Int> = emptyList(),
+)
 
 /** The words with a word in them ([Translator.wordsWith]): those [starting] with it, [ending] with it, and with it [inside] */
 data class WordsWith(val starting: List<Headword>, val ending: List<Headword>, val inside: List<Headword>) {
@@ -558,10 +567,13 @@ class Translator(
      * there is a short word or the start of one ([completes]), the words it's the start of come
      * first as tiles under [title] (up to [MAX_COMPLETIONS] of them, the commonest first, without
      * the results' own: by the frequency list results are sorted by, else by the dictionaries'
-     * scores and how much they say), then the results as usual. The results are first in the result's
-     * terms, so what takes the first result (the history, auto-played audio) takes theirs.
+     * scores and how much they say), then the results as usual. The tiles begin with the results
+     * that are all of the text from there ([ResultSection.results]), so the words typed show
+     * among them, not only below. The results are first in the result's terms, so what takes the
+     * first result (the history, auto-played audio) takes theirs. [title] is told whether there
+     * are such results.
      */
-    fun lookUpCompleting(text: String, start: Int, title: (String) -> String): LookupResult? {
+    fun lookUpCompleting(text: String, start: Int, title: (typed: String, itself: Boolean) -> String): LookupResult? {
         val found = lookUp(text, start)
         val typed = text.substring(start)
         if (!completes(typed)) return found
@@ -574,10 +586,11 @@ class Translator(
             .take(MAX_COMPLETIONS)
         if (completions.isEmpty()) return found
         val base = found ?: LookupResult(start, text.length, emptyList(), emptyList())
+        val itself = base.terms.indices.filter { base.terms[it].source == typed }
         return base.copy(
             terms = base.terms + completions,
             sections = listOf(
-                ResultSection(base.terms.size, title(typed), count = completions.size),
+                ResultSection(base.terms.size, title(typed, itself.isNotEmpty()), count = completions.size, results = itself),
                 ResultSection(0, "", count = base.terms.size, tiles = false),
             ),
         )
