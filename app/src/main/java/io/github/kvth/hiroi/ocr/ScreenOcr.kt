@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import io.github.kvth.hiroi.OcrBlocks
 import io.github.kvth.hiroi.OcrCheck
+import io.github.kvth.hiroi.Paragraphs
 import io.github.kvth.hiroi.PictureDetail
 import io.github.kvth.hiroi.TextBlock
 import io.github.kvth.hiroi.hasJapanese
@@ -32,7 +33,8 @@ object ScreenOcr {
     /**
      * Reads [screenshot] for the overlay. With [check], the app's boxes that don't say where
      * their characters are ([appText]) are kept only if OCR read their text there ([OcrCheck]),
-     * unless the screenshot is black (an app that forbids screenshots). The lines added are
+     * unless the screenshot is black (an app that forbids screenshots); one OCR placed the
+     * characters of is a box per paragraph ([Paragraphs]). The lines added are
      * Japanese, not text the app already provides (see [duplicates]; in pieces, [OcrCheck.spelledOut]),
      * not furigana over or beside text there is ([OcrCheck.isFurigana]), not a Latin line with a symbol read as
      * kana ([OcrCheck.isMisreadSymbol]), and not in an area left out
@@ -49,7 +51,12 @@ object ScreenOcr {
         if (check && !isBlack(screenshot)) {
             val asScreen = appText.map { it.screenBlock() }
             val checked = OcrCheck.check(asScreen, lines.map { it.screenBlock() })
-            app = appText.indices.mapNotNull { i -> checked.boxes[i]?.let { if (it === asScreen[i]) appText[i] else it.textBlock() } }
+            // A box OCR placed the characters of (a note scrolled through) is split into its paragraphs
+            // now, as boxes knowing where their characters are were ([ScreenTextReader.boxes])
+            app = appText.indices.flatMap { i ->
+                val box = checked.boxes[i] ?: return@flatMap emptyList()
+                if (box === asScreen[i]) listOf(appText[i]) else Paragraphs.split(box).map { it.textBlock() }
+            }
             used = checked.used
         }
         // OCR's own lines too: the furigana a picture has over its text

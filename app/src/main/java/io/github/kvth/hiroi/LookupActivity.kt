@@ -2180,7 +2180,7 @@ class LookupActivity : Activity() {
             val scan = runCatching { ScreenOcr.scan(this, screenshot, appText, ignored, check, read) }.onFailure { Log.e(TAG, "OCR failed", it) }
                 .getOrDefault(ScreenOcr.Scan(appText, emptyList()))
             val took = SystemClock.elapsedRealtime() - started
-            Log.d(TAG, "OCR took $took ms: ${scan.newLines.size} new lines, ${appText.size - scan.appText.size} app boxes not on screen")
+            Log.d(TAG, "OCR took $took ms: ${scan.newLines.size} new lines, ${scan.appText.size} app boxes of ${appText.size} (left out: not on screen; more: split into paragraphs)")
             runOnUiThread {
                 if (generation != captureGeneration || isDestroyed) return@runOnUiThread
                 if (read == null && scan.lines != null) {

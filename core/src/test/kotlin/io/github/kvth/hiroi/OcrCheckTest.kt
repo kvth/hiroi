@@ -92,6 +92,32 @@ class OcrCheckTest {
         assertEquals(lines.indices.toSet(), result.used)
     }
 
+    /** The note's part OCR read, which knows where its characters are now, as ScreenOcr splits it: a box per paragraph */
+    @Test
+    fun thePartOfAScrolledFieldOcrReadIsABoxPerParagraph() {
+        val file = File(javaClass.getResource("/captures/2026-12-05_12-08-01_dev-GitJournal.hiroi.zip")!!.toURI())
+        val tree = ZipFile(file).use { zip -> zip.getInputStream(zip.getEntry("tree.json")).use { JSONObject(String(it.readBytes())) } }
+        // Saved when a field kept focused had its cursor, which one not typed in no longer has
+        val note = ScreenTextReader.boxes(ScreenTextReader.read(ScreenJson.tree(tree)).blocks).single { it.text.startsWith("software developer kanji") }
+            .copy(cursor = null)
+        // Not split before OCR: the app doesn't say where its characters are
+        assertSame(note, Paragraphs.split(note).single())
+        val lines = listOf(
+            line("software developer kanji", 48, 490, 22), line("扶養料", 21, 774, 62), line("無かろう", 51, 965, 47), line("ずに", 48, 1140, 51),
+            line("ひじき", 53, 1325, 45), line("甚く", 49, 1505, 47), line("一体どの", 50, 1685, 47), line("See also構わない", 50, 1865, 47),
+            line("no problem; it doesn't matter", 48, 1925, 24), line("購く", 48, 2047, 47),
+        )
+        val paragraphs = Paragraphs.split(OcrCheck.check(listOf(note), lines).boxes.single()!!)
+        // The heading without Japanese left out
+        assertEquals(
+            listOf("扶養料", "無かろう", "ずに", "ひじき", "甚く", "一体どの", "See also構わない\nno problem; it doesn't matter", "轟く"),
+            paragraphs.map { it.text },
+        )
+        assertEquals(lines[1].bounds, paragraphs[0].bounds)
+        assertEquals(lines.last().bounds, paragraphs.last().bounds)
+        assertEquals(lines[7].bounds.union(lines[8].bounds), paragraphs[6].bounds)
+    }
+
     @Test
     fun aShortLineFoundInALongTextIsntItsPart() {
         val reel = ScreenBlock("shengongfutiのリール動画です。ダブルタップで再生または一時停止します。", Box(0, 639, 1080, 1382))

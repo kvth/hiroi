@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.23.2
+
+- **A note OCR placed is a box per paragraph**: a note in an app that doesn't say where its characters are (GitJournal, a Flutter app) was one big box over all of it, even with empty lines between its words, once OCR had found where its text is. It's now split into paragraphs as other text is.
+
 ## 4.23.1
 
 - **The bar back to the results before works every time**: after looking up words in definitions two or more deep and going back once, tapping the *‹ word* bar at the top did nothing (the Back button still worked). The tag saying how many of a word's notes have contexts had the same problem.
