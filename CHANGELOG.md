@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.24.1
+
+- **Keep Hiroi open comes back every time, as you left it**: switching back to the app soon after leaving it, before Android had put the overlay away, didn't bring it back, as it seemed you'd never left. Opened by holding the power button (as the assistant), it came back as a new overlay on the screen read anew, without the word you were looking at, while the one you left stayed behind. It's now the same overlay, frozen screen, word and results and all.
+
 ## 4.24.0
 
 - **A long-pressed box translates while you still hold it**: its translation (the three dots first) shows as soon as the press counts as long, no longer only once you lift your finger. Dragging on from there still marks an area for OCR to read, and the box goes back as it was.

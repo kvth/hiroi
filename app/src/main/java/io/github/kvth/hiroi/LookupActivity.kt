@@ -2,6 +2,7 @@ package io.github.kvth.hiroi
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -160,6 +161,8 @@ class LookupActivity : Activity() {
 
     // The app the overlay opened an activity of since it was last in front ("": unknown), for whether it's kept open ([leftOpenHere])
     private var startedInto: String? = null
+    // When the overlay was last in front (uptime millis): an app in front since was switched to ([LeftOpen.shownUntil])
+    private var resumedAt = 0L
 
     private lateinit var lookup: DictionaryLookup
     private lateinit var resultsWebFrame: FrameLayout
@@ -317,6 +320,7 @@ class LookupActivity : Activity() {
     override fun onResume() {
         super.onResume()
         startedInto = null
+        resumedAt = SystemClock.uptimeMillis()
         profile.resume()
         // Not over a saved screen: the video playing then isn't the one it's from
         if (!CaptureStore.notLive && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, false)) MediaPause.hold(this) else MediaPause.release(this)
@@ -355,7 +359,11 @@ class LookupActivity : Activity() {
         if (!settings.isOnFor(app)) return null
         // The resolver's or a chooser's ("android"): what's picked in it may be the app
         if (startedInto.let { it == app || it == "android" || it == "" }) return null
-        return LeftOpen(app, SystemClock.uptimeMillis(), settings.limitMillis, frozen = overlay.frozen != null, translating = screenTranslating, slowly = screenTranslating && screenSlowly, held = translatedBoxes.heldTexts.toSet())
+        return LeftOpen(
+            app, SystemClock.uptimeMillis(), settings.limitMillis, frozen = overlay.frozen != null, translating = screenTranslating,
+            slowly = screenTranslating && screenSlowly, held = translatedBoxes.heldTexts.toSet(),
+            shownUntil = resumedAt, taskId = taskId, activity = WeakReference(this),
+        )
     }
 
     /**
@@ -2783,11 +2791,15 @@ class LookupActivity : Activity() {
          * ([HiroiAccessibilityService]). [frozen]: it showed the screen as it was, so it comes back
          * as it was; else the app may have moved on, and its screen is read again, [translating] if
          * Translate was on ([slowly]: by LFM2), with the boxes [held] that were.
+         *
+         * [at] is onStop, which may come seconds after the overlay was switched away from, when its
+         * app can be in front again: an app other than [app] in front since [shownUntil], the
+         * overlay's last onResume, was switched to. [taskId] and [activity]: the overlay left.
          */
-        class LeftOpen(val app: String, val at: Long, val limitMillis: Long?, val frozen: Boolean, val translating: Boolean, val slowly: Boolean, val held: Set<String>) {
-            /** Another app has been in front since: only then is [app] in front a return to it */
-            var away = false
-
+        class LeftOpen(
+            val app: String, val at: Long, val limitMillis: Long?, val frozen: Boolean, val translating: Boolean, val slowly: Boolean, val held: Set<String>,
+            val shownUntil: Long, val taskId: Int, val activity: WeakReference<Activity>,
+        ) {
             fun expired(now: Long) = limitMillis != null && now - at > limitMillis
         }
 
@@ -2801,10 +2813,31 @@ class LookupActivity : Activity() {
             if (leftOpen === left) leftOpen = null
         }
 
-        /** The overlay back over its app as it was left, frozen screen, box and results and all */
-        fun cameBack(context: Context) {
+        /**
+         * The overlay back over its app as it was left, frozen screen, box and results and all: its
+         * task brought to the front. Opened as the assistant, that task is the assistant's, which an
+         * intent from elsewhere doesn't go to: it would open a second overlay, on the screen anew.
+         */
+        fun cameBack(context: Context, left: LeftOpen) {
             leftOpen = null
+            val task = context.getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
+                try {
+                    it.taskInfo.taskId == left.taskId
+                } catch (e: IllegalArgumentException) {
+                    false // gone meanwhile
+                }
+            }
+            if (task != null) return task.moveToFront()
             context.startActivity(intent(context).putExtra(EXTRA_CAME_BACK, true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }
+
+        /**
+         * The overlay [left] closed for the screen read again to open in another, as on Read again
+         * ([captureAgain]): opened as the assistant, the new one wouldn't go to its task, and it
+         * would stay behind
+         */
+        fun closeLeft(left: LeftOpen) {
+            left.activity.get()?.takeUnless { it.isFinishing }?.finish()
         }
 
         /** The next screen the overlay opens on is translated as [left]'s was */

@@ -59,7 +59,11 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (event.eventType and (AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED) != 0) checkCameBack()
+        if (event.eventType and (AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED) != 0) {
+            val front = frontApp()
+            if (front != null) inFrontAt[front] = SystemClock.uptimeMillis()
+            checkCameBack(front)
+        }
         if (event.eventType and (AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) == 0) return
         val app = event.packageName?.toString() ?: return
         if (app != packageName && (CaptureStore.sourcePackage == null || app == CaptureStore.sourcePackage)) lastChangeAt = SystemClock.uptimeMillis()
@@ -69,26 +73,28 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     /** The overlay was switched away from with Keep open on ([LookupActivity.leftOpen]): what's in front now is away from its app. */
     fun overlayLeft() {
-        handler.post(::checkCameBack)
+        handler.post { checkCameBack(frontApp()) }
     }
 
+    /** When each app was last seen in front (uptime millis), for whether the overlay's app was switched away from */
+    private val inFrontAt = HashMap<String, Long>()
+
     /**
-     * Brings the overlay left open back once its app is in front again after another app was
-     * ([LookupActivity.LeftOpen.away]): as it was if it showed the screen frozen; else the app may
-     * have moved on, and its screen is read again once it's still, as after a scroll.
+     * Brings the overlay left open back once its app is [front] again after another app was, since
+     * the overlay was ([LookupActivity.LeftOpen.shownUntil]): as it was if it showed the screen
+     * frozen; else the app may have moved on, and its screen is read again once it's still, as
+     * after a scroll.
      */
-    private fun checkCameBack() {
+    private fun checkCameBack(front: String?) {
         val left = LookupActivity.leftOpen ?: return
         if (left.expired(SystemClock.uptimeMillis())) return LookupActivity.forget(left)
-        val front = frontApp() ?: return
-        if (front != left.app) {
-            left.away = true
-            return
-        }
-        if (!left.away) return
+        if (front != left.app) return
+        val away = inFrontAt.any { (app, at) -> at >= left.shownUntil && app != left.app && app != packageName }
+        if (!away) return
         LookupActivity.forget(left)
         Log.d(TAG, "Back in ${left.app}: the overlay ${if (left.frozen) "as it was" else "on the screen read again"}")
-        if (left.frozen) return LookupActivity.cameBack(this)
+        if (left.frozen) return LookupActivity.cameBack(this, left)
+        LookupActivity.closeLeft(left)
         LookupActivity.translateNext(left)
         val show = showAgain()
         lastChangeAt = SystemClock.uptimeMillis()
