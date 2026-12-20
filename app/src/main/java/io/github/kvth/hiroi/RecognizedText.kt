@@ -124,8 +124,8 @@ class RecognizedText private constructor(
             paint.textScaleX = 1f
             paint.style = Paint.Style.FILL
             paint.fontFeatureSettings = if (vertical) VERTICAL_FORMS else null
-            val angle = if (vertical) 0f else look.angle
-            // Rows turned: each glyph in the line's own directions
+            val angle = look.angle
+            // Lines turned: each glyph in the line's own directions
             val turned = look.glyphs.map { it?.let { g -> turn(RectF(g.left, g.top, g.right, g.bottom), angle) } }
             val lines = lines(block, if (angle != 0f) turned else characters, vertical).mapNotNull { range ->
                 val cells = range.mapNotNull { characters.getOrNull(block.textOffset + it) }
@@ -133,7 +133,7 @@ class RecognizedText private constructor(
                     .filter { (i, glyph) -> glyph != null && !block.text[i].isWhitespace() }
                     .map { (i, glyph) -> i to glyph!! }
                 if (glyphs.isEmpty() || cells.isEmpty()) null
-                else if (vertical) column(block.text, glyphs, cells.maxOf { it.width() }, paint, look)
+                else if (vertical) column(block.text, glyphs, cells.maxOf { it.width() }, paint, look, angle)
                 else row(block.text, glyphs, cells.maxOf { it.height() }, paint, look, angle)
             }
             if (lines.isEmpty()) return null
@@ -164,7 +164,7 @@ class RecognizedText private constructor(
             if (!area.intersect(0, 0, screen.width, screen.height) || area.isEmpty) return null
             val pixels = IntArray(area.width() * area.height())
             screen.getPixels(pixels, 0, area.width(), area.left, area.top, area.width(), area.height())
-            val hole = Inpaint.covered(area.width(), area.height(), area.left, area.top, glyphs, if (block.isVertical()) 0f else look.angle, margin)
+            val hole = Inpaint.covered(area.width(), area.height(), area.left, area.top, glyphs, look.angle, margin)
             val filled = Inpaint.fill(Picture(area.width(), area.height(), pixels), hole).pixels
             for (i in filled.indices) filled[i] = if (hole[i]) dimmed(filled[i], dim) else Color.TRANSPARENT
             return Bitmap.createBitmap(filled, area.width(), area.height(), Bitmap.Config.ARGB_8888) to area
@@ -293,9 +293,9 @@ class RecognizedText private constructor(
         /**
          * A column, a character under the other: as wide as its glyphs usually are, each glyph
          * where the one it was read from is (characters read from one glyph share its place).
-         * [thickness]: the column's width, which bounds its size.
+         * [thickness]: the column's width, which bounds its size. In the column's directions ([angle]).
          */
-        private fun column(text: String, glyphs: List<Pair<Int, RectF>>, thickness: Float, paint: Paint, look: TextLook): Line? {
+        private fun column(text: String, glyphs: List<Pair<Int, RectF>>, thickness: Float, paint: Paint, look: TextLook, angle: Float): Line? {
             val bounds = Rect()
             paint.textSize = MEASURE
             paint.textScaleX = 1f
@@ -329,7 +329,7 @@ class RecognizedText private constructor(
                 }
                 k += n
             }
-            return Line(size, 1f, true, runs, 0f, bold, pad)
+            return Line(size, 1f, true, runs, angle, bold, pad)
         }
 
         private fun median(values: List<Float>) = values.sorted()[values.size / 2]

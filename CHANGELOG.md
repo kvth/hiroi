@@ -9,6 +9,14 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.1.0
+
+- **Vertical text at a slant is read whole**: a column turned by up to 40° (a sign or a book's spine photographed at an angle, a speech bubble drawn at one) is read turned upright, as rows already were, instead of in pieces or not at all: on the test pages turned 6°, OCR read 3–45% of the columns' characters, and now 99–100%. Its text is drawn turned as it is. A column that's upright stays upright, even one whose …… or 、 make it look slanted.
+- **A long row turned only slightly** (1–2.5°) is read turned upright too: whether a line is turned upright is now by how far its far end strays across it, not by its angle alone.
+- **Short words at a slant**: a word of a few characters on a sign or a sticker in a photo (出口, 新作, 駅, the column 入口) is read turned as the lines near it are, or, with none near it, as it leans itself, if that reads better than upright. It's drawn turned, in the colours of the sign it's on (white on green, not green on white over the sign), and 入口 in a sign's box is no longer read as 合.
+- **Steeper text**: rows and columns turned by up to 40° are read turned upright, instead of up to 30°. On the test pages turned 30°, OCR now reads 89% of the characters (was 23%), and turned 38°, 86% (was none).
+- **Boxes turned with their text**: the dashed box around text read at a slant is turned as the text is, and a tap goes by the turned box, so on a photo at a slant the boxes of lines close together no longer overlap.
+
 ## 5.0.0
 
 - **Saved screens are pictures**: a saved screen is now a WebP of the screenshot (`….hiroi.webp`) that any gallery or image viewer shows, with what Hiroi read in it, instead of a zip. Saved screens from before (`….hiroi.zip`) can't be imported any more, and the screens already saved on the phone are gone with this update. Chats that make pictures smaller before sending them drop what Hiroi read; send a saved screen as a file to keep it.

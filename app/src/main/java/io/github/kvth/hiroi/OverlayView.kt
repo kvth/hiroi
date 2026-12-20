@@ -24,10 +24,12 @@ import io.github.kvth.hiroi.marks.MarkStyle
 import io.github.kvth.hiroi.translation.ScreenTranslation
 import java.util.IdentityHashMap
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Shows every captured text block as [boxStyle] says, on the screen dimmed if [dim] says; reports which block was tapped, and areas marked. */
 @SuppressLint("ViewConstructor")
@@ -467,7 +469,11 @@ class OverlayView(
             if (translation != null) drawTranslated(canvas, translation)
             else if (isPending(block)) drawPending(canvas, rect)
             else if (block.ocr && showsText(block)) drawRecognizedText(canvas, block, background = false)
-            drawBox(block, outlineOf(block.ocr, block.original != null, block.fromArea())) { canvas.drawRoundRect(rect, radius, radius, it) }
+            // Text OCR read at a slant: its box turned as it is
+            val turned = if (translation == null) turnedBox(block) else null
+            drawBox(block, outlineOf(block.ocr, block.original != null, block.fromArea())) { paint ->
+                if (turned != null) drawTurned(canvas, turned, radius, paint) else canvas.drawRoundRect(rect, radius, radius, paint)
+            }
             drawJoinable(canvas, block, rect)
         }
         for ((block, color) in flagged) {
@@ -669,6 +675,61 @@ class OverlayView(
             shown.containsKey(block.text) &&
                 (block.captured().any { it.bounds.contains(x, y) } || translationOf(block)?.any { it.area.contains(x.toFloat(), y.toFloat()) } == true)
         }
+    }
+
+    /**
+     * A box turned [angle] degrees (clockwise) about its middle ([cx], [cy]), [width] by [height]
+     * as it's turned, in screen coordinates
+     */
+    private class TurnedBox(val cx: Float, val cy: Float, val width: Float, val height: Float, val angle: Float) {
+        fun contains(x: Float, y: Float): Boolean {
+            val r = Math.toRadians(angle.toDouble())
+            val dx = x - cx
+            val dy = y - cy
+            val u = dx * cos(r) + dy * sin(r)
+            val v = -dx * sin(r) + dy * cos(r)
+            return abs(u) <= width / 2 && abs(v) <= height / 2
+        }
+    }
+
+    /**
+     * Where [block]'s text, which OCR read at a slant ([TextLook.angle]), is: a box turned as it
+     * is, around its glyphs and a little more ([TURNED_PAD] of their size); null if it isn't
+     * turned (or joined by hand, or translated, which are shown upright)
+     */
+    private fun turnedBox(block: TextBlock): TurnedBox? {
+        if (!block.ocr || block.parts.isNotEmpty() || translationOf(block) != null) return null
+        val look = block.look ?: return null
+        if (look.angle == 0f) return null
+        val glyphs = (block.textOffset until block.textOffset + block.text.length).mapNotNull { look.glyphs.getOrNull(it) }
+        if (glyphs.isEmpty()) return null
+        val r = Math.toRadians(look.angle.toDouble())
+        val c = cos(r).toFloat()
+        val s = sin(r).toFloat()
+        // Each glyph's box is upright, centred where it is: in the line's directions there
+        var u0 = Float.MAX_VALUE; var u1 = -Float.MAX_VALUE; var v0 = Float.MAX_VALUE; var v1 = -Float.MAX_VALUE
+        for (g in glyphs) {
+            val u = g.centerX * c + g.centerY * s
+            val v = -g.centerX * s + g.centerY * c
+            u0 = minOf(u0, u - g.width / 2); u1 = maxOf(u1, u + g.width / 2)
+            v0 = minOf(v0, v - g.height / 2); v1 = maxOf(v1, v + g.height / 2)
+        }
+        val pad = glyphs.map { minOf(it.width, it.height) }.sorted()[glyphs.size / 2] * TURNED_PAD
+        val u = (u0 + u1) / 2
+        val v = (v0 + v1) / 2
+        return TurnedBox(u * c - v * s, u * s + v * c, u1 - u0 + 2 * pad, v1 - v0 + 2 * pad, look.angle)
+    }
+
+    /** [box] (in screen coordinates) drawn with [paint], its corners rounded by [radius] */
+    private fun drawTurned(canvas: Canvas, box: TurnedBox, radius: Float, paint: Paint) {
+        val cx = (box.cx - screenOffset[0]) * zoomScale + zoomX
+        val cy = (box.cy - screenOffset[1]) * zoomScale + zoomY
+        val w = box.width * zoomScale / 2
+        val h = box.height * zoomScale / 2
+        canvas.save()
+        canvas.rotate(box.angle, cx, cy)
+        canvas.drawRoundRect(cx - w, cy - h, cx + w, cy + h, radius, radius, paint)
+        canvas.restore()
     }
 
     /** Where [part] of [block] shows, in screen coordinates: its box, and the translation drawn over it where that took more room */
@@ -1172,21 +1233,32 @@ class OverlayView(
      * translation took more room than it.
      */
     fun blockAt(x: Int, y: Int): TextBlock? {
-        val hits = blocks.flatMap { block -> block.captured().map { Triple(block, it, shownAt(block, it)) }.filter { (_, _, box) -> box.contains(x.toFloat(), y.toFloat()) } }
-        val appCharacters = hits.any { (_, part) -> !part.ocr && part.characters != null }
+        // A box turned as its text is (turnedBox) where it's drawn so, as big as it is
+        class Hit(val block: TextBlock, val part: TextBlock, val area: Float)
+        val hits = blocks.flatMap { block ->
+            block.captured().mapNotNull { part ->
+                val turned = if (part === block) turnedBox(block) else null
+                if (turned != null) Hit(block, part, turned.width * turned.height).takeIf { turned.contains(x.toFloat(), y.toFloat()) }
+                else shownAt(block, part).takeIf { it.contains(x.toFloat(), y.toFloat()) }?.let { Hit(block, part, it.width() * it.height()) }
+            }
+        }
+        val appCharacters = hits.any { !it.part.ocr && it.part.characters != null }
         return hits.minWithOrNull(
             // Read from an area by hand: what was meant to be read there
-            compareBy<Triple<TextBlock, TextBlock, RectF>> { (_, part) -> !part.fromArea() }
-                .thenBy { (_, part) -> part.ocr && appCharacters }
-                .thenBy { (_, _, box) -> box.width() * box.height() }
-                .thenBy { (_, part) -> part.characters == null },
-        )?.first
+            compareBy<Hit> { !it.part.fromArea() }
+                .thenBy { it.part.ocr && appCharacters }
+                .thenBy { it.area }
+                .thenBy { it.part.characters == null },
+        )?.block
     }
 
     companion object {
         /** Furigana's size, of their characters' (as the panel's); squeezed at most to this much of their width */
         const val RUBY_SIZE = 0.45f
         const val MIN_RUBY_SCALE_X = 0.6f
+
+        /** A turned box reaches this much of its glyphs' size past them */
+        const val TURNED_PAD = 0.25f
 
         /** Boxes joined by hand at most this far apart (dp) are drawn as one shape */
         const val JOIN_GAP = 16f

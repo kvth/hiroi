@@ -42,7 +42,7 @@ data class ScreenBlock(
  * it has none), its outline included. [stroke]: how thick the fill's strokes are, in pixels
  * (bold text's are thicker). [outline]: the colour of the outline around the strokes, if they
  * have one (a subtitle's), [outlineWidth] pixels wide; [shadow] the colour of a soft shadow
- * around them instead, if they have one (a subtitle's on a video). [angle]: how far the text's rows are
+ * around them instead, if they have one (a subtitle's on a video). [angle]: how far the text's rows or columns are
  * turned, in degrees clockwise (a sign photographed at a slant); each glyph's box is then as it
  * is upright, centred where its ink is.
  */

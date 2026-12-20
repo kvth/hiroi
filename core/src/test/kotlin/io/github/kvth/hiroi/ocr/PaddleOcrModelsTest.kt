@@ -135,6 +135,118 @@ class PaddleOcrModelsTest {
             if (cell == null || glyph == null) continue
             assertTrue("${line.text}: $glyph outside $cell", glyph.centerX in cell.left..cell.right && glyph.centerY in cell.top..cell.bottom)
         }
+        // A long row strays across itself even at 1.5°: read turned upright too
+        val slight = ocr(models!!).read(turnedWhole(page, 1.5)).filter { japanese(it.text).size >= 15 }
+        assertTrue(slight.map { it.text }.toString(), slight.isNotEmpty())
+        for (line in slight) assertEquals("${line.text}: turned", 1.5f, line.look!!.angle, 0.75f)
+    }
+
+    @Test
+    fun aColumnAtASlantIsReadTurnedUpright() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        val ocr = ocr(models!!)
+        // p6's columns turned 8° clockwise, p5's speech bubbles 12° the other way: read as
+        // columns cut at the gaps between their glyphs, which a slant hides
+        for ((name, degrees) in listOf("p6" to 8.0, "p5" to -12.0)) {
+            val expected = truth(name)
+            val lines = ocr.read(turnedWhole(picture(name)!!, degrees)).filter { japanese(it.text).size >= 3 }
+            val hits = found(expected, lines)
+            assertTrue("$name: $hits of ${expected.size}: ${lines.map { it.text }}", hits >= expected.size * 0.9)
+            for (line in lines) assertTrue("${line.text}: a column", line.vertical)
+            // Turned as the page is; a short column whose …… and 、 make its ink look as sharp
+            // upright (p6's ……やっぱり、) may be read upright, which it reads as well
+            val upright = lines.filter { it.look!!.angle == 0f }
+            assertTrue("$name: ${upright.map { it.text }} upright", upright.size <= 1)
+            for (line in lines - upright.toSet()) {
+                assertEquals("${line.text}: turned", degrees.toFloat(), line.look!!.angle, 1.5f)
+                // Each glyph where its character is, its characters one after the other down the column
+                for ((cell, glyph) in line.characters.zip(line.look!!.glyphs)) {
+                    if (cell == null || glyph == null) continue
+                    assertTrue("${line.text}: $glyph outside $cell", glyph.centerX in cell.left..cell.right && glyph.centerY in cell.top..cell.bottom)
+                }
+                val boxes = line.characters.filterNotNull()
+                assertTrue("${line.text}: $boxes", boxes.zipWithNext().all { (a, b) -> b.centerY >= a.centerY })
+            }
+        }
+        // A photo of p6 at 8° opened on a phone's screen (1080 × 2400, black above and below):
+        // smaller, so the detector finds each column whole, and what's left of its slant once
+        // turned upright mustn't join い to the dot of the う under it (そうり?こと)
+        val photo = turnedWhole(picture("p6")!!, 8.0).let { it.scaled(1080, it.height * 1080 / it.width) }
+        val top = (2400 - photo.height) / 2
+        val screen = Picture(1080, 2400, IntArray(1080 * 2400) { i ->
+            val y = i / 1080 - top
+            if (y in 0 until photo.height) photo[i % 1080, y] else 0xff000000.toInt()
+        })
+        val onScreen = ocr.read(screen).map { it.text }
+        for (expected in listOf("そういうことだったのか", "シャワーを浴びた", "ちょっと待ってよ")) assertTrue("$expected: $onScreen", onScreen.any { expected in it })
+        // Upright, a column whose ……, 、 or narrow kana make its patch lean is read upright
+        for (line in ocr.read(picture("p6")!!).filter { japanese(it.text).isNotEmpty() }) assertEquals(line.text, 0f, line.look!!.angle)
+    }
+
+    @Test
+    fun shortWordsAtASlantAreReadTurnedAsTheLinesNearThem() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        val ocr = ocr(models!!)
+        // p8's signs and stickers: words of one to five characters, too short for their own
+        // patch to say how far they're turned, read turned as the lines near them are
+        val words = JSONObject(javaClass.getResource("/ocr/truth.json")!!.readText()).getJSONArray("p8").let { list ->
+            (0 until list.length()).map { Normalizer.normalize(list.getString(it), Normalizer.Form.NFKC).filter { c -> japanese(c.toString()).isNotEmpty() } }
+        }
+        for (degrees in listOf(15.0, -22.0)) {
+            val lines = ocr.read(turnedWhole(picture("p8")!!, degrees)).filter { japanese(it.text).isNotEmpty() }
+            val texts = lines.map { it.text }
+            for (word in words) assertTrue("$degrees°, $word: $texts", texts.any { word in Normalizer.normalize(it, Normalizer.Form.NFKC) })
+            // Turned as the page is, so they're drawn so too (入口 and 準備中 as columns)
+            val turned = lines.filter { abs(it.look!!.angle - degrees.toFloat()) <= 2f }
+            assertTrue("$degrees°: ${lines.map { "${it.text} ${it.look!!.angle}" }}", turned.size >= lines.size - 1)
+            for (column in listOf("入口", "準備中")) assertTrue("$degrees°, $column: $texts", lines.single { column in it.text }.vertical)
+            // Read past the edges of its sign, white on green: not green ink on white, which would
+            // draw over the sign as if it were the text
+            fun near(expected: Int, actual: Int) = (0..2).all { abs(((expected shr (8 * it)) and 0xff) - ((actual shr (8 * it)) and 0xff)) <= 40 }
+            for ((word, ink, background) in listOf(Triple("出口", 0xffffff, 0x1a7f3c), Triple("営業中", 0xffffff, 0x1e4fa3), Triple("入口", 0xffffff, 0x7b3f00))) {
+                val look = lines.first { word in it.text }.look!!
+                assertTrue("$degrees°, $word: ink %06x, background %06x".format(look.ink and 0xffffff, look.background and 0xffffff), near(ink, look.ink) && near(background, look.background))
+            }
+            // 禁煙's glyphs as big as 営業中's (about the same size of text), not taking in its sign's frame
+            fun height(word: String) = lines.first { word in it.text }.look!!.glyphs.filterNotNull().maxOf { it.height }
+            assertTrue("$degrees°: 禁煙 ${height("禁煙")}, 営業中 ${height("営業中")}", height("禁煙") <= height("営業中") * 1.4f)
+        }
+        // Upright, none turned: not a lone glyph read surer at a slant (p3's 猫), nor a drawing's window
+        for (name in listOf("p8", "p3", MANGA_PAGE)) {
+            for (line in ocr.read(picture(name)!!).filter { japanese(it.text).isNotEmpty() }) assertEquals("$name: ${line.text}", 0f, line.look?.angle ?: 0f)
+        }
+    }
+
+    /**
+     * Not a check: how many of each page's characters are read with the page turned by each of
+     * [SWEEP_ANGLES], as a photo of it might be: rows (p1, p4: long lines of small text and
+     * subtitles), short words (p3's cards, p8's signs and stickers) and columns (p2, p5, p6). Run with HIROI_OCR_SWEEP=1 in the environment.
+     */
+    @Test
+    fun sweepOfAngles() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        assumeTrue("only with HIROI_OCR_SWEEP=1", System.getenv("HIROI_OCR_SWEEP") == "1")
+        val ocr = ocr(models!!)
+        val report = StringBuilder("page " + SWEEP_ANGLES.joinToString("") { "%7s".format("${it}°") } + "\n")
+        var all = IntArray(SWEEP_ANGLES.size)
+        var total = 0
+        var ms = 0L
+        for (name in listOf("p1", "p4", "p3", "p8", "p2", "p5", "p6")) {
+            val page = picture(name)!!
+            val expected = truth(name)
+            val hits = SWEEP_ANGLES.map { angle ->
+                val started = System.nanoTime()
+                val lines = ocr.read(turnedWhole(page, angle))
+                ms += (System.nanoTime() - started) / 1_000_000
+                found(expected, lines)
+            }
+            all = IntArray(all.size) { all[it] + hits[it] }
+            total += expected.size
+            report.appendLine("%-4s".format(name) + hits.joinToString("") { "%7s".format("%.0f%%".format(100.0 * it / expected.size)) })
+        }
+        report.appendLine("all " + all.joinToString("") { "%7s".format("%.0f%%".format(100.0 * it / total)) })
+        report.appendLine("${SWEEP_ANGLES.size * 7} pages read in $ms ms")
+        println(report)
     }
 
     @Test
@@ -297,6 +409,26 @@ class PaddleOcrModelsTest {
         return Picture(picture.width, picture.height, out)
     }
 
+    /** [picture] turned [degrees] clockwise, on a canvas big enough for all of it, white around it */
+    private fun turnedWhole(picture: Picture, degrees: Double): Picture {
+        if (degrees == 0.0) return picture
+        val r = Math.toRadians(degrees)
+        val c = kotlin.math.cos(r).toFloat()
+        val s = kotlin.math.sin(r).toFloat()
+        val w = kotlin.math.ceil(picture.width * abs(c) + picture.height * abs(s)).toInt()
+        val h = kotlin.math.ceil(picture.width * abs(s) + picture.height * abs(c)).toInt()
+        val cx = picture.width / 2f
+        val cy = picture.height / 2f
+        val out = IntArray(w * h) { i ->
+            val dx = i % w + 0.5f - w / 2f
+            val dy = i / w + 0.5f - h / 2f
+            val x = dx * c + dy * s + cx
+            val y = -dx * s + dy * c + cy
+            if (x < 0 || y < 0 || x >= picture.width || y >= picture.height) 0xffffffff.toInt() else picture.at(x, y)
+        }
+        return Picture(w, h, out)
+    }
+
     /** A page in ocr/, or a saved screen's screenshot in captures/ */
     private fun picture(name: String): Picture? {
         val image = javaClass.getResource("/ocr/$name.png")?.let { ImageIO.read(it) }
@@ -308,6 +440,8 @@ class PaddleOcrModelsTest {
     private companion object {
         /** The test manga page in mokuro's reader with its text hidden, saved with Hiroi */
         const val MANGA_PAGE = "2026-12-07_21-28-39_WebView-Shell"
+
+        val SWEEP_ANGLES = listOf(0.0, 1.0, 2.0, 3.5, 6.0, 10.0, 15.0, 22.0, 30.0, 38.0, -8.0)
     }
 
     private fun japanese(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).filter { c ->

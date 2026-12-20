@@ -57,7 +57,7 @@ object OcrBlocks {
             piece.text.indices.filter { Japanese.isJapanese(piece.text[it]) }.mapNotNull { piece.characters?.getOrNull(piece.textOffset + it) }
         }.map { min(it.width, it.height) }.sorted().let { it.getOrNull(it.size / 2) }
 
-        /** How far its rows are turned ([TextLook.angle]), if it has enough characters to say */
+        /** How far its rows or columns are turned ([TextLook.angle]), if it has enough characters to say */
         val slant = pieces.firstNotNullOfOrNull { it.look }?.angle?.takeIf { characters.size >= 3 }
 
         /** How its text looks ([TextLook]), if OCR said */
