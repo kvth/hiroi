@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.23.1
+
+- **The bar back to the results before works every time**: after looking up words in definitions two or more deep and going back once, tapping the *‹ word* bar at the top did nothing (the Back button still worked). The tag saying how many of a word's notes have contexts had the same problem.
+
 ## 4.23.0
 
 - **Long-press a box to translate it**: its translation is drawn over it, as *Translate the screen* draws every box's, and a long press again brings back the Japanese. With the screen translated, a long press shows that one box's Japanese instead.

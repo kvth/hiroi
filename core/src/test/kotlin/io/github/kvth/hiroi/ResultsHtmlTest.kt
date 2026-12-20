@@ -896,6 +896,17 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun buttonsTheScriptMakesKeepTheirTapsWhenResultsComeBack() {
+        val shell = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).shell()
+        // popResults puts results back as HTML, which keeps a tap set as an attribute but not one set as a property:
+        // the bar back of results two lookups deep did nothing once they were back
+        assertTrue(shell, "document.body.innerHTML = s.html" in shell)
+        assertTrue(shell, "b.setAttribute('onclick', \"hiroi({type: 'back'})\")" in shell)
+        assertTrue(shell, "t.setAttribute('onclick', 'showTag(this)')" in shell)
+        assertFalse(shell, ".onclick =" in shell)
+    }
+
+    @Test
     fun takesTheTextSizeAndCustomCssChosen() {
         var look = ResultsHtml.Look(18, ".glossary { color: teal; } /* </style><script> */")
         val results = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), look = { look })

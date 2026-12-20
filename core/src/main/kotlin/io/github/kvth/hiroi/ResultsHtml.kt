@@ -1599,7 +1599,7 @@ class ResultsHtml(
               if (!src) return;
               var v = document.createElement('div'), img = document.createElement('img');
               v.className = 'image-view'; v.setAttribute('role', 'button'); img.src = src; img.alt = '';
-              v.appendChild(img); v.onclick = function () { v.remove(); }; document.body.appendChild(v);
+              v.appendChild(img); v.setAttribute('onclick', 'this.remove()'); document.body.appendChild(v);
             }
             function toggleCorpus(b) {
               var sides = b.nextElementSibling, show = sides.hidden;
@@ -1699,7 +1699,7 @@ class ResultsHtml(
             append("function openNotes(i, open) { var o = document.getElementById('open' + i); if (o) { o.style.display = ''; o.textContent = open; } }")
             // The word's notes have contexts (CardFormat.contextField): a tag after its Anki tag says how many, tapped which; in a row of tags made for it if there's none
             append("function contextsTag(i, label, details) { var t = document.getElementById('contexts' + i); if (!t) { var o = document.getElementById('open' + i), e = o && o.closest('.entry'); if (!e) return; ")
-            append("t = document.createElement('span'); t.id = 'contexts' + i; t.className = 'tag contexts'; t.setAttribute('role', 'button'); t.tabIndex = 0; t.onclick = function () { showTag(t); }; ")
+            append("t = document.createElement('span'); t.id = 'contexts' + i; t.className = 'tag contexts'; t.setAttribute('role', 'button'); t.tabIndex = 0; t.setAttribute('onclick', 'showTag(this)'); ")
             append("t.appendChild(document.createElement('span')).className = 'label'; var a = document.getElementById('anki' + i); if (a) a.after(t); else { var tags = e.querySelector(':scope > .tags'); ")
             append("if (!tags) { tags = document.createElement('div'); tags.className = 'tags'; var d = document.getElementById('definitions' + i); d.parentNode.insertBefore(tags, d); } tags.insertBefore(t, tags.firstChild); } } ")
             append("t.firstChild.textContent = label; t.dataset.details = details; }")
@@ -1786,8 +1786,10 @@ class ResultsHtml(
             append("document.addEventListener('touchstart', function () { touched = true; }, {once: true, passive: true}); ")
             append("(function again() { if (touched) return; backToTapped(y); if (performance.now() < until) requestAnimationFrame(again); })(); }")
             append("function clearStack() { stack = []; }")
+            // Its tap as an attribute, as the other buttons' are: a handler set as a property is lost when popResults puts back
+            // results that had the bar (two lookups deep), which left it doing nothing
             append("function backBar(label) { var b = document.createElement('div'); b.className = 'back'; b.setAttribute('role', 'button'); ")
-            append("b.textContent = '‹ ' + label; b.onclick = function () { hiroi({type: 'back'}); }; document.body.insertBefore(b, document.body.firstChild); }")
+            append("b.textContent = '‹ ' + label; b.setAttribute('onclick', \"hiroi({type: 'back'})\"); document.body.insertBefore(b, document.body.firstChild); }")
             append(MARKS)
             append(NESTED_LOOKUP)
             append(TABS)
