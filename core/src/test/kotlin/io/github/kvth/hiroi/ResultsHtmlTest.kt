@@ -813,10 +813,10 @@ class ResultsHtmlTest {
             LookupResult(0, 2, listOf(term.copy(meta = meta)), emptyList()), null, emptyMap(), cards = false,
             frequencies = ResultsHtml.Frequencies(average, occurrenceBased),
         )
-        // The tags hidden until the Rank tag is tapped in brackets
+        // The tags hidden until the rank tag is tapped in brackets
         val hidden = html.substringAfter("<span class=\"more-tags\" hidden>", "").substringBefore("</span></span></span>") + "</span>"
-        return Regex("<span class=\"tag frequency[^\"]*\"[^>]*><span class=\"label\">([^<]*)</span><span class=\"value\">([^<]*)</span>")
-            .findAll(html).map { "${it.groupValues[1]}: ${it.groupValues[2]}".let { tag -> if (hidden.isNotEmpty() && it.value in hidden) "($tag)" else tag } }.toList()
+        return Regex("<span class=\"tag frequency[^\"]*\"[^>]*><span class=\"label\"(?: role=\"img\" aria-label=\"([^\"]*)\">.*?|>([^<]*))</span><span class=\"value\">([^<]*)</span>")
+            .findAll(html).map { m -> "${m.groupValues[1] + m.groupValues[2]}: ${m.groupValues[3]}".let { tag -> if (hidden.isNotEmpty() && m.value in hidden) "($tag)" else tag } }.toList()
     }
 
     @Test
@@ -826,6 +826,8 @@ class ResultsHtmlTest {
         // Each list's tag after it, shown when it's tapped
         assertEquals(listOf("Rank: 287", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"), frequencyTags(average = true))
         assertEquals(listOf("Rank: 192", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"), frequencyTags(average = true, occurrenceBased = setOf("Counts")))
+        // One list of ranks left: no mean of one, each list's tag
+        assertEquals(listOf("JPDB: 120, 200㋕", "BCCWJ: 480", "Counts: 30000"), frequencyTags(average = true, occurrenceBased = setOf("BCCWJ", "Counts")))
     }
 
     @Test
@@ -836,11 +838,14 @@ class ResultsHtmlTest {
         )
         val html = page(listOf(TermMeta("届く", "freq", "[120]", "JPDB", 3), TermMeta("届く", "freq", "[480]", "BCCWJ", 5)))
         assertTrue(html, "<span class=\"tag frequency average\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"moreTags(this)\">" +
-            "<span class=\"label\">Rank</span><span class=\"value\">192</span><span class=\"more\" data-more=\"+2\">+2</span></span><span class=\"more-tags\" hidden><span class=\"tag frequency\"" in html)
+            "<span class=\"label\" role=\"img\" aria-label=\"Rank\"><svg " in html)
+        // No count of the lists; − only while they show
+        assertTrue(html, "<span class=\"value\">192</span><span class=\"more\">−</span></span><span class=\"more-tags\" hidden><span class=\"tag frequency\"" in html)
+        assertTrue(html, ".tag.average[aria-expanded=\"false\"] .more { display: none; }" in html)
         assertTrue(html, "function moreTags(t)" in html)
         // One list: its own tag, no average of one
         val one = page(listOf(TermMeta("届く", "freq", "[120]", "JPDB", 3)))
-        assertFalse(one, ">Rank<" in one)
+        assertFalse(one, "frequency average" in one)
         assertTrue(one, "<span class=\"label\">JPDB</span><span class=\"value\">120</span>" in one)
     }
 

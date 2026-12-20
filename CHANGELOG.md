@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.26.0
+
+- **The average frequency tag is shorter**: it's a bar-chart icon and the number, without *Rank* or the *+3* counting the lists. Tapped, it still shows each list's tag, with a − to hide them again.
+- **No average of one rank**: a word with a rank in only one list (the others counting occurrences) showed that rank as the average. It now shows each list's tag.
+
 ## 4.25.0
 
 - **A word's other forms are only those Jitendex lists**: a word's other spellings, shown with it and checked for the ⚠ *Already in Anki as another form*, came from any dictionary that numbered entries alike. 漢検漢字辞典 lists homophones together (まく: 撒く, 巻く, 蒔く, 播く…), so 撒く showed them as its spellings. Now they come from one dictionary only, the primary dictionary if you set one, else the first word dictionary in your list that numbers its entries (Jitendex or JMdict): 撒く has none, 巻く has 捲く.

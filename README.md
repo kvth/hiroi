@@ -198,7 +198,7 @@ node scripts/update-yomitan-transforms.mjs 26.11.2.0
 
 ### Frequency lists
 
-Frequency lists (JPDB, BCCWJ, Innocent Corpus, …) show as a tag per list, with all of a list's values for the reading (`JPDB 1234, 5678㋕`), on words and, from `kanji_meta_bank` files, on kanji. With **Average frequencies** on (as it is unless you turn it off), a word in more than one list shows one *Rank* tag instead, the harmonic mean of each list's lowest value, as Yomitan's option of that name does; tap it (*+3* says how many lists there are) for each list's tag, and again to hide them. Lists of occurrence counts are left out of the mean.
+Frequency lists (JPDB, BCCWJ, Innocent Corpus, …) show as a tag per list, with all of a list's values for the reading (`JPDB 1234, 5678㋕`), on words and, from `kanji_meta_bank` files, on kanji. With **Average frequencies** on (as it is unless you turn it off), a word in more than one list of ranks shows one rank tag instead (a bar-chart icon and a number), the harmonic mean of each list's lowest value, as Yomitan's option of that name does; tap it for each list's tag, and again (or its *−*) to hide them. Lists of occurrence counts are left out of the mean, and a word with only one list's rank shows each list's tag, as there's nothing to average.
 
 ### Pronunciations
 

@@ -169,7 +169,7 @@ class ResultsHtml(
     }
 
     /**
-     * [average]: one "Rank" tag with the harmonic mean instead of a tag per frequency list,
+     * [average]: one rank tag with the harmonic mean instead of a tag per frequency list,
      * as Yomitan's "Average frequencies" option; lists of [occurrenceBased] counts stay out of it.
      */
     data class Frequencies(val average: Boolean = false, val occurrenceBased: Set<String> = emptySet())
@@ -954,8 +954,9 @@ class ResultsHtml(
 
     /**
      * One tag per dictionary with all its values, as Yomitan groups them; or, with
-     * [Frequencies.average] and more than one list, one "Rank" tag: the harmonic mean of each
-     * list's lowest value, which tapped shows the lists' own tags after it (moreTags()).
+     * [Frequencies.average] and more than one list of ranks, one rank tag ([RANK_ICON] and the
+     * harmonic mean of each list's lowest value), which tapped shows the lists' own tags after it
+     * (moreTags()), and a − while they show.
      */
     private fun StringBuilder.frequencyTags(list: List<Pair<String, Yomitan.Frequency>>, frequencies: Frequencies, kanji: Boolean = false) {
         val byDictionary = list.groupBy({ it.first }, { it.second })
@@ -964,13 +965,14 @@ class ResultsHtml(
                 tag("frequency", name(dictionary), Html.escape(values.map { it.display }.distinct().joinToString(", ")), details = frequencyDetails(dictionary, kanji))
             }
         }
-        if (frequencies.average && byDictionary.size > 1) {
+        if (frequencies.average) {
             val ranks = byDictionary.filterKeys { it !in frequencies.occurrenceBased }
                 .values.mapNotNull { values -> values.mapNotNull { it.value?.takeIf { v -> v > 0 } }.minOrNull() }
-            if (ranks.isNotEmpty()) {
+            // A mean of one rank would only be that list's
+            if (ranks.size > 1) {
                 append("<span class=\"tag frequency average\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"moreTags(this)\">")
-                append("<span class=\"label\">Rank</span><span class=\"value\">").append(Yomitan.harmonicMean(ranks)).append("</span>")
-                append("<span class=\"more\" data-more=\"+").append(byDictionary.size).append("\">+").append(byDictionary.size).append("</span></span>")
+                append("<span class=\"label\" role=\"img\" aria-label=\"Rank\">").append(RANK_ICON).append("</span><span class=\"value\">").append(Yomitan.harmonicMean(ranks)).append("</span>")
+                append("<span class=\"more\">−</span></span>")
                 append("<span class=\"more-tags\" hidden>").append(each).append("</span>")
                 return
             }
@@ -1732,9 +1734,8 @@ class ResultsHtml(
             append("n.innerHTML = '<div class=\"footer-notification-body\"><div class=\"tag-details\"></div><div class=\"tag-details-disambiguation-list\"></div></div>' + ")
             append("'<button class=\"footer-notification-close\" aria-label=\"Close\" onclick=\"closeTag()\">✕</button>'; document.body.appendChild(n); } ")
             append("n.querySelector('.tag-details').textContent = t.dataset.details; n.querySelector('.tag-details-disambiguation-list').innerHTML = t.dataset.headwords || ''; }")
-            // The Rank frequency tag (the average) shows each list's after it, and hides them again (frequencyTags); "+N" says how many, "−" closes them
-            append("function moreTags(t) { var open = t.nextElementSibling.hidden; t.nextElementSibling.hidden = !open; moreButton(t, open); }")
-            append("function moreButton(t, open) { t.setAttribute('aria-expanded', open); var m = t.querySelector('.more') || t; m.textContent = open ? '−' : m.dataset.more; }")
+            // The rank frequency tag (the average) shows each list's after it, and hides them again (frequencyTags); its − shows while they do
+            append("function moreTags(t) { var open = t.nextElementSibling.hidden; t.nextElementSibling.hidden = !open; t.setAttribute('aria-expanded', open); }")
             // A result's other pronunciations, a line each under its tags (pronunciations)
             append("function morePronunciations(b) { var open = b.getAttribute('aria-expanded') !== 'true'; b.closest('.pronunciation-group-list').classList.toggle('all', open); b.setAttribute('aria-expanded', open); ")
             append("var m = b.querySelector('.more'); if (m) m.textContent = open ? '−' : m.dataset.more; }")
@@ -1806,6 +1807,9 @@ class ResultsHtml(
             append(WORDS_WITH)
         }
 
+
+        /** The rank tag's label: three bars, rising */
+        private const val RANK_ICON = "<svg viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M1 7.5h2.6V11H1zM4.7 4.5h2.6V11H4.7zM8.4 1.5H11V11H8.4z\"/></svg>"
 
         /** Up to which frequency rank a word's tile is marked as common */
         const val COMMON_RANK = 10_000
@@ -2012,6 +2016,9 @@ class ResultsHtml(
         .tag .label { background: #8a8a91; color: white; font-weight: bold; }
         .tag .value { background: ${colors.secondary}26; color: ${colors.text}; }
         .tag .more { background: ${colors.secondary}14; color: ${colors.secondary}; }
+        .tag.average[aria-expanded="false"] .more { display: none; }
+        .tag.average .label { display: inline-flex; align-items: center; }
+        .tag.average .label svg { width: 1.1em; height: 1.1em; fill: currentColor; }
         .more-tags { display: contents; }
         .more-tags[hidden] { display: none; }
         .tag.dictionary .label { background: #9057ad; }
