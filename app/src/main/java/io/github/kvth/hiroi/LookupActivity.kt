@@ -71,6 +71,7 @@ import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.translation.Lfm2Translation
 import io.github.kvth.hiroi.translation.ScreenTranslation
 import io.github.kvth.hiroi.translation.TranslationService
+import io.github.kvth.hiroi.translation.TranslatedBoxes
 import io.github.kvth.hiroi.translation.TranslationSettings
 import io.github.kvth.hiroi.translation.TranslationStrip
 import io.github.kvth.hiroi.translation.Translations
@@ -99,13 +100,19 @@ class LookupActivity : Activity() {
     private lateinit var resultsList: LinearLayout
 
     // A box's row of buttons, under its text in the panel: the round button, then Correct (Done
-    // while correcting), Read again, Hide, Translate and Share ([boxActions])
+    // while correcting), Read again, Hide, Join (Done while joining), Translate and Share ([boxActions])
     private lateinit var buttons: LinearLayout
     private lateinit var rowBadge: OverlayBadge
     private lateinit var editButton: ImageButton
     private lateinit var readAgainButton: ImageButton
     private lateinit var hideButton: ImageButton
+    private lateinit var joinButton: ImageButton
     private lateinit var boxActions: List<View>
+
+    // Join: a tap on a box joins it onto the one in the panel, until Done ([setJoining]), as the line above the row says
+    private var joining = false
+    private lateinit var joinHint: TextView
+    private var resultsShown: View? = null // what's under the panel's text, shown once joining is done ([showResults])
 
     // The round button's icons, in a tray it's the end of while it's open ([showTray])
     private lateinit var tray: LinearLayout
@@ -138,8 +145,9 @@ class LookupActivity : Activity() {
     private var ocrMillis: Long? = null // how long OCR took on this screen
     private var comparing = false // a replayed screen's boxes outlined against those saved with it
 
-    // Translate: every box's text translated over it, as Google Lens does ([refreshScreenTranslation])
-    private var screenTranslating = false
+    // Translate: every box's text translated over it, as Google Lens does, or those held for it ([refreshScreenTranslation])
+    private val translatedBoxes = TranslatedBoxes()
+    private var screenTranslating by translatedBoxes::all
     private var screenSlowly = false // by LFM2 (文A held), else by the services in their order
     private var screenTranslationsSlowly = false // whether screenTranslations are LFM2's
     @Volatile private var screenGeneration = 0 // a new one when Translate stops or changes how: what was asked before isn't translated any more
@@ -225,6 +233,8 @@ class LookupActivity : Activity() {
         screenSlowly = keepTranslating && keepSlowly
         keepTranslating = false
         keepSlowly = false
+        translatedBoxes.restore(keepHeld)
+        keepHeld = emptySet()
         rememberApp()
         loadPlaces()
         // Edge-to-edge is the default from Android 15 on, but still has to be requested on 14.
@@ -268,6 +278,8 @@ class LookupActivity : Activity() {
         } else if (CaptureStore.picture) screenTranslating = false
         keepTranslating = false
         keepSlowly = false
+        if (keepHeld.isNotEmpty()) translatedBoxes.restore(keepHeld)
+        keepHeld = emptySet()
         rememberApp()
         loadPlaces()
         place()
@@ -343,7 +355,7 @@ class LookupActivity : Activity() {
         if (!settings.isOnFor(app)) return null
         // The resolver's or a chooser's ("android"): what's picked in it may be the app
         if (startedInto.let { it == app || it == "android" || it == "" }) return null
-        return LeftOpen(app, SystemClock.uptimeMillis(), settings.limitMillis, frozen = overlay.frozen != null, translating = screenTranslating, slowly = screenTranslating && screenSlowly)
+        return LeftOpen(app, SystemClock.uptimeMillis(), settings.limitMillis, frozen = overlay.frozen != null, translating = screenTranslating, slowly = screenTranslating && screenSlowly, held = translatedBoxes.heldTexts.toSet())
     }
 
     /**
@@ -355,6 +367,7 @@ class LookupActivity : Activity() {
     override fun onBackPressed() {
         when {
             editing -> applyEdit()
+            joining -> setJoining(false)
             ::lookup.isInitialized && lookup.back() -> {}
             hasText -> showHint()
             statsShown || trayOpen -> closeStats(tray = true)
@@ -387,7 +400,7 @@ class LookupActivity : Activity() {
         root = FrameLayout(this)
         // A double tap zooms: the tap outside the boxes before it isn't remembered for when images are read
         overlay = OverlayView(
-            this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::scrollApp, ::joinBlock,
+            this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::scrollApp, ::holdBlock,
             onArea = { readArea(it) },
             onDoubleTap = { pendingTap = null },
             onSlide = ::slideOver,
@@ -500,6 +513,7 @@ class LookupActivity : Activity() {
         editButton = rowIcon(icon(R.drawable.ic_edit, R.string.edit_text) { if (editing) applyEdit() else startEdit() })
         readAgainButton = rowIcon(icon(R.drawable.ic_read_again, R.string.read_again) { readAgain() })
         hideButton = rowIcon(icon(R.drawable.ic_hide, R.string.hide_box) { notText() })
+        joinButton = rowIcon(icon(R.drawable.ic_join, R.string.join_boxes) { setJoining(!joining) })
         // Held, by LFM2, better and slower
         val translateBox = rowIcon(icon(R.drawable.ic_translate, R.string.translate_box) { translation.toggle() }).apply {
             if (Lfm2Translation.inApk) {
@@ -510,7 +524,7 @@ class LookupActivity : Activity() {
         }
         val share = rowIcon(icon(R.drawable.ic_share, R.string.share) { showShareMenu() })
         // Hidden while the text is corrected, but for Done
-        boxActions = listOf(readAgainButton, hideButton, translateBox, share)
+        boxActions = listOf(readAgainButton, hideButton, joinButton, translateBox, share)
 
         // Dragged up or down, the panel stays there for the app; a long press puts it back away from the text
         val handle = FrameLayout(this).apply {
@@ -549,12 +563,20 @@ class LookupActivity : Activity() {
             )
         }
 
+        joinHint = TextView(this).apply {
+            textSize = 15f
+            setText(R.string.join_hint)
+            setTextColor(themeColor(android.R.attr.colorAccent))
+            setPadding(0, (6 * dp).toInt(), 0, 0)
+            visibility = View.GONE
+        }
         panelContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(translation.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(resultsScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(resultsWebFrame, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(joinHint, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         brief = TextView(this).apply {
@@ -740,6 +762,12 @@ class LookupActivity : Activity() {
      * that's back. They don't count as looked up ([slideEnded]): only the one it stops on does.
      */
     private fun slideOver(block: TextBlock, x: Int, y: Int) {
+        // Joining takes taps only; over a translation there's no Japanese under the finger to look up
+        if (joining) return
+        if (translatedOver(block)) {
+            if (block !== shownBlock) showBlock(block, null)
+            return
+        }
         // A new slide: a lookup the last one waited for may have been replaced (a word tapped in the results)
         if (slideAt == null) {
             slideLooking = false
@@ -784,6 +812,8 @@ class LookupActivity : Activity() {
 
     /** The finger lifted: the word it stopped on counts as looked up, once its lookup is back */
     private fun slideEnded() {
+        // A slide that looked nothing up (joining, or over a translation) has nothing to count
+        if (!compact) return
         slideAt = null
         if (slideLooking) slideCounts = true else countShown()
         // The lookup under way shows in full when it's back
@@ -844,8 +874,7 @@ class LookupActivity : Activity() {
                 highlightOnScreen(outcome.result.start, outcome.result.end)
                 // The results and the translation once the finger is lifted
                 if (compact) return showBrief(outcome)
-                resultsScroll.visibility = View.GONE
-                resultsWebFrame.visibility = View.VISIBLE
+                showResults(resultsWebFrame)
                 lookup.show(outcome)
             }
         }
@@ -877,15 +906,25 @@ class LookupActivity : Activity() {
     }
 
     private fun showResultsText(text: CharSequence) {
-        resultsWebFrame.visibility = View.GONE
         resultsList.removeAllViews()
         resultsList.addView(TextView(this).apply {
             setTextIsSelectable(true)
             textSize = 16f
             this.text = text
         })
-        resultsScroll.visibility = View.VISIBLE
+        showResults(resultsScroll)
         resultsScroll.scrollTo(0, 0)
+    }
+
+    /**
+     * Under the panel's text: [results] (the results, or a message instead), or neither if null.
+     * Not while boxes are being joined, which leaves the panel small, off the boxes to tap; they
+     * show once that's done.
+     */
+    private fun showResults(results: View?) {
+        resultsShown = results
+        resultsWebFrame.visibility = if (results === resultsWebFrame && !joining) View.VISIBLE else View.GONE
+        resultsScroll.visibility = if (results === resultsScroll && !joining) View.VISIBLE else View.GONE
     }
 
     /** Marks the matched characters in the box over the app too, where their positions are known. */
@@ -1013,6 +1052,7 @@ class LookupActivity : Activity() {
      * panel if they're asked for; nothing else covers the screen.
      */
     private fun showHint() {
+        setJoining(false)
         overlay.selected = null
         if (statsShown) setPanelText(statsText(), atTop = statsAtTop(), isText = false)
         else setPanelText("", atTop = false, isText = false)
@@ -1227,7 +1267,7 @@ class LookupActivity : Activity() {
                     else -> R.string.chip_translated
                 },
             )
-        }
+        } else if (translatingTexts.isNotEmpty()) parts += getString(R.string.chip_translating)
         return parts.joinToString(" · ")
     }
 
@@ -1653,6 +1693,12 @@ class LookupActivity : Activity() {
     }
 
     private fun showBlock(block: TextBlock, x: Int, y: Int) {
+        if (joining) {
+            if (block !== shownBlock) joinBlock(block)
+            return
+        }
+        // Its translation over it: the English under the finger isn't the text's, so nothing's looked up
+        if (translatedOver(block)) return showBlock(block, null)
         // A box without character positions may cover a picture (Instagram describes whole posts):
         // while its text is being read, look up what's under the tap when that's done.
         if (scanning && block.characters == null) pendingTap = x to y
@@ -1670,8 +1716,24 @@ class LookupActivity : Activity() {
         setPanelText(block.text, atTop = shown.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = shown)
         shownBlock = block
         showBoxActions()
+        showBoxTranslation()
         // After the TextView has its text, which the selection needs.
         if (offset != null) textView.post { lookUpAt(offset) }
+    }
+
+    /** Whether [block] shows its translation over it (Translate, or held), now or once it's back */
+    private fun translatedOver(block: TextBlock) =
+        translatedBoxes.shows(block.text) && block.text !in untranslated && (block.text in screenTranslations || block.text in translatingTexts)
+
+    /**
+     * The panel's box shows its translation over it: the panel shows it too, the one drawn on the
+     * box (no service asked again), once it's back. 文A in the row hides it, as it does any.
+     */
+    private fun showBoxTranslation() {
+        val block = shownBlock ?: return
+        if (!translatedBoxes.shows(block.text) || textView.text.toString() != block.text) return
+        val translated = screenTranslations[block.text] ?: return
+        translationSource()?.let { translation.showTranslation(it, translated) }
     }
 
     /**
@@ -1707,6 +1769,7 @@ class LookupActivity : Activity() {
 
     /** All, on the round button: all boxes' text in the panel, one after the other */
     private fun showAll() {
+        setJoining(false)
         overlay.selected = null
         val text = allBoxesText()
         if (text.isEmpty()) return
@@ -1715,27 +1778,60 @@ class LookupActivity : Activity() {
         refreshTranslation()
     }
 
-    /** Read again and Hide for a box (not all boxes' text), Read again where there's a picture to read */
+    /** Read again, Hide and Join for a box (not all boxes' text), Read again where there's a picture to read, Join with another box to join */
     private fun showBoxActions() {
         readAgainButton.visibility = if (shownBlock != null && areaPicture() != null) View.VISIBLE else View.GONE
         hideButton.visibility = if (shownBlock != null) View.VISIBLE else View.GONE
+        joinButton.visibility = if (shownBlock != null && (joining || overlay.blocks.size > 1)) View.VISIBLE else View.GONE
     }
 
     /**
-     * A box long-pressed: joined onto the end of the box the panel shows, as one box ([joinedWith]),
-     * which the panel then shows, with the word looked up in it again, so its sentence can go on
-     * into the box joined. With no box shown, it's shown. Boxes stay joined until the screen is
-     * read again.
+     * Join, in a box's row ([on]): a tap on another box joins it onto the end of this one
+     * ([joinBlock]), and the next onto that, until Join (a tick meanwhile) is tapped again, Back,
+     * or the panel shows something else. The other boxes are outlined with a +, and the panel has
+     * only the text and the translation meanwhile, not the results, to cover fewer of them.
+     */
+    private fun setJoining(on: Boolean) {
+        if (joining == on || (on && shownBlock == null)) return
+        joining = on
+        overlay.joining = on
+        joinButton.setImageResource(if (on) R.drawable.ic_done else R.drawable.ic_join)
+        showToggle(joinButton, on, R.string.join_boxes, R.string.join_done)
+        joinHint.visibility = if (on) View.VISIBLE else View.GONE
+        showResults(resultsShown)
+        showBoxActions()
+    }
+
+    /**
+     * A box tapped while joining: joined onto the end of the box the panel shows, as one box
+     * ([joinedWith]), which the panel then shows, with the word looked up in it again, so its
+     * sentence can go on into the box joined; translated if either was. Boxes stay joined until
+     * the screen is read again.
      */
     private fun joinBlock(block: TextBlock) {
         val shown = overlay.selected?.takeIf { it === shownBlock }
         if (shown == null || shown === block) return showBlock(block, null)
         val word = lookedUp?.first?.takeIf { textView.text.toString() == shown.text }
         val joined = shown.joinedWith(block)
+        translatedBoxes.madeFrom(joined.text, listOf(shown.text, block.text))
         overlay.join(shown, block, joined)
         editedAll = null
         showBlock(joined, word)
         refreshMarks()
+    }
+
+    /**
+     * A box held: its translation drawn over it, or its text again ([TranslatedBoxes]), the other
+     * way from the rest of the screen. Translated, the panel shows its translation too, if it's
+     * the panel's box. Tried again if no service could translate it before.
+     */
+    private fun holdBlock(block: TextBlock) {
+        translatedBoxes.hold(block.text)
+        untranslated -= block.text
+        screenTranslationTold = false
+        refreshScreenTranslation()
+        if (block === shownBlock) showBoxTranslation()
+        updateBadge()
     }
 
     /**
@@ -1747,6 +1843,7 @@ class LookupActivity : Activity() {
      */
     private fun startEdit() {
         if (!hasText || editing) return
+        setJoining(false)
         editing = true
         val text = textView.text.toString()
         editor.setText(text)
@@ -1794,6 +1891,7 @@ class LookupActivity : Activity() {
     /** [new] in [old]'s place, in the panel, with the word looked up in [old] looked up again where it is in it */
     private fun showCorrected(old: TextBlock, new: TextBlock) {
         val word = lookedUp?.first?.takeIf { textView.text.toString() == old.text }
+        translatedBoxes.madeFrom(new.text, listOf(old.text))
         overlay.replace(old, new)
         editedAll = null
         showBlock(new, word?.let { TextEdit.of(old.text, new.text).offset(it) }?.takeIf { it < new.text.length })
@@ -1864,6 +1962,7 @@ class LookupActivity : Activity() {
     private fun readAgain() {
         val block = shownBlock ?: return
         endEdit()
+        setJoining(false)
         val area = Rect(block.bounds)
         block.captured().forEach { area.union(it.bounds) }
         readArea(area)
@@ -1933,8 +2032,7 @@ class LookupActivity : Activity() {
         slideCounts = false
         panelSource = R.string.scope_box
         overlay.highlight = null
-        resultsScroll.visibility = View.GONE
-        resultsWebFrame.visibility = View.GONE
+        showResults(null)
         textView.textSize = if (isText) 22f else 16f
         // The stats aren't selectable, so a tap on them reaches the panel, which closes them.
         textView.setTextIsSelectable(isText)
@@ -1984,6 +2082,7 @@ class LookupActivity : Activity() {
         val service = HiroiAccessibilityService.instance ?: return
         keepTranslating = screenTranslating
         keepSlowly = screenSlowly
+        keepHeld = translatedBoxes.heldTexts.toSet()
         service.captureAgainAndShow()
         finish()
         @Suppress("DEPRECATION")
@@ -2005,6 +2104,7 @@ class LookupActivity : Activity() {
                 // The screen scrolled to is translated too
                 keepTranslating = screenTranslating
                 keepSlowly = screenSlowly
+                keepHeld = translatedBoxes.heldTexts.toSet()
                 service.scrollAndShow(scroll)
                 finish()
                 @Suppress("DEPRECATION")
@@ -2400,16 +2500,19 @@ class LookupActivity : Activity() {
 
     /**
      * Translate, on the round button: every box's text translated and drawn over it, as Google
-     * Lens does ([refreshScreenTranslation]), or the screen as it is again. Held ([slowly]), by
-     * LFM2, better and slower, also over the services' translations; held again, the screen as it
-     * is. Boxes no service could translate are tried again.
+     * Lens does ([refreshScreenTranslation]), or the screen as it is again, whichever boxes were
+     * held. Held ([slowly]), by LFM2, better and slower, also over the services' translations;
+     * held again, the screen as it is. Boxes no service could translate are tried again.
      */
     private fun toggleScreenTranslation(slowly: Boolean = false) {
         if (slowly && !(screenTranslating && screenSlowly)) {
             Lfm2Translation.unavailable(this)?.let { return Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
         }
-        screenTranslating = if (slowly) !(screenTranslating && screenSlowly) else !screenTranslating
-        if (screenTranslating) screenSlowly = slowly
+        val on = if (slowly) !(screenTranslating && screenSlowly) else !screenTranslating
+        // On, off or another way: no box held any more
+        translatedBoxes.clear()
+        screenTranslating = on
+        if (on) screenSlowly = slowly
         // What was being translated isn't, LFM2's especially: it would keep the processor busy for a while
         screenGeneration++
         translatingTexts.clear()
@@ -2420,39 +2523,41 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * While the screen is translated: the boxes' texts not translated yet sent to the translation
-     * services, in their order (a few at a time), each drawn over its box as soon as it's back.
-     * Translations are kept while the overlay is open, for boxes read again, joined or corrected.
+     * While the screen is translated, or boxes are held for their translation ([TranslatedBoxes]):
+     * those boxes' texts not translated yet sent to the translation services, in their order (a
+     * few at a time), each drawn over its box as soon as it's back. Translations are kept while
+     * the overlay is open, for boxes read again, joined, corrected or held again.
      */
     private fun refreshScreenTranslation() {
-        if (!screenTranslating) {
+        if (!translatedBoxes.any()) {
             overlay.translations = null
+            overlay.pending = emptySet()
             return
         }
-        if (screenTranslationsSlowly != screenSlowly) {
+        // LFM2 only when asked for (文A held), for the screen: it takes about a second a box
+        val slowly = screenTranslating && screenSlowly
+        if (screenTranslationsSlowly != slowly) {
             screenGeneration++
             screenTranslations.clear()
             translatingTexts.clear()
-            screenTranslationsSlowly = screenSlowly
+            screenTranslationsSlowly = slowly
         }
-        // LFM2 only when asked for (文A held): it takes about a second a box
         val inPlace = TranslationSettings(this).services.filter { it.inPlace }
-        val services = if (screenSlowly) listOf(TranslationService("lfm2")) else inPlace.filter { it.type != "lfm2" }
+        val services = if (slowly) listOf(TranslationService("lfm2")) else inPlace.filter { it.type != "lfm2" }
         if (services.isEmpty()) {
-            screenTranslating = false
+            translatedBoxes.clear()
             overlay.translations = null
             Toast.makeText(this, if (inPlace.isEmpty()) R.string.translation_no_services else R.string.translation_lfm2_not_screen, Toast.LENGTH_LONG).show()
             return
         }
         readableScreen()
-        if (overlay.translations != screenTranslations) overlay.translations = HashMap(screenTranslations)
+        showScreenTranslations()
         val all = overlay.blocks.map { it.text }.distinct()
-        val texts = all.filter { it !in screenTranslations && it !in translatingTexts && it !in untranslated }
+        val texts = all.filter { translatedBoxes.shows(it) && it !in screenTranslations && it !in translatingTexts && it !in untranslated }
         // DeepL: several boxes in one request, with the screen's text around them, which it doesn't count
         val deepl = services.first().type == "deepl"
         val context = if (deepl) all.joinToString("\n") { ScreenTranslation.source(it) }.take(TRANSLATION_CONTEXT_MAX) else null
         val generation = screenGeneration
-        val slowly = screenSlowly
         for (chunk in texts.chunked(if (deepl) DEEPL_BOXES_AT_ONCE else 1)) {
             translatingTexts += chunk
             screenTranslator.execute {
@@ -2469,7 +2574,19 @@ class LookupActivity : Activity() {
                 }
             }
         }
+        showPending()
         if (texts.isNotEmpty()) updateBadge()
+    }
+
+    /** The translations back for the boxes that show theirs, over them */
+    private fun showScreenTranslations() {
+        val shown = screenTranslations.filterKeys(translatedBoxes::shows)
+        if (overlay.translations != shown) overlay.translations = shown
+    }
+
+    /** Boxes held for their translation, blanked until it's back */
+    private fun showPending() {
+        overlay.pending = translatingTexts.filter { it in translatedBoxes.heldTexts && translatedBoxes.shows(it) }.toSet()
     }
 
     /** A box's text translated, or not by any service: drawn over the boxes with that text, or left as it is */
@@ -2483,7 +2600,9 @@ class LookupActivity : Activity() {
                 tellOnce(getString(R.string.translate_screen_failed, error.message ?: error.javaClass.simpleName))
             },
         )
-        if (screenTranslating) overlay.translations = HashMap(screenTranslations)
+        if (translatedBoxes.any()) showScreenTranslations()
+        showPending()
+        if (shownBlock?.text == text) showBoxTranslation()
         updateBadge()
     }
 
@@ -2648,6 +2767,9 @@ class LookupActivity : Activity() {
         /** And by LFM2 (文A held) */
         @Volatile
         private var keepSlowly = false
+        /** The boxes held for their translation, or back to their text, then ([TranslatedBoxes]): held again on the screen read */
+        @Volatile
+        private var keepHeld: Set<String> = emptySet()
 
         /** The overlay coming back over its app as it was left ([cameBack]) */
         private const val EXTRA_CAME_BACK = "io.github.kvth.hiroi.CAME_BACK"
@@ -2657,9 +2779,9 @@ class LookupActivity : Activity() {
          * [at] uptime millis, to come back when that app is in front again within [limitMillis]
          * ([HiroiAccessibilityService]). [frozen]: it showed the screen as it was, so it comes back
          * as it was; else the app may have moved on, and its screen is read again, [translating] if
-         * Translate was on ([slowly]: by LFM2).
+         * Translate was on ([slowly]: by LFM2), with the boxes [held] that were.
          */
-        class LeftOpen(val app: String, val at: Long, val limitMillis: Long?, val frozen: Boolean, val translating: Boolean, val slowly: Boolean) {
+        class LeftOpen(val app: String, val at: Long, val limitMillis: Long?, val frozen: Boolean, val translating: Boolean, val slowly: Boolean, val held: Set<String>) {
             /** Another app has been in front since: only then is [app] in front a return to it */
             var away = false
 
@@ -2686,6 +2808,7 @@ class LookupActivity : Activity() {
         fun translateNext(left: LeftOpen) {
             keepTranslating = left.translating
             keepSlowly = left.slowly
+            keepHeld = left.held
         }
 
         /** A swipe sideways over the panel's text to the next word or the one before: at least this far (dp), within this long (ms) */

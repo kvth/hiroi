@@ -3443,8 +3443,9 @@ class MainActivity : Activity() {
                 HelpPicture(R.raw.help_slide, R.string.help_picture_slide, after = 1),
             )),
             HelpSection(R.string.help_boxes, R.string.help_boxes_text, listOf(
-                HelpPicture(R.raw.help_join, R.string.help_picture_join, after = 0),
-                HelpPicture(R.raw.help_area, R.string.help_picture_area, after = 1),
+                HelpPicture(R.raw.help_hold, R.string.help_picture_hold, after = 0),
+                HelpPicture(R.raw.help_join, R.string.help_picture_join, after = 1),
+                HelpPicture(R.raw.help_area, R.string.help_picture_area, after = 3),
             )),
             HelpSection(R.string.help_round, R.string.help_round_text, listOf(HelpPicture(R.raw.help_round, R.string.help_picture_round))),
             HelpSection(R.string.help_panel, R.string.help_panel_text, listOf(HelpPicture(R.raw.help_panel, R.string.help_picture_panel))),

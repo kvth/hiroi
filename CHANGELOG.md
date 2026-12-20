@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 4.23.0
+
+- **Long-press a box to translate it**: its translation is drawn over it, as *Translate the screen* draws every box's, and a long press again brings back the Japanese. With the screen translated, a long press shows that one box's Japanese instead.
+- **Join is a button**: long-pressing a box no longer joins it. **Join**, in a box's row of icons, outlines the other boxes with a +; tap them in reading order to add them, and the tick when you're done.
+- **A translated box stays translated when tapped**: the panel opens with its translation already shown, under the Japanese you look words up in. A word under your finger isn't looked up there, as it's the translation's.
+
 ## 4.22.0
 
 - **Back to the word you looked at**: after tapping a word in *Words with* (or a kanji's word, or *All ›*) and going back with **‹**, the results show again at that word, underlined, instead of at the top. The words of a list you've already looked up are greyed, so you can go on with the next one. After a word looked up in a definition, going back also returns to where you were, which went to the top too.

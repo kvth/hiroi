@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Insets
 import android.graphics.Paint
@@ -39,8 +40,8 @@ class OverlayView(
     private val onEmptyTap: (Int, Int) -> Unit,
     /** Two fingers dragged over the screen, to scroll the app below; false if it can't be */
     private val onScroll: (AppScroll) -> Boolean = { false },
-    /** A box long-pressed, to join it onto the one shown */
-    private val onBlockLongPress: (TextBlock) -> Unit = {},
+    /** A box held (a long press lifted on it), for its translation over it, or its text again */
+    private val onBlockHold: (TextBlock) -> Unit = {},
     /** An area marked by hand (in screen coordinates), for OCR to read */
     private val onArea: (Rect) -> Unit = {},
     /** Two taps outside the boxes, which zoom the frozen screen: the first wasn't meant as a tap of its own */
@@ -275,14 +276,32 @@ class OverlayView(
         }
 
     /**
-     * The screen translated, as Google Lens does it: each box's text (by its text) translated,
-     * drawn over it ([TranslatedText]), but the box tapped's, which shows as it is. Marks,
-     * furigana and words underlined don't show under translations. Null: the screen as it is.
+     * The boxes translated, as Google Lens does it: each box's text (by its text) translated,
+     * drawn over it ([TranslatedText]), the box tapped's too. Marks, furigana and words underlined
+     * don't show under translations. Null: the screen as it is.
      */
     var translations: Map<String, String>? = null
         set(value) {
             field = value
             translated.clear()
+            invalidate()
+        }
+
+    /** The texts of boxes held for their translation that isn't back yet: blanked, with dots, until it is */
+    var pending: Set<String> = emptySet()
+        set(value) {
+            if (value == field) return
+            field = value
+            invalidate()
+        }
+
+    /**
+     * Boxes are being joined onto the one [selected] (Join, in its row): the others outlined
+     * solid with a + at their corner, shown even with the box style hidden, for a tap to join one.
+     */
+    var joining = false
+        set(value) {
+            field = value
             invalidate()
         }
 
@@ -327,6 +346,25 @@ class OverlayView(
     }
     private val fill = Paint().apply { color = 0x1A4A90FF }
     private val selectedFill = Paint().apply { color = 0x664A90FF }
+    // The box tapped under its translation, which a fill would tint
+    private val selectedOutline = Paint(outline).apply {
+        strokeWidth = 3 * dp
+        color = 0xFF4A90FF.toInt()
+    }
+    // While joining, the boxes a tap would join, and their + ([drawJoinable])
+    private val joinableOutline = Paint(outline).apply {
+        strokeWidth = 2 * dp
+        color = 0xFF4A90FF.toInt()
+    }
+    private val joinableBadge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4A90FF.toInt() }
+    private val joinablePlus = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2 * dp
+        strokeCap = Paint.Cap.ROUND
+        color = Color.WHITE
+    }
+    // A box whose translation isn't back yet: blanked, with three dots
+    private val pendingDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8A8C96.toInt() }
     private val ocrBackground = Paint().apply { color = 0xEEFFFFFF.toInt() }
     private val ocrText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF1A1A1A.toInt()
@@ -424,8 +462,10 @@ class OverlayView(
             rect.set(shownAt(block, block))
             rect.toView()
             if (translation != null) drawTranslated(canvas, translation)
+            else if (isPending(block)) drawPending(canvas, rect)
             else if (block.ocr && showsText(block)) drawRecognizedText(canvas, block, background = false)
             drawBox(block, outlineOf(block.ocr, block.original != null, block.fromArea())) { canvas.drawRoundRect(rect, radius, radius, it) }
+            drawJoinable(canvas, block, rect)
         }
         for ((block, color) in flagged) {
             rect.set(block.bounds)
@@ -450,6 +490,7 @@ class OverlayView(
         for (reading in readings) if (reading.lines.none(::underTranslation)) drawReading(canvas, reading)
         highlight?.let { highlight ->
             for (line in highlight.lines) {
+                if (underTranslation(line)) continue
                 rect.set(line)
                 rect.toView()
                 canvas.drawRect(rect, highlightFill)
@@ -484,11 +525,12 @@ class OverlayView(
     private fun drawJoined(canvas: Canvas, block: TextBlock, radius: Float) {
         val parts = block.parts
         val translation = translationOf(block)
+        val boxes = parts.map { shownAt(block, it).toView() }
         if (translation != null) drawTranslated(canvas, translation)
+        else if (isPending(block)) for (box in boxes) drawPending(canvas, box)
         else if (showsText(block)) for (part in parts) if (part.ocr) drawRecognizedText(canvas, part, background = false)
         val shown = boxShown(block)
         if (shown <= 0f) return
-        val boxes = parts.map { shownAt(block, it).toView() }
         val gap = JOIN_GAP * dp
         val shape = Path()
         fun add(path: Path) = shape.op(path, Path.Op.UNION)
@@ -509,21 +551,57 @@ class OverlayView(
             canvas.drawLine(ax, ay, ax.coerceIn(b.left, b.right), ay.coerceIn(b.top, b.bottom), joinLine)
         }
         joinLine.alpha = alpha
+        drawJoinable(canvas, block, boxes.last())
+    }
+
+    /** While [joining]: a + at the top right of [box] (in the view), [block]'s, if a tap would join it */
+    private fun drawJoinable(canvas: Canvas, block: TextBlock, box: RectF) {
+        if (!joining || block === selected) return
+        val r = 9 * dp
+        val x = box.right
+        val y = box.top
+        canvas.drawCircle(x, y, r + dp, ocrBackground)
+        canvas.drawCircle(x, y, r, joinableBadge)
+        val arm = r * 0.5f
+        canvas.drawLine(x - arm, y, x + arm, y, joinablePlus)
+        canvas.drawLine(x, y - arm, x, y + arm, joinablePlus)
+    }
+
+    /** Whether [block] was held for its translation and it isn't back yet */
+    private fun isPending(block: TextBlock) = !peeking && block.text in pending
+
+    /** [box] (in the view) blanked as a translation's background is, with three dots while its translation comes */
+    private fun drawPending(canvas: Canvas, box: RectF) {
+        canvas.drawRect(box, ocrBackground)
+        val r = minOf(3 * dp, box.width() / 12, box.height() / 12)
+        val step = r * 3.5f
+        for (i in -1..1) {
+            pendingDot.alpha = 255 - (i + 1) * 70
+            canvas.drawCircle(box.centerX() + i * step, box.centerY(), r, pendingDot)
+        }
+        pendingDot.alpha = 255
     }
 
     /**
      * How much [block]'s box shows, as [boxStyle] says: all of the one tapped, and with the box
-     * style hidden, the others only while they flash ([flashBoxes]) or a finger peeks.
+     * style hidden, the others only while they flash ([flashBoxes]), a finger peeks, or boxes
+     * are being joined.
      */
-    private fun boxShown(block: TextBlock): Float = if (block === selected || boxStyle != BoxStyle.HIDDEN || peeking) 1f else flash
+    private fun boxShown(block: TextBlock): Float = if (block === selected || boxStyle != BoxStyle.HIDDEN || peeking || joining) 1f else flash
 
     /** Whether OCR's text is drawn over [block]: not over hidden boxes, so the picture shows as it is */
     private fun showsText(block: TextBlock) = boxStyle != BoxStyle.HIDDEN || block === selected
 
-    /** [block]'s box drawn by [shape]: filled (the one tapped, else as [boxStyle] says) and outlined with [outline], as much as it shows */
+    /**
+     * [block]'s box drawn by [shape]: filled (the one tapped, else as [boxStyle] says) and outlined
+     * with [outline], as much as it shows. The one tapped under its translation is outlined
+     * thicker instead of filled; while [joining], the others are outlined solid.
+     */
     private fun drawBox(block: TextBlock, outline: Paint, shape: (Paint) -> Unit) {
         val shown = boxShown(block)
         if (shown <= 0f) return
+        if (block === selected && translationOf(block) != null) return shape(selectedOutline)
+        if (joining && block !== selected) return shape(joinableOutline)
         if (block === selected) shape(selectedFill) else if (boxStyle == BoxStyle.FILLED) shape(fill)
         val alpha = outline.alpha
         outline.alpha = (alpha * shown).toInt()
@@ -543,14 +621,14 @@ class OverlayView(
     }
 
     /**
-     * [block]'s translation laid out over its text, if it has one and shows it: not the box
-     * tapped, nor while a finger peeks at the picture. Boxes joined by hand that are one shape
+     * [block]'s translation laid out over its text, if it has one and shows it: not while a
+     * finger peeks at the picture. Boxes joined by hand that are one shape
      * get it all, over them; those apart (speech bubbles) a piece each, as much as their text is
      * of the whole ([ScreenTranslation.split]). Laid out away from the other boxes' text where
      * there's room for it, and from a speech bubble's other bubbles.
      */
     private fun translationOf(block: TextBlock): List<TranslatedText>? {
-        if (peeking || block === selected) return null
+        if (peeking) return null
         val text = translations?.get(block.text)?.takeIf { it.isNotBlank() } ?: return null
         translated[block]?.let { return it }
         val room = RectF(context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds)
@@ -585,7 +663,7 @@ class OverlayView(
         val x = line.centerX().toInt()
         val y = line.centerY().toInt()
         return blocks.any { block ->
-            block !== selected && shown.containsKey(block.text) &&
+            shown.containsKey(block.text) &&
                 (block.captured().any { it.bounds.contains(x, y) } || translationOf(block)?.any { it.area.contains(x.toFloat(), y.toFloat()) } == true)
         }
     }
@@ -800,9 +878,9 @@ class OverlayView(
 
     /**
      * A finger held still: dragged on from there, it marks an area for OCR to read ([onArea]);
-     * lifted on a box, it joins that onto the one shown ([onBlockLongPress]). Outside the boxes,
-     * with OCR's text drawn, it peeks at the picture below until it's lifted; with the boxes
-     * hidden, it shows where they are.
+     * lifted on a box, it shows that box's translation over it, or its text again
+     * ([onBlockHold]). Outside the boxes, with OCR's text drawn, it peeks at the picture below
+     * until it's lifted; with the boxes hidden, it shows where they are.
      */
     private var longPressed = false
     private var pressedBlock: TextBlock? = null
@@ -839,8 +917,8 @@ class OverlayView(
     private enum class TwoFingers { UNDECIDED, SCROLL, ZOOM, NONE }
 
     /**
-     * A tap picks a box; a long press joins one onto it ([onBlockLongPress]), or outside the
-     * boxes shows the picture without OCR's text while held; held and then dragged, it marks an
+     * A tap picks a box; a long press translates one, or shows its text again ([onBlockHold]),
+     * or outside the boxes shows the picture without OCR's text while held; held and then dragged, it marks an
      * area for OCR to read ([onArea]), as a drag does after Read area ([markingArea]); a drag moves
      * the frozen screen about while it's zoomed in, else from a box it slides over the text
      * ([onSlide]), whose words are looked up as it goes. A drag with two fingers scrolls the app below:
@@ -916,7 +994,7 @@ class OverlayView(
                     if (marked.width() >= MIN_AREA * dp && marked.height() >= MIN_AREA * dp) onArea(onScreen(marked))
                 } else if (longPressed) {
                     longPressed = false
-                    pressedBlock?.let(onBlockLongPress)
+                    pressedBlock?.let(onBlockHold)
                 } else if (!dragging) {
                     val hit = blockAt(x, y)
                     when {

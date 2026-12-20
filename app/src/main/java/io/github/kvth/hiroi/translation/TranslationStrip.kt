@@ -149,6 +149,18 @@ class TranslationStrip(
         told.forEach { it(result) }
     }
 
+    /** [translated] as [text]'s translation, one already in hand (the overlay's, drawn over the box): no service is asked. */
+    fun showTranslation(text: String, translated: String) {
+        main.removeCallbacks(autoTranslate)
+        generation++
+        busy = false
+        shownFor = text
+        translation = translated
+        view.visibility = View.VISIBLE
+        show(translated, primary)
+        told(translated)
+    }
+
     /** Translates what it's for now, as a tap on it does, unless that's translated already. */
     fun translate() {
         source()?.let { text -> if (text != shownFor || translation == null) translate(text, auto = false) }
