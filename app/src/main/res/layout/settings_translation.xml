@@ -49,6 +49,12 @@
             android:layout_height="wrap_content"
             android:text="@string/translation_auto" />
 
+        <CheckBox
+            android:id="@+id/translation_background"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/translation_background" />
+
         <TextView
             android:id="@+id/translation_model_status"
             android:layout_width="match_parent"

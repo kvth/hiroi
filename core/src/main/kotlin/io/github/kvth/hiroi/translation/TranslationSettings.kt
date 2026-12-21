@@ -24,6 +24,15 @@ class TranslationSettings(private val prefs: KeyValueStore) {
         set(value) = prefs.edit().putBoolean("auto", value).apply()
 
     /**
+     * Translate every box with LFM2 in the background as soon as the overlay opens, one after
+     * another, and show its translation instead of Firefox's models' wherever it's there: on by
+     * default, where LFM2 runs.
+     */
+    var background: Boolean
+        get() = prefs.getBoolean("background_lfm2", true)
+        set(value) = prefs.edit().putBoolean("background_lfm2", value).apply()
+
+    /**
      * How formal DeepL's translation is, where the language has a difference ([FORMALITIES]):
      * Japanese (です・ます or not), German, French and others; DeepL's own choice by default.
      */

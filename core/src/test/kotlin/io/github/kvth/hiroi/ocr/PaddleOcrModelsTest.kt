@@ -67,6 +67,27 @@ class PaddleOcrModelsTest {
     }
 
     @Test
+    fun eachCharacterKnowsWhatElseItMayBe() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        val ocr = ocr(models!!)
+        var found: List<Box>? = null
+        val lines = listOf("p1", "p6").flatMap { name -> ocr.read(picture(name)!!) { found = it } }
+        // Where the lines are, told before they're read
+        assertTrue(found.orEmpty().isNotEmpty())
+        val looks = lines.filter { it.look != null }
+        assertTrue(looks.isNotEmpty())
+        for (line in looks) {
+            val alternatives = line.look!!.alternatives
+            assertEquals(line.text, line.text.length, alternatives.size)
+            line.text.forEachIndexed { i, c -> assertTrue("$c: ${alternatives[i]}", c.toString() !in alternatives[i] && alternatives[i].size <= 3) }
+        }
+        // Some characters were close calls
+        val close = looks.flatMap { line -> line.text.indices.filter { line.look!!.alternatives[it].isNotEmpty() }.map { "${line.text[it]}→${line.look!!.alternatives[it]}" } }
+        println("Alternatives: $close")
+        assertTrue(close.isNotEmpty())
+    }
+
+    @Test
     fun verticalTextKeepsItsSmallKanaAndPunctuation() {
         assumeTrue("no OCR models (the build's ocrModels task)", models != null)
         // The page's own lines, not the browser's buttons around it

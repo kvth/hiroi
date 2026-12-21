@@ -145,6 +145,7 @@ object OcrBlocks {
         val text = StringBuilder()
         val characters = mutableListOf<BoxF?>()
         val glyphs = mutableListOf<BoxF?>()
+        val alternatives = mutableListOf<List<String>>()
         var bounds = lines[0].bounds
         for (line in lines) {
             val first = line.text.firstOrNull() ?: continue
@@ -152,14 +153,16 @@ object OcrBlocks {
                 text.append(' ')
                 characters += null
                 glyphs += null
+                alternatives += emptyList<String>()
             }
             text.append(line.text)
             characters += line.text.indices.map { line.characters?.getOrNull(line.textOffset + it) }
             glyphs += line.text.indices.map { line.look?.glyphs?.getOrNull(line.textOffset + it) }
+            alternatives += line.text.indices.map { line.look?.alternatives?.getOrNull(line.textOffset + it).orEmpty() }
             bounds = bounds.union(line.bounds)
         }
         // The colours of the line with the most text: a block's lines are alike
-        val look = lines.filter { it.look != null }.maxByOrNull { it.text.length }?.look?.copy(glyphs = glyphs)
+        val look = lines.filter { it.look != null }.maxByOrNull { it.text.length }?.look?.copy(glyphs = glyphs, alternatives = alternatives)
         return ScreenBlock(text.toString(), bounds, characters, ocr = lines.all { it.ocr }, look = look)
     }
 

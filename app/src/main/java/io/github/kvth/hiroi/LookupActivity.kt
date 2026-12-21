@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
@@ -11,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Insets
 import android.graphics.PointF
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
@@ -38,8 +40,10 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.CheckBox
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -94,21 +98,30 @@ class LookupActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var textView: MarkedTextView
     private lateinit var editor: EditText // the panel's text being corrected, in its place
+    private lateinit var alternatives: LinearLayout // what OCR thought a character beside the cursor might be, to put in its place
     private var editing = false
     private var hiddenForEdit: List<View> = emptyList() // what showed before, and shows again after
     private var editedAll: String? = null // all boxes' text as corrected, for translating and sharing it
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
 
-    // A box's row of buttons, under its text in the panel: Correct (Done while correcting), Read
-    // again, Hide, Join (Done while joining), Translate and Share ([boxActions]), then the round
-    // button at the right, where the thumb reaches it
-    private lateinit var buttons: LinearLayout
-    private lateinit var rowBadge: OverlayBadge
-    private lateinit var editButton: ImageButton
+    // The panel is a sheet over the bottom of the screen ([placeSheet]): a box's icons in a row
+    // that scrolls (Copy, Select all, Translate, Share, Correct, Join, Read again, Hide), the round
+    // button at its right end; then the word looked up in short ([preview]), or, pulled up
+    // ([sheetFull]), the box's text, its translation and the results. Done, while the text is corrected.
+    private lateinit var actions: LinearLayout
     private lateinit var readAgainButton: ImageButton
     private lateinit var hideButton: ImageButton
+    private var sheetFull = false // pulled up: stays so for the next word, until slid down
+    private lateinit var preview: LinearLayout
+    private lateinit var previewHead: TextView
+    private lateinit var previewSpeaker: TextView
+    private lateinit var previewAnki: TextView
+    private var liftAnimation: ValueAnimator? = null
+    private lateinit var buttons: LinearLayout
+    private lateinit var rowBadge: OverlayBadge
     private lateinit var joinButton: ImageButton
+    private lateinit var translateBoxButton: ImageButton
     private lateinit var boxActions: List<View>
 
     // Join: a tap on a box joins it onto the one in the panel, until Done ([setJoining]), as the line above the row says
@@ -118,18 +131,20 @@ class LookupActivity : Activity() {
 
     // The round button's icons, in a tray it's the end of while it's open ([showTray])
     private lateinit var tray: LinearLayout
-    private var trayOpen = false
+    private var trayOpen = true // the round button's icons out, unless a tap on it put them away
     private var trayIcons: List<ImageButton> = emptyList()
     private var trayLaidOut: Pair<Int, Int>? = null // the side of the round button the tray goes to, and its icons' size
+    private var trayScroll: FrameLayout? = null // its icons' row, scrolled back to the round button whenever the tray shows ([scrollTrayHome])
+    private var trayAway = true // its row grows right or down from the round button, else left or up
     private var statsShown = false // the panel shows the screen's stats, instead of nothing, until a box is tapped
     private lateinit var marksButton: ImageButton
     private lateinit var furiganaButton: ImageButton
     private lateinit var translateButton: ImageButton
-    private lateinit var captureAgainButton: ImageButton
     private lateinit var readAreaButton: ImageButton
     private lateinit var allButton: ImageButton
-    private lateinit var ocrOnlyButton: ImageButton
     private lateinit var saveButton: ImageButton
+    private lateinit var captureAgainButton: ImageButton
+    private lateinit var ocrOnlyButton: ImageButton
     private lateinit var compareButton: ImageButton
     private lateinit var profileButton: ImageButton
     private lateinit var statsButton: ImageButton
@@ -154,7 +169,15 @@ class LookupActivity : Activity() {
     private var screenTranslationsSlowly = false // whether screenTranslations are LFM2's
     @Volatile private var screenGeneration = 0 // a new one when Translate stops or changes how: what was asked before isn't translated any more
     private val screenTranslator: ExecutorService = Executors.newFixedThreadPool(SCREEN_TRANSLATIONS_AT_ONCE)
+
+    // Every box translated by LFM2 in the background, one after another, as soon as the overlay opens
+    // ([translateInBackground]): what's waiting, the box tapped first, and what was asked for this screen
+    private val backgroundTranslator: ExecutorService = Executors.newSingleThreadExecutor()
+    private val backgroundQueue = ArrayDeque<String>()
+    private val backgroundAsked = HashSet<String>()
+    private var backgroundRunning = false
     private val screenTranslations = HashMap<String, String>() // a box's text and its translation, while the overlay is open
+    private val screenTranslatedBy = HashMap<String, String>() // and the type of the service that made it
     private val translatingTexts = HashSet<String>() // being translated
     private val untranslated = HashSet<String>() // no service had a translation, until Translate is tapped again
     private var screenTranslationTold = false // that it couldn't translate, or is downloading, once per Translate
@@ -171,11 +194,13 @@ class LookupActivity : Activity() {
     private var lookedUp: Pair<Int, Int>? = null // the looked-up word in the panel's text, whose sentence is translated
     private var shownFound: Lookup.Found? = null // its results
     private var steppedTo: Pair<Int, Int>? = null // the word a swipe went to ([stepWord]) until its results are back, or without any
+    private var picked: Pair<Int, Int>? = null // what the highlight's handles were dragged to, in the panel's text ([dragHandle]), or Select all
+    private var handleDragging = false
 
     // A finger sliding over a box ([slideOver]): the character it's on, the one to look up once the
     // lookup under way is back, and whether the word last found counts as looked up when that is
     private var slideAt: Int? = null
-    private var slideWanted: Int? = null
+    private var slideWanted: Pair<Int, Int>? = null // where, and how far a word may reach
     private var slideLooking = false
     private var slideCounts = false
 
@@ -190,14 +215,11 @@ class LookupActivity : Activity() {
 
     private val dp by lazy { resources.displayMetrics.density }
     private var systemBars = Insets.NONE
-    private var panelAtTop = false
     private var hasText = false
     private lateinit var root: FrameLayout
     private lateinit var badge: OverlayBadge // the screen in short, until a box is tapped; tapped, its icons
     private val places by lazy { OverlayPlaces(this) }
     private var badgePlace: Pair<Float, Float>? = null // dragged to, for the app; null: where it hides the least
-    private var panelPlace: Float? = null // dragged to, for the app; null: away from the text being read
-    private var panelAvoids: Rect? = null // the box the panel shows, which it moves off when its place is over it
     private var dragging = false // the badge or the panel, which then stays where the finger has it
     private val scanner: ExecutorService = Executors.newSingleThreadExecutor() // OCR, apart from lookups
     private val areaReader: ExecutorService = Executors.newSingleThreadExecutor() // OCR of areas marked by hand, apart from the screen's
@@ -256,6 +278,15 @@ class LookupActivity : Activity() {
             // The box tapped (around the boxes joined into it); all boxes ("All") are the whole screen
             shownBlock?.bounds
         }
+        // The preview's + Anki says what the first result's card button says, once Anki was asked
+        lookup.onCard = { index, label, enabled ->
+            if (index == 0 && ::previewAnki.isInitialized) {
+                previewAnki.text = label
+                previewAnki.isEnabled = enabled
+                previewAnki.alpha = if (enabled) 1f else 0.6f
+                previewAnki.visibility = if (previewSpeaker.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+            }
+        }
         setContentView(buildContent())
         shownScreenshot = CaptureStore.screenshot
         newScreen()
@@ -308,8 +339,11 @@ class LookupActivity : Activity() {
         ocrRead = null
         ocrReadOf = null
         ocrMillis = null
-        trayOpen = false
         statsShown = false
+        synchronized(backgroundQueue) {
+            backgroundQueue.clear()
+            backgroundAsked.clear()
+        }
     }
 
     override fun onStart() {
@@ -384,8 +418,10 @@ class LookupActivity : Activity() {
             editing -> applyEdit()
             joining -> setJoining(false)
             ::lookup.isInitialized && lookup.back() -> {}
+            // A step down, as sliding the sheet down is
+            hasText && sheetFull -> setSheetFull(false)
             hasText -> showHint()
-            statsShown || trayOpen -> closeStats(tray = true)
+            statsShown -> closeStats()
             else -> @Suppress("DEPRECATION") super.onBackPressed()
         }
     }
@@ -394,6 +430,7 @@ class LookupActivity : Activity() {
         lookup.close()
         translation.close()
         screenTranslator.shutdownNow()
+        backgroundTranslator.shutdownNow()
         scanner.shutdownNow()
         areaReader.shutdownNow()
         saver.shutdown() // a save under way finishes
@@ -420,6 +457,8 @@ class LookupActivity : Activity() {
             onDoubleTap = { pendingTap = null },
             onSlide = ::slideOver,
             onSlideEnd = ::slideEnded,
+            onHandle = ::dragHandle,
+            onHandleEnd = ::handleLetGo,
         )
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
@@ -429,13 +468,19 @@ class LookupActivity : Activity() {
             setLineSpacing(0f, 1.2f)
         }
         listenForWordTaps()
-        editor = EditText(this).apply {
+        // Where its cursor goes, what OCR thought the characters beside it might be instead ([showAlternatives])
+        editor = object : EditText(this) {
+            override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+                super.onSelectionChanged(selStart, selEnd)
+                if (::alternatives.isInitialized) showAlternatives()
+            }
+        }.apply {
             textSize = 22f
             setLineSpacing(0f, 1.2f)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             visibility = View.GONE
         }
-        scroll = maxHeightScrollView(0.3f)
+        scroll = maxHeightScrollView(0.2f)
         scroll.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(textView)
@@ -447,7 +492,7 @@ class LookupActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, (8 * dp).toInt(), 0, 0)
         }
-        val maxResultsHeight = (resources.displayMetrics.heightPixels * 0.45f).toInt()
+        val maxResultsHeight = (resources.displayMetrics.heightPixels * 0.4f).toInt()
         resultsWebFrame = object : FrameLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = super.onMeasure(
                 widthMeasureSpec,
@@ -456,11 +501,10 @@ class LookupActivity : Activity() {
         }
         resultsWebFrame.addView(lookup.web, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         resultsWebFrame.visibility = View.GONE
-        resultsScroll = maxHeightScrollView(0.4f)
+        resultsScroll = maxHeightScrollView(0.3f)
         resultsScroll.addView(resultsList)
         resultsScroll.visibility = View.GONE
 
-        buttons = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         // In the colour buttons' words have
         val iconTint = Button(this, null, android.R.attr.borderlessButtonStyle).textColors
         // Icons only: holding one shows its name, unless a long press does something else
@@ -474,22 +518,27 @@ class LookupActivity : Activity() {
                 setOnClickListener { onClick() }
             }
         // The round button's icons, in the tray that opens from it ([showTray])
-        captureAgainButton = icon(R.drawable.ic_capture_again, R.string.capture_again) { captureAgain() }
-        marksButton = icon(R.drawable.ic_marks, R.string.marks_button) { showMarksMenu() }
-        furiganaButton = icon(R.drawable.ic_furigana, R.string.furigana_button) { showFuriganaMenu() }
+        // Tapped, on or off; held, their menus
+        marksButton = icon(R.drawable.ic_marks, R.string.marks_button) { toggleMarks() }.apply {
+            setOnLongClickListener { showMarksMenu(); true }
+        }
+        furiganaButton = icon(R.drawable.ic_furigana, R.string.furigana_button) { toggleFurigana() }.apply {
+            setOnLongClickListener { showFuriganaMenu(); true }
+        }
         // Held, by LFM2
         translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }.apply {
             if (Lfm2Translation.inApk) setOnLongClickListener { toggleScreenTranslation(slowly = true); true }
         }
         readAreaButton = icon(R.drawable.ic_read_area, R.string.read_area) { startReadingArea() }
         allButton = icon(R.drawable.ic_all_text, R.string.all_text) { showAll() }
-        // Held, its menu: this screen and the app apart
-        ocrOnlyButton = icon(R.drawable.ic_ocr_only, R.string.ocr_only) { toggleOcrOnly() }.apply {
-            setOnLongClickListener { showOcrOnlyMenu(); true }
-        }
         // Held, the screen sent to an app
         saveButton = icon(R.drawable.ic_saved_screens, R.string.save_screen) { saveScreen() }.apply {
             setOnLongClickListener { shareScreen(); true }
+        }
+        captureAgainButton = icon(R.drawable.ic_capture_again, R.string.capture_again) { captureAgain() }
+        // Held, its menu: this screen and the app apart
+        ocrOnlyButton = icon(R.drawable.ic_ocr_only, R.string.ocr_only) { toggleOcrOnly() }.apply {
+            setOnLongClickListener { showOcrOnlyMenu(); true }
         }
         compareButton = icon(R.drawable.ic_compare, R.string.compare) { toggleCompare() }
         profileButton = icon(R.drawable.ic_profile, R.string.profile_button) { showProfileMenu() }
@@ -516,32 +565,50 @@ class LookupActivity : Activity() {
         ).apply {
             elevation = 0f
             setOnClickListener {
-                if (editing) applyEdit()
                 trayOpen = true
                 showHint()
             }
             setOnLongClickListener { finish(); true }
         }
-        buttons.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
-        fun rowIcon(button: ImageButton) = button.also { buttons.addView(it, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt())) }
-        editButton = rowIcon(icon(R.drawable.ic_edit, R.string.edit_text) { if (editing) applyEdit() else startEdit() })
+        val strip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        fun rowIcon(button: ImageButton) = button.also { strip.addView(it, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt())) }
+        val copy = rowIcon(icon(R.drawable.ic_copy, R.string.copy) { ShareMenu.copy(this, barText()) })
+        val selectAll = rowIcon(icon(R.drawable.ic_select_all, R.string.select_all) { selectAll() })
+        translateBoxButton = rowIcon(icon(R.drawable.ic_translate, R.string.translate_box) { translateShown() })
+        val share = rowIcon(icon(R.drawable.ic_share, R.string.share) { showShareMenu() })
+        val edit = rowIcon(icon(R.drawable.ic_edit, R.string.edit_text) { startEdit() })
+        joinButton = rowIcon(icon(R.drawable.ic_join, R.string.join_boxes) { setJoining(!joining) })
         readAgainButton = rowIcon(icon(R.drawable.ic_read_again, R.string.read_again) { readAgain() })
         hideButton = rowIcon(icon(R.drawable.ic_hide, R.string.hide_box) { notText() })
-        joinButton = rowIcon(icon(R.drawable.ic_join, R.string.join_boxes) { setJoining(!joining) })
-        // Held, by LFM2, better and slower
-        val translateBox = rowIcon(icon(R.drawable.ic_translate, R.string.translate_box) { translation.toggle() }).apply {
-            if (Lfm2Translation.inApk) {
-                contentDescription = getString(R.string.translate_box_slowly)
-                tooltipText = null
-                setOnLongClickListener { translation.translateSlowly(); true }
-            }
+        val iconRow = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength((24 * dp).toInt())
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(strip)
         }
-        val share = rowIcon(icon(R.drawable.ic_share, R.string.share) { showShareMenu() })
-        buttons.addView(rowBadge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins((4 * dp).toInt(), (4 * dp).toInt(), 0, (4 * dp).toInt()) })
-        // Hidden while the text is corrected, but for Done
-        boxActions = listOf(readAgainButton, hideButton, joinButton, translateBox, share)
+        // The round button at the right, where the thumb is
+        actions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(iconRow, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(rowBadge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins((4 * dp).toInt(), (2 * dp).toInt(), 0, (2 * dp).toInt()) })
+        }
+        // Hidden while boxes are joined, but for Done
+        boxActions = listOf(copy, selectAll, translateBoxButton, share, edit, readAgainButton, hideButton)
 
-        // Dragged up or down, the panel stays there for the app; a long press puts it back away from the text
+        // While the text is corrected: what a character may be instead, OCR thought; Done, which puts it in the box ([applyEdit])
+        alternatives = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        buttons = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            visibility = View.GONE
+        }
+        buttons.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(alternatives)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        buttons.addView(icon(R.drawable.ic_done, R.string.edit_done) { applyEdit() }, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()))
+
+        // Pulled up, all of it; slid down, the word in short, then closed
         val handle = FrameLayout(this).apply {
             contentDescription = getString(R.string.panel_handle)
             addView(View(this@LookupActivity).apply {
@@ -551,31 +618,7 @@ class LookupActivity : Activity() {
                 }
                 alpha = 0.5f
             }, FrameLayout.LayoutParams((32 * dp).toInt(), (4 * dp).toInt(), Gravity.CENTER))
-            setOnLongClickListener {
-                setPanelPlace(null)
-                Toast.makeText(this@LookupActivity, R.string.panel_place_auto, Toast.LENGTH_SHORT).show()
-                true
-            }
-            // Pulled on past the top or bottom edge, it follows, fading, and let go there it goes away (pullAway)
-            var startY = 0f
-            draggable(
-                onStart = {
-                    dragging = true
-                    panel.animate().cancel()
-                    startY = panel.translationY
-                },
-                onDrag = { _, dy ->
-                    val y = startY + dy
-                    panel.translationY = y.coerceIn(-panel.height.toFloat(), panelRoom() + panel.height)
-                    panel.alpha = 1f - (pulledPast() / panel.height.coerceAtLeast(1)).coerceAtMost(0.7f)
-                },
-                onDrop = {
-                    if (pulledPast() > PULL_AWAY_DP * dp) return@draggable pullAway()
-                    dragging = false
-                    panel.alpha = 1f
-                    setPanelPlace(OverlayPlaces.snapToTopOrBottom(panel.translationY.coerceIn(0f, panelRoom()), panelRoom(), 48 * dp))
-                },
-            )
+            sheetDraggable(this)
         }
 
         joinHint = TextView(this).apply {
@@ -591,15 +634,57 @@ class LookupActivity : Activity() {
             addView(translation.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(resultsScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(resultsWebFrame, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(joinHint, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        // The word looked up in short: a line with its headword, reading, mark, 🔊 and + Anki; its
+        // conjugation, its first meaning; tapped or pulled up, all of it
+        previewHead = TextView(this).apply {
+            textSize = 16f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(themeColor(android.R.attr.textColorPrimary))
+        }
+        previewSpeaker = TextView(this).apply {
+            text = "🔊"
+            textSize = 20f
+            contentDescription = getString(R.string.preview_audio)
+            val pad = (8 * dp).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
+            setOnClickListener { lookup.playAudio(0) }
+        }
+        previewAnki = TextView(this).apply {
+            textSize = 14f
+            setTextColor(themeColor(android.R.attr.colorAccent))
+            val padX = (12 * dp).toInt()
+            val padY = (6 * dp).toInt()
+            setPadding(padX, padY, padX, padY)
+            background = GradientDrawable().apply {
+                setStroke((1.5f * dp).toInt(), themeColor(android.R.attr.colorAccent))
+                cornerRadius = 16 * dp
+            }
+            visibility = View.GONE
+            setOnClickListener { lookup.addCard(0) }
         }
         brief = TextView(this).apply {
             textSize = 16f
-            maxLines = 3
+            setTextColor(themeColor(android.R.attr.textColorPrimary))
+            maxLines = 4
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, 0, 0, (8 * dp).toInt())
+            setPadding(0, (2 * dp).toInt(), 0, (8 * dp).toInt())
+        }
+        preview = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(LinearLayout(this@LookupActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(previewHead, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(previewSpeaker, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                addView(previewAnki, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = (4 * dp).toInt() })
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(brief, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             visibility = View.GONE
+            setOnClickListener { setSheetFull(true) }
+            sheetDraggable(this)
         }
 
         panel = LinearLayout(this).apply {
@@ -609,12 +694,15 @@ class LookupActivity : Activity() {
             elevation = 8 * dp
             background = GradientDrawable().apply {
                 setColor(themeColor(android.R.attr.colorBackground))
-                cornerRadius = 16 * dp
+                val r = 20 * dp
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
             val pad = (16 * dp).toInt()
             setPadding(pad, 0, pad, (4 * dp).toInt())
-            addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, (20 * dp).toInt()))
-            addView(brief, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, (24 * dp).toInt()))
+            addView(actions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(joinHint, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(panelContent, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         root.addView(panel)
@@ -726,10 +814,9 @@ class LookupActivity : Activity() {
         }
     }
 
-    /** The stats in the panel closed, uncovering what's under them; with [tray], the round button's icons too. */
-    private fun closeStats(tray: Boolean = false) {
+    /** The stats in the panel closed, uncovering what's under them */
+    private fun closeStats() {
         statsShown = false
-        if (tray) trayOpen = false
         showHint()
     }
 
@@ -741,6 +828,7 @@ class LookupActivity : Activity() {
         slideWanted = null
         slideCounts = false
         steppedTo = null
+        picked = null
         if (!quiet) showResultsText(getString(R.string.looking_up))
         // A word counts once per screen in the lookup history; one a web page wrote furigana over is read as it says
         lookup.lookUp(textView.text.toString(), offset, screen = captureGeneration, page = shownBlock?.pageMarkup() ?: PageMarkup(), onResult = ::showLookup)
@@ -788,6 +876,7 @@ class LookupActivity : Activity() {
             slideLooking = false
             slideWanted = null
             slideCounts = false
+            picked = null
             // Not the word shown again, from where it was tapped
             if (block === shownBlock) slideAt = lookedUp?.first
             setCompact(true)
@@ -803,23 +892,25 @@ class LookupActivity : Activity() {
         }
         if (offset == null || offset == slideAt) return
         slideAt = offset
-        if (slideLooking) slideWanted = offset else slideLookUp(offset)
+        if (slideLooking) slideWanted = offset to textView.text.length else slideLookUp(offset)
     }
 
-    private fun slideLookUp(offset: Int) {
+    /** [until]: the word found ends there at the latest, for the handles' selection ([dragHandle]) */
+    private fun slideLookUp(offset: Int, until: Int = textView.text.length) {
         slideLooking = true
-        lookup.lookUp(textView.text.toString(), offset, page = shownBlock?.pageMarkup() ?: PageMarkup()) { outcome ->
+        lookup.lookUp(textView.text.toString(), offset, page = shownBlock?.pageMarkup() ?: PageMarkup(), until = until) { outcome ->
             slideLooking = false
             val before = lookedUp
-            // Over punctuation or a gap in the text, the word it was on stays; lifted by now, it's shown in full
-            if (outcome is Lookup.Found || shownFound == null) showLookup(outcome) else if (!compact) briefOutcome?.let(::showLookup)
+            // Over punctuation or a gap in the text, the word it was on stays; lifted by now, it's shown in full.
+            // What the handles chose shows, found or not
+            if (outcome is Lookup.Found || shownFound == null || picked != null) showLookup(outcome) else if (!compact) briefOutcome?.let(::showLookup)
             if (!compact) briefOutcome = null
             // Felt as the finger moves from word to word, as it hides them
             if (outcome is Lookup.Found && lookedUp != before) overlay.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
             val wanted = slideWanted
             slideWanted = null
             when {
-                wanted != null -> slideLookUp(wanted)
+                wanted != null -> slideLookUp(wanted.first, wanted.second)
                 slideCounts -> countShown()
             }
         }
@@ -844,11 +935,9 @@ class LookupActivity : Activity() {
     private fun setCompact(on: Boolean, showBrief: Boolean = true) {
         if (compact == on) return
         compact = on
-        brief.visibility = if (on) View.VISIBLE else View.GONE
-        panelContent.visibility = if (on) View.GONE else View.VISIBLE
+        placeSheet()
         if (on) {
             briefOutcome = null
-            brief.setText(R.string.looking_up)
             shownFound?.let(::showBrief)
         } else if (showBrief) {
             briefOutcome?.let(::showLookup)
@@ -856,13 +945,46 @@ class LookupActivity : Activity() {
         }
     }
 
+    /**
+     * The word looked up in short, in the sheet ([preview]): a line with its headword, its reading
+     * and a dot in the colour of its mark, if it's marked on the screen; how it's conjugated, if
+     * it is (食べさせられた « causative « passive « past); its first meanings; how many other words
+     * pulling the sheet up shows. 🔊 and + Anki are its results' first one's.
+     */
     private fun showBrief(found: Lookup.Found) {
-        val result = ResultBrief.of(found.result) ?: return
-        brief.text = SpannableStringBuilder().apply {
-            append(result.headword, RelativeSizeSpan(1.4f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val result = ResultBrief.of(found.result) ?: return showPreviewMessage(getString(R.string.no_match_short))
+        val secondary = ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary))
+        val term = found.result.terms.firstOrNull()
+        val mark = overlay.marks.firstOrNull { mark -> mark.block === shownBlock && mark.lines.any { line -> overlay.highlight?.lines?.any { RectF.intersects(it, line) } == true } }
+        previewHead.text = SpannableStringBuilder().apply {
+            append(result.headword, RelativeSizeSpan(1.6f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (result.reading.isNotEmpty()) append("  ").append(result.reading, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (result.meaning.isNotEmpty()) append("\n").append(result.meaning)
+            mark?.let { append("  ").append("●", ForegroundColorSpan(it.color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         }
+        brief.text = SpannableStringBuilder().apply {
+            term?.inflections?.takeIf { it.isNotEmpty() }?.let { names ->
+                append(term.source + " « " + names.joinToString(" « "), RelativeSizeSpan(0.85f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                append("\n")
+            }
+            if (result.meaning.isNotEmpty()) append(result.meaning)
+            val others = found.result.terms.size - 1
+            val more = if (others > 0) resources.getQuantityString(R.plurals.preview_more, others, others) else getString(R.string.preview_all)
+            append("\n")
+            append(more, secondary, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(0.8f), length - more.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        previewSpeaker.visibility = if (term != null) View.VISIBLE else View.GONE
+        // Until Anki says what its card button says
+        previewAnki.visibility = View.GONE
+    }
+
+    /** The preview with [text] instead of a word: nothing found, or looking it up */
+    private fun showPreviewMessage(text: CharSequence) {
+        previewHead.text = text
+        brief.text = ""
+        previewSpeaker.visibility = View.GONE
+        previewAnki.visibility = View.GONE
     }
 
     private fun countShown() {
@@ -876,7 +998,8 @@ class LookupActivity : Activity() {
         when (outcome) {
             is Lookup.Message -> {
                 lookedUp = null
-                if (compact) return brief.setText(outcome.text)
+                showPreviewMessage(outcome.text)
+                if (compact) return
                 showResultsText(outcome.text)
             }
             is Lookup.Found -> {
@@ -885,10 +1008,13 @@ class LookupActivity : Activity() {
                 // Select the matched word so Copy and Look up act on it. The selection only shows
                 // while the text has focus, which it lacks when the tap was on a box.
                 textView.requestFocus()
-                Selection.setSelection(textView.text as Spannable, outcome.result.start, outcome.result.end)
-                highlightOnScreen(outcome.result.start, outcome.result.end)
-                // The results and the translation once the finger is lifted
-                if (compact) return showBrief(outcome)
+                val (start, end) = picked ?: (outcome.result.start to outcome.result.end)
+                Selection.setSelection(textView.text as Spannable, start, end)
+                highlightOnScreen(start, end)
+                // The results and the translation once the finger is lifted, in the sheet pulled up or
+                // not: its 🔊 and + Anki are theirs
+                showBrief(outcome)
+                if (compact) return
                 showResults(resultsWebFrame)
                 lookup.show(outcome)
             }
@@ -945,6 +1071,8 @@ class LookupActivity : Activity() {
     /** Marks the matched characters in the box over the app too, where their positions are known. */
     private fun highlightOnScreen(start: Int, end: Int) {
         overlay.highlight = shownBlock?.let { OverlayView.Highlight(it.lineRects(start, end), it.isVertical()) }
+        showHandles()
+        placeSheet()
     }
 
     /** The app's name, e.g. for the card's {document-title}; the package name if it can't be read. */
@@ -954,11 +1082,9 @@ class LookupActivity : Activity() {
             .getOrDefault(packageName)
     }
 
-    /** Where the badge and the panel were dragged to for the app the overlay is over, if anywhere */
+    /** Where the badge was dragged to for the app the overlay is over, if anywhere */
     private fun loadPlaces() {
-        val app = CaptureStore.sourcePackage
-        badgePlace = app?.let(places::badge)
-        panelPlace = app?.let(places::panel)
+        badgePlace = CaptureStore.sourcePackage?.let(places::badge)
     }
 
     /** The room the badge and the panel have: the screen, clear of the system bars */
@@ -970,64 +1096,118 @@ class LookupActivity : Activity() {
         return Rect(systemBars.left + margin, systemBars.top + margin, width - systemBars.right - margin, height - systemBars.bottom - margin)
     }
 
-    /** The panel across the room, the badge where it goes; not while one is being dragged. */
+    /** The panel across the bottom of the screen, above the navigation bar, the badge where it goes; not while one is being dragged. */
     private fun place() {
         if (dragging) return
-        val margin = (8 * dp).toInt()
         panel.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP).apply {
-            setMargins(systemBars.left + margin, systemBars.top + margin, systemBars.right + margin, systemBars.bottom + margin)
+            setMargins(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
         }
         positionPanel()
         placeBadge()
     }
 
-    /** How far the panel is dragged past the top or bottom of its room */
-    private fun pulledPast(): Float = maxOf(-panel.translationY, panel.translationY - panelRoom(), 0f)
-
-    /**
-     * The panel pulled past an edge and let go: it slides out that way, and the box's text goes
-     * back to the overview, as a tap outside the boxes does, or the full hint to the badge. Its
-     * place for the app stays as it was.
-     */
-    private fun pullAway() {
-        val out = (if (panel.translationY < 0) -(panel.top + panel.height) else root.height - panel.top).toFloat()
-        panel.animate().translationY(out).alpha(0f).setDuration(150).withEndAction {
-            dragging = false
-            panel.alpha = 1f
-            if (hasText) showHint() else closeStats()
-            positionPanel()
-        }.start()
+    /** How far down the panel goes: to the bottom; to the top while its text is corrected, above the keyboard */
+    private fun panelY(): Float {
+        if (editing) return (8 * dp)
+        val height = root.height.takeIf { it > 0 } ?: windowManager.currentWindowMetrics.bounds.height()
+        return maxOf(0, height - systemBars.bottom - systemBars.top - panel.height).toFloat()
     }
-
-    /** How far down the panel can go: the room's height less its own */
-    private fun panelRoom(): Float = maxOf(0, room().height() - panel.height).toFloat()
 
     private fun positionPanel() {
         if (dragging) return
+        panel.animate().cancel()
         panel.translationY = panelY()
+        placeSheet()
     }
 
     /**
-     * How far down the panel goes: where it was dragged to for the app, unless it would cover the
-     * box it shows; else at the top or bottom, away from the text being read.
+     * [view] (the sheet's handle, its short preview) dragged: the sheet follows the finger down,
+     * and a little up; let go far enough, it's pulled up to all of it ([setSheetFull]), or slid
+     * down a step, from all of it to the word in short, from that closed (back to the round
+     * button, as Back is).
      */
-    private fun panelY(): Float {
-        // Above the keyboard
-        if (editing) return 0f
-        val auto = (if (panelAtTop) 0f else 1f) * panelRoom()
-        val place = panelPlace ?: return auto
-        val y = place * panelRoom()
-        val avoid = panelAvoids ?: return y
-        val top = room().top + y
-        return if (top < avoid.bottom && top + panel.height > avoid.top) auto else y
+    private fun sheetDraggable(view: View) {
+        var startY = 0f
+        var moved = 0f
+        view.draggable(
+            onStart = {
+                dragging = true
+                panel.animate().cancel()
+                startY = panel.translationY
+            },
+            onDrag = { _, dy ->
+                moved = dy
+                panel.translationY = startY + if (dy > 0) dy else dy / 4
+            },
+            onDrop = {
+                dragging = false
+                val step = SHEET_STEP_DP * dp
+                // Its height changes with what it shows, and it's placed for that once laid out ([positionPanel])
+                when {
+                    moved < -step && hasText && !sheetFull -> setSheetFull(true)
+                    moved > step && sheetFull && hasText && !editing -> setSheetFull(false)
+                    moved > step -> return@draggable panel.animate().translationY(root.height.toFloat()).setDuration(150).withEndAction {
+                        if (hasText) showHint() else closeStats()
+                        positionPanel()
+                    }.start()
+                    else -> return@draggable panel.animate().translationY(panelY()).setDuration(150).withEndAction { placeSheet() }.start()
+                }
+                panel.post { if (!dragging) positionPanel() }
+            },
+        )
     }
 
-    private fun setPanelPlace(place: Float?) {
-        panelPlace = place
-        // Dropped over the box it shows, it stays there until the next one
-        panelAvoids = null
-        CaptureStore.sourcePackage?.let { places.setPanel(it, place) }
-        panel.animate().translationY(panelY()).setDuration(150).start()
+    /** Pulled up ([on]): the box's text, its translation and all results, for this word and the next; else the word in short */
+    private fun setSheetFull(on: Boolean) {
+        if (!hasText) return
+        sheetFull = on
+        placeSheet()
+    }
+
+    /**
+     * The sheet as it is now: a box's icons, then its word in short, or pulled up (or while its
+     * text is corrected, or the stats show) the box's text, its translation and the results; and
+     * the frozen screen moved up so the box tapped shows above it ([liftScreen]).
+     */
+    private fun placeSheet() {
+        if (!::preview.isInitialized) return
+        val full = !hasText || editing || (sheetFull && !compact)
+        panelContent.visibility = if (full) View.VISIBLE else View.GONE
+        preview.visibility = if (!full && hasText) View.VISIBLE else View.GONE
+        actions.visibility = if (hasText && !editing) View.VISIBLE else View.GONE
+        liftScreen()
+    }
+
+    /**
+     * The frozen screen moved up just so far that the box tapped (its word, with its handles)
+     * shows above the sheet, not further than puts it at the top; back down without a box. While
+     * the sheet is open, a finger outside the boxes moves it further ([OverlayView.maxLift]).
+     */
+    private fun liftScreen() {
+        val block = shownBlock
+        val open = hasText && block != null && overlay.frozen != null && panel.visibility == View.VISIBLE && !editing && panel.height > 0
+        overlay.maxLift = if (open) root.height * MAX_LIFT else 0f
+        if (!open) return animateLift(0f)
+        val lines = overlay.highlight?.lines.orEmpty()
+        val area = if (lines.isEmpty()) Rect(block!!.bounds) else Rect().also { r -> lines.forEach { r.union(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }
+        val at = IntArray(2).also(root::getLocationOnScreen)
+        // Where it is on the screen as it is, not moved up
+        val shown = overlay.shown(area).apply { offset(-at[0], -at[1] + overlay.lift.toInt()) }
+        val gap = (12 * dp).toInt() + if (overlay.handles) (2 * OverlayView.HANDLE_KNOB * dp).toInt() else 0
+        val sheetTop = panel.top + panelY()
+        val most = (shown.top - room().top).toFloat().coerceAtLeast(0f)
+        animateLift((shown.bottom + gap - sheetTop).coerceIn(0f, most))
+    }
+
+    private fun animateLift(to: Float) {
+        val from = overlay.lift
+        if (abs(to - from) < 1f) return
+        liftAnimation?.cancel()
+        liftAnimation = ValueAnimator.ofFloat(from, to).apply {
+            duration = 200
+            addUpdateListener { overlay.lift = it.animatedValue as Float }
+            start()
+        }
     }
 
     /** The badge's place in the room, in pixels: where it was dragged to for the app, else where it hides the least */
@@ -1057,7 +1237,9 @@ class LookupActivity : Activity() {
     private fun showPanelOrBadge() {
         panel.visibility = if (hasText || statsShown) View.VISIBLE else View.GONE
         badge.visibility = if (hasText) View.GONE else View.VISIBLE
-        tray.visibility = if (trayOpen && !hasText) View.VISIBLE else View.GONE
+        val trayShown = trayOpen && !hasText
+        if (trayShown && tray.visibility != View.VISIBLE) scrollTrayHome()
+        tray.visibility = if (trayShown) View.VISIBLE else View.GONE
         // One shape with its tray, without a shadow over it
         badge.outlineProvider = if (tray.visibility == View.VISIBLE) null else ViewOutlineProvider.BACKGROUND
     }
@@ -1069,8 +1251,8 @@ class LookupActivity : Activity() {
     private fun showHint() {
         setJoining(false)
         overlay.selected = null
-        if (statsShown) setPanelText(statsText(), atTop = badgeBelow(), isText = false)
-        else setPanelText("", atTop = false, isText = false)
+        if (statsShown) setPanelText(statsText(), isText = false)
+        else setPanelText("", isText = false)
         updateBadge()
         placeBadge()
         showTray()
@@ -1082,19 +1264,23 @@ class LookupActivity : Activity() {
      */
     private fun showTray() {
         val screenshot = CaptureStore.screenshot != null
+        // The most used next to the round button, the rest as the row scrolls on
         val shown = buildList {
-            if (canCaptureAgain()) add(captureAgainButton)
-            if (marksAvailable) add(marksButton)
-            add(furiganaButton)
             add(translateButton)
+            add(furiganaButton)
+            if (marksAvailable) add(marksButton)
             if (screenshot) add(readAreaButton)
             if (overlay.blocks.isNotEmpty()) add(allButton)
+            if (CaptureStore.replay == null) add(saveButton)
+            if (canCaptureAgain()) add(captureAgainButton)
             if (screenshot) add(ocrOnlyButton)
-            if (CaptureStore.replay == null) add(saveButton) else add(compareButton)
-            if (sourceApp() != null) add(profileButton)
             add(statsButton)
+            if (sourceApp() != null) add(profileButton)
+            if (CaptureStore.replay != null) add(compareButton)
         }
         showToggle(translateButton, screenTranslating, R.string.translate_screen, R.string.translate_screen_off)
+        showToggle(furiganaButton, MarkSettings(this).furigana != MarkSettings.FURIGANA_OFF, R.string.furigana_button, R.string.furigana_button)
+        showToggle(marksButton, !MarkSettings(this).isOffFor(CaptureStore.sourcePackage), R.string.marks_button, R.string.marks_button)
         showToggle(ocrOnlyButton, ocrOnly(), R.string.ocr_only, R.string.ocr_only)
         showToggle(compareButton, comparing, R.string.compare, R.string.compare_off)
         showToggle(statsButton, statsShown, R.string.stats_button, R.string.stats_button)
@@ -1124,7 +1310,7 @@ class LookupActivity : Activity() {
             Gravity.BOTTOM to room.bottom - badge.y - size,
         )
         val (side, space) = sides.maxBy { it.second }
-        val icon = ((space - 4 * dp) / trayIcons.size.coerceAtLeast(1)).coerceIn(TRAY_ICON_MIN_DP * dp, TRAY_ICON_DP * dp).toInt()
+        val icon = ((space - 4 * dp) / TRAY_VISIBLE).coerceIn(TRAY_ICON_MIN_DP * dp, TRAY_ICON_DP * dp).toInt()
         if (trayLaidOut != side to icon) {
             trayLaidOut = side to icon
             layOutTray(side, size, icon)
@@ -1136,10 +1322,15 @@ class LookupActivity : Activity() {
         tray.y = y.coerceIn(room.top.toFloat(), maxOf(room.top, room.bottom - tray.measuredHeight).toFloat())
     }
 
-    /** The tray's icons, [icon] pixels each, in a row from the round button ([size] pixels, under its end) toward [side], the first nearest */
+    /**
+     * The tray's icons, [icon] pixels each, in a row from the round button ([size] pixels, under
+     * its end) toward [side], the first nearest: [TRAY_VISIBLE] of them showing, whole, and the
+     * rest as the row is scrolled, fading where it goes on.
+     */
     private fun layOutTray(side: Int, size: Int, icon: Int) {
         tray.removeAllViews()
-        tray.orientation = if (side == Gravity.LEFT || side == Gravity.RIGHT) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val across = side == Gravity.LEFT || side == Gravity.RIGHT
+        tray.orientation = if (across) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val away = side == Gravity.RIGHT || side == Gravity.BOTTOM
         val end = (size - icon) / 2 // the last icon as far from the tray's far end as from its sides
         tray.setPadding(
@@ -1148,12 +1339,65 @@ class LookupActivity : Activity() {
             if (side == Gravity.RIGHT) end else 0,
             if (side == Gravity.BOTTOM) end else 0,
         )
-        val views = listOf(View(this)) + trayIcons
-        for (view in if (away) views else views.reversed()) {
-            (view.parent as? ViewGroup)?.removeView(view)
-            val length = if (view is ImageButton) icon else size // the tray as thick as the round button, which ends it
-            tray.addView(view, LinearLayout.LayoutParams(length, length))
+        val row = LinearLayout(this).apply {
+            orientation = tray.orientation
+            gravity = Gravity.CENTER
         }
+        for (view in if (away) trayIcons else trayIcons.reversed()) {
+            (view.parent as? ViewGroup)?.removeView(view)
+            row.addView(view, LinearLayout.LayoutParams(icon, icon))
+        }
+        val scroller: FrameLayout = if (across) HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isHorizontalFadingEdgeEnabled = true }
+            else ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true }
+        scroller.overScrollMode = View.OVER_SCROLL_NEVER
+        scroller.setFadingEdgeLength(icon / 2)
+        scroller.addView(row)
+        val length = icon * minOf(TRAY_VISIBLE, trayIcons.size)
+        val roundButton = View(this)
+        // The tray as thick as the round button, which ends it
+        val parts = listOf(roundButton to LinearLayout.LayoutParams(size, size), scroller to if (across) LinearLayout.LayoutParams(length, size) else LinearLayout.LayoutParams(size, length))
+        for ((view, params) in if (away) parts else parts.reversed()) tray.addView(view, params)
+        trayScroll = scroller
+        trayAway = away
+        scrollTrayHome()
+    }
+
+    /** The tray's row scrolled back to the round button, the most used icons showing */
+    private fun scrollTrayHome() {
+        val scroller = trayScroll ?: return
+        scroller.post {
+            when {
+                trayAway -> scroller.scrollTo(0, 0)
+                scroller is HorizontalScrollView -> scroller.fullScroll(View.FOCUS_RIGHT)
+                scroller is ScrollView -> scroller.fullScroll(View.FOCUS_DOWN)
+            }
+        }
+    }
+
+    /** Furigana, tapped: off, or on again as it was ([MarkSettings.furiganaWhenOn]); held, its menu */
+    private fun toggleFurigana() {
+        val settings = MarkSettings(this)
+        if (settings.furigana == MarkSettings.FURIGANA_OFF) settings.furigana = settings.furiganaWhenOn
+        else {
+            settings.furiganaWhenOn = settings.furigana
+            settings.furigana = MarkSettings.FURIGANA_OFF
+        }
+        refreshReadings()
+        panelReadings()
+        showTray()
+    }
+
+    /** Marks, tapped: off (for the profile), or on, here too if they were off in this app; held, its menu */
+    private fun toggleMarks() {
+        val settings = MarkSettings(this)
+        val app = CaptureStore.sourcePackage
+        if (!settings.isOffFor(app)) settings.enabled = false
+        else {
+            settings.enabled = true
+            if (app != null) settings.setOffFor(app, false)
+        }
+        refreshMarks()
+        showTray()
     }
 
     /** Whether the round button is in the bottom half: the stats and the Undo bar go to the other side, away from it and its icons */
@@ -1527,6 +1771,7 @@ class LookupActivity : Activity() {
                     settings.furigana = mode
                     refreshReadings()
                     panelReadings()
+                    showTray()
                 }
             })
         }
@@ -1654,6 +1899,7 @@ class LookupActivity : Activity() {
             setOnCheckedChangeListener { _, on ->
                 settings.enabled = on
                 refreshMarks()
+                showTray()
             }
         })
         if (app != null) content.addView(CheckBox(this).apply {
@@ -1662,6 +1908,7 @@ class LookupActivity : Activity() {
             setOnCheckedChangeListener { _, on ->
                 settings.setOffFor(app, !on)
                 refreshMarks()
+                showTray()
             }
         })
         content.addView(TextView(this).apply {
@@ -1726,10 +1973,9 @@ class LookupActivity : Activity() {
 
     /** [block] in the panel, and the word at [offset] in its text looked up */
     private fun showBlock(block: TextBlock, offset: Int?) {
+        translateInBackground(first = block.text)
         overlay.selected = block
-        // Keep the panel away from the text being read.
-        val shown = overlay.shown(block.bounds) // where it is on the frozen screen zoomed in
-        setPanelText(block.text, atTop = shown.centerY() > resources.displayMetrics.heightPixels / 2, isText = true, avoid = shown)
+        setPanelText(block.text, isText = true)
         shownBlock = block
         showBoxActions()
         showBoxTranslation()
@@ -1789,16 +2035,96 @@ class LookupActivity : Activity() {
         overlay.selected = null
         val text = allBoxesText()
         if (text.isEmpty()) return
-        setPanelText(text, atTop = false, isText = true)
+        setPanelText(text, isText = true)
         panelSource = R.string.scope_all
         refreshTranslation()
     }
 
-    /** Read again, Hide and Join for a box (not all boxes' text), Read again where there's a picture to read, Join with another box to join */
+    /**
+     * The sheet's icons for what it shows: Join for a box (not all boxes' text) with another
+     * box to join, only it (as Done) while joining; Translate on while the box shows its translation.
+     */
     private fun showBoxActions() {
-        readAgainButton.visibility = if (shownBlock != null && areaPicture() != null) View.VISIBLE else View.GONE
-        hideButton.visibility = if (shownBlock != null) View.VISIBLE else View.GONE
         joinButton.visibility = if (shownBlock != null && (joining || overlay.blocks.size > 1)) View.VISIBLE else View.GONE
+        boxActions.forEach { it.visibility = if (joining) View.GONE else View.VISIBLE }
+        // For a box: Read again where there's a picture to read
+        if (shownBlock == null || areaPicture() == null) readAgainButton.visibility = View.GONE
+        if (shownBlock == null) hideButton.visibility = View.GONE
+        val translated = shownBlock?.let(::translatedOver) ?: translation.shown.isNullOrEmpty().not()
+        showToggle(translateBoxButton, translated, R.string.translate_box, R.string.translate_box_off)
+        placeSheet()
+    }
+
+    /** What the bar's Copy copies: what's selected (the highlight's handles dragged, Select all), else the word looked up, else the panel's text */
+    private fun barText(): String {
+        val text = textView.text.toString()
+        val (start, end) = (picked ?: lookedUp)?.takeIf { it.second <= text.length } ?: return text.trim()
+        return text.substring(start, end)
+    }
+
+    /** Select all, in the bar: all of the box's text selected, on the screen and in the panel, for Copy and Share; the results stay */
+    private fun selectAll() {
+        val text = textView.text.toString()
+        if (text.isEmpty()) return
+        picked = 0 to text.length
+        textView.requestFocus()
+        Selection.setSelection(textView.text as Spannable, 0, text.length)
+        highlightOnScreen(0, text.length)
+    }
+
+    /**
+     * Translate, in the bar: the box's translation drawn over it, or its text again, as holding
+     * it does ([holdBlock]); the panel shows it too. All boxes' text is translated in the panel.
+     */
+    private fun translateShown() {
+        val block = shownBlock ?: return translation.toggle().also { showBoxActions() }
+        holdBlock(block)
+        showBoxActions()
+    }
+
+    /** The highlight's handles, where a finger can choose what's looked up and selected: in a box that says where its characters are */
+    private fun showHandles() {
+        overlay.handles = shownBlock?.characters != null && textView.text.toString() == shownBlock?.text &&
+            overlay.highlight?.lines?.isNotEmpty() == true && !joining && !editing
+    }
+
+    /**
+     * A handle of the highlight dragged to screen point ([x], [y]): what's selected starts (or
+     * ends) between the characters nearest it, a character at least, and the word there is looked
+     * up, as long as it is at most, so a shorter one than the longest (日本 in 日本語) or one
+     * starting elsewhere can be chosen. Shown in brief as a slide's words are, in full once it's
+     * let go ([handleLetGo]).
+     */
+    private fun dragHandle(start: Boolean, x: Int, y: Int) {
+        val block = shownBlock ?: return
+        val text = textView.text.toString()
+        if (text != block.text) return
+        val boundary = CharacterLocator.boundaryAt(block, x, y) ?: return
+        val (from, to) = picked ?: lookedUp ?: return
+        val range = if (start) minOf(boundary, to - 1) to to else from to maxOf(boundary, from + 1)
+        if (!handleDragging) {
+            handleDragging = true
+            slideLooking = false
+            slideWanted = null
+            slideCounts = false
+            setCompact(true)
+            placeSheet()
+        }
+        if (range == picked) return
+        picked = range
+        textView.requestFocus()
+        Selection.setSelection(textView.text as Spannable, range.first, range.second)
+        highlightOnScreen(range.first, range.second)
+        overlay.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+        if (slideLooking) slideWanted = range else slideLookUp(range.first, range.second)
+    }
+
+    /** The handle let go: the word it chose counts as looked up, shown in full, as a slide's ([slideEnded]) */
+    private fun handleLetGo() {
+        if (!handleDragging) return
+        handleDragging = false
+        slideEnded()
+        placeSheet()
     }
 
     /**
@@ -1816,6 +2142,7 @@ class LookupActivity : Activity() {
         joinHint.visibility = if (on) View.VISIBLE else View.GONE
         showResults(resultsShown)
         showBoxActions()
+        showHandles()
     }
 
     /**
@@ -1865,15 +2192,61 @@ class LookupActivity : Activity() {
         val text = textView.text.toString()
         editor.setText(text)
         editor.setSelection(lookedUp?.second?.takeIf { it <= text.length } ?: text.length)
-        hiddenForEdit = (listOf(textView, translation.view, resultsScroll, resultsWebFrame) + boxActions).filter { it.visibility == View.VISIBLE }
+        hiddenForEdit = listOf(textView, translation.view, resultsScroll, resultsWebFrame).filter { it.visibility == View.VISIBLE }
         hiddenForEdit.forEach { it.visibility = View.GONE }
         editor.visibility = View.VISIBLE
-        editButton.setImageResource(R.drawable.ic_done)
-        editButton.contentDescription = getString(R.string.edit_done)
-        editButton.tooltipText = editButton.contentDescription
+        buttons.visibility = View.VISIBLE
+        showAlternatives()
+        showHandles()
+        placeSheet()
         positionPanel()
         editor.requestFocus()
         editor.post { getSystemService(InputMethodManager::class.java).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
+    }
+
+    /**
+     * While an OCR box's text is corrected: what OCR thought each character beside the cursor
+     * might be instead ([TextLook.alternatives]), the character and then those, each a tap putting it
+     * in the character's place (未 for 末), and what OCR read, to put it back. Only while the text
+     * is as long as it was read, so its characters are still where OCR read them.
+     */
+    private fun showAlternatives() {
+        alternatives.removeAllViews()
+        val block = shownBlock ?: return
+        val look = block.look ?: return
+        val text = editor.text
+        if (!editing || text.length != block.text.length) return
+        val cursor = editor.selectionStart.coerceIn(0, text.length)
+        for (i in listOf(cursor - 1, cursor).filter { it in text.indices }) {
+            // What OCR read too, so a character put in its place can be put back
+            val others = (listOf(block.text[i].toString()) + look.alternatives.getOrNull(block.textOffset + i).orEmpty()).filter { it != text[i].toString() }.distinct()
+            if (look.alternatives.getOrNull(block.textOffset + i).isNullOrEmpty()) continue
+            if (others.isEmpty()) continue
+            alternatives.addView(TextView(this).apply {
+                this.text = getString(R.string.alternatives_of, text[i].toString())
+                textSize = 15f
+                setTextColor(themeColor(android.R.attr.textColorSecondary))
+                setPadding((8 * dp).toInt(), 0, (4 * dp).toInt(), 0)
+            })
+            for (other in others) alternatives.addView(TextView(this).apply {
+                this.text = other
+                textSize = 20f
+                setTextColor(themeColor(android.R.attr.colorAccent))
+                val padX = (12 * dp).toInt()
+                val padY = (4 * dp).toInt()
+                setPadding(padX, padY, padX, padY)
+                background = GradientDrawable().apply {
+                    setStroke((1 * dp).toInt(), themeColor(android.R.attr.colorAccent))
+                    cornerRadius = 14 * dp
+                }
+                contentDescription = getString(R.string.alternative_put, other, text[i].toString())
+                setOnClickListener {
+                    editor.text.replace(i, i + 1, other)
+                    editor.setSelection((i + other.length).coerceAtMost(editor.text.length))
+                    showAlternatives()
+                }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = (6 * dp).toInt() })
+        }
     }
 
     /** Out of correcting the text, as it was before */
@@ -1883,12 +2256,12 @@ class LookupActivity : Activity() {
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(editor.windowToken, 0)
         editor.clearFocus()
         editor.visibility = View.GONE
-        editButton.setImageResource(R.drawable.ic_edit)
-        editButton.contentDescription = getString(R.string.edit_text)
-        editButton.tooltipText = editButton.contentDescription
+        buttons.visibility = View.GONE
         hiddenForEdit.forEach { it.visibility = View.VISIBLE }
         hiddenForEdit = emptyList()
+        showHandles()
         positionPanel()
+        placeSheet()
     }
 
     /**
@@ -1944,7 +2317,7 @@ class LookupActivity : Activity() {
     private fun startReadingArea() {
         if (areaPicture() == null) return Toast.makeText(this, R.string.read_area_no_picture, Toast.LENGTH_LONG).show()
         overlay.markingArea = true
-        closeStats(tray = true)
+        closeStats()
         Toast.makeText(this, R.string.read_area_drag, Toast.LENGTH_SHORT).show()
     }
 
@@ -1998,6 +2371,7 @@ class LookupActivity : Activity() {
     /** The boxes read with the screen, as fixed by hand ([fixes]) */
     private fun showFixed() {
         overlay.showBlocks(fixes.applied(readBlocks))
+        translateInBackground()
         editedAll = null
         refreshMarks()
         if (comparing) showComparison()
@@ -2034,7 +2408,7 @@ class LookupActivity : Activity() {
     }
 
     /** [avoid]: the box the text is from, which the panel keeps off even when it was dragged somewhere for the app */
-    private fun setPanelText(text: CharSequence, atTop: Boolean, isText: Boolean, avoid: Rect? = null) {
+    private fun setPanelText(text: CharSequence, isText: Boolean) {
         if (editing) endEdit()
         hasText = isText
         lookup.cancel()
@@ -2042,6 +2416,7 @@ class LookupActivity : Activity() {
         lookedUp = null
         shownFound = null
         steppedTo = null
+        picked = null
         // The lookup a slide waited for is cancelled
         slideAt = null
         slideWanted = null
@@ -2049,17 +2424,14 @@ class LookupActivity : Activity() {
         slideCounts = false
         panelSource = R.string.scope_box
         overlay.highlight = null
+        overlay.handles = false
         showResults(null)
         textView.textSize = if (isText) 22f else 16f
         // The stats aren't selectable, so a tap on them reaches the panel, which closes them.
         textView.setTextIsSelectable(isText)
         textView.text = text
-        // The stats have no buttons; a box's text closes the round button's icons and the stats
-        buttons.visibility = if (isText) View.VISIBLE else View.GONE
-        if (isText) {
-            trayOpen = false
-            statsShown = false
-        }
+        // A box's text closes the stats
+        if (isText) statsShown = false
         showBoxActions()
         markPanel()
         // After the word tapped is looked up, which is posted next: its lookup needn't wait for these
@@ -2067,8 +2439,6 @@ class LookupActivity : Activity() {
         refreshTranslation()
         showPanelOrBadge()
         scroll.scrollTo(0, 0)
-        panelAtTop = atTop
-        panelAvoids = avoid
         positionPanel()
     }
 
@@ -2081,10 +2451,10 @@ class LookupActivity : Activity() {
         when {
             scanning -> {
                 pendingTap = x to y
-                if (!hasText && (statsShown || trayOpen)) closeStats(tray = true)
+                if (!hasText && statsShown) closeStats()
             }
             hasText -> showHint()
-            statsShown || trayOpen -> closeStats(tray = true)
+            statsShown -> closeStats()
         }
     }
 
@@ -2175,6 +2545,8 @@ class LookupActivity : Activity() {
         }
         comparing = false
         showComparison()
+        // The app's boxes at once, OCR's as they come
+        translateInBackground()
         val generation = ++captureGeneration
         editedAll = null
         // As read, without the app's text with OCR only; with what was fixed by hand when it was saved, if it was
@@ -2183,6 +2555,7 @@ class LookupActivity : Activity() {
         if (!keepFixes) fixes = CaptureStore.replay?.let { BoxFixes.fromSaved(it.savedBlocks, it.savedRemoved) } ?: BoxFixes()
         if (!fixes.isEmpty() || ocrOnly) overlay.showBlocks(fixes.applied(readBlocks))
         val screenshot = CaptureStore.screenshot ?: return run {
+            overlay.sweep = null
             correctAsSaved()
             keepRecent()
         }
@@ -2192,9 +2565,22 @@ class LookupActivity : Activity() {
         val check = !ocrOnly && CaptureStore.via == CaptureStore.VIA_ACCESSIBILITY && CaptureStore.replay?.reread != false
         // Read already, before OCR only was switched
         val read = ocrRead?.takeIf { ocrReadOf === screenshot }
+        // Read meanwhile: a light sweeping over the pictures, then the lines found glowing
+        overlay.sweep = if (read == null) sweepAreas(screenshot) else null
+        val onFound = { lines: List<Rect> ->
+            runOnUiThread {
+                if (generation == captureGeneration && !isDestroyed && scanning) {
+                    // Not the app's own text, which has its boxes already
+                    overlay.found = lines.filter { line ->
+                        ignored.none { it.contains(line.centerX(), line.centerY()) } &&
+                            appText.none { !it.ocr && it.bounds.contains(line.centerX(), line.centerY()) }
+                    }
+                }
+            }
+        }
         scanner.execute {
             val started = SystemClock.elapsedRealtime()
-            val scan = runCatching { ScreenOcr.scan(this, screenshot, appText, ignored, check, read) }.onFailure { Log.e(TAG, "OCR failed", it) }
+            val scan = runCatching { ScreenOcr.scan(this, screenshot, appText, ignored, check, read, onFound) }.onFailure { Log.e(TAG, "OCR failed", it) }
                 .getOrDefault(ScreenOcr.Scan(appText, emptyList()))
             val took = SystemClock.elapsedRealtime() - started
             Log.d(TAG, "OCR took $took ms: ${scan.newLines.size} new lines, ${scan.appText.size} app boxes of ${appText.size} (left out: not on screen; more: split into paragraphs)")
@@ -2210,8 +2596,15 @@ class LookupActivity : Activity() {
         }
     }
 
+    /** Where OCR's sweep goes while it reads ([OverlayView.sweep]): over the pictures the app said it shows, else all of the screen */
+    private fun sweepAreas(screenshot: Bitmap): List<Rect> =
+        CaptureStore.source.pictures.map { Rect(it.left, it.top, it.right, it.bottom) }
+            .filter { it.width() >= MIN_SWEEP_DP * dp && it.height() >= MIN_SWEEP_DP * dp }
+            .ifEmpty { listOf(Rect(0, 0, screenshot.width, screenshot.height)) }
+
     private fun scanDone(scan: ScreenOcr.Scan) {
         scanning = false
+        overlay.sweep = null
         val changed = scan.newLines.isNotEmpty() || scan.appText != readBlocks
         readBlocks = scan.appText + scan.newLines
         overlay.showBlocks(fixes.applied(readBlocks))
@@ -2528,7 +2921,7 @@ class LookupActivity : Activity() {
             Lfm2Translation.unavailable(this)?.let { return Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
         }
         val on = if (slowly) !(screenTranslating && screenSlowly) else !screenTranslating
-        // On, off or another way: no box held any more
+        // On, off or another way: no box held any more, and translated, it shows
         translatedBoxes.clear()
         screenTranslating = on
         if (on) screenSlowly = slowly
@@ -2539,6 +2932,55 @@ class LookupActivity : Activity() {
         screenTranslationTold = false
         refreshScreenTranslation()
         showHint()
+    }
+
+    /**
+     * Every box's text that's a sentence (not a label) translated by LFM2 in the background, one
+     * after another, as the overlay opens and as OCR adds boxes, unless that's turned off ([TranslationSettings.background]) or
+     * LFM2 can't run here; [first]'s text (the box tapped) before the others waiting. Firefox's
+     * models then give way to its translations ([Translations.cachedLfm2]), and those on the
+     * screen are replaced as they come ([backgroundTranslated]).
+     */
+    private fun translateInBackground(first: String? = null) {
+        if (!TranslationSettings(this).background || Lfm2Translation.unavailable(this) != null) return
+        // Sentences, not labels: LFM2 translates a button's word worse than Firefox's models (保存: "Preservation")
+        val texts = overlay.blocks.map { ScreenTranslation.source(it.text) }
+            .filter { text -> text.any(Japanese::isJapanese) && (text.length >= BACKGROUND_MIN_LENGTH || text.any { it in SENTENCE_MARKS }) }.distinct()
+        val start: Boolean
+        synchronized(backgroundQueue) {
+            for (text in texts) if (backgroundAsked.add(text)) backgroundQueue.addLast(text)
+            first?.let(ScreenTranslation::source)?.takeIf { backgroundQueue.remove(it) }?.let(backgroundQueue::addFirst)
+            start = !backgroundRunning && backgroundQueue.isNotEmpty()
+            if (start) backgroundRunning = true
+        }
+        if (!start) return
+        backgroundTranslator.execute {
+            while (true) {
+                val text = synchronized(backgroundQueue) { backgroundQueue.removeFirstOrNull().also { if (it == null) backgroundRunning = false } } ?: break
+                if (isDestroyed) break
+                val translated = runCatching { Translations(this).translate(text, listOf(TranslationService("lfm2"))) }
+                    .onFailure { Log.w(TAG, "LFM2 couldn't translate a box in the background", it) }.getOrNull() ?: continue
+                runOnUiThread { if (!isDestroyed) backgroundTranslated(text, translated.text) }
+            }
+        }
+    }
+
+    /**
+     * LFM2's translation of a box's [text] back from the background: drawn over the boxes with
+     * that text instead of Firefox's, if the screen shows theirs, and in the panel if it shows that box.
+     */
+    private fun backgroundTranslated(text: String, lfm2: String) {
+        val boxes = overlay.blocks.map { it.text }.filter { ScreenTranslation.source(it) == text }
+        var changed = false
+        // Not instead of a service's, such as DeepL's
+        for (box in boxes) if (screenTranslatedBy[box] == "firefox") {
+            screenTranslations[box] = lfm2
+            screenTranslatedBy[box] = "lfm2"
+            changed = true
+        }
+        if (changed && translatedBoxes.any()) showScreenTranslations()
+        translation.translatedByLfm2(text, lfm2)
+        shownBlock?.takeIf { it.text in boxes && translatedOver(it) }?.let { showBoxTranslation() }
     }
 
     /**
@@ -2560,6 +3002,7 @@ class LookupActivity : Activity() {
         if (screenTranslationsSlowly != slowly) {
             screenGeneration++
             screenTranslations.clear()
+            screenTranslatedBy.clear()
             translatingTexts.clear()
             screenTranslationsSlowly = slowly
         }
@@ -2614,7 +3057,10 @@ class LookupActivity : Activity() {
     private fun screenTranslated(text: String, result: Result<Translations.Translated>) {
         translatingTexts -= text
         result.fold(
-            { screenTranslations[text] = it.text },
+            {
+                screenTranslations[text] = it.text
+                screenTranslatedBy[text] = it.service.type
+            },
             { error ->
                 Log.w(TAG, "Couldn't translate a box", error)
                 untranslated += text
@@ -2766,6 +3212,12 @@ class LookupActivity : Activity() {
 
         /** The round button's icons: their size, and how many to a row */
         private const val TRAY_ICON_DP = 48
+        /** A box's text is translated by LFM2 in the background if it's this long, or has one of these */
+        private const val BACKGROUND_MIN_LENGTH = 12
+        private const val SENTENCE_MARKS = "。、！？!?…"
+
+        /** How many of the round button's icons show at once, the rest as their row is scrolled */
+        private const val TRAY_VISIBLE = 3
         private const val TRAY_ICON_MIN_DP = 32
 
         /** How long Undo shows after Save, and its colour on the dark bar */
@@ -2875,7 +3327,14 @@ class LookupActivity : Activity() {
         private const val SWIPE_MS = 500
 
         /** The panel let go this far (dp) past the top or bottom edge goes away */
-        private const val PULL_AWAY_DP = 48
+        /** Pictures smaller than this (dp) either way get no sweep while OCR reads */
+        private const val MIN_SWEEP_DP = 48
+
+        /** How far (dp) the sheet is dragged to pull it up or slide it down a step */
+        private const val SHEET_STEP_DP = 48
+
+        /** How far up, of the screen's height, a finger can move the frozen screen while the sheet is open */
+        private const val MAX_LIFT = 0.7f
 
         /** How many boxes of each kind of difference the comparison lists by their text */
         private const val MAX_LISTED = 10

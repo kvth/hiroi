@@ -64,7 +64,7 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
             // DeepL's translation may differ with the text around it and the formality asked for
             val extra = if (service.type == "deepl") listOf(context.orEmpty(), formality) else emptyList()
             fun key(text: String) = (listOf(service.type, service.url, source, target, text) + extra).joinToString("\u0000")
-            val asked = left.filter { text -> synchronized(cache) { cache[key(text)] }?.let { done[text] = Translated(it, service) } == null }
+            val asked = left.filterTo(mutableListOf()) { text -> synchronized(cache) { cache[key(text)] }?.let { done[text] = Translated(it, service) } == null }
             fun failed(text: String, e: Throwable) {
                 errors.getOrPut(text) { mutableListOf() } += "${TranslationServices.label(appContext, service, withDetail = false)}: ${e.message ?: e.javaClass.simpleName}"
             }
@@ -73,6 +73,9 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
                 synchronized(cache) { cache[key(text)] = translation }
                 done[text] = Translated(translation, service)
             }
+            // Translated by LFM2 already (in the background, or held): that, better, rather than Firefox's
+            if (service.type == "firefox" && settings.background) for (text in asked) cachedLfm2(text, target, source)?.let { done[text] = Translated(it, LFM2) }
+            if (service.type == "firefox") asked.removeAll { it in done }
             if (service.type == "deepl" || service.type == "firefox") {
                 try {
                     val translations = if (service.type == "deepl") {
@@ -115,6 +118,17 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
 
     companion object {
         private const val TAG = "HiroiTranslation"
+        private val LFM2 = TranslationService("lfm2")
+
+        /**
+         * LFM2's translation of [text], if it has made one: of the text as one piece
+         * ([ScreenTranslation.source]), as the screen's boxes are translated, so a box's text with
+         * its lines apart (the panel's) finds the same.
+         */
+        fun cachedLfm2(text: String, target: String, source: String = TargetLanguage.JAPANESE): String? {
+            val keys = listOf(text, ScreenTranslation.source(text)).distinct().map { listOf(LFM2.type, LFM2.url, source, target, it).joinToString("\u0000") }
+            return synchronized(cache) { keys.firstNotNullOfOrNull { cache[it] } }
+        }
         private const val CACHE_SIZE = 200
 
         /** Translations by service, language and text, the least recently used dropped first */

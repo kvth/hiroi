@@ -16,13 +16,4 @@ class OverlayPlacesTest {
         // Dragged past the room's edge, it stays inside
         assertEquals(1f to 1f, OverlayPlaces.snapToEdge(1200f, 2100f, 1000f, 2000f))
     }
-
-    @Test
-    fun thePanelSnapsToTheTopOrBottomOnlyNearThem() {
-        assertEquals(0f, OverlayPlaces.snapToTopOrBottom(30f, 1000f, 50f), 0f)
-        assertEquals(1f, OverlayPlaces.snapToTopOrBottom(960f, 1000f, 50f), 0f)
-        assertEquals(0.4f, OverlayPlaces.snapToTopOrBottom(400f, 1000f, 50f), 0f)
-        // Filling the room, it has nowhere to go
-        assertEquals(0f, OverlayPlaces.snapToTopOrBottom(0f, 0f, 50f), 0f)
-    }
 }

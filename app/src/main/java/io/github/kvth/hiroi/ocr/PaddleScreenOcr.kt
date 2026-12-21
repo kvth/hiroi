@@ -24,12 +24,13 @@ object PaddleScreenOcr {
     private var ocr: PaddleOcr? = null
 
     /** Blocks until it's read, so call it off the main thread. */
-    fun recognize(context: Context, screenshot: Bitmap): List<TextBlock> {
+    /** [onFound]: where the lines are on the screen, as soon as they're found, before they're read */
+    fun recognize(context: Context, screenshot: Bitmap, onFound: (List<Rect>) -> Unit = {}): List<TextBlock> {
         val ocr = load(context)
         val started = SystemClock.elapsedRealtime()
         val picture = picture(screenshot)
         val copied = SystemClock.elapsedRealtime()
-        val lines = ocr.read(picture)
+        val lines = ocr.read(picture) { found -> onFound(found.map { Rect(it.left, it.top, it.right, it.bottom) }) }
         Log.d(TAG, "Pixels in ${copied - started} ms, read in ${SystemClock.elapsedRealtime() - copied} ms")
         return lines.map(::textBlock)
     }

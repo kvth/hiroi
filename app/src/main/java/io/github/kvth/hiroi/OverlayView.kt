@@ -7,12 +7,15 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Insets
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -55,6 +58,13 @@ class OverlayView(
     private val onSlide: (TextBlock, Int, Int) -> Unit = { _, _, _ -> },
     /** That finger lifted */
     private val onSlideEnd: () -> Unit = {},
+    /**
+     * A [handles] handle dragged: the start's or the end's, and the screen point it points at,
+     * moved with the finger from where it took it
+     */
+    private val onHandle: (start: Boolean, x: Int, y: Int) -> Unit = { _, _, _ -> },
+    /** That handle let go */
+    private val onHandleEnd: () -> Unit = {},
 ) : View(context) {
 
     var blocks: List<TextBlock> = blocks
@@ -62,6 +72,7 @@ class OverlayView(
             field = value
             recognized.clear()
             translated.clear()
+            lineShapes.clear()
             selected = null
         }
 
@@ -117,6 +128,87 @@ class OverlayView(
             field = value
             invalidate()
         }
+
+    /**
+     * While OCR reads the screen: a light sweeping over [sweep] (the pictures, in screen
+     * coordinates), and the lines it has found ([found]), glowing until they're read; null when
+     * it's done.
+     */
+    var sweep: List<Rect>? = null
+        set(value) {
+            field = value
+            if (value == null) found = emptyList()
+            if (value != null && sweepAnimation == null) {
+                sweepAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = SWEEP_MS
+                    repeatCount = ValueAnimator.INFINITE
+                    addUpdateListener {
+                        sweepPhase = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+            } else if (value == null) {
+                sweepAnimation?.cancel()
+                sweepAnimation = null
+            }
+            invalidate()
+        }
+    var found: List<Rect> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+    private var sweepAnimation: ValueAnimator? = null
+    private var sweepPhase = 0f
+    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val foundFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val foundOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.WHITE
+    }
+
+    /** The light sweeping over the pictures, and the lines found glowing, as it moves on ([sweep]) */
+    private fun drawSweep(canvas: Canvas) {
+        val areas = sweep ?: return
+        val band = SWEEP_BAND * dp
+        for (area in areas) {
+            rect.set(area)
+            rect.toView()
+            if (rect.isEmpty) continue
+            // Across, from left of it to right of it, leaning
+            val x = rect.left - band + sweepPhase * (rect.width() + 2 * band)
+            sweepPaint.shader = LinearGradient(x - band, rect.top, x + band, rect.top + band / 2, intArrayOf(0, 0x55FFFFFF, 0), null, Shader.TileMode.CLAMP)
+            canvas.save()
+            canvas.clipRect(rect)
+            canvas.drawRect(rect, sweepPaint)
+            canvas.restore()
+        }
+        // Brighter and back, twice a sweep
+        val glow = 0.5f + 0.5f * kotlin.math.abs(cos(sweepPhase * 2 * Math.PI)).toFloat()
+        foundFill.alpha = (70 * glow).toInt()
+        foundOutline.alpha = (150 + 100 * glow).toInt()
+        foundOutline.strokeWidth = 1.5f * dp
+        val radius = 6 * dp
+        for (line in found) {
+            rect.set(line)
+            rect.toView()
+            rect.inset(-3 * dp, -3 * dp)
+            canvas.drawRoundRect(rect, radius, radius, foundFill)
+            canvas.drawRoundRect(rect, radius, radius, foundOutline)
+        }
+    }
+
+    /** Whether the [highlight] has a handle at either end, which a finger drags to choose what's selected ([onHandle]) */
+    var handles = false
+        set(value) {
+            if (value == field) return
+            field = value
+            invalidate()
+        }
+
+    /** Called when what's drawn moves on the screen (zoomed, moved zoomed in, two fingers dragging), for what's placed over it */
+    var onMoved: () -> Unit = {}
 
     var selected: TextBlock? = null
         set(value) {
@@ -181,6 +273,7 @@ class OverlayView(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         flashAnimation?.cancel()
+        sweepAnimation?.cancel()
     }
 
     /**
@@ -226,6 +319,23 @@ class OverlayView(
     private var zoomScale = 1f
     private var zoomX = 0f
     private var zoomY = 0f
+
+    /**
+     * How far up the frozen screen is moved, with its boxes, so the box tapped shows above the
+     * sheet over the bottom of the screen (the room under it is empty); 0 where it is. The view
+     * draws everything [shownY] down.
+     */
+    var lift = 0f
+        set(value) {
+            if (value == field) return
+            field = value
+            invalidate()
+            onMoved()
+        }
+    private val shownY get() = zoomY - lift
+
+    /** How far up one finger dragged outside the boxes can move the screen, while the sheet is open; 0: it can't */
+    var maxLift = 0f
 
     /** [screen] (in screen coordinates) where the overlay shows it, zoomed in or not */
     fun shown(screen: Rect): Rect {
@@ -330,10 +440,11 @@ class OverlayView(
     private val rect = RectF()
     private val characterRect = RectF()
 
+    // Faint, so the text and the marks on it show as they are
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * dp
-        color = 0xCC4A90FF.toInt()
+        strokeWidth = 1f * dp
+        color = 0x664A90FF
     }
     private val ocrOutline = Paint(outline).apply { pathEffect = DashPathEffect(floatArrayOf(6 * dp, 4 * dp), 0f) }
     // A box whose text was corrected by hand
@@ -350,12 +461,12 @@ class OverlayView(
         pathEffect = DashPathEffect(floatArrayOf(8 * dp, 6 * dp), 0f)
     }
     private val fill = Paint().apply { color = 0x1A4A90FF }
-    private val selectedFill = Paint().apply { color = 0x664A90FF }
-    // The box tapped under its translation, which a fill would tint
+    // The box tapped: outlined, not filled, which would cover the marks' backgrounds; thicker under its translation
     private val selectedOutline = Paint(outline).apply {
-        strokeWidth = 3 * dp
+        strokeWidth = 2 * dp
         color = 0xFF4A90FF.toInt()
     }
+    private val translatedOutline = Paint(selectedOutline).apply { strokeWidth = 3 * dp }
     // While joining, the boxes a tap would join, and their + ([drawJoinable])
     private val joinableOutline = Paint(outline).apply {
         strokeWidth = 2 * dp
@@ -440,7 +551,7 @@ class OverlayView(
         frozen?.let { picture ->
             canvas.save()
             canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
-            canvas.translate(zoomX, zoomY)
+            canvas.translate(zoomX, shownY)
             canvas.scale(zoomScale, zoomScale)
             canvas.translate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
             canvas.drawBitmap(picture, 0f, 0f, smooth)
@@ -469,10 +580,15 @@ class OverlayView(
             if (translation != null) drawTranslated(canvas, translation)
             else if (isPending(block)) drawPending(canvas, rect)
             else if (block.ocr && showsText(block)) drawRecognizedText(canvas, block, background = false)
-            // Text OCR read at a slant: its box turned as it is
+            // Text OCR read at a slant: its box turned as it is; else around its lines, where it says where they are
             val turned = if (translation == null) turnedBox(block) else null
+            val lines = if (translation == null && turned == null) linesShape(block) else null
             drawBox(block, outlineOf(block.ocr, block.original != null, block.fromArea())) { paint ->
-                if (turned != null) drawTurned(canvas, turned, radius, paint) else canvas.drawRoundRect(rect, radius, radius, paint)
+                when {
+                    turned != null -> drawTurned(canvas, turned, radius, paint)
+                    lines != null -> canvas.drawPath(lines, paint)
+                    else -> canvas.drawRoundRect(rect, radius, radius, paint)
+                }
             }
             drawJoinable(canvas, block, rect)
         }
@@ -508,6 +624,8 @@ class OverlayView(
                 else canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
             }
         }
+        for (start in listOf(true, false)) handle(start)?.let { drawHandle(canvas, it) }
+        drawSweep(canvas)
         if (marking) {
             canvas.drawRect(marked, markFill)
             canvas.drawRect(marked, markOutline)
@@ -543,7 +661,7 @@ class OverlayView(
         val gap = JOIN_GAP * dp
         val shape = Path()
         fun add(path: Path) = shape.op(path, Path.Op.UNION)
-        for (box in boxes) add(Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) })
+        for ((part, box) in parts.zip(boxes)) add((if (translation == null) linesShape(part) else null) ?: Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) })
         for (i in boxes.indices) for (j in i + 1 until boxes.size) {
             bridge(boxes[i], boxes[j], gap, radius)?.let { add(Path().apply { addRect(it, Path.Direction.CW) }) }
         }
@@ -609,9 +727,10 @@ class OverlayView(
     private fun drawBox(block: TextBlock, outline: Paint, shape: (Paint) -> Unit) {
         val shown = boxShown(block)
         if (shown <= 0f) return
-        if (block === selected && translationOf(block) != null) return shape(selectedOutline)
+        if (block === selected && translationOf(block) != null) return shape(translatedOutline)
         if (joining && block !== selected) return shape(joinableOutline)
-        if (block === selected) shape(selectedFill) else if (boxStyle == BoxStyle.FILLED) shape(fill)
+        if (block === selected) return shape(selectedOutline)
+        if (boxStyle == BoxStyle.FILLED) shape(fill)
         val alpha = outline.alpha
         outline.alpha = (alpha * shown).toInt()
         shape(outline)
@@ -658,7 +777,7 @@ class OverlayView(
     /** Translations over the text, laid out in screen coordinates: drawn where the view shows those, dimmed as the screen around them is */
     private fun drawTranslated(canvas: Canvas, translation: List<TranslatedText>) {
         canvas.save()
-        canvas.translate(zoomX, zoomY)
+        canvas.translate(zoomX, shownY)
         canvas.scale(zoomScale, zoomScale)
         canvas.translate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
         for (text in translation) text.draw(canvas, translatedBackground, dim)
@@ -720,10 +839,56 @@ class OverlayView(
         return TurnedBox(u * c - v * s, u * s + v * c, u1 - u0 + 2 * pad, v1 - v0 + 2 * pad, look.angle)
     }
 
+    /**
+     * The shape around [part]'s lines, as Google Lens marks text, rather than its box: each line
+     * (column of vertical text) [LINE_PAD] bigger, joined to the next where they're side by
+     * side, so a paragraph is one shape whose last line shows as short as it is. In screen
+     * coordinates, kept per box ([lineShapes]); empty where the box doesn't say where at least
+     * half its characters are (it's then a box).
+     */
+    private val lineShapes = IdentityHashMap<TextBlock, Path>()
+
+    private fun linesShapeOnScreen(part: TextBlock): Path = lineShapes.getOrPut(part) {
+        val shape = Path()
+        val characters = part.characters ?: return@getOrPut shape
+        // Chrome's box for a character it can't place, the whole element's, left out as a tap leaves it ([CharacterHit.placed])
+        val boxes = CharacterHit.placed(part.text.indices.map { characters.getOrNull(part.textOffset + it)?.boxF() })
+        val shown = part.text.indices.count { !part.text[it].isWhitespace() }
+        val placed = part.text.indices.count { !part.text[it].isWhitespace() && boxes[it]?.let { box -> box.width > 0 && box.height > 0 } == true }
+        if (shown == 0 || placed * 2 < shown) return@getOrPut shape
+        val pad = LINE_PAD * dp
+        val radius = 4 * dp
+        val lines = TextLines.of(boxes, part.isVertical()).map { it.rectF() }
+        for ((i, line) in lines.withIndex()) {
+            val box = RectF(line).apply { inset(-pad, -pad) }
+            shape.op(Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) }, Path.Op.UNION)
+            // Bridged to the line before where they're side by side, so the box is one shape however far apart its lines are
+            val before = lines.getOrNull(i - 1) ?: continue
+            val bridge = if (part.isVertical()) {
+                RectF(minOf(before.right, line.right), maxOf(before.top, line.top) - pad, maxOf(before.left, line.left), minOf(before.bottom, line.bottom) + pad)
+            } else {
+                RectF(maxOf(before.left, line.left) - pad, minOf(before.bottom, line.bottom), minOf(before.right, line.right) + pad, maxOf(before.top, line.top))
+            }
+            if (bridge.width() > 0 && bridge.height() > 0) shape.op(Path().apply { addRect(bridge, Path.Direction.CW) }, Path.Op.UNION)
+        }
+        shape
+    }
+
+    private val toView = Matrix()
+
+    /** [part]'s [linesShapeOnScreen] where the view shows it, zoomed in or not; null if it's a box */
+    private fun linesShape(part: TextBlock): Path? {
+        val onScreen = linesShapeOnScreen(part).takeUnless { it.isEmpty } ?: return null
+        toView.setTranslate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
+        toView.postScale(zoomScale, zoomScale)
+        toView.postTranslate(zoomX, shownY)
+        return Path().also { onScreen.transform(toView, it) }
+    }
+
     /** [box] (in screen coordinates) drawn with [paint], its corners rounded by [radius] */
     private fun drawTurned(canvas: Canvas, box: TurnedBox, radius: Float, paint: Paint) {
         val cx = (box.cx - screenOffset[0]) * zoomScale + zoomX
-        val cy = (box.cy - screenOffset[1]) * zoomScale + zoomY
+        val cy = (box.cy - screenOffset[1]) * zoomScale + shownY
         val w = box.width * zoomScale / 2
         val h = box.height * zoomScale / 2
         canvas.save()
@@ -859,7 +1024,7 @@ class OverlayView(
     /** This, in screen coordinates, where the view draws it: in its own coordinates, zoomed in as the frozen screen is */
     private fun RectF.toView(): RectF {
         offset(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
-        set(left * zoomScale + zoomX, top * zoomScale + zoomY, right * zoomScale + zoomX, bottom * zoomScale + zoomY)
+        set(left * zoomScale + zoomX, top * zoomScale + shownY, right * zoomScale + zoomX, bottom * zoomScale + shownY)
         return this
     }
 
@@ -899,7 +1064,7 @@ class OverlayView(
         if (text != null) {
             canvas.save()
             // Laid out in screen coordinates: drawn where the view shows those, zoomed in or not
-            canvas.translate(zoomX, zoomY)
+            canvas.translate(zoomX, shownY)
             canvas.scale(zoomScale, zoomScale)
             canvas.translate(-screenOffset[0].toFloat(), -screenOffset[1].toFloat())
             // All of it within its box, dimmed as the screen around it is
@@ -927,6 +1092,53 @@ class OverlayView(
         }
     }
 
+    /**
+     * A [handles] handle in the view: [edge], the line across the selection's end it stands on
+     * (the start's left of its first line, the end's right of its last; above and below a
+     * column), [knob] the round end a finger takes, hanging below the line (left of a column),
+     * outward; [point] where in the text it is.
+     */
+    private class Handle(val edge: RectF, val knob: PointF, val point: PointF)
+
+    private fun handle(start: Boolean): Handle? {
+        val highlight = highlight?.takeIf { handles } ?: return null
+        val line = (if (start) highlight.lines.firstOrNull() else highlight.lines.lastOrNull()) ?: return null
+        if (underTranslation(line)) return null
+        val box = RectF(line).also { it.toView() }
+        val stem = HANDLE_STEM * dp / 2
+        val r = HANDLE_KNOB * dp
+        val out = r * 0.7f * (if (start) -1 else 1)
+        return if (highlight.vertical) {
+            val y = if (start) box.top else box.bottom
+            Handle(RectF(box.left, y - stem, box.right, y + stem), PointF(box.left - r, y + out), PointF(box.centerX(), y - out / 4))
+        } else {
+            val x = if (start) box.left else box.right
+            Handle(RectF(x - stem, box.top, x + stem, box.bottom), PointF(x + out, box.bottom + r), PointF(x - out / 4, box.centerY()))
+        }
+    }
+
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HANDLE }
+
+    private fun drawHandle(canvas: Canvas, handle: Handle) {
+        canvas.drawRect(handle.edge, handlePaint)
+        // The stem from the line to the knob
+        val edge = handle.edge
+        if (edge.width() < edge.height()) canvas.drawRect(edge.left, edge.bottom - 1, edge.right, handle.knob.y, handlePaint)
+        else canvas.drawRect(handle.knob.x, edge.top, edge.left + 1, edge.bottom, handlePaint)
+        canvas.drawCircle(handle.knob.x, handle.knob.y, HANDLE_KNOB * dp, handlePaint)
+    }
+
+    /** The handle a finger at ([x], [y]) in the view takes: whether the start's; null if it's on neither */
+    private fun handleAt(x: Float, y: Float): Boolean? = listOf(true, false)
+        .mapNotNull { start -> handle(start)?.let { start to hypot(it.knob.x - x, it.knob.y - y) } }
+        .filter { it.second <= HANDLE_HIT * dp }
+        .minByOrNull { it.second }?.first
+
+    /** The handle being dragged (whether the start's), and how far its point is from the finger */
+    private var draggedHandle: Boolean? = null
+    private val handleOffset = PointF()
+    private val magnifier by lazy { android.widget.Magnifier.Builder(this).build() }
+
     private val dragSlop = ViewConfiguration.get(context).scaledTouchSlop * 2
     private var downX = 0
     private var downY = 0
@@ -935,6 +1147,7 @@ class OverlayView(
     private var sliding = false
     private val downView = PointF() // where the finger came down, in the view
     private var zoomBefore = floatArrayOf(1f, 0f, 0f) // the zoom then: scale, x, y
+    private var liftBefore = 0f // and how far the screen was moved up ([lift])
     private val doubleTapSlop = ViewConfiguration.get(context).scaledDoubleTapSlop
     private var lastEmptyTap = 0L // when the last tap outside the boxes was lifted, for a double tap
     private val lastEmptyTapAt = PointF() // and where, in the view
@@ -999,9 +1212,13 @@ class OverlayView(
             peeking = false
             invalidate()
         }
-        if (scrollTouch(event)) return true
+        if (scrollTouch(event)) {
+            endHandle()
+            return true
+        }
+        if (handleTouch(event)) return true
         val x = ((event.x - zoomX) / zoomScale).toInt() + screenOffset[0]
-        val y = ((event.y - zoomY) / zoomScale).toInt() + screenOffset[1]
+        val y = ((event.y - shownY) / zoomScale).toInt() + screenOffset[1]
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = x
@@ -1015,6 +1232,7 @@ class OverlayView(
                 downView.set(event.x, event.y)
                 zoomAnimation?.cancel()
                 zoomBefore = floatArrayOf(zoomScale, zoomX, zoomY)
+                liftBefore = lift
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
@@ -1040,6 +1258,7 @@ class OverlayView(
                 }
                 if (!dragging) return true
                 if (zoomBefore[0] > 1f) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
+                else if (slidFrom == null && maxLift > 0f) lift = (liftBefore - (event.y - downView.y)).coerceIn(0f, maxLift)
                 else slidFrom?.let { from ->
                     // From the word it came down on, which it has moved off by the time it counts as a slide
                     if (!sliding) onSlide(from, downX, downY)
@@ -1094,12 +1313,44 @@ class OverlayView(
         return true
     }
 
+    /**
+     * A finger that came down on a handle's knob drags it: the point it stands on goes with the
+     * finger ([onHandle]), magnified under it, until it's lifted ([onHandleEnd]). True while it does.
+     */
+    private fun handleTouch(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val start = handleAt(event.x, event.y) ?: return false
+            val point = handle(start)!!.point
+            draggedHandle = start
+            handleOffset.set(point.x - event.x, point.y - event.y)
+            return true
+        }
+        val start = draggedHandle ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val x = event.x + handleOffset.x
+                val y = event.y + handleOffset.y
+                magnifier.show(x, y)
+                onHandle(start, ((x - zoomX) / zoomScale).toInt() + screenOffset[0], ((y - shownY) / zoomScale).toInt() + screenOffset[1])
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> endHandle()
+        }
+        return true
+    }
+
+    private fun endHandle() {
+        if (draggedHandle == null) return
+        draggedHandle = null
+        magnifier.dismiss()
+        onHandleEnd()
+    }
+
     /** [view] (a rectangle in the view, zoomed in as the frozen screen is) in screen coordinates */
     private fun onScreen(view: RectF) = Rect(
         ((view.left - zoomX) / zoomScale).toInt() + screenOffset[0],
-        ((view.top - zoomY) / zoomScale).toInt() + screenOffset[1],
+        ((view.top - shownY) / zoomScale).toInt() + screenOffset[1],
         ((view.right - zoomX) / zoomScale).roundToInt() + screenOffset[0],
-        ((view.bottom - zoomY) / zoomScale).roundToInt() + screenOffset[1],
+        ((view.bottom - shownY) / zoomScale).roundToInt() + screenOffset[1],
     )
 
     /**
@@ -1143,7 +1394,10 @@ class OverlayView(
                     else -> TwoFingers.UNDECIDED
                 }
                 when (twoFingers) {
-                    TwoFingers.SCROLL -> scrollShift.set(point.x - points[0].x, point.y - points[0].y)
+                    TwoFingers.SCROLL -> {
+                        scrollShift.set(point.x - points[0].x, point.y - points[0].y)
+                        onMoved()
+                    }
                     TwoFingers.ZOOM -> pinch(startSpan.takeIf { it > 0f }?.let { span(event) / it } ?: 1f, focus)
                     else -> {}
                 }
@@ -1156,6 +1410,7 @@ class OverlayView(
                 val handedOn = twoFingers == TwoFingers.SCROLL && event.actionMasked == MotionEvent.ACTION_UP && onScroll(AppScroll(points, scrollTimes.toList()))
                 if (!handedOn) {
                     scrollShift.set(0f, 0f)
+                    onMoved()
                     // Pinched back almost all the way: as it was
                     if (zoomScale < MIN_ZOOM) setZoom(1f, 0f, 0f)
                     invalidate()
@@ -1205,6 +1460,7 @@ class OverlayView(
         zoomX = x.coerceIn(width * (1 - scale), 0f)
         zoomY = y.coerceIn(height * (1 - scale), 0f)
         invalidate()
+        onMoved()
     }
 
     /** How far apart the first two fingers are */
@@ -1257,6 +1513,9 @@ class OverlayView(
         const val RUBY_SIZE = 0.45f
         const val MIN_RUBY_SCALE_X = 0.6f
 
+        /** A box drawn around its lines ([linesShape]) reaches this far (dp) past them */
+        const val LINE_PAD = 3f
+
         /** A turned box reaches this much of its glyphs' size past them */
         const val TURNED_PAD = 0.25f
 
@@ -1274,6 +1533,16 @@ class OverlayView(
         /** How far the frozen screen can be zoomed in; less than [MIN_ZOOM] when the fingers are lifted is back to as it was */
         const val MAX_ZOOM = 5f
         const val MIN_ZOOM = 1.1f
+
+        /** OCR's sweep over the pictures: how long once across takes, and how wide its light is (dp) */
+        const val SWEEP_MS = 1400L
+        const val SWEEP_BAND = 90f
+
+        /** A [handles] handle: its round knob's radius, its line's thickness, how near (dp) a finger takes it, and its colour, the highlight's */
+        const val HANDLE_KNOB = 9f
+        const val HANDLE_STEM = 2.5f
+        const val HANDLE_HIT = 28f
+        const val HANDLE = 0xFFFF8F00.toInt()
 
         /** How far a double tap zooms the frozen screen in */
         const val DOUBLE_TAP_ZOOM = 2.5f

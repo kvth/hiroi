@@ -124,6 +124,7 @@ import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.settings.remove
 import io.github.kvth.hiroi.share.FileTransfer
 import io.github.kvth.hiroi.share.ShareTargets
+import io.github.kvth.hiroi.translation.Lfm2Translation
 import io.github.kvth.hiroi.translation.OnDeviceTranslation
 import io.github.kvth.hiroi.translation.OnlineTranslation
 import io.github.kvth.hiroi.translation.TargetLanguage
@@ -2910,6 +2911,12 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.translation_auto).apply {
             isChecked = settings.auto
             setOnCheckedChangeListener { _, checked -> settings.auto = checked }
+        }
+        // Only where LFM2 runs
+        findViewById<CheckBox>(R.id.translation_background).apply {
+            visibility = if (Lfm2Translation.unavailable(this@MainActivity) == null) View.VISIBLE else View.GONE
+            isChecked = settings.background
+            setOnCheckedChangeListener { _, checked -> settings.background = checked }
         }
         findViewById<Button>(R.id.translation_model_download).setOnClickListener { modelAction(R.string.translation_model_downloading) { OnDeviceTranslation.download(this, it) } }
         findViewById<Button>(R.id.translation_model_delete).setOnClickListener { modelAction(R.string.translation_model_deleting) { OnDeviceTranslation.deleteModels(this) } }

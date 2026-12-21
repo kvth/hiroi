@@ -313,8 +313,8 @@ class Translator(
         val fits: ((TermEntry) -> Boolean)? = null,
     )
 
-    /** [definitions]: read the results' glossaries (not needed for furigana, say). */
-    fun lookUp(text: String, start: Int, definitions: Boolean = true): LookupResult? {
+    /** [definitions]: read the results' glossaries (not needed for furigana, say). [until]: no word reaches past it (a selection's end). */
+    fun lookUp(text: String, start: Int, definitions: Boolean = true, until: Int = text.length): LookupResult? {
         if (start !in text.indices || !TextVariants.scans(text[start]) && !Fuseji.isFuseji(text[start])) return null
         // From a Latin letter or digit (Ｔシャツ, ＣＤ, １日) or a censored character (○ね), as Yomitan's
         // popup: only with Japanese text near, and only a word
@@ -323,7 +323,7 @@ class Translator(
         val length = options().scanLength
         if (latin && text.substring(start, minOf(text.length, start + length)).none(Japanese::isJapanese)) return null
         var end = start
-        while (end < text.length && end - start < length && (TextVariants.scans(text[end]) || Fuseji.isFuseji(text[end]))) end++
+        while (end < minOf(until, text.length) && end - start < length && (TextVariants.scans(text[end]) || Fuseji.isFuseji(text[end]))) end++
 
         // Longest source first; within one, as written before its variants, deinflected after both.
         val candidates = mutableListOf<Candidate>()

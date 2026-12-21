@@ -42,6 +42,7 @@ class TranslationStrip(
     /** The text the strip shows a translation (or its progress) for; null while it offers one. */
     private var shownFor: String? = null
     private var translation: String? = null
+    private var translatedBy: String? = null // the service type of [translation]
     private var busy = false // translating what it's shown for
 
     /** Waiting for the translation of what it shows ([translation]): told when it's there, or there's none */
@@ -115,6 +116,19 @@ class TranslationStrip(
             return
         }
         translate()
+    }
+
+    /**
+     * LFM2 translated [text] meanwhile, in the background ([lfm2]): shown instead of the translation
+     * of it Firefox's models made, if that's shown; not instead of a service's, such as DeepL's.
+     */
+    fun translatedByLfm2(text: String, lfm2: String) {
+        val shown = shownFor ?: return
+        if (busy || translation == null || translatedBy != "firefox" || ScreenTranslation.source(shown) != text) return
+        translation = lfm2
+        translatedBy = "lfm2"
+        show(lfm2, primary)
+        textView.contentDescription = activity.getString(R.string.translation_by, lfm2, TranslationServices.label(activity, TranslationService("lfm2"), withDetail = false))
     }
 
     /** Translates what it's for now with LFM2, better and slower, whatever the services' order; or says why it can't. */
@@ -204,6 +218,7 @@ class TranslationStrip(
                 result.fold(
                     { translated ->
                         translation = translated.text
+                        translatedBy = translated.service.type
                         show(translated.text, primary)
                         textView.contentDescription = activity.getString(R.string.translation_by, translated.text, TranslationServices.label(activity, translated.service, withDetail = false))
                         told(translated.text)

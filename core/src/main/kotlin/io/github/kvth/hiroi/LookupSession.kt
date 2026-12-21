@@ -367,10 +367,11 @@ class LookupSession(
      * another lookup or [cancel] came in between. With a [screen] (anything that tells one
      * screen from another), the word found counts as looked up in the [history], once per screen.
      * The words read as the furigana of the [page] the text is from says come first; its cards
-     * have that furigana, and its link and section.
+     * have that furigana, and its link and section. [until]: the word found ends there at the
+     * latest (a selection's end), the rest of [text] still its sentence.
      */
-    fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), onResult: (Lookup) -> Unit) =
-        find("at $offset", text, onResult, markup = page) { searching.lookUp(text, offset)?.byFurigana(text, page.rubies)?.also { count(screen, it) } }
+    fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), until: Int = text.length, onResult: (Lookup) -> Unit) =
+        find("at $offset", text, onResult, markup = page) { searching.lookUp(text, offset, until = until)?.byFurigana(text, page.rubies)?.also { count(screen, it) } }
 
     /**
      * [found]'s word counted as looked up on [screen], as [lookUp] with one counts it: for a word
@@ -922,6 +923,7 @@ class LookupSession(
             val enabled = label != LookupText.ANKI_DUPLICATE
             val open = openLabel(found, i)
             buttons.put(i.toString(), JSONArray().put(host.text(label)).put(enabled).put(open))
+            onCard?.invoke(i, host.text(label), enabled)
             host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
             if (all && !found.adding.containsKey(i)) host.runScript("duplicate($i, ${JSONObject.quote(host.text(label))}, $enabled, ${JSONObject.quote(open)})")
         }
@@ -1161,8 +1163,17 @@ class LookupSession(
     }
 
     /** Result [index]'s card button: [label], and whether it can be tapped */
-    private fun setCard(index: Int, label: LookupText, enabled: Boolean) =
+    private fun setCard(index: Int, label: LookupText, enabled: Boolean) {
         host.runScript("setCard($index, ${JSONObject.quote(host.text(label))}, $enabled)")
+        onCard?.invoke(index, host.text(label), enabled)
+    }
+
+    /**
+     * Told what a result's card button says, and whether it can be tapped, whenever that changes
+     * (Anki asked, a card being added, added, a duplicate): for a button of the result's
+     * elsewhere ([playAudio], [addCard] by [handle]), such as the panel's short preview.
+     */
+    var onCard: ((index: Int, label: String, enabled: Boolean) -> Unit)? = null
 
     /** [found]'s result [index]'s card button as it was before it was tapped */
     private fun resetCard(found: Lookup.Found, index: Int) {

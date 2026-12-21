@@ -116,8 +116,8 @@ class DictionaryLookup(
     private val player by lazy { AudioPlayer(activity) }
 
     /** [screen]: tells the screens the text is from apart, for counting the word looked up ([LookupSession.lookUp]); null not to count it */
-    fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), onResult: (Lookup) -> Unit) =
-        session.lookUp(text, offset, screen, page, onResult)
+    fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), until: Int = text.length, onResult: (Lookup) -> Unit) =
+        session.lookUp(text, offset, screen, page, until, onResult)
 
     fun countLookedUp(found: Lookup.Found, screen: Any) = session.countLookedUp(found, screen)
 
@@ -159,6 +159,17 @@ class DictionaryLookup(
     val scrollY: Int get() = (web.scrollY / web.resources.displayMetrics.density).toInt()
 
     fun show(found: Lookup.Found) = session.show(found)
+
+    /** Plays the shown results' result [index]'s word, as its 🔊 does */
+    fun playAudio(index: Int) = session.handle(JSONObject().put("type", "playAudio").put("index", index).toString())
+
+    /** Adds a card for the shown results' result [index], as its card button does (cancels one being added) */
+    fun addCard(index: Int) = session.handle(JSONObject().put("type", "addCard").put("index", index).put("marks", org.json.JSONArray()).toString())
+
+    /** Told what the shown results' card buttons say ([LookupSession.onCard]) */
+    var onCard: ((index: Int, label: String, enabled: Boolean) -> Unit)?
+        get() = session.onCard
+        set(value) { session.onCard = value }
 
     fun close() {
         session.close()

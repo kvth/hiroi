@@ -65,6 +65,11 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         get() = prefs.getString("furigana", null)?.takeIf { it in FURIGANA_MODES } ?: FURIGANA_UNKNOWN
         set(value) = prefs.edit().putString("furigana", value).apply()
 
+    /** What Furigana switched on again is: the [furigana] it was before it was switched off, never [FURIGANA_OFF] */
+    var furiganaWhenOn: String
+        get() = prefs.getString("furigana_when_on", null)?.takeIf { it in FURIGANA_MODES && it != FURIGANA_OFF } ?: FURIGANA_UNKNOWN
+        set(value) = prefs.edit().putString("furigana_when_on", value).apply()
+
     /** Each word of the screen's text and the panel's with a bracket of its own under it, so where words start and end shows */
     var splitWords: Boolean
         get() = prefs.getBoolean("split_words", false)

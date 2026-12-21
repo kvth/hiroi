@@ -44,7 +44,9 @@ data class ScreenBlock(
  * have one (a subtitle's), [outlineWidth] pixels wide; [shadow] the colour of a soft shadow
  * around them instead, if they have one (a subtitle's on a video). [angle]: how far the text's rows or columns are
  * turned, in degrees clockwise (a sign photographed at a slant); each glyph's box is then as it
- * is upright, centred where its ink is.
+ * is upright, centred where its ink is. [alternatives]: what else each character may be, the
+ * recognizer's next likeliest readings of it, likeliest first (indexed as [glyphs]), for
+ * correcting a character it read wrong (未 for 末).
  */
 data class TextLook(
     val ink: Int,
@@ -55,6 +57,7 @@ data class TextLook(
     val outlineWidth: Float = 0f,
     val angle: Float = 0f,
     val shadow: Int? = null,
+    val alternatives: List<List<String>> = emptyList(),
 )
 
 /**

@@ -21,6 +21,30 @@ class CharacterHitTest {
     }
 
     @Test
+    fun aHandleGoesBetweenTheCharactersNearest() {
+        val characters = line("吾輩は猫", 0f, 0f) + line("である", 0f, 10f)
+        // Before or after the character it's on, by its middle
+        assertEquals(2, CharacterHit.boundaryAt(characters, 22f, 5f, vertical = false))
+        assertEquals(3, CharacterHit.boundaryAt(characters, 27f, 5f, vertical = false))
+        // Below the second line (a handle hangs under it), its character still
+        assertEquals(6, CharacterHit.boundaryAt(characters, 17f, 30f, vertical = false))
+        // Past either end of the text, its end
+        assertEquals(0, CharacterHit.boundaryAt(characters, -40f, -20f, vertical = false))
+        assertEquals(7, CharacterHit.boundaryAt(characters, 90f, 25f, vertical = false))
+        // Right of the shorter second line, level with it: its end, not the first line's nearer 猫
+        assertEquals(7, CharacterHit.boundaryAt(characters, 45f, 15f, vertical = false))
+        assertNull(CharacterHit.boundaryAt(listOf(null, null), 5f, 5f, vertical = false))
+    }
+
+    @Test
+    fun aHandleInAColumnGoesByItsMiddleDownIt() {
+        val column = "吾輩は".indices.map { BoxF(0f, it * 10f, 10f, (it + 1) * 10f) }
+        assertEquals(1, CharacterHit.boundaryAt(column, 2f, 13f, vertical = true))
+        assertEquals(2, CharacterHit.boundaryAt(column, 2f, 17f, vertical = true))
+        assertEquals(3, CharacterHit.boundaryAt(column, 5f, 40f, vertical = true))
+    }
+
+    @Test
     fun aCharacterInTheWholeBoxIsntWhereTheTapIs() {
         // 吾輩は<br>猫である: Chrome can't place the line break, and gives the paragraph's box
         val characters = line("吾輩は", 0f, 0f) + BoxF(0f, 0f, 50f, 20f) + line("猫である", 0f, 10f)

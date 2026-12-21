@@ -8,7 +8,7 @@ import android.view.ViewConfiguration
 import kotlin.math.hypot
 
 /**
- * Where the overlay's badge and panel were dragged to, per app (the one the overlay is over).
+ * Where the overlay's badge was dragged to, per app (the one the overlay is over).
  * Each is kept as a fraction of the room it can move in, so it lands in the same place on a screen
  * of another size, or held the other way.
  */
@@ -23,17 +23,9 @@ class OverlayPlaces(context: Context) {
         prefs.edit().apply { if (place == null) remove(BADGE + app) else putString(BADGE + app, "${place.first},${place.second}") }.apply()
     }
 
-    /** The panel's place down the screen, 0 (top) to 1 (bottom); null: away from the text being read */
-    fun panel(app: String): Float? = if (prefs.contains(PANEL + app)) prefs.getFloat(PANEL + app, 1f) else null
-
-    fun setPanel(app: String, place: Float?) {
-        prefs.edit().apply { if (place == null) remove(PANEL + app) else putFloat(PANEL + app, place) }.apply()
-    }
-
     companion object {
         private const val PREFS = "overlay_places"
         private const val BADGE = "badge:"
-        private const val PANEL = "panel:"
 
         /**
          * The badge's place once let go at [x], [y] (pixels into the room it can move in, [width]
@@ -49,13 +41,6 @@ class OverlayPlaces(context: Context) {
                 2 -> fx to 0f
                 else -> fx to 1f
             }
-        }
-
-        /** The panel's place once let go [y] pixels down the room it can move in ([height]): at the top or bottom within [snap] of it. */
-        fun snapToTopOrBottom(y: Float, height: Float, snap: Float): Float = when {
-            height <= 0 || y <= snap -> 0f
-            y >= height - snap -> 1f
-            else -> y / height
         }
     }
 }

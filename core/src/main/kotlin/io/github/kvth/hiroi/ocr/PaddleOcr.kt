@@ -206,8 +206,10 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         allowed = BooleanArray(classes.size) { i -> i == 0 || i == classes.size - 1 || lines[i - 1][0] == '+' }
     }
 
-    fun read(picture: Picture): List<OcrLine> {
+    /** [onFound]: where the lines are, as soon as they're found, before they're read (for what shows meanwhile) */
+    fun read(picture: Picture, onFound: (List<Box>) -> Unit = {}): List<OcrLine> {
         val found = detect(picture)
+        onFound(found.map { it.box })
         val slanted = found.filter { it.slant != null }
         val patches = found.filter { it.slant == null && it.patch != null }.associate { it.box to it.patch }
         val upright = merge(found.filter { it.slant == null }.map { it.box }).map { Found(it, null, patch = patches[it]) }
@@ -539,14 +541,15 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         val text = StringBuilder()
         val characters = mutableListOf<BoxF?>()
         val cells = mutableListOf<IntArray?>()
+        val alternatives = mutableListOf<List<String>>()
         read.forEachIndexed { i, character ->
             text.append(character.text)
             val position = if (character.text.isBlank()) null else frame.bounds(edges[i], 0f, edges[i + 1], crop.height.toFloat())
             val cell = if (position == null) null else intArrayOf(edges[i].toInt(), ceil(edges[i + 1]).toInt(), 0, crop.height)
-            repeat(character.text.length) { characters += position; cells += cell }
+            repeat(character.text.length) { characters += position; cells += cell; alternatives += character.alternatives }
         }
         val look = looks(ink, cells, sides = false, frame.inset)?.let { look ->
-            look.copy(glyphs = look.glyphs.map { it?.let(frame::upright) }, angle = Math.toDegrees(frame.angle).toFloat())
+            look.copy(glyphs = look.glyphs.map { it?.let(frame::upright) }, angle = Math.toDegrees(frame.angle).toFloat(), alternatives = alternatives)
         }
         return OcrLine(text.toString(), bounds(picture, frame), characters, vertical = false, read.map { it.probability }.average().toFloat(), look)
     }
@@ -654,6 +657,7 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         val text = StringBuilder()
         val characters = mutableListOf<BoxF?>()
         val glyphCells = mutableListOf<IntArray?>()
+        val alternatives = mutableListOf<List<String>>()
         for (character in read) {
             val x = (character.first + character.last + 1) / 2f * width / steps
             val k = ((x - pad) / (glyph + gap)).toInt().coerceIn(0, cells.size - 1)
@@ -662,16 +666,24 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             val position = if (value.isBlank()) null
             else frame.bounds(x0.toFloat(), cells[k].first().first.toFloat(), x1.toFloat(), (cells[k].last().last + 1).toFloat())
             val cell = if (position == null) null else intArrayOf(x0, x1, cells[k].first().first, cells[k].last().last + 1)
-            repeat(value.length) { characters += position; glyphCells += cell }
+            val others = character.alternatives.map { VERTICAL_FORMS[it] ?: it }
+            repeat(value.length) { characters += position; glyphCells += cell; alternatives += others }
         }
         val look = looks(ink, glyphCells, sides = true, frame.inset)?.let { look ->
-            look.copy(glyphs = look.glyphs.map { it?.let(frame::upright) }, angle = Math.toDegrees(frame.angle).toFloat())
+            look.copy(glyphs = look.glyphs.map { it?.let(frame::upright) }, angle = Math.toDegrees(frame.angle).toFloat(), alternatives = alternatives)
         }
         return OcrLine(text.toString(), bounds(picture, frame), characters, vertical = true, read.map { it.probability }.average().toFloat(), look)
     }
 
-    /** A character the recognizer read, from step [first] to [last] along the line */
-    private class Read(val text: String, val first: Int, var last: Int, val probability: Float)
+    /**
+     * A character the recognizer read, from step [first] to [last] along the line; [alternatives]
+     * the other characters likeliest there, likeliest first ([ALTERNATIVES] at most)
+     */
+    private class Read(val text: String, val first: Int, var last: Int, val probability: Float) {
+        /** Each other class's best probability over the steps read as this one */
+        val others = HashMap<Int, Float>()
+        var alternatives: List<String> = emptyList()
+    }
 
     /** The characters read in [line], and how many steps the recognizer took along it */
     private fun recognize(line: Picture): Pair<List<Read>, Int> {
@@ -688,20 +700,35 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         return decode(output.values, steps, count) to steps
     }
 
-    /** CTC: at each step the likeliest class it may read; repeats are one character, blanks none */
+    /**
+     * CTC: at each step the likeliest class it may read; repeats are one character, blanks none.
+     * Each character's alternatives: the other classes likeliest at its steps, each at least
+     * [MIN_ALTERNATIVE] likely somewhere there.
+     */
     private fun decode(values: FloatArray, steps: Int, count: Int): List<Read> {
         val read = mutableListOf<Read>()
         var previous = 0
+        val classCount = min(count, classes.size)
         for (t in 0 until steps) {
             var best = 0
             var probability = -1f
-            for (k in 0 until min(count, classes.size)) {
+            for (k in 0 until classCount) {
                 val p = values[t * count + k]
                 if (p > probability && allowed[k]) { probability = p; best = k }
             }
             if (best != 0 && best == previous) read.last().last = t
             else if (best != 0) read += Read(classes[best], t, t, probability)
             previous = best
+            if (best == 0) continue
+            val current = read.last()
+            for (k in 1 until classCount - 1) {
+                val p = values[t * count + k]
+                if (k != best && p >= MIN_ALTERNATIVE && allowed[k] && p > (current.others[k] ?: 0f)) current.others[k] = p
+            }
+        }
+        for (character in read) {
+            character.alternatives = character.others.entries.sortedByDescending { it.value }.map { classes[it.key] }
+                .filter { it != character.text && it.isNotBlank() }.distinct().take(ALTERNATIVES)
         }
         return read
     }
@@ -898,6 +925,10 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         private const val BOX_SCORE = 0.6
         private const val UNCLIP = 1.5
         private const val REC_HEIGHT = 48
+
+        /** A character's alternatives: at most this many, each at least this likely at one of its steps */
+        private const val ALTERNATIVES = 3
+        private const val MIN_ALTERNATIVE = 0.01f
         private const val MIN_CONFIDENCE = 0.5f
         /** A box this many times as tall as it is wide is a column of vertical text (PaddleOCR's 1.5) */
         private const val VERTICAL = 1.5

@@ -104,6 +104,18 @@ class TranslatorTest {
     }
 
     @Test
+    fun aLookupUntilASelectionsEndFindsNoLongerWord() {
+        // 食べ物 is the longest from 食; a selection of 食べ finds 食べる, not past it
+        assertEquals("食べ物", translator.lookUp("食べ物を食べる", 0)!!.terms.first().expression)
+        val selected = translator.lookUp("食べ物を食べる", 0, until = 2)!!
+        assertEquals("食べる", selected.terms.first().expression)
+        assertEquals(2, selected.end)
+        assertTrue(selected.terms.none { it.expression == "食べ物" })
+        // Past the text, as without
+        assertEquals("食べ物", translator.lookUp("食べ物", 0, until = 10)!!.terms.first().expression)
+    }
+
+    @Test
     fun kanaInTheOtherScriptAndEmphasis() {
         val translator = Translator(variants)
         assertEquals("ゴミ", translator.lookUp("ごみを", 0)?.terms?.first()?.expression)

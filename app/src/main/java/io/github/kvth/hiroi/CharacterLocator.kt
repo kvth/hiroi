@@ -14,4 +14,14 @@ object CharacterLocator {
         val offset = best - block.textOffset
         return offset.takeIf { it in block.text.indices }
     }
+
+    /**
+     * The place between two characters of [block]'s text nearest to screen point ([x], [y]), 0
+     * to its length ([CharacterHit.boundaryAt]), for a selection's handle dragged there.
+     */
+    fun boundaryAt(block: TextBlock, x: Int, y: Int): Int? {
+        val characters = block.characters ?: return null
+        val own = block.text.indices.map { characters.getOrNull(block.textOffset + it)?.boxF() }
+        return CharacterHit.boundaryAt(own, x.toFloat(), y.toFloat(), block.isVertical())
+    }
 }
