@@ -503,7 +503,10 @@ class OverlayView(
             return field
         }
 
-    /** A finger held outside the boxes: OCR's text and translations aren't drawn, so the picture's own shows */
+    /**
+     * A finger held outside the boxes: the screen shows as it is, without OCR's text,
+     * translations, boxes (the app's too), marks or furigana; with the boxes hidden, only where they are
+     */
     private var peeking = false
     private val markPaint = Paint()
     private val flaggedOutline = Paint(outline).apply { strokeWidth = 3 * dp }
@@ -592,39 +595,42 @@ class OverlayView(
             }
             drawJoinable(canvas, block, rect)
         }
-        for ((block, color) in flagged) {
-            rect.set(block.bounds)
-            rect.toView()
-            flaggedOutline.color = color
-            canvas.drawRoundRect(rect, radius, radius, flaggedOutline)
-        }
-        for (box in gone) {
-            rect.set(box)
-            rect.toView()
-            canvas.drawRoundRect(rect, radius, radius, goneOutline)
-        }
-        for (mark in marks) {
-            for (line in mark.lines) {
-                if (underTranslation(line) || !showsMark(mark.block, line)) continue
-                rect.set(line)
+        // Peeking, the screen as it is
+        if (!peeking) {
+            for ((block, color) in flagged) {
+                rect.set(block.bounds)
                 rect.toView()
-                markStyle.draw(canvas, rect, mark.color, markPaint, dp, mark.vertical, MARK_UNDERLINE)
+                flaggedOutline.color = color
+                canvas.drawRoundRect(rect, radius, radius, flaggedOutline)
             }
-        }
-        for (word in words) if (word.lines.none(::underTranslation)) drawWord(canvas, word)
-        for (reading in readings) if (reading.lines.none(::underTranslation)) drawReading(canvas, reading)
-        highlight?.let { highlight ->
-            for (line in highlight.lines) {
-                if (underTranslation(line)) continue
-                rect.set(line)
+            for (box in gone) {
+                rect.set(box)
                 rect.toView()
-                canvas.drawRect(rect, highlightFill)
-                // Under the line, left of a column, where a word's line is
-                if (highlight.vertical) canvas.drawRect(rect.left, rect.top, rect.left + 2 * dp, rect.bottom, highlightLine)
-                else canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
+                canvas.drawRoundRect(rect, radius, radius, goneOutline)
             }
+            for (mark in marks) {
+                for (line in mark.lines) {
+                    if (underTranslation(line) || !showsMark(mark.block, line)) continue
+                    rect.set(line)
+                    rect.toView()
+                    markStyle.draw(canvas, rect, mark.color, markPaint, dp, mark.vertical, MARK_UNDERLINE)
+                }
+            }
+            for (word in words) if (word.lines.none(::underTranslation)) drawWord(canvas, word)
+            for (reading in readings) if (reading.lines.none(::underTranslation)) drawReading(canvas, reading)
+            highlight?.let { highlight ->
+                for (line in highlight.lines) {
+                    if (underTranslation(line)) continue
+                    rect.set(line)
+                    rect.toView()
+                    canvas.drawRect(rect, highlightFill)
+                    // Under the line, left of a column, where a word's line is
+                    if (highlight.vertical) canvas.drawRect(rect.left, rect.top, rect.left + 2 * dp, rect.bottom, highlightLine)
+                    else canvas.drawRect(rect.left, rect.bottom - 2 * dp, rect.right, rect.bottom, highlightLine)
+                }
+            }
+            for (start in listOf(true, false)) handle(start)?.let { drawHandle(canvas, it) }
         }
-        for (start in listOf(true, false)) handle(start)?.let { drawHandle(canvas, it) }
         drawSweep(canvas)
         if (marking) {
             canvas.drawRect(marked, markFill)
@@ -712,9 +718,14 @@ class OverlayView(
     /**
      * How much [block]'s box shows, as [boxStyle] says: all of the one tapped, and with the box
      * style hidden, the others only while they flash ([flashBoxes]), a finger peeks, or boxes
-     * are being joined.
+     * are being joined. Otherwise none while a finger peeks.
      */
-    private fun boxShown(block: TextBlock): Float = if (block === selected || boxStyle != BoxStyle.HIDDEN || peeking || joining) 1f else flash
+    private fun boxShown(block: TextBlock): Float = when {
+        joining -> 1f
+        peeking -> if (boxStyle == BoxStyle.HIDDEN) 1f else 0f
+        block === selected || boxStyle != BoxStyle.HIDDEN -> 1f
+        else -> flash
+    }
 
     /** Whether OCR's text is drawn over [block]: not over hidden boxes, so the picture shows as it is */
     private fun showsText(block: TextBlock) = boxStyle != BoxStyle.HIDDEN || block === selected
@@ -1156,9 +1167,8 @@ class OverlayView(
     /**
      * A finger held still: on a box, it shows that box's translation over it, or its text again
      * ([onBlockHold]), there and then, not once it's lifted; dragged on from there, it marks an
-     * area for OCR to read ([onArea]), the box held let go again. Outside the boxes, with OCR's
-     * text drawn, it peeks at the picture below until it's lifted; with the boxes hidden, it
-     * shows where they are.
+     * area for OCR to read ([onArea]), the box held let go again. Outside the boxes, it peeks at
+     * the screen as it is until it's lifted ([peeking]); with the boxes hidden, it shows where they are.
      */
     private var longPressed = false
     private var pressedBlock: TextBlock? = null // the box held, until a drag makes it an area
@@ -1168,8 +1178,7 @@ class OverlayView(
         pressedBlock = block
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         block?.let(onBlockHold)
-        // The boxes now, not the constructor's
-        if (block == null && (translations != null || boxStyle == BoxStyle.HIDDEN || this.blocks.any { it.captured().any(TextBlock::ocr) })) {
+        if (block == null) {
             peeking = true
             invalidate()
         }

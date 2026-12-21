@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.2.1
+
+- **Holding a finger outside the boxes shows the screen as it is**: no boxes, the app's text's as well as OCR's, and no marks, furigana or highlighted word, besides OCR's text and translations as before, until you lift it. It works on any screen now, not only where OCR found text or something is translated. With the boxes hidden until tapped, it still shows where they are.
+
 ## 5.2.0
 
 - **A box opens as a sheet from the bottom**, as in Google Lens, instead of a panel that moved about: tap a word and the sheet shows it in short, in a line: the word, its reading, a dot in its mark's colour, 🔊 and + Anki, then how it's conjugated and its first meaning, without tags, dictionary names or numbers. Tap it or pull it up for all of it (the box's text, its translation, all the results); pulled up, it stays so for the next word you tap. Slide it down (or Back) for the short view again, and once more to close it. The screen moves up so the box you tapped stays above the sheet, and back down when it closes; drag outside the boxes to move it further while the sheet is open. The panel can no longer be dragged and parked per app.
