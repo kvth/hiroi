@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.3.0
+
+- **A zoomed-in screen glides**: swipe it with one finger and let go, and it keeps moving, slowing down, as a list does, so crossing a page zoomed in far takes a swipe or two instead of many short drags. Put a finger down to stop it; that touch doesn't tap a box.
+
 ## 5.2.1
 
 - **Holding a finger outside the boxes shows the screen as it is**: no boxes, the app's text's as well as OCR's, and no marks, furigana or highlighted word, besides OCR's text and translations as before, until you lift it. It works on any screen now, not only where OCR found text or something is translated. With the boxes hidden until tapped, it still shows where they are.

@@ -19,9 +19,11 @@ import android.graphics.Shader
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.OverScroller
 import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.MarkStyle
 import io.github.kvth.hiroi.translation.ScreenTranslation
@@ -274,6 +276,7 @@ class OverlayView(
         super.onDetachedFromWindow()
         flashAnimation?.cancel()
         sweepAnimation?.cancel()
+        stopFling()
     }
 
     /**
@@ -286,6 +289,7 @@ class OverlayView(
             // Another screen isn't zoomed in where this one was
             if (value !== field) {
                 zoomAnimation?.cancel()
+                stopFling()
                 setZoom(1f, 0f, 0f)
                 // OCR's text was taken out of the other's picture
                 recognized.clear()
@@ -1164,6 +1168,20 @@ class OverlayView(
     private val lastEmptyTapAt = PointF() // and where, in the view
     private var zoomAnimation: ValueAnimator? = null
 
+    /** A zoomed-in screen let go of while it moved keeps going, slowing down, until its edges or a finger stop it */
+    private val fling = OverScroller(context)
+    private val flingStep = object : Runnable {
+        override fun run() {
+            if (!fling.computeScrollOffset()) return
+            setZoom(zoomScale, fling.currX.toFloat(), fling.currY.toFloat())
+            postOnAnimation(this)
+        }
+    }
+    private var velocity: VelocityTracker? = null // of the finger moving it
+    private val minFling = ViewConfiguration.get(context).scaledMinimumFlingVelocity
+    private val maxFling = ViewConfiguration.get(context).scaledMaximumFlingVelocity
+    private var stoppedFling = false // the finger came down on it moving: lifted, it's no tap
+
     /**
      * A finger held still: on a box, it shows that box's translation over it, or its text again
      * ([onBlockHold]), there and then, not once it's lifted; dragged on from there, it marks an
@@ -1208,8 +1226,9 @@ class OverlayView(
      * A tap picks a box; a long press translates one at once, or shows its text again
      * ([onBlockHold]), or outside the boxes shows the picture without OCR's text while held; held and then dragged, it marks an
      * area for OCR to read ([onArea]), as a drag does after Read area ([markingArea]); a drag moves
-     * the frozen screen about while it's zoomed in, else from a box it slides over the text
-     * ([onSlide]), whose words are looked up as it goes. A drag with two fingers scrolls the app below:
+     * the frozen screen about while it's zoomed in, gliding on if let go moving ([fling]), else
+     * from a box it slides over the text ([onSlide]), whose words are looked up as it goes. A drag
+     * with two fingers scrolls the app below:
      * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
      * in; a tap there is where it shows. Two taps outside the boxes zoom it in there, or back out.
@@ -1226,6 +1245,12 @@ class OverlayView(
             return true
         }
         if (handleTouch(event)) return true
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            stoppedFling = !fling.isFinished
+            stopFling()
+            velocity = (velocity ?: VelocityTracker.obtain()).apply { clear() }
+        }
+        velocity?.addMovement(event)
         val x = ((event.x - zoomX) / zoomScale).toInt() + screenOffset[0]
         val y = ((event.y - shownY) / zoomScale).toInt() + screenOffset[1]
         when (event.actionMasked) {
@@ -1291,6 +1316,8 @@ class OverlayView(
                     if (marked.width() >= MIN_AREA * dp && marked.height() >= MIN_AREA * dp) onArea(onScreen(marked))
                 } else if (longPressed) {
                     longPressed = false
+                } else if (!dragging && stoppedFling) {
+                    // Only stopped it
                 } else if (!dragging) {
                     val hit = blockAt(x, y)
                     when {
@@ -1309,6 +1336,8 @@ class OverlayView(
                             onEmptyTap(x, y)
                         }
                     }
+                } else if (zoomBefore[0] > 1f) {
+                    flingZoomed()
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
@@ -1454,6 +1483,7 @@ class OverlayView(
         val toX = (x - (x - zoomX) / zoomScale * scale).coerceIn(width * (1 - scale), 0f)
         val toY = (y - (y - zoomY) / zoomScale * scale).coerceIn(height * (1 - scale), 0f)
         zoomAnimation?.cancel()
+        stopFling()
         zoomAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 200
             addUpdateListener {
@@ -1462,6 +1492,23 @@ class OverlayView(
             }
             start()
         }
+    }
+
+    /** The zoomed-in screen let go of while the finger moved it fast enough: it keeps going ([fling]) */
+    private fun flingZoomed() {
+        val tracker = velocity ?: return
+        tracker.computeCurrentVelocity(1000, maxFling.toFloat())
+        if (hypot(tracker.xVelocity, tracker.yVelocity) < minFling) return
+        fling.fling(
+            zoomX.roundToInt(), zoomY.roundToInt(), tracker.xVelocity.roundToInt(), tracker.yVelocity.roundToInt(),
+            (width * (1 - zoomScale)).roundToInt(), 0, (height * (1 - zoomScale)).roundToInt(), 0,
+        )
+        postOnAnimation(flingStep)
+    }
+
+    private fun stopFling() {
+        fling.forceFinished(true)
+        removeCallbacks(flingStep)
     }
 
     private fun setZoom(scale: Float, x: Float, y: Float) {
