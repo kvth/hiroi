@@ -52,6 +52,7 @@ import android.widget.Toast
 import io.github.kvth.hiroi.anki.YomitanNoteData
 import io.github.kvth.hiroi.audio.MediaPause
 import io.github.kvth.hiroi.dictionary.DictionarySettings
+import io.github.kvth.hiroi.dictionary.ResultTabs
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.marks.KnownWords
@@ -115,6 +116,11 @@ class LookupActivity : Activity() {
     private var sheetFullBeforeAll: Boolean? = null // what [sheetFull] was before all boxes' text pulled it up, for the next box
     private lateinit var preview: LinearLayout
     private lateinit var previewHead: TextView
+    private var previewHeadFull: CharSequence = "" // the preview's line with its mark's rule's name
+    private var previewHeadShort: CharSequence = "" // without the name, for when the line wouldn't fit with it
+    private lateinit var tabsButton: TextView // the results' tabs: the one chosen and how many results it has, tapped the others
+    private var resultTabs: List<Pair<String, Int>> = emptyList() // each tab and its results, All ("") first; empty with none to choose
+    private var selectedTab = ""
     private lateinit var previewSpeaker: TextView
     private lateinit var previewAnki: TextView
     private var liftAnimation: ValueAnimator? = null
@@ -286,6 +292,12 @@ class LookupActivity : Activity() {
                 previewAnki.alpha = if (enabled) 1f else 0.6f
                 previewAnki.visibility = if (previewSpeaker.visibility == View.VISIBLE) View.VISIBLE else View.GONE
             }
+        }
+        // The results' tabs, chosen with the sheet's icon rather than a line of them over the results
+        lookup.onTabs = { tabs, selected ->
+            resultTabs = tabs.takeIf { it.size > 1 }.orEmpty()
+            selectedTab = selected
+            showTabsButton()
         }
         setContentView(buildContent())
         shownScreenshot = CaptureStore.screenshot
@@ -570,6 +582,18 @@ class LookupActivity : Activity() {
             setOnLongClickListener { finish(); true }
         }
         val strip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        // The results' tabs in short, instead of a line of them over the results
+        tabsButton = TextView(this).apply {
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(iconTint)
+            val pad = (10 * dp).toInt()
+            setPadding(pad, 0, pad, 0)
+            background = themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
+            visibility = View.GONE
+            setOnClickListener { showTabsMenu() }
+        }
+        strip.addView(tabsButton, LinearLayout.LayoutParams(WRAP_CONTENT, (44 * dp).toInt()))
         fun rowIcon(button: ImageButton) = button.also { strip.addView(it, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt())) }
         val copy = rowIcon(icon(R.drawable.ic_copy, R.string.copy) { ShareMenu.copy(this, barText()) })
         val selectAll = rowIcon(icon(R.drawable.ic_select_all, R.string.select_all) { selectAll() })
@@ -642,6 +666,8 @@ class LookupActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(themeColor(android.R.attr.textColorPrimary))
+            // Narrower once + Anki shows: the rule's name again only if it still fits
+            addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ -> if (right - left != oldRight - oldLeft) post { fitPreviewHead() } }
         }
         previewSpeaker = TextView(this).apply {
             text = "🔊"
@@ -954,14 +980,17 @@ class LookupActivity : Activity() {
         val secondary = ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary))
         val term = found.result.terms.firstOrNull()
         val mark = markOf(found.result.start, found.result.end)
-        previewHead.text = SpannableStringBuilder().apply {
+        fun head(named: Boolean) = SpannableStringBuilder().apply {
             append(result.headword, RelativeSizeSpan(1.6f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (result.reading.isNotEmpty()) append("  ").append(result.reading, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             mark?.let {
                 append("  ").append("●", ForegroundColorSpan(it.color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                markName(it.rule)?.let { name -> append(" ").append(name, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                if (named) markName(it.rule)?.let { name -> append(" ").append(name, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             }
         }
+        previewHeadFull = head(named = true)
+        previewHeadShort = head(named = false)
+        fitPreviewHead()
         brief.text = SpannableStringBuilder().apply {
             term?.inflections?.takeIf { it.isNotEmpty() }?.let { names ->
                 append(term.source + " « " + names.joinToString(" « "), RelativeSizeSpan(0.85f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -992,8 +1021,61 @@ class LookupActivity : Activity() {
         if (rule == MarkSettings.LOOKED_UP) getString(R.string.preview_looked_up)
         else MarkSettings(this).rules.firstOrNull { it.id == rule }?.name?.takeIf { it.isNotBlank() }
 
+    /**
+     * The preview's line with its mark's rule's name if it fits on it beside 🔊 and + Anki, else
+     * with only the dot, rather than the line cut short; with the name until it's laid out.
+     */
+    private fun fitPreviewHead() {
+        val room = previewHead.width - previewHead.totalPaddingLeft - previewHead.totalPaddingRight
+        val fits = room <= 0 || android.text.Layout.getDesiredWidth(previewHeadFull, previewHead.paint) <= room
+        val text = if (fits) previewHeadFull else previewHeadShort
+        previewHead.text = text
+    }
+
+    /**
+     * The tabs' icon, while the results show (the sheet pulled up) with more than one tab: the
+     * tab chosen, as its flag or name, and how many results it has; 📚 and all of them for All.
+     */
+    private fun showTabsButton() {
+        if (!::tabsButton.isInitialized) return
+        val counts = resultTabs.toMap()
+        val shown = resultTabs.isNotEmpty() && panelContent.visibility == View.VISIBLE && hasText && !editing && !joining
+        tabsButton.visibility = if (shown) View.VISIBLE else View.GONE
+        if (!shown) return
+        val tab = selectedTab.takeIf { it in counts } ?: ""
+        val count = counts[tab] ?: 0
+        tabsButton.text = (if (tab.isEmpty()) "📚" else tabLabel(tab)) + " " + count
+        tabsButton.contentDescription = getString(R.string.tabs_button, if (tab.isEmpty()) getString(R.string.tabs_all) else tab, count)
+        tabsButton.tooltipText = tabsButton.contentDescription
+    }
+
+    /** A tab as its flag, for a language's (🇺🇸 for EN), else its name */
+    private fun tabLabel(tab: String) = ResultTabs.flag(tab)?.emoji ?: tab
+
+    /** The results' tabs to choose from, each with how many results it has, the one chosen ticked */
+    private fun showTabsMenu() {
+        val menu = PopupMenu(this, tabsButton)
+        for ((i, pair) in resultTabs.withIndex()) {
+            val (tab, count) = pair
+            val name = when {
+                tab.isEmpty() -> "📚 " + getString(R.string.tabs_all)
+                ResultTabs.flag(tab) != null -> tabLabel(tab) + " " + tab
+                else -> tab
+            }
+            menu.menu.add(0, i, i, "$name  $count").isChecked = tab == selectedTab
+        }
+        menu.menu.setGroupCheckable(0, true, true)
+        menu.setOnMenuItemClickListener { item ->
+            resultTabs.getOrNull(item.itemId)?.let { (tab, _) -> lookup.selectTab(tab) }
+            true
+        }
+        menu.show()
+    }
+
     /** The preview with [text] instead of a word: nothing found, or looking it up */
     private fun showPreviewMessage(text: CharSequence) {
+        previewHeadFull = text
+        previewHeadShort = text
         previewHead.text = text
         brief.text = ""
         previewSpeaker.visibility = View.GONE
@@ -1007,6 +1089,9 @@ class LookupActivity : Activity() {
 
     private fun showLookup(outcome: Lookup) {
         shownFound = outcome as? Lookup.Found
+        // Until the new results say which tabs they have
+        resultTabs = emptyList()
+        showTabsButton()
         if (compact) briefOutcome = outcome
         when (outcome) {
             is Lookup.Message -> {
@@ -1198,6 +1283,7 @@ class LookupActivity : Activity() {
         if (!::preview.isInitialized) return
         val full = !hasText || editing || (sheetFull && !compact)
         panelContent.visibility = if (full) View.VISIBLE else View.GONE
+        showTabsButton()
         preview.visibility = if (!full && hasText) View.VISIBLE else View.GONE
         actions.visibility = if (hasText && !editing) View.VISIBLE else View.GONE
         liftScreen()
@@ -2507,6 +2593,8 @@ class LookupActivity : Activity() {
         textView.setTextIsSelectable(isText)
         textView.text = text
         textView.boxEnds = emptyList()
+        // The tabs as the next results have them
+        resultTabs = emptyList()
         sheetFullBeforeAll?.let { sheetFull = it }
         sheetFullBeforeAll = null
         // A box's text closes the stats

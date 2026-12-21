@@ -169,6 +169,20 @@ class LookupSessionTest {
     }
 
     @Test
+    fun tellsTheTabsChosenFromOutsideThePageAndChoosesOne() {
+        var told: Pair<List<Pair<String, Int>>, String>? = null
+        session.onTabs = { tabs, selected -> told = tabs to selected }
+        assertTrue(host.scripts.contains("window.tabPicker = true;"))
+        session.handle("""{"type": "tabs", "selected": "EN", "tabs": [["", 3], ["EN", 2], ["漢字", 1]]}""")
+        assertEquals(listOf("" to 3, "EN" to 2, "漢字" to 1) to "EN", told)
+        session.handle("""{"type": "tabs", "selected": "", "tabs": []}""")
+        assertEquals(emptyList<Pair<String, Int>>() to "", told)
+        session.selectTab("漢字")
+        assertEquals("漢字", settings.lastTab)
+        assertTrue(host.scripts.any { it.startsWith("useTab(\"漢字\")") })
+    }
+
+    @Test
     fun countsAWordOncePerScreenAndShowsTheCount() {
         import()
         lookUp("食べた")

@@ -166,6 +166,14 @@ class DictionaryLookup(
     /** Adds a card for the shown results' result [index], as its card button does (cancels one being added) */
     fun addCard(index: Int) = session.handle(JSONObject().put("type", "addCard").put("index", index).put("marks", org.json.JSONArray()).toString())
 
+    /** The results' tabs, chosen from outside the page ([LookupSession.onTabs]) */
+    var onTabs: ((tabs: List<Pair<String, Int>>, selected: String) -> Unit)?
+        get() = session.onTabs
+        set(value) { session.onTabs = value }
+
+    /** Shows the results in [tab] ("" for All), and the next results too */
+    fun selectTab(tab: String) = session.selectTab(tab)
+
     /** Told what the shown results' card buttons say ([LookupSession.onCard]) */
     var onCard: ((index: Int, label: String, enabled: Boolean) -> Unit)?
         get() = session.onCard

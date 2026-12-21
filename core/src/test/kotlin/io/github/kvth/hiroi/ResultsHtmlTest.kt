@@ -590,6 +590,21 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun hidesTheTabsChosenFromOutsideThePage() {
+        val tabs = ResultsHtml.Tabs(mapOf("Jitendex" to "EN", "大辞林" to "国語"), listOf("EN", "国語"), kanji = false)
+        val other = term.copy(entries = listOf(TermEntry("届け", "とどけ", "", "", 0, """["届けること"]""", 0, "", "大辞林", 3)))
+        val page = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
+            .document(LookupResult(0, 6, listOf(term, other), emptyList()), null, emptyMap(), cards = false, tabs = tabs, tabPicker = true)
+        // The bar is there for the tabs' script, hidden, which sends its tabs and their counts
+        assertTrue(page, "<div class=\"tabs picked\" id=\"tabs\"" in page)
+        assertTrue(page, ".tabs.picked { display: none; }" in page)
+        assertTrue(page, "hiroi({type: 'tabs', selected: tab" in page)
+        val plain = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
+            .document(LookupResult(0, 6, listOf(term, other), emptyList()), null, emptyMap(), cards = false, tabs = tabs)
+        assertTrue(plain, "<div class=\"tabs\" id=\"tabs\"" in plain)
+    }
+
+    @Test
     fun showsWhatKanjiAreBuiltFromAndWith() {
         val parts = KanjiParts("働\t⿰亻動\t1\n動\t⿰重力\t1\n" + (1..30).joinToString("") { "${(0x4E00 + it).toChar()}\t⿰動木\t2\n" })
         val withKanji = term.copy(expression = "動く", kanji = listOf(KanjiEntry("動", "ドウ", "うご.く", "", listOf("move"), "KANJIDIC")))

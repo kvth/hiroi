@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.5.0
+
+- **The dictionaries' tabs in the sheet are a small icon** among the box's icons, instead of a line over the results: 📚 and how many results there are, or the tab you chose (🇺🇸 5). Tap it for the tabs, each with its count, and pick one; it stays chosen for the next words, as before.
+- **The word in short shows its mark's name only if it fits** on the line; a long word gets just the dot instead of a line cut short.
+
 ## 5.4.0
 
 - **Brackets have an icon of their own** among the round button's icons, apart from Furigana, and it's one of the three showing: **文A**, **Brackets**, **Marks**, then Furigana and the rest as the row scrolls.

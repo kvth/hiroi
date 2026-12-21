@@ -504,7 +504,7 @@ class LookupSession(
                                 result, AnkiStatus.ASKING.takeIf { anki.enabled }, styles, anki.cardFormat.complete, frequencies,
                                 dictionaries::findMedia, audioSettings.enabled, pageStyles::contains, tabs(), settings.pitchAccents(), dictionaries::findTags, anki.compactTags,
                                 lookups = { history?.stats(it) }, comments = comments?.let { it::get }, checkingCards = duplicateCheck != null,
-                                tilesSearch = onTileSearch != null,
+                                tilesSearch = onTileSearch != null, tabPicker = onTabs != null,
                             ).also { page = it }
                             val script = results.show(FIRST_PART)
                             Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup).also {
@@ -545,6 +545,24 @@ class LookupSession(
 
     /** Shows the tab chosen last, or All if the results shown have none in it (keeping it for the next ones) */
     private fun useLastTab() = host.runScript("useTab(${JSONObject.quote(settings.lastTab)})")
+
+    /**
+     * Told the results' tabs when they're chosen from outside the page (its bar hidden): each with
+     * how many results it has, All ("") first, and the one chosen; whenever results with more
+     * than one show, and when another is chosen ([selectTab]). Set before the first lookup.
+     */
+    @Volatile var onTabs: ((tabs: List<Pair<String, Int>>, selected: String) -> Unit)? = null
+        set(value) {
+            field = value
+            // Results without tabs say so too, rather than nothing
+            host.runScript("window.tabPicker = ${value != null};")
+        }
+
+    /** Shows the results in [tab] ("" for All), from their top, and the next results too */
+    fun selectTab(tab: String) {
+        settings.lastTab = tab
+        host.runScript("useTab(${JSONObject.quote(tab)}); window.scrollTo(0, 0);")
+    }
 
     /** Drops the lookup in progress, and the shown results' buttons. */
     fun cancel() {
@@ -728,6 +746,10 @@ class LookupSession(
             "exampleImage" -> showExampleImage(m.optString("url"))
             // A tab was chosen: the next results show in it too
             "selectTab" -> settings.lastTab = m.optString("tab")
+            "tabs" -> m.optJSONArray("tabs")?.let { tabs ->
+                val counts = (0 until tabs.length()).mapNotNull { i -> tabs.optJSONArray(i)?.let { it.optString(0) to it.optInt(1) } }
+                onTabs?.invoke(counts, m.optString("selected"))
+            }
             "back" -> back()
             "searchTile" -> shown?.result?.terms?.getOrNull(m.optInt("index", -1))?.let { onTileSearch?.invoke(it.expression, it.reading) }
             "comment" -> editComment(m.optInt("index", -1))

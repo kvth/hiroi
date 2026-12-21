@@ -193,9 +193,10 @@ class ResultsHtml(
         lookups: (word: String) -> WordStats? = { null },
         comments: ((word: String, reading: String) -> String?)? = null,
         tilesSearch: Boolean = false,
+        tabPicker: Boolean = false,
     ): String = Page(
         result, anki, styles, cards, frequencies, media, audio, tabs = tabs, pitchAccents = pitchAccents, findTags = tags, compactTags = compactTags, lookups = lookups,
-        comments = comments, tilesSearch = tilesSearch,
+        comments = comments, tilesSearch = tilesSearch, tabPicker = tabPicker,
     ).first()
 
     /**
@@ -247,6 +248,8 @@ class ResultsHtml(
         private val checkingCards: Boolean = false,
         /** Whether a tile's tap searches its word (the search page's, [LookupSession.onTileSearch]) rather than opening it in place */
         private val tilesSearch: Boolean = false,
+        /** Whether the tabs are chosen from outside the page ([LookupSession.onTabs]): its bar is hidden, and tells applyTab() what to send */
+        private val tabPicker: Boolean = false,
     ) {
         private val tabs = tabs?.takeIf { it.shown }
 
@@ -428,7 +431,7 @@ class ResultsHtml(
             if (tabs.kanji) counts[ResultTabs.KANJI] = (wordKanji + result.kanji.map { it.character }).size
             counts.values.removeAll { it == 0 }
             if (counts.isEmpty()) return
-            append("<div class=\"tabs\" id=\"tabs\" data-selected=\"\" role=\"tablist\">")
+            append("<div class=\"tabs").append(if (tabPicker) " picked" else "").append("\" id=\"tabs\" data-selected=\"\" role=\"tablist\">")
             tab("", "All", words.size + result.kanji.map { it.character }.distinct().count { it !in wordKanji })
             for ((tab, count) in counts) tab(tab, tab, count)
             append("</div>")
@@ -1493,9 +1496,13 @@ class ResultsHtml(
                 li.hidden = tab !== '' && tab !== '${ResultTabs.KANJI}' && li.dataset.tab !== tab;
               });
               collapsibleSoon();
+              if (bar && bar.classList.contains('picked')) hiroi({type: 'tabs', selected: tab, tabs: Array.prototype.map.call(bar.querySelectorAll('.tab'), function (b) {
+                return [b.dataset.tab, +b.querySelector('.count').textContent];
+              })});
             }
             function useTab(tab) {
-              var bar = document.getElementById('tabs'); if (!bar) return;
+              var bar = document.getElementById('tabs');
+              if (!bar) { if (window.tabPicker) hiroi({type: 'tabs', selected: '', tabs: []}); return; }
               var b = Array.prototype.find.call(bar.querySelectorAll('.tab'), function (b) { return b.dataset.tab === tab; });
               bar.dataset.selected = b ? tab : '';
               applyTab();
@@ -1921,6 +1928,7 @@ class ResultsHtml(
         .error { color: ${colors.secondary}; font-size: 0.85em; margin-bottom: 8px; }
         /* Between the results a tab shows: hidden ones in between don't count */
         .entry:not([hidden]):not(.unchosen) ~ .entry:not([hidden]):not(.unchosen) { margin-top: 14px; padding-top: 12px; border-top: 1px solid ${colors.secondary}40; }
+        .tabs.picked { display: none; }
         .tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; overflow-x: auto; margin: 0 0 8px; padding: 4px 0; background: ${colors.background}; }
         .tab { flex: none; padding: 3px 10px; border: none; border-radius: 14px; background: none; color: ${colors.secondary}; font: inherit; font-size: 0.9em; }
         .tab[aria-selected="true"] { background: ${colors.accent}1f; color: ${colors.accent}; font-weight: bold; }
