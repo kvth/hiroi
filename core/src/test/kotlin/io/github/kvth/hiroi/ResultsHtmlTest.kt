@@ -73,6 +73,17 @@ class ResultsHtmlTest {
         assertTrue(other, "<span class=\"label\" style=\"background: #FFE066; color: #000\">✓ Words I nea…</span>" in other)
         // No rule: the Anki tag as it was
         assertTrue("<span class=\"tag not-anki asking\" id=\"anki0\">" in page(null))
+        // Only another spelling of a note's word (the field script's forms): plainer, whose note it is, its level
+        val form = page(WordRule("Learning", 0xFFFFA600.toInt(), "-is:new", memory = NoteMemory(1), formOf = "屆く"))
+        assertTrue(
+            form,
+            "<span class=\"tag anki-form\" id=\"anki0\" data-details=\"In Anki as 屆く, marked Learning: -is:new\n届く is one of its other spellings\nFSRS stability 1–3 weeks (level 2 of 6)\" " +
+                "role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\"><span class=\"dot\" aria-hidden=\"true\" style=\"color: #FFA600\">●</span> Learning · <span lang=\"ja\">屆く</span>" +
+                "<span class=\"level\" role=\"img\" aria-label=\"level 2 of 6\">●●○○○○</span></span></span>" in form,
+        )
+        assertFalse(form, "✓ Learning" in form)
+        // Anki saying the word has a note of its own (added since the sync) makes it "✓ in Anki"
+        assertTrue(form, "['data-details', 'role', 'tabindex', 'onclick'].forEach(function (a) { t.removeAttribute(a); });" in form)
     }
 
     @Test
@@ -145,6 +156,11 @@ class ResultsHtmlTest {
         assertTrue(both, "id=\"forms1\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in both)
         assertTrue(both, "var w = document.getElementById('forms' + i); if (w) w.hidden = true;" in both)
         assertTrue("id=\"forms0\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in page(AnkiStatus(mapOf("何時" to listOf(7L))), rule = "いつ"))
+        // 何時 only a form of a note's word isn't in Anki itself, and neither is いつ: the ⚠ is left to Anki's answer
+        val form = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), wordRule = { WordRule("Mature", 0xFF28C85A.toInt(), "", formOf = "五") })
+            .document(result, AnkiStatus.ASKING, emptyMap(), cards = true)
+        assertTrue(form, "id=\"forms0\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in form)
+        assertTrue(form, "id=\"forms1\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in form)
         // A result's other headwords (related terms grouped) are its other forms too
         val merged = TermGroup("いつ", "いつ", "いつ", emptyList(), listOf(entry("いつ"), entry("何時")), emptyList(), headwords = listOf(Headword("いつ", "いつ"), Headword("何時", "いつ")))
         assertEquals(listOf("何時"), LookupResult(0, 2, listOf(merged), emptyList()).otherForms(0))

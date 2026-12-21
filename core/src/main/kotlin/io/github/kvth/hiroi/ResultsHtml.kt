@@ -44,9 +44,10 @@ class AnkiStatus(val notes: Map<String, List<Long>>, val error: String? = null) 
 /**
  * The mark rule a word's note in Anki matches first (Mature, Learning…): its name, colour and
  * search; [note], the note's spelling when that's the word in the other kana (ゴミ for ごみ);
- * [memory], how well the note is known as of the last sync, if it's shown.
+ * [memory], how well the note is known as of the last sync, if it's shown; [formOf], the note's
+ * own word when the word is only one of its other spellings (ほぐす of 解す, by the field script).
  */
-class WordRule(val name: String, val color: Int, val query: String, val note: String? = null, val memory: NoteMemory? = null)
+class WordRule(val name: String, val color: Int, val query: String, val note: String? = null, val memory: NoteMemory? = null, val formOf: String? = null)
 
 /**
  * A lookup result as HTML, laid out like Yomitan's popup: the headword with furigana and its tags,
@@ -614,7 +615,7 @@ class ResultsHtml(
             val tags = StringBuilder()
             val rule = wordRule(term.expression)
             if (rule != null) {
-                tags.ruleTag(index, rule)
+                tags.ruleTag(index, rule, term.expression)
             } else if (anki != null && anki.error == null) {
                 when {
                     anki === AnkiStatus.ASKING -> tags.tag("not-anki asking", "not in Anki", id = "anki$index")
@@ -642,7 +643,7 @@ class ResultsHtml(
         private fun StringBuilder.otherForms(index: Int) {
             val forms = result.otherForms(index)
             if (forms.isEmpty()) return
-            fun inAnki(form: String) = !anki?.notes?.get(form).isNullOrEmpty() || wordRule(form) != null
+            fun inAnki(form: String) = !anki?.notes?.get(form).isNullOrEmpty() || wordRule(form)?.let { it.formOf == null } == true
             val inAnki = if (inAnki(result.terms[index].expression)) emptyList() else forms.filter(::inAnki)
             append("<span class=\"other-form\" id=\"forms$index\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\"")
             if (inAnki.isEmpty()) append(" hidden") else append(" data-details=\"").append(Html.escape(otherFormsDetails(inAnki))).append('"')
@@ -1301,28 +1302,45 @@ class ResultsHtml(
      * with the note's memory level as dots (●●●○○○) and "due" when it is; tapped, the rule's
      * search, the note's spelling if it's the other kana and what's known of its memory. The marks
      * know it from the last sync, so it doesn't wait for Anki, and inAnki() leaves it as it is.
+     * A word that's only another spelling of a note's word ([WordRule.formOf]) isn't a note of
+     * its own: plainer, "● Learning · 解す", the dot in the rule's colour, and Anki saying the word
+     * has a note after all (one added since the sync) makes it "✓ in Anki".
      */
-    private fun StringBuilder.ruleTag(index: Int, rule: WordRule) {
+    private fun StringBuilder.ruleTag(index: Int, rule: WordRule, word: String) {
         val name = if (rule.name.length <= RULE_NAME_MAX) rule.name else rule.name.take(RULE_NAME_MAX - 1).trimEnd() + "…"
         val memory = rule.memory
         val details = buildString {
-            append("In Anki, marked ").append(rule.name)
+            append("In Anki").append(if (rule.formOf != null) " as ${rule.formOf}" else "").append(", marked ").append(rule.name)
             if (rule.query.isNotBlank()) append(": ").append(rule.query)
+            rule.formOf?.let { append("\n").append(word).append(" is one of its other spellings") }
             rule.note?.let { append("\nThe note is ").append(it).append(", in the other kana") }
             if (memory != null) append('\n').append(memory.details())
         }
         val rgb = rule.color and 0xFFFFFF
+        if (rule.formOf != null) {
+            append("<span class=\"tag anki-form\" id=\"anki").append(index).append("\" data-details=\"").append(Html.escape(details))
+            append("\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\"><span class=\"dot\" aria-hidden=\"true\" style=\"color: ")
+            append(String.format("#%06X", rgb)).append("\">●</span> ").append(Html.escape(name)).append(" · <span lang=\"ja\">").append(Html.escape(rule.formOf)).append("</span>")
+            memoryLevel(memory)
+            append("</span></span>")
+            return
+        }
         // Dark text on a light colour, as on the marks' own swatches
         val light = 0.299 * (rgb shr 16) + 0.587 * (rgb shr 8 and 0xFF) + 0.114 * (rgb and 0xFF) > 160
         append("<span class=\"tag anki rule\" id=\"anki").append(index).append("\" data-details=\"").append(Html.escape(details))
         append("\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\" style=\"background: ")
         append(String.format("#%06X", rgb)).append(if (light) "; color: #000" else "").append("\">✓ ").append(Html.escape(name))
+        memoryLevel(memory)
+        append("</span></span>")
+    }
+
+    /** The note's memory level as dots (●●●○○○) and "due" when it is, in its Anki tag */
+    private fun StringBuilder.memoryLevel(memory: NoteMemory?) {
         memory?.level?.let { level ->
             val count = NoteMemory.LEVEL_DAYS.size
             append("<span class=\"level\" role=\"img\" aria-label=\"level ").append(level + 1).append(" of ").append(count).append("\">").append("●".repeat(level + 1)).append("○".repeat(count - level - 1)).append("</span>")
         }
         if (memory?.due == true) append(" · due")
-        append("</span></span>")
     }
 
     /**
@@ -1752,7 +1770,9 @@ class ResultsHtml(
             // A card button a tap can't use is blocked rather than disabled, so a long press still opens its dialog
             append("function blockCard(b, blocked) { b.disabled = false; b.classList.toggle('blocked', blocked); b.setAttribute('aria-disabled', blocked); }")
             append("function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; blockCard(b, !enabled); } }")
-            append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t && !t.classList.contains('rule')) { t.className = 'tag anki'; t.firstChild.textContent = label; } ")
+            // A rule's tag stays; another spelling's ("● Learning · 解す") was the sync's, before this note
+            append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t && !t.classList.contains('rule')) { t.className = 'tag anki'; t.firstChild.textContent = label; ")
+            append("['data-details', 'role', 'tabindex', 'onclick'].forEach(function (a) { t.removeAttribute(a); }); } ")
             // The word is in Anki itself: no ⚠ for another form of it
             append("var w = document.getElementById('forms' + i); if (w) w.hidden = true; ")
             append("var o = document.getElementById('open' + i); if (o) o.style.display = ''; }")
@@ -2137,6 +2157,8 @@ class ResultsHtml(
         .tag.anki .label, .tag.contexts .label { background: ${colors.accent}; }
         .tag.not-anki { border: 1px solid ${colors.secondary}80; }
         .tag.not-anki .label { background: none; color: ${colors.secondary}; font-weight: normal; }
+        .tag.anki-form { border: 1px solid ${colors.secondary}80; }
+        .tag.anki-form .label { background: none; color: ${colors.text}; font-weight: normal; }
         .tag.lookups .label { background: #c2298a; }
         .tag.asking { display: none; }
         ol.definitions { margin: 6px 0 0; padding-left: 1.5em; }

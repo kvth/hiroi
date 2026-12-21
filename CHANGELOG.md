@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.3.1
+
+- **A word that's only another spelling of your note's word no longer looks like a note of its own** in the results. With ほぐす written in kana and a note for 解す, whose dictionary entry lists ほぐす among its forms (which the marks' default field script adds), ほぐす's Anki tag said **✓ Learning** as if you had a note for it. Now it says **● Learning · 解す**, plainer, the dot in the rule's colour, and tapped, that ほぐす is one of its other spellings. ＋ Anki adds ほぐす as for any word not in Anki, and the ⚠ by its card button can say that 解す is in Anki. In the text, ほぐす is still marked as known.
+
 ## 5.3.0
 
 - **A zoomed-in screen glides**: swipe it with one finger and let go, and it keeps moving, slowing down, as a list does, so crossing a page zoomed in far takes a swipe or two instead of many short drags. Put a finger down to stop it; that touch doesn't tap a box.

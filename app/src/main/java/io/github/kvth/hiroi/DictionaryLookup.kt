@@ -262,8 +262,8 @@ class DictionaryLookup(
         override fun wordRule(word: String): WordRule? {
             val settings = MarkSettings(activity)
             if (!settings.enabled) return null
-            val (rule, note, memory) = KnownWords.rule(activity, settings, word) ?: return null
-            return WordRule(rule.name, rule.argb, rule.query, note.takeIf { it != word }, memory.takeIf { settings.memoryLevels })
+            val (rule, note, memory, formOf) = KnownWords.rule(activity, settings, word) ?: return null
+            return WordRule(rule.name, rule.argb, rule.query, note.takeIf { it != word && formOf == null }, memory.takeIf { settings.memoryLevels }, formOf)
         }
 
         /** AnkiDroid's card browser ([AnkiDroidApi.browse]) */

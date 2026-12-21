@@ -42,6 +42,8 @@ object KnownWords {
         var matcher: WordMatcher<RuleNote>? = null
         var deckKey: Any? = null
         var deck: DeckKanji? = null
+        var wordNotesVersion = -1
+        var wordNotes: WordNotes? = null
         var syncing = false
         val waiting = mutableListOf<(kotlin.Result<SyncInfo>) -> Unit>()
     }
@@ -85,26 +87,29 @@ object KnownWords {
     private fun inAnki(dict: Map<String, *>, word: String) =
         word in dict || Japanese.isKanaOnly(word) && (Japanese.toHiragana(word) in dict || Japanese.toKatakana(word) in dict)
 
-    /** A word's rule ([rule]): the note's [spelling], and how well the note is known as of the last sync, if it was searched */
-    data class RuleMatch(val rule: MarkRule, val spelling: String, val memory: NoteMemory?)
+    /**
+     * A word's rule ([rule]): the note's [spelling], how well the note is known as of the last sync, if it was searched,
+     * and [formOf], the note's own word when it has [spelling] only as one of the field script's spellings (ほぐす of 解す)
+     */
+    data class RuleMatch(val rule: MarkRule, val spelling: String, val memory: NoteMemory?, val formOf: String? = null)
 
     /**
      * The first enabled rule (top to bottom) that one of [word]'s notes matches, and the note's
      * spelling: [word], or with [MarkSettings.kanaVariants] a kana word in the other kana, as the
-     * marks match it. Null if none. Call it off the main thread.
+     * marks match it. A note with the word in its fields before one with it as a form ([WordNotes]).
+     * Null if none. Call it off the main thread.
      */
     @Synchronized
     fun rule(context: Context, settings: MarkSettings, word: String, profile: Int = context.activeProfile()): RuleMatch? {
         val state = load(context, profile)
         val rules = settings.rules.filter { it.enabled }
         val variants = if (settings.kanaVariants && Japanese.isKanaOnly(word)) listOf(Japanese.toHiragana(word), Japanese.toKatakana(word)) else emptyList()
-        for (spelling in (listOf(word) + variants).distinct()) {
-            val notes = state.dict[spelling] ?: continue
-            val rule = rules.firstOrNull { rule -> notes.any { it.ruleId == rule.id } } ?: continue
-            val note = notes.first { it.ruleId == rule.id }.noteId
-            return RuleMatch(rule, spelling, state.memory[note])
+        if (state.wordNotesVersion != state.dictVersion || state.wordNotes == null) {
+            state.wordNotes = WordNotes(state.dict, state.fieldDict)
+            state.wordNotesVersion = state.dictVersion
         }
-        return null
+        val found = state.wordNotes!!.find((listOf(word) + variants).distinct(), rules.map { it.id }) ?: return null
+        return RuleMatch(rules.first { it.id == found.rule }, found.spelling, state.memory[found.note], found.formOf)
     }
 
     /** The words for the looked-up mark ([MarkSettings.lookedUp]): looked up often enough, no card added and not in [dict] */
