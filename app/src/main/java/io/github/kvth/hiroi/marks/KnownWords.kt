@@ -169,7 +169,7 @@ object KnownWords {
         if (settings.isOffFor(app)) return emptyList()
         val matcher = matcher(context, settings, profile) ?: return emptyList()
         val colors = settings.markColors
-        return matcher.find(text).mapNotNull { m -> colors[m.entry.ruleId]?.let { MarkedTextView.Mark(m.start, m.end, it) } }
+        return matcher.find(text).mapNotNull { m -> colors[m.entry.ruleId]?.let { MarkedTextView.Mark(m.start, m.end, it, m.entry.ruleId) } }
     }
 
     /** Syncs when the last sync is older than the setting (if marking is on at all). */

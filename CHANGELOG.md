@@ -9,6 +9,15 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.4.0
+
+- **Brackets have an icon of their own** among the round button's icons, apart from Furigana, and it's one of the three showing: **文A**, **Brackets**, **Marks**, then Furigana and the rest as the row scrolls.
+- **Brackets, Marks and Furigana are about the screen**: a tap shows or hides theirs over the screen, and a box's text in the sheet keeps its own. Held, each one's menu switches the sheet's (*In a box's text, in the sheet*). By default the sheet's text has brackets and furigana and the screen has neither; marks are in both. Marks' *On the screen* can also be *In no box*, only in the sheet, and the round button's ring still counts them. If you had furigana switched off, the sheet doesn't show them either.
+- **The round button's icons are always out**, to its left, or to its right when it's on the left of the screen, never above or below it. **A tap on the round button shows every box's text** (All, no longer an icon of its own), with a small faint corner after each box's text so you see where one ends; with no boxes, it shows the stats. It starts in the bottom right corner.
+- **The word in short says which mark it has**: *● Learning* after its reading, the rule's name beside the dot. The dot was sometimes wrong, the colour of a word next to it (green for a word not in Anki), and is now the mark on the word itself.
+- **Tapping an icon such as OCR only no longer scrolls the round button's icons back** to the first three.
+- **Calmer OCR**: no more light sweeping over the pictures while OCR reads; the round button's ring spins, and the lines found are outlined faintly until they're read. **Thinner brackets** under the screen's words.
+
 ## 5.3.1
 
 - **A word that's only another spelling of your note's word no longer looks like a note of its own** in the results. With ほぐす written in kana and a note for 解す, whose dictionary entry lists ほぐす among its forms (which the marks' default field script adds), ほぐす's Anki tag said **✓ Learning** as if you had a note for it. Now it says **● Learning · 解す**, plainer, the dot in the rule's colour, and tapped, that ほぐす is one of its other spellings. ＋ Anki adds ほぐす as for any word not in Anki, and the ⚠ by its card button can say that 解す is in Anki. In the text, ほぐす is still marked as known.

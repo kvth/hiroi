@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
-import android.graphics.LinearGradient
 import android.graphics.Insets
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -15,7 +14,6 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -132,28 +130,14 @@ class OverlayView(
         }
 
     /**
-     * While OCR reads the screen: a light sweeping over [sweep] (the pictures, in screen
-     * coordinates), and the lines it has found ([found]), glowing until they're read; null when
-     * it's done.
+     * While OCR reads the screen: the pictures it reads (in screen coordinates), and the lines it
+     * has found ([found]), outlined faintly until they're read; null when it's done. The round
+     * button's ring says it's reading, so nothing moves over the screen.
      */
     var sweep: List<Rect>? = null
         set(value) {
             field = value
             if (value == null) found = emptyList()
-            if (value != null && sweepAnimation == null) {
-                sweepAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = SWEEP_MS
-                    repeatCount = ValueAnimator.INFINITE
-                    addUpdateListener {
-                        sweepPhase = it.animatedValue as Float
-                        invalidate()
-                    }
-                    start()
-                }
-            } else if (value == null) {
-                sweepAnimation?.cancel()
-                sweepAnimation = null
-            }
             invalidate()
         }
     var found: List<Rect> = emptyList()
@@ -161,42 +145,22 @@ class OverlayView(
             field = value
             invalidate()
         }
-    private var sweepAnimation: ValueAnimator? = null
-    private var sweepPhase = 0f
-    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val foundFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    // As OCR's boxes are outlined, fainter
     private val foundOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.WHITE
+        strokeWidth = 1f * resources.displayMetrics.density
+        color = 0x404A90FF
+        pathEffect = DashPathEffect(floatArrayOf(4 * resources.displayMetrics.density, 4 * resources.displayMetrics.density), 0f)
     }
 
-    /** The light sweeping over the pictures, and the lines found glowing, as it moves on ([sweep]) */
+    /** The lines OCR has found and not read yet, outlined faintly ([sweep]) */
     private fun drawSweep(canvas: Canvas) {
-        val areas = sweep ?: return
-        val band = SWEEP_BAND * dp
-        for (area in areas) {
-            rect.set(area)
-            rect.toView()
-            if (rect.isEmpty) continue
-            // Across, from left of it to right of it, leaning
-            val x = rect.left - band + sweepPhase * (rect.width() + 2 * band)
-            sweepPaint.shader = LinearGradient(x - band, rect.top, x + band, rect.top + band / 2, intArrayOf(0, 0x55FFFFFF, 0), null, Shader.TileMode.CLAMP)
-            canvas.save()
-            canvas.clipRect(rect)
-            canvas.drawRect(rect, sweepPaint)
-            canvas.restore()
-        }
-        // Brighter and back, twice a sweep
-        val glow = 0.5f + 0.5f * kotlin.math.abs(cos(sweepPhase * 2 * Math.PI)).toFloat()
-        foundFill.alpha = (70 * glow).toInt()
-        foundOutline.alpha = (150 + 100 * glow).toInt()
-        foundOutline.strokeWidth = 1.5f * dp
-        val radius = 6 * dp
+        if (sweep == null) return
+        val radius = 4 * dp
         for (line in found) {
             rect.set(line)
             rect.toView()
-            rect.inset(-3 * dp, -3 * dp)
-            canvas.drawRoundRect(rect, radius, radius, foundFill)
+            rect.inset(-2 * dp, -2 * dp)
             canvas.drawRoundRect(rect, radius, radius, foundOutline)
         }
     }
@@ -227,7 +191,7 @@ class OverlayView(
             invalidate()
         }
 
-    /** Which boxes show their [marks] ([MarkSettings.onScreen]); the [selected] one always does */
+    /** Which boxes show their [marks] ([MarkSettings.onScreen]); the [selected] one does unless none do */
     var marksOnScreen = MarkSettings.ON_SCREEN_ALL
         set(value) {
             field = value
@@ -275,7 +239,6 @@ class OverlayView(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         flashAnimation?.cancel()
-        sweepAnimation?.cancel()
         stopFling()
     }
 
@@ -533,13 +496,13 @@ class OverlayView(
     // Words' brackets in the furigana's ink, not in a colour, which are the marks'
     private val wordInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1f * dp
+        strokeWidth = 0.75f * dp
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         color = INK
     }
     private val wordOutline = Paint(wordInk).apply {
-        strokeWidth = 2.5f * dp
+        strokeWidth = 1.75f * dp
         color = HALO
     }
     private val wordPath = Path()
@@ -647,6 +610,7 @@ class OverlayView(
      * hand, a line is OCR's where it's in one of its boxes OCR read.
      */
     private fun showsMark(block: TextBlock, line: RectF): Boolean = when {
+        marksOnScreen == MarkSettings.ON_SCREEN_NONE -> false
         marksOnScreen == MarkSettings.ON_SCREEN_ALL || block === selected -> true
         marksOnScreen == MarkSettings.ON_SCREEN_TAPPED -> false
         block.parts.isEmpty() -> !block.ocr
@@ -1589,10 +1553,6 @@ class OverlayView(
         /** How far the frozen screen can be zoomed in; less than [MIN_ZOOM] when the fingers are lifted is back to as it was */
         const val MAX_ZOOM = 5f
         const val MIN_ZOOM = 1.1f
-
-        /** OCR's sweep over the pictures: how long once across takes, and how wide its light is (dp) */
-        const val SWEEP_MS = 1400L
-        const val SWEEP_BAND = 90f
 
         /** A [handles] handle: its round knob's radius, its line's thickness, how near (dp) a finger takes it, and its colour, the highlight's */
         const val HANDLE_KNOB = 9f

@@ -12,7 +12,6 @@ import android.graphics.Color
 import android.graphics.Insets
 import android.graphics.PointF
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
@@ -113,6 +112,7 @@ class LookupActivity : Activity() {
     private lateinit var readAgainButton: ImageButton
     private lateinit var hideButton: ImageButton
     private var sheetFull = false // pulled up: stays so for the next word, until slid down
+    private var sheetFullBeforeAll: Boolean? = null // what [sheetFull] was before all boxes' text pulled it up, for the next box
     private lateinit var preview: LinearLayout
     private lateinit var previewHead: TextView
     private lateinit var previewSpeaker: TextView
@@ -129,19 +129,19 @@ class LookupActivity : Activity() {
     private lateinit var joinHint: TextView
     private var resultsShown: View? = null // what's under the panel's text, shown once joining is done ([showResults])
 
-    // The round button's icons, in a tray it's the end of while it's open ([showTray])
+    // The round button's icons, in a tray it's the end of, out while no box is shown ([showTray])
     private lateinit var tray: LinearLayout
-    private var trayOpen = true // the round button's icons out, unless a tap on it put them away
     private var trayIcons: List<ImageButton> = emptyList()
     private var trayLaidOut: Pair<Int, Int>? = null // the side of the round button the tray goes to, and its icons' size
-    private var trayScroll: FrameLayout? = null // its icons' row, scrolled back to the round button whenever the tray shows ([scrollTrayHome])
-    private var trayAway = true // its row grows right or down from the round button, else left or up
+    private var trayScroll: HorizontalScrollView? = null // its icons' row, scrolled back to the round button whenever the tray shows ([scrollTrayHome])
+    private var trayAway = true // its row grows right from the round button, else left
+    private var trayFromHome = 0 // how far the row is scrolled from the round button, px, kept when it's laid out again
     private var statsShown = false // the panel shows the screen's stats, instead of nothing, until a box is tapped
     private lateinit var marksButton: ImageButton
     private lateinit var furiganaButton: ImageButton
     private lateinit var translateButton: ImageButton
     private lateinit var readAreaButton: ImageButton
-    private lateinit var allButton: ImageButton
+    private lateinit var wordsButton: ImageButton
     private lateinit var saveButton: ImageButton
     private lateinit var captureAgainButton: ImageButton
     private lateinit var ocrOnlyButton: ImageButton
@@ -517,7 +517,7 @@ class LookupActivity : Activity() {
                 imageTintList = iconTint
                 setOnClickListener { onClick() }
             }
-        // The round button's icons, in the tray that opens from it ([showTray])
+        // The round button's icons, in the tray beside it ([showTray])
         // Tapped, on or off; held, their menus
         marksButton = icon(R.drawable.ic_marks, R.string.marks_button) { toggleMarks() }.apply {
             setOnLongClickListener { showMarksMenu(); true }
@@ -525,12 +525,14 @@ class LookupActivity : Activity() {
         furiganaButton = icon(R.drawable.ic_furigana, R.string.furigana_button) { toggleFurigana() }.apply {
             setOnLongClickListener { showFuriganaMenu(); true }
         }
+        wordsButton = icon(R.drawable.ic_word_brackets, R.string.words_button) { toggleWords() }.apply {
+            setOnLongClickListener { showWordsMenu(); true }
+        }
         // Held, by LFM2
         translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }.apply {
             if (Lfm2Translation.inApk) setOnLongClickListener { toggleScreenTranslation(slowly = true); true }
         }
         readAreaButton = icon(R.drawable.ic_read_area, R.string.read_area) { startReadingArea() }
-        allButton = icon(R.drawable.ic_all_text, R.string.all_text) { showAll() }
         // Held, the screen sent to an app
         saveButton = icon(R.drawable.ic_saved_screens, R.string.save_screen) { saveScreen() }.apply {
             setOnLongClickListener { shareScreen(); true }
@@ -564,10 +566,7 @@ class LookupActivity : Activity() {
             sizeDp = ROW_BADGE_DP,
         ).apply {
             elevation = 0f
-            setOnClickListener {
-                trayOpen = true
-                showHint()
-            }
+            setOnClickListener { showHint() }
             setOnLongClickListener { finish(); true }
         }
         val strip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -715,10 +714,9 @@ class LookupActivity : Activity() {
             themeColor(android.R.attr.textColorSecondary),
             themeColor(android.R.attr.colorAccent),
         ).apply {
-            // Its icons, or not
+            // Every box's text; with none, the stats, which say why
             setOnClickListener {
-                trayOpen = !trayOpen
-                showHint()
+                if (this@LookupActivity.overlay.blocks.isEmpty()) toggleStats() else showAll()
             }
             // Held, it closes Hiroi; dragged, it stays against the edge it's let go nearest, for the app
             setOnLongClickListener { finish(); true }
@@ -947,7 +945,7 @@ class LookupActivity : Activity() {
 
     /**
      * The word looked up in short, in the sheet ([preview]): a line with its headword, its reading
-     * and a dot in the colour of its mark, if it's marked on the screen; how it's conjugated, if
+     * and a dot in the colour of its mark with its rule's name, if it's marked ([markOf]); how it's conjugated, if
      * it is (食べさせられた « causative « passive « past); its first meanings; how many other words
      * pulling the sheet up shows. 🔊 and + Anki are its results' first one's.
      */
@@ -955,11 +953,14 @@ class LookupActivity : Activity() {
         val result = ResultBrief.of(found.result) ?: return showPreviewMessage(getString(R.string.no_match_short))
         val secondary = ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary))
         val term = found.result.terms.firstOrNull()
-        val mark = overlay.marks.firstOrNull { mark -> mark.block === shownBlock && mark.lines.any { line -> overlay.highlight?.lines?.any { RectF.intersects(it, line) } == true } }
+        val mark = markOf(found.result.start, found.result.end)
         previewHead.text = SpannableStringBuilder().apply {
             append(result.headword, RelativeSizeSpan(1.6f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (result.reading.isNotEmpty()) append("  ").append(result.reading, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            mark?.let { append("  ").append("●", ForegroundColorSpan(it.color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            mark?.let {
+                append("  ").append("●", ForegroundColorSpan(it.color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                markName(it.rule)?.let { name -> append(" ").append(name, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            }
         }
         brief.text = SpannableStringBuilder().apply {
             term?.inflections?.takeIf { it.isNotEmpty() }?.let { names ->
@@ -978,6 +979,18 @@ class LookupActivity : Activity() {
         // Until Anki says what its card button says
         previewAnki.visibility = View.GONE
     }
+
+    /**
+     * The mark on [start] to [end] in the panel's text, the one covering most of it: by where the
+     * words are in the text, not on the screen, where a neighbour's mark may touch the word's.
+     */
+    private fun markOf(start: Int, end: Int): MarkedTextView.Mark? =
+        textView.marks.filter { it.start < end && start < it.end }.maxByOrNull { minOf(it.end, end) - maxOf(it.start, start) }
+
+    /** A mark's rule's name, as the marks' page has it */
+    private fun markName(rule: String): String? =
+        if (rule == MarkSettings.LOOKED_UP) getString(R.string.preview_looked_up)
+        else MarkSettings(this).rules.firstOrNull { it.id == rule }?.name?.takeIf { it.isNotBlank() }
 
     /** The preview with [text] instead of a word: nothing found, or looking it up */
     private fun showPreviewMessage(text: CharSequence) {
@@ -1041,9 +1054,20 @@ class LookupActivity : Activity() {
     /** The text of all boxes, a line each, the same line once where boxes repeat it; as corrected, if it was. */
     private fun allBoxesText(): String {
         editedAll?.let { return it }
-        val lines = mutableListOf<String>()
-        for (block in overlay.blocks) if (lines.lastOrNull() != block.text) lines += block.text
-        return lines.joinToString("\n")
+        return boxTexts().joinToString("\n")
+    }
+
+    /** All boxes' texts, the same once where boxes one after the other repeat it */
+    private fun boxTexts(): List<String> {
+        val texts = mutableListOf<String>()
+        for (block in overlay.blocks) if (texts.lastOrNull() != block.text) texts += block.text
+        return texts
+    }
+
+    /** Where each box's text ends in [allBoxesText] as the boxes have it */
+    private fun boxEnds(): List<Int> {
+        var at = -1
+        return boxTexts().map { text -> (at + 1 + text.length).also { at = it } }
     }
 
     private fun showResultsText(text: CharSequence) {
@@ -1161,6 +1185,7 @@ class LookupActivity : Activity() {
     private fun setSheetFull(on: Boolean) {
         if (!hasText) return
         sheetFull = on
+        sheetFullBeforeAll = null
         placeSheet()
     }
 
@@ -1214,7 +1239,8 @@ class LookupActivity : Activity() {
     private fun badgeXY(): Pair<Float, Float> {
         val room = room()
         val size = OverlayBadge.SIZE_DP * dp
-        val (fx, fy) = badgePlace ?: autoBadgePlace()
+        // Bottom right, where the thumb is, until it's dragged elsewhere
+        val (fx, fy) = badgePlace ?: (1f to 1f)
         return room.left + fx * (room.width() - size) to room.top + fy * (room.height() - size)
     }
 
@@ -1233,11 +1259,11 @@ class LookupActivity : Activity() {
         badge.animate().x(x).y(y).setDuration(150).setUpdateListener { placeTray() }.start()
     }
 
-    /** The panel while a box's text (or the stats) shows; the badge while no box's does, its icons beside it while it's open. */
+    /** The panel while a box's text (or the stats) shows; the badge while no box's does, with its icons beside it. */
     private fun showPanelOrBadge() {
         panel.visibility = if (hasText || statsShown) View.VISIBLE else View.GONE
         badge.visibility = if (hasText) View.GONE else View.VISIBLE
-        val trayShown = trayOpen && !hasText
+        val trayShown = !hasText
         if (trayShown && tray.visibility != View.VISIBLE) scrollTrayHome()
         tray.visibility = if (trayShown) View.VISIBLE else View.GONE
         // One shape with its tray, without a shadow over it
@@ -1245,7 +1271,7 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * No box shown: the round button, with its icons beside it if it's open, and the stats in the
+     * No box shown: the round button, with its icons beside it, and the stats in the
      * panel if they're asked for; nothing else covers the screen.
      */
     private fun showHint() {
@@ -1267,10 +1293,10 @@ class LookupActivity : Activity() {
         // The most used next to the round button, the rest as the row scrolls on
         val shown = buildList {
             add(translateButton)
-            add(furiganaButton)
+            add(wordsButton)
             if (marksAvailable) add(marksButton)
+            add(furiganaButton)
             if (screenshot) add(readAreaButton)
-            if (overlay.blocks.isNotEmpty()) add(allButton)
             if (CaptureStore.replay == null) add(saveButton)
             if (canCaptureAgain()) add(captureAgainButton)
             if (screenshot) add(ocrOnlyButton)
@@ -1279,8 +1305,10 @@ class LookupActivity : Activity() {
             if (CaptureStore.replay != null) add(compareButton)
         }
         showToggle(translateButton, screenTranslating, R.string.translate_screen, R.string.translate_screen_off)
-        showToggle(furiganaButton, MarkSettings(this).furigana != MarkSettings.FURIGANA_OFF, R.string.furigana_button, R.string.furigana_button)
-        showToggle(marksButton, !MarkSettings(this).isOffFor(CaptureStore.sourcePackage), R.string.marks_button, R.string.marks_button)
+        val marks = MarkSettings(this)
+        showToggle(furiganaButton, marks.furiganaOnScreen, R.string.furigana_button, R.string.furigana_button)
+        showToggle(wordsButton, marks.wordsOnScreen, R.string.words_button, R.string.words_button)
+        showToggle(marksButton, marks.marksOnScreen(CaptureStore.sourcePackage), R.string.marks_button, R.string.marks_button)
         showToggle(ocrOnlyButton, ocrOnly(), R.string.ocr_only, R.string.ocr_only)
         showToggle(compareButton, comparing, R.string.compare, R.string.compare_off)
         showToggle(statsButton, statsShown, R.string.stats_button, R.string.stats_button)
@@ -1296,20 +1324,18 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * The tray with the round button at its end, its icons in a single row from it, toward where
-     * the room is widest: left, right, up or down. Its icons are smaller where they wouldn't fit.
+     * The tray with the round button at its end, its icons in a single row from it, left of it
+     * or, with the round button on the left of the screen, right of it. Its icons are smaller
+     * where they wouldn't fit.
      */
     private fun placeTray() {
         if (tray.visibility != View.VISIBLE) return
         val room = room()
         val size = badge.width.takeIf { it > 0 } ?: (OverlayBadge.SIZE_DP * dp).toInt()
-        val sides = listOf(
-            Gravity.LEFT to badge.x - room.left,
-            Gravity.RIGHT to room.right - badge.x - size,
-            Gravity.TOP to badge.y - room.top,
-            Gravity.BOTTOM to room.bottom - badge.y - size,
-        )
-        val (side, space) = sides.maxBy { it.second }
+        val left = badge.x - room.left
+        val right = room.right - badge.x - size
+        val side = if (left >= right) Gravity.LEFT else Gravity.RIGHT
+        val space = maxOf(left, right)
         val icon = ((space - 4 * dp) / TRAY_VISIBLE).coerceIn(TRAY_ICON_MIN_DP * dp, TRAY_ICON_DP * dp).toInt()
         if (trayLaidOut != side to icon) {
             trayLaidOut = side to icon
@@ -1317,86 +1343,102 @@ class LookupActivity : Activity() {
         }
         tray.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val x = if (side == Gravity.LEFT) badge.x + size - tray.measuredWidth else badge.x
-        val y = if (side == Gravity.TOP) badge.y + size - tray.measuredHeight else badge.y
         tray.x = x.coerceIn(room.left.toFloat(), maxOf(room.left, room.right - tray.measuredWidth).toFloat())
-        tray.y = y.coerceIn(room.top.toFloat(), maxOf(room.top, room.bottom - tray.measuredHeight).toFloat())
+        tray.y = badge.y
     }
 
     /**
      * The tray's icons, [icon] pixels each, in a row from the round button ([size] pixels, under
      * its end) toward [side], the first nearest: [TRAY_VISIBLE] of them showing, whole, and the
-     * rest as the row is scrolled, fading where it goes on.
+     * rest as the row is scrolled, fading where it goes on. Scrolled as far from the round button
+     * as it was, so an icon tapped that changes which icons there are stays where it was.
      */
     private fun layOutTray(side: Int, size: Int, icon: Int) {
         tray.removeAllViews()
-        val across = side == Gravity.LEFT || side == Gravity.RIGHT
-        tray.orientation = if (across) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        val away = side == Gravity.RIGHT || side == Gravity.BOTTOM
+        tray.orientation = LinearLayout.HORIZONTAL
+        val away = side == Gravity.RIGHT
         val end = (size - icon) / 2 // the last icon as far from the tray's far end as from its sides
-        tray.setPadding(
-            if (side == Gravity.LEFT) end else 0,
-            if (side == Gravity.TOP) end else 0,
-            if (side == Gravity.RIGHT) end else 0,
-            if (side == Gravity.BOTTOM) end else 0,
-        )
-        val row = LinearLayout(this).apply {
-            orientation = tray.orientation
-            gravity = Gravity.CENTER
-        }
+        tray.setPadding(if (away) 0 else end, 0, if (away) end else 0, 0)
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
         for (view in if (away) trayIcons else trayIcons.reversed()) {
             (view.parent as? ViewGroup)?.removeView(view)
             row.addView(view, LinearLayout.LayoutParams(icon, icon))
         }
-        val scroller: FrameLayout = if (across) HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isHorizontalFadingEdgeEnabled = true }
-            else ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true }
-        scroller.overScrollMode = View.OVER_SCROLL_NEVER
-        scroller.setFadingEdgeLength(icon / 2)
-        scroller.addView(row)
+        val scroller = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setFadingEdgeLength(icon / 2)
+            addView(row)
+        }
         val length = icon * minOf(TRAY_VISIBLE, trayIcons.size)
         val roundButton = View(this)
         // The tray as thick as the round button, which ends it
-        val parts = listOf(roundButton to LinearLayout.LayoutParams(size, size), scroller to if (across) LinearLayout.LayoutParams(length, size) else LinearLayout.LayoutParams(size, length))
+        val parts = listOf(roundButton to LinearLayout.LayoutParams(size, size), scroller to LinearLayout.LayoutParams(length, size))
         for ((view, params) in if (away) parts else parts.reversed()) tray.addView(view, params)
         trayScroll = scroller
         trayAway = away
-        scrollTrayHome()
+        scrollTray(trayFromHome)
     }
 
     /** The tray's row scrolled back to the round button, the most used icons showing */
     private fun scrollTrayHome() {
+        trayFromHome = 0
+        scrollTray(0)
+    }
+
+    /** The tray's row scrolled [fromHome] pixels from the round button, once it's laid out; then how far it's scrolled is kept as it's scrolled */
+    private fun scrollTray(fromHome: Int) {
         val scroller = trayScroll ?: return
+        scroller.setOnScrollChangeListener(null)
         scroller.post {
-            when {
-                trayAway -> scroller.scrollTo(0, 0)
-                scroller is HorizontalScrollView -> scroller.fullScroll(View.FOCUS_RIGHT)
-                scroller is ScrollView -> scroller.fullScroll(View.FOCUS_DOWN)
-            }
+            if (scroller !== trayScroll) return@post
+            val most = maxOf(0, (scroller.getChildAt(0)?.width ?: 0) - scroller.width)
+            fun toHome(x: Int) = if (trayAway) x else most - x
+            scroller.scrollTo(toHome(fromHome.coerceIn(0, most)), 0)
+            trayFromHome = toHome(scroller.scrollX)
+            scroller.setOnScrollChangeListener { _, x, _, _, _ -> trayFromHome = toHome(x) }
         }
     }
 
-    /** Furigana, tapped: off, or on again as it was ([MarkSettings.furiganaWhenOn]); held, its menu */
+    /** Furigana, tapped: over the screen's text or not, a box's text as it was ([showFuriganaMenu]); held, its menu */
     private fun toggleFurigana() {
         val settings = MarkSettings(this)
-        if (settings.furigana == MarkSettings.FURIGANA_OFF) settings.furigana = settings.furiganaWhenOn
-        else {
-            settings.furiganaWhenOn = settings.furigana
-            settings.furigana = MarkSettings.FURIGANA_OFF
-        }
+        settings.furiganaOnScreen = !settings.furiganaOnScreen
         refreshReadings()
-        panelReadings()
         showTray()
     }
 
-    /** Marks, tapped: off (for the profile), or on, here too if they were off in this app; held, its menu */
+    /** Brackets, tapped: under the screen's words or not, a box's text as it was ([showWordsMenu]); held, its menu */
+    private fun toggleWords() {
+        val settings = MarkSettings(this)
+        settings.wordsOnScreen = !settings.wordsOnScreen
+        refreshReadings()
+        showTray()
+    }
+
+    /**
+     * Marks, tapped: off over the screen, a box's text and the round button's ring keeping them;
+     * or on, as they were ([MarkSettings.onScreenWhenOn]), marking switched on (here too) if it
+     * was off. Held, its menu.
+     */
     private fun toggleMarks() {
         val settings = MarkSettings(this)
         val app = CaptureStore.sourcePackage
-        if (!settings.isOffFor(app)) settings.enabled = false
-        else {
+        if (settings.marksOnScreen(app)) {
+            settings.onScreenWhenOn = settings.onScreen
+            settings.onScreen = MarkSettings.ON_SCREEN_NONE
+            overlay.marksOnScreen = MarkSettings.ON_SCREEN_NONE
+            showTray()
+            return
+        }
+        if (settings.onScreen == MarkSettings.ON_SCREEN_NONE) settings.onScreen = settings.onScreenWhenOn
+        overlay.marksOnScreen = settings.onScreen
+        if (settings.isOffFor(app)) {
             settings.enabled = true
             if (app != null) settings.setOffFor(app, false)
+            refreshMarks()
         }
-        refreshMarks()
         showTray()
     }
 
@@ -1482,7 +1524,8 @@ class LookupActivity : Activity() {
             scanning = scanning || translatingTexts.isNotEmpty(),
             ocrOnly = ocrOnly(),
         )
-        badge.contentDescription = badgeText(count)
+        val text = badgeText(count)
+        badge.contentDescription = getString(R.string.badge_actions, text)
         rowBadge.show(
             percent = stats?.let { percent(it.rules.sumOf { rule -> rule.chars }, it.total) },
             boxes = count,
@@ -1490,7 +1533,7 @@ class LookupActivity : Activity() {
             scanning = scanning || translatingTexts.isNotEmpty(),
             ocrOnly = ocrOnly(),
         )
-        rowBadge.contentDescription = getString(R.string.row_badge, badge.contentDescription)
+        rowBadge.contentDescription = getString(R.string.row_badge, text)
     }
 
     /** [button], which switches something on and off, shown [on] in a circle of the accent colour, saying what a tap does */
@@ -1528,24 +1571,6 @@ class LookupActivity : Activity() {
             )
         } else if (translatingTexts.isNotEmpty()) parts += getString(if (screenTranslationsSlowly) R.string.chip_translating_lfm2 else R.string.chip_translating)
         return parts.joinToString(" · ")
-    }
-
-    /**
-     * The corner where the badge hides the least of the boxes (by area), as a place in the room; on
-     * a tie the first of bottom right, bottom left, top right, top left, the thumb reaching the
-     * bottom corners best.
-     */
-    private fun autoBadgePlace(): Pair<Float, Float> {
-        val room = room()
-        val size = (OverlayBadge.SIZE_DP * dp).toInt()
-        fun hidden(place: Pair<Float, Float>): Long {
-            val left = room.left + (place.first * (room.width() - size)).toInt()
-            val top = room.top + (place.second * (room.height() - size)).toInt()
-            val area = Rect(left, top, left + size, top + size)
-            val overlap = Rect()
-            return overlay.blocks.sumOf { if (overlap.setIntersect(it.bounds, area)) overlap.width().toLong() * overlap.height() else 0L }
-        }
-        return listOf(1f to 1f, 0f to 1f, 1f to 0f, 0f to 0f).minBy(::hidden)
     }
 
     /**
@@ -1662,8 +1687,8 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * The overlay's furigana and words bracketed one by one, as *Furigana* says
-     * ([MarkSettings.furigana], [MarkSettings.splitWords]): each box with character positions
+     * The overlay's furigana and words bracketed one by one, as Furigana and Brackets say
+     * ([MarkSettings.furiganaOnScreen], [MarkSettings.wordsOnScreen]): each box with character positions
      * split into words, one box after the other so a tap's lookup needn't wait for all, then
      * the readings over their kanji, but those of the words you have in Anki (if only for the
      * others) and where the page has its own (a web page's <ruby>).
@@ -1672,8 +1697,9 @@ class LookupActivity : Activity() {
         val generation = ++readingGeneration
         val settings = MarkSettings(this)
         val mode = settings.furigana
-        val split = settings.splitWords
-        if (mode == MarkSettings.FURIGANA_OFF && !split) {
+        val furigana = settings.furiganaOnScreen
+        val split = settings.wordsOnScreen
+        if (!furigana && !split) {
             overlay.readings = emptyList()
             overlay.words = emptyList()
             return
@@ -1681,7 +1707,7 @@ class LookupActivity : Activity() {
         val blocks = overlay.blocks.filter { it.characters != null && it.hasJapanese() }
         val app = CaptureStore.sourcePackage
         fun show() = marker.execute {
-            val matcher = if (mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
+            val matcher = if (!furigana || mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
             val readings = mutableListOf<OverlayView.Reading>()
             val words = mutableListOf<OverlayView.Word>()
             for (block in blocks) {
@@ -1689,7 +1715,7 @@ class LookupActivity : Activity() {
                 val known = matcher?.find(block.text).orEmpty().filter { it.entry.ruleId != MarkSettings.LOOKED_UP }.map { it.start until it.end }
                 val screen = ScreenWords.of(segments, known, block.textRubies())
                 val vertical = block.isVertical()
-                if (mode != MarkSettings.FURIGANA_OFF) {
+                if (furigana) {
                     for (ruby in screen.rubies) block.lineRects(ruby.start, ruby.end).takeIf { it.isNotEmpty() }?.let { readings += OverlayView.Reading(it, ruby.reading, vertical) }
                 }
                 if (split) for (word in screen.words) block.lineRects(word.first, word.last + 1).takeIf { it.isNotEmpty() }?.let { words += OverlayView.Word(it, vertical) }
@@ -1714,31 +1740,32 @@ class LookupActivity : Activity() {
         parseFrom(0)
     }
 
-    /** Furigana and words in the panel's text as in the overlay's, the page's own readings too */
+    /** Furigana and words in the panel's text as Furigana and Brackets say for it ([MarkSettings.furiganaInText], [MarkSettings.wordsInText]), the page's own readings too */
     private fun panelReadings() {
         val text = textView.text.toString()
         val settings = MarkSettings(this)
         val mode = settings.furigana
-        val split = settings.splitWords
-        textView.furigana = hasText && mode != MarkSettings.FURIGANA_OFF
+        val furigana = settings.furiganaInText
+        val split = settings.wordsInText
+        textView.furigana = hasText && furigana
         textView.splitWords = hasText && split
         if (!hasText || text != panelReadingsFor) {
             textView.rubies = emptyList()
             textView.words = emptyList()
             panelReadingsFor = null
         }
-        if (!hasText || (mode == MarkSettings.FURIGANA_OFF && !split)) return
+        if (!hasText || (!furigana && !split)) return
         val given = shownBlock?.textRubies().orEmpty()
         val app = CaptureStore.sourcePackage
         lookup.parse(text) { segments ->
             marker.execute {
-                val matcher = if (mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
+                val matcher = if (!furigana || mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
                 val known = matcher?.find(text).orEmpty().filter { it.entry.ruleId != MarkSettings.LOOKED_UP }.map { it.start until it.end }
                 val screen = ScreenWords.of(segments, known, given)
                 runOnUiThread {
                     if (isDestroyed || !hasText || textView.text.toString() != text) return@runOnUiThread
                     // The page's own readings, which the panel doesn't show otherwise
-                    textView.rubies = if (mode == MarkSettings.FURIGANA_OFF) emptyList()
+                    textView.rubies = if (!furigana) emptyList()
                     else (given + screen.rubies).map { MarkedTextView.Ruby(it.start, it.end, it.reading) }
                     textView.words = if (split) screen.words else emptyList()
                     panelReadingsFor = text
@@ -1747,18 +1774,13 @@ class LookupActivity : Activity() {
         }
     }
 
-    /** *Furigana*: the mode ([MarkSettings.FURIGANA_MODES]) and *Split into words*, each applied right away */
+    /** Furigana held: which ([MarkSettings.FURIGANA_MODES]), and whether a box's text has them, each applied right away */
     private fun showFuriganaMenu() {
         val settings = MarkSettings(this)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (20 * dp).toInt()
-            setPadding(pad, (8 * dp).toInt(), pad, 0)
-        }
+        val content = menuContent()
         val labels = mapOf(
             MarkSettings.FURIGANA_UNKNOWN to R.string.furigana_unknown,
             MarkSettings.FURIGANA_ALL to R.string.furigana_all,
-            MarkSettings.FURIGANA_OFF to R.string.furigana_off,
         )
         val group = RadioGroup(this)
         for ((mode, label) in labels) {
@@ -1771,17 +1793,24 @@ class LookupActivity : Activity() {
                     settings.furigana = mode
                     refreshReadings()
                     panelReadings()
-                    showTray()
                 }
             })
         }
         content.addView(group)
         content.addView(CheckBox(this).apply {
-            setText(R.string.furigana_split_words)
-            isChecked = settings.splitWords
+            setText(R.string.furigana_on_screen)
+            isChecked = settings.furiganaOnScreen
             setOnCheckedChangeListener { _, on ->
-                settings.splitWords = on
+                settings.furiganaOnScreen = on
                 refreshReadings()
+                showTray()
+            }
+        })
+        content.addView(CheckBox(this).apply {
+            setText(R.string.in_box_text)
+            isChecked = settings.furiganaInText
+            setOnCheckedChangeListener { _, on ->
+                settings.furiganaInText = on
                 panelReadings()
             }
         })
@@ -1790,6 +1819,41 @@ class LookupActivity : Activity() {
             .setView(content)
             .setPositiveButton(R.string.done, null)
             .show()
+    }
+
+    /** Brackets held: whether the screen's words and a box's text's are bracketed one by one, each applied right away */
+    private fun showWordsMenu() {
+        val settings = MarkSettings(this)
+        val content = menuContent()
+        content.addView(CheckBox(this).apply {
+            setText(R.string.words_on_screen)
+            isChecked = settings.wordsOnScreen
+            setOnCheckedChangeListener { _, on ->
+                settings.wordsOnScreen = on
+                refreshReadings()
+                showTray()
+            }
+        })
+        content.addView(CheckBox(this).apply {
+            setText(R.string.in_box_text)
+            isChecked = settings.wordsInText
+            setOnCheckedChangeListener { _, on ->
+                settings.wordsInText = on
+                panelReadings()
+            }
+        })
+        AlertDialog.Builder(this)
+            .setTitle(R.string.words_button)
+            .setView(content)
+            .setPositiveButton(R.string.done, null)
+            .show()
+    }
+
+    /** A round button icon's menu's column of switches */
+    private fun menuContent() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val pad = (20 * dp).toInt()
+        setPadding(pad, (8 * dp).toInt(), pad, 0)
     }
 
     /** Marks the words from Anki in the panel's text too, which also covers boxes without character positions. */
@@ -1810,6 +1874,8 @@ class LookupActivity : Activity() {
                 textView.markStyle = style
                 textView.marks = marks
                 panelMarksFor = text
+                // The word in short with its mark, now that it's known
+                shownFound?.let(::showBrief)
             }
         }
     }
@@ -1883,7 +1949,7 @@ class LookupActivity : Activity() {
 
     /**
      * Switches for the marks, like AnkiMark's popup: everywhere, and for the app the text came
-     * from; then which boxes over the screen show theirs ([MarkSettings.onScreen]).
+     * from; then which boxes over the screen show theirs ([MarkSettings.onScreen]), if any.
      */
     private fun showMarksMenu() {
         val settings = MarkSettings(this)
@@ -1919,6 +1985,7 @@ class LookupActivity : Activity() {
             MarkSettings.ON_SCREEN_ALL to R.string.marks_on_screen_all,
             MarkSettings.ON_SCREEN_NOT_OCR to R.string.marks_on_screen_not_ocr,
             MarkSettings.ON_SCREEN_TAPPED to R.string.marks_on_screen_tapped,
+            MarkSettings.ON_SCREEN_NONE to R.string.marks_on_screen_none,
         )
         val group = RadioGroup(this)
         for ((mode, label) in labels) {
@@ -1930,6 +1997,7 @@ class LookupActivity : Activity() {
                     if (!on) return@setOnCheckedChangeListener
                     settings.onScreen = mode
                     this@LookupActivity.overlay.marksOnScreen = mode
+                    showTray()
                 }
             })
         }
@@ -2029,13 +2097,21 @@ class LookupActivity : Activity() {
         return true
     }
 
-    /** All, on the round button: all boxes' text in the panel, one after the other */
+    /** The round button tapped: all boxes' text in the sheet, pulled up, one after the other, each box's end marked */
     private fun showAll() {
         setJoining(false)
         overlay.selected = null
         val text = allBoxesText()
         if (text.isEmpty()) return
         setPanelText(text, isText = true)
+        // Where each box ends, but in the text as corrected by hand, whose lines needn't be the boxes'
+        if (editedAll == null) textView.boxEnds = boxEnds()
+        // Pulled up, the text being what's asked for; the next box as the sheet was
+        val before = sheetFull
+        setSheetFull(true)
+        sheetFullBeforeAll = before
+        // Slid down before a word is tapped: no word's preview, the last one's gone
+        showPreviewMessage(getString(R.string.preview_all))
         panelSource = R.string.scope_all
         refreshTranslation()
     }
@@ -2430,6 +2506,9 @@ class LookupActivity : Activity() {
         // The stats aren't selectable, so a tap on them reaches the panel, which closes them.
         textView.setTextIsSelectable(isText)
         textView.text = text
+        textView.boxEnds = emptyList()
+        sheetFullBeforeAll?.let { sheetFull = it }
+        sheetFullBeforeAll = null
         // A box's text closes the stats
         if (isText) statsShown = false
         showBoxActions()

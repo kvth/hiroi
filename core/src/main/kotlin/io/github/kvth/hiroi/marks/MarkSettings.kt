@@ -58,31 +58,51 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         set(value) = prefs.edit().putString("field_script", value).apply()
 
     /**
-     * Furigana over the screen's text and the panel's: [FURIGANA_UNKNOWN] (the words you don't
-     * have in Anki, all of them if marking can't tell), [FURIGANA_ALL] or [FURIGANA_OFF]
+     * Which furigana, over the screen's text ([furiganaOnScreen]) and in a box's text
+     * ([furiganaInText]): [FURIGANA_UNKNOWN] (the words you don't have in Anki, all of them if
+     * marking can't tell) or [FURIGANA_ALL]. One that was switched off before there were two
+     * places is the one it was before.
      */
     var furigana: String
-        get() = prefs.getString("furigana", null)?.takeIf { it in FURIGANA_MODES } ?: FURIGANA_UNKNOWN
+        get() = prefs.getString("furigana", null)?.takeIf { it in FURIGANA_MODES }
+            ?: prefs.getString("furigana_when_on", null)?.takeIf { it in FURIGANA_MODES }
+            ?: FURIGANA_UNKNOWN
         set(value) = prefs.edit().putString("furigana", value).apply()
 
-    /** What Furigana switched on again is: the [furigana] it was before it was switched off, never [FURIGANA_OFF] */
-    var furiganaWhenOn: String
-        get() = prefs.getString("furigana_when_on", null)?.takeIf { it in FURIGANA_MODES && it != FURIGANA_OFF } ?: FURIGANA_UNKNOWN
-        set(value) = prefs.edit().putString("furigana_when_on", value).apply()
+    /** [furigana] over the screen's text; off by default, a box's text having them */
+    var furiganaOnScreen: Boolean
+        get() = prefs.getBoolean("furigana_on_screen", false)
+        set(value) = prefs.edit().putBoolean("furigana_on_screen", value).apply()
 
-    /** Each word of the screen's text and the panel's with a bracket of its own under it, so where words start and end shows */
-    var splitWords: Boolean
+    /** [furigana] in a box's text, shown under the screen; on unless furigana were switched off before there were two places */
+    var furiganaInText: Boolean
+        get() = prefs.getBoolean("furigana_in_text", prefs.getString("furigana", null) != FURIGANA_OFF)
+        set(value) = prefs.edit().putBoolean("furigana_in_text", value).apply()
+
+    /** Each word of the screen's text with a bracket of its own under it, so where words start and end shows; off by default */
+    var wordsOnScreen: Boolean
         get() = prefs.getBoolean("split_words", false)
         set(value) = prefs.edit().putBoolean("split_words", value).apply()
 
+    /** Each word of a box's text with a bracket of its own under it; on by default */
+    var wordsInText: Boolean
+        get() = prefs.getBoolean("words_in_text", true)
+        set(value) = prefs.edit().putBoolean("words_in_text", value).apply()
+
     /**
      * Which boxes over the screen show their marks: [ON_SCREEN_ALL], [ON_SCREEN_NOT_OCR] (not the
-     * boxes OCR read, so its text drawn over the picture shows as it is) or [ON_SCREEN_TAPPED];
-     * either way the box tapped shows its own, and the panel always does.
+     * boxes OCR read, so its text drawn over the picture shows as it is), [ON_SCREEN_TAPPED]
+     * (but the box tapped shows its own, as with the others) or [ON_SCREEN_NONE] (only a box's
+     * text has them). A box's text always does.
      */
     var onScreen: String
         get() = prefs.getString("on_screen", null)?.takeIf { it in ON_SCREEN_MODES } ?: ON_SCREEN_ALL
         set(value) = prefs.edit().putString("on_screen", value).apply()
+
+    /** What the marks over the screen switched on again are: the [onScreen] before they were switched off, never [ON_SCREEN_NONE] */
+    var onScreenWhenOn: String
+        get() = prefs.getString("on_screen_when_on", null)?.takeIf { it in ON_SCREEN_MODES && it != ON_SCREEN_NONE } ?: ON_SCREEN_ALL
+        set(value) = prefs.edit().putString("on_screen_when_on", value).apply()
 
     var style: String
         get() = prefs.getString("style", null)?.takeIf { it in STYLES } ?: "background"
@@ -148,6 +168,9 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
 
     fun isOffFor(app: String?) = !enabled || (app != null && app in excludedApps)
 
+    /** Whether the screen shows marks over [app]: marking's on for it, and [onScreen] isn't [ON_SCREEN_NONE] */
+    fun marksOnScreen(app: String?) = !isOffFor(app) && onScreen != ON_SCREEN_NONE
+
     fun setOffFor(app: String, off: Boolean) {
         excludedApps = if (off) excludedApps + app else excludedApps - app
     }
@@ -156,15 +179,17 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
     fun syncSignature(): String = syncSignature(baseQuery, rules, fields, fieldScript, memoryLevels)
 
     companion object {
-        const val FURIGANA_OFF = "off"
+        /** What [furigana] held when furigana were switched off, before there were two places for them */
+        private const val FURIGANA_OFF = "off"
         const val FURIGANA_UNKNOWN = "unknown"
         const val FURIGANA_ALL = "all"
-        val FURIGANA_MODES = listOf(FURIGANA_OFF, FURIGANA_UNKNOWN, FURIGANA_ALL)
+        val FURIGANA_MODES = listOf(FURIGANA_UNKNOWN, FURIGANA_ALL)
 
         const val ON_SCREEN_ALL = "all"
         const val ON_SCREEN_NOT_OCR = "not_ocr"
         const val ON_SCREEN_TAPPED = "tapped"
-        val ON_SCREEN_MODES = listOf(ON_SCREEN_ALL, ON_SCREEN_NOT_OCR, ON_SCREEN_TAPPED)
+        const val ON_SCREEN_NONE = "none"
+        val ON_SCREEN_MODES = listOf(ON_SCREEN_ALL, ON_SCREEN_NOT_OCR, ON_SCREEN_TAPPED, ON_SCREEN_NONE)
 
         val STYLES = listOf("background", "underline")
         val SYNC_MINUTES = listOf(1, 5, 15, 60, 0)

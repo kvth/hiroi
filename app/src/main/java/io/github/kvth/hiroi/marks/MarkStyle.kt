@@ -34,8 +34,8 @@ data class MarkStyle(val underline: Boolean = false, val opacity: Int = 35) {
  * looked-up word like the overlay's highlight; with [furigana], readings over its words.
  */
 class MarkedTextView(context: Context) : TextView(context) {
-    /** [start] to [end] in the text, in [color] */
-    class Mark(val start: Int, val end: Int, val color: Int)
+    /** [start] to [end] in the text, in [color], by the rule with the id [rule] */
+    class Mark(val start: Int, val end: Int, val color: Int, val rule: String = "")
 
     /** [reading] over [start] to [end] in the text, as furigana */
     class Ruby(val start: Int, val end: Int, val reading: String)
@@ -84,6 +84,13 @@ class MarkedTextView(context: Context) : TextView(context) {
             invalidate()
         }
 
+    /** Where boxes' texts end in the text (all boxes' text, a box's after the other), each marked with a small corner after its last character */
+    var boxEnds: List<Int> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** Readings to draw over the text, in the room [furigana] leaves */
     var rubies: List<Ruby> = emptyList()
         set(value) {
@@ -108,6 +115,12 @@ class MarkedTextView(context: Context) : TextView(context) {
         strokeWidth = 1.5f * resources.displayMetrics.density
     }
     private val wordPath = Path()
+    private val boxEndLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 1.5f * resources.displayMetrics.density
+    }
     private val rect = RectF()
     private val dp = resources.displayMetrics.density
 
@@ -126,7 +139,7 @@ class MarkedTextView(context: Context) : TextView(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (layout != null && (marks.isNotEmpty() || highlight != null || words.isNotEmpty() || room > 0 && rubies.isNotEmpty())) {
+        if (layout != null && (marks.isNotEmpty() || highlight != null || words.isNotEmpty() || boxEnds.isNotEmpty() || room > 0 && rubies.isNotEmpty())) {
             canvas.save()
             canvas.translate(totalPaddingLeft.toFloat(), totalPaddingTop.toFloat())
             for (mark in marks) forEachLine(mark.start, mark.end) { _, _ -> markStyle.draw(canvas, rect, mark.color, paint, dp) }
@@ -137,10 +150,36 @@ class MarkedTextView(context: Context) : TextView(context) {
                 }
             }
             if (below > 0) drawWords(canvas)
+            drawBoxEnds(canvas)
             if (room > 0) drawRubies(canvas)
             canvas.restore()
         }
         super.onDraw(canvas)
+    }
+
+    /**
+     * A box's end: a small corner (as 」) just after its last character, low on the line, faint in
+     * the text's colour, so it's told apart from the text, where a line break alone doesn't say
+     * whether the box goes on.
+     */
+    private fun drawBoxEnds(canvas: Canvas) {
+        boxEndLine.color = (currentTextColor and 0xFFFFFF) or BOX_END_ALPHA
+        for (end in boxEnds) {
+            if (end <= 0 || end > text.length) continue
+            // The last character that isn't a line break
+            var last = end - 1
+            while (last > 0 && text[last] == '\n') last--
+            forEachLine(last, last + 1) { _, _ ->
+                val size = rect.height() * 0.22f
+                val x = rect.right + 2 * dp + size
+                val bottom = rect.bottom - rect.height() * 0.2f
+                wordPath.rewind()
+                wordPath.moveTo(x, bottom - size * 1.6f)
+                wordPath.lineTo(x, bottom)
+                wordPath.lineTo(x - size, bottom)
+                canvas.drawPath(wordPath, boxEndLine)
+            }
+        }
     }
 
     /**
@@ -237,6 +276,9 @@ class MarkedTextView(context: Context) : TextView(context) {
 
         /** The room under a line for words' brackets, dp */
         const val WORD_ROOM = 5f
+
+        /** A box's end in all boxes' text, in the text's colour, fainter than words' brackets */
+        const val BOX_END_ALPHA = 0x80 shl 24
 
         /** Words' brackets in the text's colour, a little lighter */
         const val WORD_ALPHA = 0x99 shl 24
