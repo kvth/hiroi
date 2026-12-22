@@ -271,6 +271,15 @@ interface LookupHost {
  */
 class Duplicates(val notes: List<List<Long>>, val unstudied: Set<Long> = emptySet(), val contexts: List<Map<Long, String>> = emptyList())
 
+/** A card button that's its icon, ＋ and Anki's card ([LookupSession.onCard]) */
+const val CARD_ADD = "add"
+
+/** A card button not shown: the word has notes, and Open in Anki shows instead */
+const val CARD_IN_ANKI = "dup"
+
+/** A card button that says what it does (adding, added) */
+const val CARD_TEXT = "text"
+
 /**
  * Looks words up in the [dictionaries] and fills a Yomitan-style results page with them, with
  * its "＋ Anki" and "Open in Anki" buttons, 🔊 and lookups from definitions. The page is the
@@ -720,6 +729,8 @@ class LookupSession(
         useLastTab()
         if (back != null) host.runScript("backBar(${JSONObject.quote(back)})")
         showAnki(found)
+        // Without a duplicate check, the card buttons add as they are; with one, once it's answered (showCardChecks)
+        if (anki.cardFormat.complete && found.duplicateCheck == null) tellAddable(found)
         if (audioSettings.enabled && audioSettings.autoPlay && found.result.terms.isNotEmpty()) playAudio(0)
     }
 
@@ -944,21 +955,36 @@ class LookupSession(
             val label = cardLabel(found, i)
             val enabled = label != LookupText.ANKI_DUPLICATE
             val open = openLabel(found, i)
-            buttons.put(i.toString(), JSONArray().put(host.text(label)).put(enabled).put(open))
-            onCard?.invoke(i, host.text(label), enabled)
+            val kind = cardKind(found, i, label)
+            val count = found.notes[i].orEmpty().size
+            buttons.put(i.toString(), JSONArray().put(host.text(label)).put(enabled).put(open).put(kind).put(count))
+            onCard?.invoke(i, host.text(label), enabled, kind, count > 0)
             host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
-            if (all && !found.adding.containsKey(i)) host.runScript("duplicate($i, ${JSONObject.quote(host.text(label))}, $enabled, ${JSONObject.quote(open)})")
+            if (all && !found.adding.containsKey(i)) host.runScript("duplicate($i, ${JSONObject.quote(host.text(label))}, $enabled, ${JSONObject.quote(open)}, '$kind', $count)")
         }
         // Words whose notes all have a context: the button adds one without, but they're in Anki
         for (i in found.contexts.keys.sorted()) {
             if (i !in found.duplicates) {
                 host.runScript("inAnki($i, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
-                host.runScript("openNotes($i, ${JSONObject.quote(openLabel(found, i))})")
+                host.runScript("openNotes($i, ${JSONObject.quote(openLabel(found, i))}, ${found.notes[i].orEmpty().size})")
+                // In Anki, if only with a context: the word in short opens its note too
+                val label = cardLabel(found, i)
+                onCard?.invoke(i, host.text(label), label != LookupText.ANKI_DUPLICATE, cardKind(found, i, label), !found.notes[i].isNullOrEmpty())
             }
             showContexts(found, i)
         }
         showOtherForms(found)
         host.runScript("cardsChecked($buttons)")
+        if (all) tellAddable(found)
+    }
+
+    /** [onCard] told of [found]'s card buttons that add a card as they are, those that would duplicate nothing (or aren't checked) */
+    private fun tellAddable(found: Lookup.Found) {
+        val onCard = onCard ?: return
+        for (i in found.result.terms.indices) {
+            if (i in found.duplicates || i in found.contexts || found.adding.containsKey(i)) continue
+            onCard(i, host.text(LookupText.ANKI_ADD), true, CARD_ADD, !found.notes[i].isNullOrEmpty())
+        }
     }
 
     /** What [found]'s result [index]'s Open in Anki says: with how many notes, if there are several */
@@ -1186,16 +1212,31 @@ class LookupSession(
 
     /** Result [index]'s card button: [label], and whether it can be tapped */
     private fun setCard(index: Int, label: LookupText, enabled: Boolean) {
-        host.runScript("setCard($index, ${JSONObject.quote(host.text(label))}, $enabled)")
-        onCard?.invoke(index, host.text(label), enabled)
+        val found = shown
+        val kind = cardKind(found, index, label)
+        host.runScript("setCard($index, ${JSONObject.quote(host.text(label))}, $enabled, '$kind')")
+        onCard?.invoke(index, host.text(label), enabled, kind, !found?.notes?.get(index).isNullOrEmpty())
     }
 
     /**
-     * Told what a result's card button says, and whether it can be tapped, whenever that changes
-     * (Anki asked, a card being added, added, a duplicate): for a button of the result's
-     * elsewhere ([playAudio], [addCard] by [handle]), such as the panel's short preview.
+     * How a card button with [label] shows: [CARD_ADD] its icon (＋ and Anki's card), [CARD_IN_ANKI]
+     * not at all, the word having notes, whose Open in Anki shows instead (adding it again,
+     * replacing or overwriting them is its long press); else [label] itself (adding, added).
      */
-    var onCard: ((index: Int, label: String, enabled: Boolean) -> Unit)? = null
+    private fun cardKind(found: Lookup.Found?, index: Int, label: LookupText): String = when {
+        label == LookupText.ANKI_ADD -> CARD_ADD
+        label in setOf(LookupText.ANKI_ADD_AGAIN, LookupText.ANKI_REPLACE, LookupText.ANKI_OVERWRITE, LookupText.ANKI_DUPLICATE) &&
+            !found?.notes?.get(index).isNullOrEmpty() -> CARD_IN_ANKI
+        else -> CARD_TEXT
+    }
+
+    /**
+     * Told what a result's card button says, whether it can be tapped, how it shows ([cardKind])
+     * and whether the word has notes in Anki (to open), whenever that changes (Anki asked, a card
+     * being added, added, a duplicate): for a button of the result's elsewhere ([playAudio],
+     * [addCard] and openNote by [handle]), such as the panel's short preview.
+     */
+    var onCard: ((index: Int, label: String, enabled: Boolean, kind: String, inAnki: Boolean) -> Unit)? = null
 
     /** [found]'s result [index]'s card button as it was before it was tapped */
     private fun resetCard(found: Lookup.Found, index: Int) {
@@ -1242,7 +1283,7 @@ class LookupSession(
                 noteTypeNews(added)?.let(host::toast)
                 setCard(index, done, false)
                 host.runScript("inAnki($index, ${JSONObject.quote(host.text(LookupText.ANKI_IN_DECK))})")
-                host.runScript("openNotes($index, ${JSONObject.quote(openLabel(found, index))})")
+                host.runScript("openNotes($index, ${JSONObject.quote(openLabel(found, index))}, ${found.notes[index].orEmpty().size})")
                 showContexts(found, index)
                 showOtherForms(found)
             },

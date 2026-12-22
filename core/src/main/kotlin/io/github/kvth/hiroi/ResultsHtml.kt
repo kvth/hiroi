@@ -603,14 +603,17 @@ class ResultsHtml(
             if (comments != null) append("<button class=\"comment-edit\" aria-label=\"Comment\" onclick=\"hiroi({type: 'comment', index: $index})\">✎</button>")
             // Shown when the word has a note (or once one was added), like Yomitan's "view note" button.
             val hasNote = anki?.notes?.containsKey(term.expression) == true
-            append("<button class=\"card\" id=\"open$index\" onclick=\"hiroi({type: 'openNote', index: $index})\"")
+            // Anki's card, with how many notes if there are several; long-pressed, the card dialog, as ＋'s is (to add it again)
+            append("<button class=\"card icon open\" id=\"open$index\" aria-label=\"Open in Anki\" title=\"Open in Anki\" onclick=\"hiroi({type: 'openNote', index: $index})\"")
+            if (cards) append(" data-index=\"$index\"")
             if (!hasNote) append(" style=\"display:none\"")
-            append(">Open in Anki</button>")
+            append(">").append(ANKI_ICON).append("<span class=\"count\"></span></button>")
             if (cards) otherForms(index)
             // Long-pressed, the card's sentence is chosen first; that still works when a tap does nothing (blocked: already in Anki, or added)
-            if (cards) append("<button class=\"card").append(if (checkingCards) " checking\" disabled" else "\"")
+            if (cards) append("<button class=\"card icon").append(if (checkingCards) " checking\" disabled" else "\"")
                 .append(" id=\"card$index\" data-index=\"$index\" onclick=\"if (!this.classList.contains('blocked')) hiroi({type: 'addCard', index: $index, marks: marks($index)})\" ")
-                .append("oncontextmenu=\"if (!this.disabled) hiroi({type: 'editCard', index: $index, marks: marks($index)}); return false;\">＋ Anki</button>")
+                .append("aria-label=\"＋ Anki\" title=\"＋ Anki\" oncontextmenu=\"if (!this.disabled) hiroi({type: 'editCard', index: $index, marks: marks($index)}); return false;\">")
+                .append(ANKI_ADD_ICON).append("</button>")
             append(FOLD_BUTTON).append("</div></div>")
             headwordTags(term)
             if (term.inflections.isNotEmpty()) inflections(index, term.inflections)
@@ -1776,7 +1779,11 @@ class ResultsHtml(
             append("function hiroi(message) { Hiroi.post(JSON.stringify(message)); }")
             // A card button a tap can't use is blocked rather than disabled, so a long press still opens its dialog
             append("function blockCard(b, blocked) { b.disabled = false; b.classList.toggle('blocked', blocked); b.setAttribute('aria-disabled', blocked); }")
-            append("function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; blockCard(b, !enabled); } }")
+            // A card button as LookupSession.cardKind says: its icon, hidden (Open in Anki instead), or what it says
+            append("var ADD_ICON = ").append(JSONObject.quote(ANKI_ADD_ICON)).append(";")
+            append("function cardLook(b, label, kind) { b.setAttribute('aria-label', label); b.title = label; b.hidden = kind === '$CARD_IN_ANKI'; ")
+            append("b.classList.toggle('icon', kind === '$CARD_ADD'); if (kind === '$CARD_ADD') b.innerHTML = ADD_ICON; else b.textContent = label; }")
+            append("function setCard(i, label, enabled, kind) { var b = document.getElementById('card' + i); if (b) { cardLook(b, label, kind); blockCard(b, !enabled); } }")
             // A rule's tag stays; another spelling's ("● Learning · 解す") was the sync's, before this note
             append("function inAnki(i, label) { var t = document.getElementById('anki' + i); if (t && !t.classList.contains('rule')) { t.className = 'tag anki'; t.firstChild.textContent = label; ")
             append("['data-details', 'role', 'tabindex', 'onclick'].forEach(function (a) { t.removeAttribute(a); }); } ")
@@ -1791,9 +1798,10 @@ class ResultsHtml(
             append("function ankiChecked(error) { document.querySelectorAll('.tag.asking').forEach(function (t) { if (error) t.remove(); else t.classList.remove('asking'); }); ")
             append("if (error && !document.getElementById('ankiError')) { var e = document.createElement('div'); e.id = 'ankiError'; e.className = 'error'; e.textContent = error; document.body.insertBefore(e, document.body.firstChild); } }")
             // A note with the same first field exists: the add button says what it would do, "Open in Anki" how many there are.
-            append("function duplicate(i, label, enabled, open) { var b = document.getElementById('card' + i); ")
-            append("if (b) { b.textContent = label; b.className = 'card duplicate'; blockCard(b, !enabled); } openNotes(i, open); }")
-            append("function openNotes(i, open) { var o = document.getElementById('open' + i); if (o) { o.style.display = ''; o.textContent = open; } }")
+            append("function duplicate(i, label, enabled, open, kind, count) { var b = document.getElementById('card' + i); ")
+            append("if (b) { b.className = 'card duplicate'; cardLook(b, label, kind); blockCard(b, !enabled); } openNotes(i, open, count); }")
+            append("function openNotes(i, open, count) { var o = document.getElementById('open' + i); if (o) { o.style.display = ''; o.setAttribute('aria-label', open); o.title = open; ")
+            append("o.querySelector('.count').textContent = count > 1 ? count : ''; } }")
             // The word's notes have contexts (CardFormat.contextField): a tag after its Anki tag says how many, tapped which; in a row of tags made for it if there's none
             append("function contextsTag(i, label, details) { var t = document.getElementById('contexts' + i); if (!t) { var o = document.getElementById('open' + i), e = o && o.closest('.entry'); if (!e) return; ")
             append("t = document.createElement('span'); t.id = 'contexts' + i; t.className = 'tag contexts'; t.setAttribute('role', 'button'); t.tabIndex = 0; t.setAttribute('onclick', 'showTag(this)'); ")
@@ -1802,7 +1810,7 @@ class ResultsHtml(
             append("t.firstChild.textContent = label; t.dataset.details = details; }")
             // Anki said which notes the cards would duplicate: the buttons waiting for it show, as duplicate() says for those in [dup] (by index: label, enabled, open)
             append("function cardsChecked(dup) { document.querySelectorAll('.card.checking').forEach(function (b) { var i = +b.dataset.index; ")
-            append("b.classList.remove('checking'); if (dup[i]) duplicate(i, dup[i][0], dup[i][1], dup[i][2]); else b.disabled = false; }); }")
+            append("b.classList.remove('checking'); if (dup[i]) duplicate(i, dup[i][0], dup[i][1], dup[i][2], dup[i][3], dup[i][4]); else b.disabled = false; }); }")
             // A result in the page that stays loaded (Page.show), with the dictionaries' styles it doesn't have yet
             append("var styled = {};")
             append("function addStyles(sheets) { for (var name in sheets) { if (styled[name]) continue; styled[name] = true; ")
@@ -1841,7 +1849,8 @@ class ResultsHtml(
             append("e.preventDefault(); if (b.timer) { clearTimeout(b.timer); b.timer = null; hiroi({type: 'playAudio', index: +b.dataset.index}); } }, {passive: false});")
             // ＋ Anki the same way: a tap adds the card, a long press chooses its sentence first; a finger
             // that moves off it does neither
-            append("function cardButton(e) { var b = e.target.closest && e.target.closest('.card[id^=\"card\"]'); return b && !b.disabled ? b : null; }")
+            // (Open in Anki too, where cards are made: a tap opens the note, a long press the card dialog)
+            append("function cardButton(e) { var b = e.target.closest && e.target.closest('.card[data-index]'); return b && !b.disabled ? b : null; }")
             append("document.addEventListener('touchstart', function (e) { var b = cardButton(e); if (!b) return; e.preventDefault(); var i = +b.dataset.index; ")
             append("b.from = [e.touches[0].clientX, e.touches[0].clientY]; b.timer = setTimeout(function () { b.timer = null; hiroi({type: 'editCard', index: i, marks: marks(i)}); }, 500); }, {passive: false});")
             append("document.addEventListener('touchmove', function (e) { var b = cardButton(e); if (!b || !b.timer) return; ")
@@ -1907,6 +1916,15 @@ class ResultsHtml(
 
 
         /** The rank tag's label: three bars, rising */
+        /** Anki's card (a card with a star, Hiroi's own glyph): Open in Anki */
+        private const val ANKI_ICON = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6.5 3h11A2.5 2.5 0 0 1 20 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/>" +
+            "<path d=\"M12 7.4l1.35 3.34 3.6.25-2.76 2.32.87 3.5L12 14.9l-3.06 1.91.87-3.5-2.76-2.32 3.6-.25z\" fill=\"currentColor\"/></svg>"
+
+        /** ＋ and Anki's card: adds it */
+        private const val ANKI_ADD_ICON = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 5.5h8M5 5.5A2.5 2.5 0 0 0 2.5 8v11.5A2.5 2.5 0 0 0 5 22h10a2.5 2.5 0 0 0 2.5-2.5V11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>" +
+            "<path d=\"M10 9l1.18 2.98 3.19.2-2.47 2.04.8 3.1L10 15.6l-2.7 1.72.8-3.1-2.47-2.04 3.19-.2z\" fill=\"currentColor\"/>" +
+            "<path d=\"M19 1.8v6.4M15.8 5h6.4\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
+
         private const val RANK_ICON = "<svg viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M1 7.5h2.6V11H1zM4.7 4.5h2.6V11H4.7zM8.4 1.5H11V11H8.4z\"/></svg>"
 
         /** Up to which frequency rank a word's tile is marked as common */
@@ -2096,6 +2114,10 @@ class ResultsHtml(
         .card { flex: none; margin: 0 1px 4px 0; padding: 4px 10px; border: 1px solid ${colors.accent}; border-radius: 6px;
             background: none; color: ${colors.accent}; font: inherit; font-size: 0.9em; }
         .card:disabled, .card.blocked { opacity: 0.6; }
+        .card[hidden] { display: none; }
+        .card.icon { display: inline-flex; align-items: center; gap: 1px; padding: 2px 4px; border: none; line-height: 1; }
+        .card.icon svg { width: 1.6em; height: 1.6em; }
+        .card.icon .count { font-size: 0.8em; }
         .other-form { flex: none; margin-bottom: 4px; padding: 2px 2px; color: #E09B00; font-size: 1.2em; line-height: 1; cursor: pointer; }
         .other-form[hidden] { display: none; }
         .audio { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; font-size: 1.3em; line-height: 1;

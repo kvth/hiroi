@@ -334,18 +334,23 @@ class LookupSessionTest {
             asked.countDown()
             letGo.await()
         })
+        val told = java.util.Collections.synchronizedList(ArrayList<String>())
+        session.onCard = { index, label, enabled, kind, inAnki -> told += "$index $label $enabled $kind $inAnki" }
         val found = lookUp("食べた") as Lookup.Found
         // Anki is asked before the results show, and their button waits for it, hidden and not to be tapped
         assertTrue(asked.await(10, TimeUnit.SECONDS))
-        assertTrue(found.script, "class=\\\"card checking\\\" disabled id=\\\"card0\\\"" in found.script)
+        assertTrue(found.script, "class=\\\"card icon checking\\\" disabled id=\\\"card0\\\"" in found.script)
         session.show(found)
         assertTrue(host.scripts.none { it.startsWith("cardsChecked(") })
         // 食べる has a note: its button says so, and can't be tapped (prevent)
         letGo.countDown()
         host.await { it.startsWith("cardsChecked(") }
-        assertTrue(host.scripts.toString(), host.scripts.contains("duplicate(0, \"ANKI_DUPLICATE\", false, \"ANKI_OPEN\")"))
-        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertTrue(host.scripts.toString(), host.scripts.contains("duplicate(0, \"ANKI_DUPLICATE\", false, \"ANKI_OPEN\", 'dup', 1)"))
+        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\",\"dup\",1]})", host.scripts.last())
         assertEquals(listOf(7L), found.duplicates[0])
+        // The word in short is told it's in Anki, the card button not shown: Open in Anki's icon instead
+        assertEquals(listOf("0 ANKI_DUPLICATE false dup true"), told.toList())
+        told.clear()
         // Without duplicates the button shows as it is
         host.scripts.clear()
         duplicateChecking(CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}")), canAdd = { JSONArray().put(true) })
@@ -353,6 +358,8 @@ class LookupSessionTest {
         host.await { it.startsWith("cardsChecked(") }
         assertEquals("cardsChecked({})", host.scripts.last())
         assertTrue(host.scripts.none { it.startsWith("duplicate(") })
+        // ＋ and Anki's card, to add it
+        assertEquals(listOf("0 ANKI_ADD true add false"), told.toList())
     }
 
     @Test
@@ -417,10 +424,10 @@ class LookupSessionTest {
         // Not studied: the button replaces it, though duplicates are prevented
         session.show(lookUp("食べた") as Lookup.Found)
         host.await { it.startsWith("cardsChecked(") }
-        assertEquals("cardsChecked({\"0\":[\"ANKI_REPLACE\",true,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertEquals("cardsChecked({\"0\":[\"ANKI_REPLACE\",true,\"ANKI_OPEN\",\"dup\",1]})", host.scripts.last())
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_REPLACED\"") }
-        assertTrue(host.scripts.contains("setCard(0, \"ANKI_REPLACING\", true)"))
+        assertTrue(host.scripts.contains("setCard(0, \"ANKI_REPLACING\", true, 'text')"))
         // Each field the new one
         assertEquals(7L, updated.single().getLong("id"))
         assertEquals("新しい文", updated.single().getJSONObject("fields").getString("Sentence"))
@@ -429,7 +436,7 @@ class LookupSessionTest {
         host.scripts.clear()
         session.show(lookUp("食べた") as Lookup.Found)
         host.await { it.startsWith("cardsChecked(") }
-        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\",\"dup\",1]})", host.scripts.last())
         // Studied after the button said Replace: it isn't replaced
         studied = false
         val found = lookUp("食べた") as Lookup.Found
@@ -438,7 +445,7 @@ class LookupSessionTest {
         studied = true
         host.scripts.clear()
         session.handle("""{"type": "addCard", "index": 0}""")
-        host.await { it.startsWith("setCard(0, \"ANKI_REPLACE\", true)") }
+        host.await { it.startsWith("setCard(0, \"ANKI_REPLACE\", true, 'dup')") }
         assertEquals(1, updated.size)
         // Without the option, a duplicate is a duplicate
         anki.cardFormat = format.copy(replaceNew = false)
@@ -446,7 +453,7 @@ class LookupSessionTest {
         host.scripts.clear()
         session.show(lookUp("食べた") as Lookup.Found)
         host.await { it.startsWith("cardsChecked(") }
-        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\",\"dup\",1]})", host.scripts.last())
     }
 
     @Test
@@ -485,7 +492,7 @@ class LookupSessionTest {
         session.show(lookUp("食べた") as Lookup.Found)
         host.await { it.startsWith("cardsChecked(") }
         // Without a context the card would replace 食べる's note, which has none
-        assertEquals("cardsChecked({\"0\":[\"ANKI_REPLACE\",true,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertEquals("cardsChecked({\"0\":[\"ANKI_REPLACE\",true,\"ANKI_OPEN\",\"dup\",1]})", host.scripts.last())
         // With one it's a note of its own, the context in its field
         host.cardEdits = CardEdits(context = "multiply")
         session.handle("""{"type": "editCard", "index": 0}""")
@@ -537,7 +544,7 @@ class LookupSessionTest {
         }
         session.show(lookUp("食べた") as Lookup.Found)
         host.await { it.startsWith("cardsChecked(") }
-        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertEquals("cardsChecked({\"0\":[\"ANKI_DUPLICATE\",false,\"ANKI_OPEN\",\"dup\",1]})", host.scripts.last())
         // Another note chosen in the dialog: added all the same
         host.cardEdits = CardEdits(duplicate = CardEdits.Duplicate.NEW)
         session.handle("""{"type": "editCard", "index": 0}""")
@@ -549,7 +556,7 @@ class LookupSessionTest {
         host.cardEdits = CardEdits(duplicate = CardEdits.Duplicate.OVERWRITE)
         session.handle("""{"type": "editCard", "index": 0}""")
         host.await { it.startsWith("setCard(0, \"ANKI_OVERWRITTEN\"") }
-        assertTrue(host.scripts.contains("setCard(0, \"ANKI_OVERWRITING\", true)"))
+        assertTrue(host.scripts.contains("setCard(0, \"ANKI_OVERWRITING\", true, 'text')"))
         assertEquals(7L, updated.single().getLong("id"))
         assertEquals("新しい文", updated.single().getJSONObject("fields").getString("Sentence"))
         // Replace chosen, but the note is studied: it isn't replaced
@@ -596,7 +603,7 @@ class LookupSessionTest {
         host.await { it.startsWith("cardsChecked(") }
         // Not a duplicate of a card without a context, but in Anki: Open in Anki has both notes, the tag says which contexts
         assertEquals("cardsChecked({})", host.scripts.last())
-        assertTrue(host.scripts.toString(), host.scripts.contains("openNotes(0, \"ANKI_OPEN_NOTES 2\")"))
+        assertTrue(host.scripts.toString(), host.scripts.contains("openNotes(0, \"ANKI_OPEN_NOTES 2\", 2)"))
         assertTrue(host.scripts.toString(), host.scripts.contains("contextsTag(0, \"ANKI_CONTEXTS 2\", ${JSONObject.quote("ANKI_CONTEXTS_DETAILS “hang”\n“multiply”")})"))
         assertTrue(host.scripts.any { it.startsWith("inAnki(0, ") })
         assertEquals(listOf(7L, 9L), found.notes[0])
@@ -605,7 +612,7 @@ class LookupSessionTest {
         session.handle("""{"type": "addCard", "index": 0}""")
         host.await { it.startsWith("contextsTag(") }
         assertTrue(host.scripts.toString(), host.scripts.contains("contextsTag(0, \"ANKI_CONTEXTS 3\", ${JSONObject.quote("ANKI_CONTEXTS_DETAILS “hang”\n“multiply”\nANKI_NO_CONTEXT")})"))
-        assertTrue(host.scripts.contains("openNotes(0, \"ANKI_OPEN_NOTES 3\")"))
+        assertTrue(host.scripts.contains("openNotes(0, \"ANKI_OPEN_NOTES 3\", 3)"))
     }
 
     @Test
@@ -674,7 +681,7 @@ class LookupSessionTest {
         session.show(lookUp("食べた") as Lookup.Found)
         host.await { it.startsWith("cardsChecked(") }
         // Its duplicate, as without a context field
-        assertEquals("cardsChecked({\"0\":[\"ANKI_ADD_AGAIN\",true,\"ANKI_OPEN\"]})", host.scripts.last())
+        assertEquals("cardsChecked({\"0\":[\"ANKI_ADD_AGAIN\",true,\"ANKI_OPEN\",\"dup\",1]})", host.scripts.last())
         assertTrue(host.scripts.none { it.startsWith("contextsTag(") })
     }
 
@@ -688,7 +695,7 @@ class LookupSessionTest {
         // Not checked, they don't wait
         duplicateChecking(CardFormat(deck = "Mining", model = "Vocab", fields = mapOf("Word" to "{expression}"), checkForDuplicates = false))
         val found = lookUp("食べた") as Lookup.Found
-        assertTrue(found.script, "class=\\\"card\\\" id=\\\"card0\\\"" in found.script)
+        assertTrue(found.script, "class=\\\"card icon\\\" id=\\\"card0\\\"" in found.script)
         assertEquals(null, found.duplicateCheck)
     }
 
@@ -741,14 +748,14 @@ class LookupSessionTest {
         }
         session.show(lookUp("食べた") as Lookup.Found)
         session.handle("""{"type": "addCard", "index": 0}""")
-        assertTrue(host.scripts.contains("setCard(0, \"ANKI_ADDING\", true)"))
+        assertTrue(host.scripts.contains("setCard(0, \"ANKI_ADDING\", true, 'text')"))
         assertTrue(rendering.await(10, TimeUnit.SECONDS))
         // A long press meanwhile doesn't start another
         session.handle("""{"type": "editCard", "index": 0}""")
         assertEquals(null, host.cardEditing)
         // Tapped again: the button is back at once, and the card never reaches Anki
         session.handle("""{"type": "addCard", "index": 0}""")
-        assertEquals("setCard(0, \"ANKI_ADD\", true)", host.scripts.last())
+        assertEquals("setCard(0, \"ANKI_ADD\", true, 'add')", host.scripts.last())
         letGo.countDown()
         assertTrue(rendered.tryAcquire(10, TimeUnit.SECONDS))
         Thread.sleep(200)

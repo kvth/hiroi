@@ -174,8 +174,11 @@ class DictionaryLookup(
     /** Shows the results in [tab] ("" for All), and the next results too */
     fun selectTab(tab: String) = session.selectTab(tab)
 
+    /** Opens the shown results' result [index]'s notes in Anki, as its Open in Anki does */
+    fun openNote(index: Int) = session.handle(JSONObject().put("type", "openNote").put("index", index).toString())
+
     /** Told what the shown results' card buttons say ([LookupSession.onCard]) */
-    var onCard: ((index: Int, label: String, enabled: Boolean) -> Unit)?
+    var onCard: ((index: Int, label: String, enabled: Boolean, kind: String, inAnki: Boolean) -> Unit)?
         get() = session.onCard
         set(value) { session.onCard = value }
 

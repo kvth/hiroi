@@ -4,6 +4,7 @@ import io.github.kvth.hiroi.dictionary.KanjiEntry
 import io.github.kvth.hiroi.dictionary.LookupResult
 import io.github.kvth.hiroi.dictionary.TermEntry
 import io.github.kvth.hiroi.dictionary.TermGroup
+import io.github.kvth.hiroi.dictionary.TermMeta
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -41,5 +42,19 @@ class ResultBriefTest {
         val kanji = KanjiEntry("損", "ソン", "そこ.なう そこ.ねる", "", listOf("damage", "loss", "disadvantage", "hurt"))
         assertEquals(ResultBrief("損", "ソン、そこ.なう、そこ.ねる", "damage; loss; disadvantage"), ResultBrief.of(LookupResult(0, 1, emptyList(), listOf(kanji))))
         assertNull(ResultBrief.of(LookupResult(0, 1, emptyList(), emptyList())))
+    }
+
+    @Test
+    fun theWordsRankFromItsFrequencyLists() {
+        fun freq(value: String, dictionary: String, expression: String = "新しい") = TermMeta(expression, "freq", "[$value]", dictionary)
+        fun brief(vararg meta: TermMeta, occurrenceBased: Set<String> = emptySet()) =
+            ResultBrief.of(LookupResult(0, 3, listOf(word(entry("[\"new\"]")).copy(meta = meta.toList())), emptyList()), occurrenceBased)?.rank
+        assertNull(brief())
+        // One list: its lowest rank for the word
+        assertEquals(480, brief(freq("480", "JPDB"), freq("900", "JPDB")))
+        // Another reading's, another word's and a list of occurrences aren't
+        assertEquals(480, brief(freq("480", "JPDB"), freq("""{"reading":"あらた","frequency":5}""", "JPDB"), freq("3", "JPDB", "新"), freq("100000", "Count"), occurrenceBased = setOf("Count")))
+        // Several: their harmonic mean
+        assertEquals(240, brief(freq("160", "JPDB"), freq("480", "BCCWJ")))
     }
 }

@@ -52,8 +52,12 @@ class ResultsHtmlTest {
         // A tap adds it unless it's blocked (already in Anki, or added); a long press still opens its dialog then
         assertTrue(html, "onclick=\"if (!this.classList.contains('blocked')) hiroi({type: 'addCard', index: 0, marks: marks(0)})\"" in html)
         assertTrue(html, "function contextsTag(i, label, details) {" in html && ".tag.contexts .label" in html)
-        assertTrue(html, "function setCard(i, label, enabled) { var b = document.getElementById('card' + i); if (b) { b.textContent = label; blockCard(b, !enabled); } }" in html)
-        assertTrue("an existing note can be opened", "<button class=\"card\" id=\"open0\" onclick=\"hiroi({type: 'openNote', index: 0})\">Open in Anki</button>" in html)
+        assertTrue(html, "function setCard(i, label, enabled, kind) { var b = document.getElementById('card' + i); if (b) { cardLook(b, label, kind); blockCard(b, !enabled); } }" in html)
+        // Its icon, ＋ and Anki's card, saying what it does
+        assertTrue(html, "aria-label=\"＋ Anki\" title=\"＋ Anki\"" in html && "<path d=\"M19 1.8v6.4M15.8 5h6.4\"" in html)
+        // An existing note can be opened: Anki's card, long-pressed the card dialog
+        assertTrue(html, "<button class=\"card icon open\" id=\"open0\" aria-label=\"Open in Anki\" title=\"Open in Anki\" onclick=\"hiroi({type: 'openNote', index: 0})\" data-index=\"0\"><svg" in html)
+        assertTrue(html, "closest('.card[data-index]')" in html)
     }
 
     @Test
@@ -139,7 +143,7 @@ class ResultsHtmlTest {
                 .document(result, anki, emptyMap(), cards = cards)
         // 何時 has a note: いつ's ⚠ shows before its card button and says so when tapped; 何時's waits, hidden, for いつ's note
         val html = page(AnkiStatus(mapOf("何時" to listOf(7L))))
-        assertTrue(html, "<span class=\"other-form\" id=\"forms0\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" data-details=\"Already in Anki as another form: 何時\">⚠\uFE0E</span><button class=\"card\" id=\"card0\"" in html)
+        assertTrue(html, "<span class=\"other-form\" id=\"forms0\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" data-details=\"Already in Anki as another form: 何時\">⚠\uFE0E</span><button class=\"card icon\" id=\"card0\"" in html)
         assertTrue(html, "id=\"forms1\" role=\"button\" tabindex=\"0\" aria-label=\"Another form is in Anki\" onclick=\"showTag(this)\" hidden>" in html)
         // 五 is another word
         assertFalse(html, "id=\"forms2\"" in html)
@@ -223,12 +227,13 @@ class ResultsHtmlTest {
         assertTrue(html, "<li class=\"pronunciation-group\"><span class=\"tag pitch\" data-details=\"NHK\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\">NHK</span></span><ul class=\"pronunciation-list\">" in html)
         assertTrue(html, "<span class=\"pronunciation-text\">" in html)
         assertTrue(html, "<span class=\"pronunciation-downstep-notation-number\">2</span>" in html)
-        assertFalse(html, "<svg" in html)
+        // (The header's Anki buttons are icons of their own)
+        assertFalse(html, "<svg" in html.substringAfter("pronunciation-group-list\"").substringBefore("<ol class=\"definitions\""))
         assertTrue(html, html.indexOf("<div class=\"tags\">") < html.indexOf("pronunciation-group-list\"") && html.indexOf("pronunciation-group-list\"") < html.indexOf("<ol class=\"definitions\""))
         fun page(display: Pronunciations.PitchForms) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))
             .document(LookupResult(0, 6, listOf(term), emptyList()), null, emptyMap(), cards = false, pitchAccents = display)
         val graph = page(Pronunciations.PitchForms(text = false, position = false, graph = true))
-        assertTrue(graph, "<svg" in graph)
+        assertTrue(graph, "<svg" in graph.substringAfter("pronunciation-group-list\"").substringBefore("<ol class=\"definitions\""))
         assertFalse(graph, "<span class=\"pronunciation-text\">" in graph)
         assertFalse("all three off: none", "pronunciation-group\"" in page(Pronunciations.PitchForms(text = false, position = false, graph = false)))
     }
@@ -289,7 +294,7 @@ class ResultsHtmlTest {
     fun aResultFoldsToItsHeader() {
         // A ▾ last among the buttons, and a tap on the header (FOLDING) does the same
         val actions = html.substringAfter("<div class=\"actions\">").substringBefore("</div>")
-        assertTrue(actions, actions.endsWith("＋ Anki</button><button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>"))
+        assertTrue(actions, actions.endsWith("</svg></button><button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>"))
         assertTrue(html, "function toggleFold(entry)" in html && ".entry.folded > :not(.header):not(.spellings) { display: none; }" in html)
         // A kanji of the text too
         val kanji = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"))

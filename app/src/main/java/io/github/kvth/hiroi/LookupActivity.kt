@@ -52,8 +52,10 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.kvth.hiroi.anki.YomitanNoteData
 import io.github.kvth.hiroi.audio.MediaPause
+import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.ResultTabs
+import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.marks.KnownWords
@@ -117,8 +119,10 @@ class LookupActivity : Activity() {
     private var sheetFullBeforeAll: Boolean? = null // what [sheetFull] was before all boxes' text pulled it up, for the next box
     private lateinit var preview: LinearLayout
     private lateinit var previewHead: TextView
-    private var previewHeadFull: CharSequence = "" // the preview's line with its mark's rule's name
-    private var previewHeadShort: CharSequence = "" // without the name, for when the line wouldn't fit with it
+    private var previewHeads: List<CharSequence> = emptyList() // the preview's line with less and less after the reading, the first that fits shown
+    private var previewAnkiOpens = false // the preview's Anki icon opens the word's note, rather than adding a card
+    private var previewCard: Pair<Lookup.Found, () -> Unit>? = null // what Anki said of the results' first card button, shown again with the preview
+    private val occurrenceBased by lazy { DictionaryDb.get(this).enabledDictionaries().filter { it.frequencyMode == "occurrence-based" }.mapTo(HashSet()) { it.title } }
     private lateinit var tabsButton: TextView // the results' tabs: the one chosen and how many results it has, tapped the others
     private var resultTabs: List<Pair<String, Int>> = emptyList() // each tab and its results, All ("") first; empty with none to choose
     private var selectedTab = ""
@@ -286,12 +290,11 @@ class LookupActivity : Activity() {
             shownBlock?.bounds
         }
         // The preview's + Anki says what the first result's card button says, once Anki was asked
-        lookup.onCard = { index, label, enabled ->
+        lookup.onCard = { index, label, enabled, kind, inAnki ->
             if (index == 0 && ::previewAnki.isInitialized) {
-                previewAnki.text = label
-                previewAnki.isEnabled = enabled
-                previewAnki.alpha = if (enabled) 1f else 0.6f
-                previewAnki.visibility = if (previewSpeaker.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+                val show = { showPreviewAnki(label, enabled, kind, inAnki) }
+                previewCard = shownFound?.let { it to show }
+                show()
             }
         }
         // The results' tabs, chosen with the sheet's icon rather than a line of them over the results
@@ -740,7 +743,7 @@ class LookupActivity : Activity() {
                 cornerRadius = 16 * dp
             }
             visibility = View.GONE
-            setOnClickListener { lookup.addCard(0) }
+            setOnClickListener { if (previewAnkiOpens) lookup.openNote(0) else lookup.addCard(0) }
         }
         brief = TextView(this).apply {
             textSize = 16f
@@ -1022,25 +1025,32 @@ class LookupActivity : Activity() {
 
     /**
      * The word looked up in short, in the sheet ([preview]): a line with its headword, its reading
-     * and a dot in the colour of its mark with its rule's name, if it's marked ([markOf]); how it's conjugated, if
+     * and a dot in the colour of its mark with its rule's name, if it's marked ([markOf]), and its
+     * frequency rank, those two where they fit ([fitPreviewHead]); how it's conjugated, if
      * it is (食べさせられた « causative « passive « past); its first meanings; how many other words
-     * pulling the sheet up shows. 🔊 and + Anki are its results' first one's.
+     * pulling the sheet up shows. 🔊 and Anki's icon are its results' first one's.
      */
     private fun showBrief(found: Lookup.Found) {
-        val result = ResultBrief.of(found.result) ?: return showPreviewMessage(getString(R.string.no_match_short))
+        val result = ResultBrief.of(found.result, occurrenceBased) ?: return showPreviewMessage(getString(R.string.no_match_short))
         val secondary = ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary))
         val term = found.result.terms.firstOrNull()
         val mark = markOf(found.result.start, found.result.end)
-        fun head(named: Boolean) = SpannableStringBuilder().apply {
+        fun head(named: Boolean, ranked: Boolean) = SpannableStringBuilder().apply {
             append(result.headword, RelativeSizeSpan(1.6f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (result.reading.isNotEmpty()) append("  ").append(result.reading, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             mark?.let {
                 append("  ").append("●", ForegroundColorSpan(it.color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 if (named) markName(it.rule)?.let { name -> append(" ").append(name, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             }
+            if (ranked) result.rank?.let { rank ->
+                val start = length
+                append("  ").append(shortRank(rank))
+                setSpan(ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(0.85f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
-        previewHeadFull = head(named = true)
-        previewHeadShort = head(named = false)
+        // The rule's name goes first, the dot saying the mark; then the rank
+        previewHeads = listOf(head(named = true, ranked = true), head(named = false, ranked = true), head(named = false, ranked = false))
         fitPreviewHead()
         brief.text = SpannableStringBuilder().apply {
             term?.inflections?.takeIf { it.isNotEmpty() }?.let { names ->
@@ -1056,8 +1066,9 @@ class LookupActivity : Activity() {
             setSpan(RelativeSizeSpan(0.8f), length - more.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         previewSpeaker.visibility = if (term != null) View.VISIBLE else View.GONE
-        // Until Anki says what its card button says
+        // As Anki said, if it did for these results (the preview shown again, its marks found), else until it says
         previewAnki.visibility = View.GONE
+        previewCard?.takeIf { it.first === found }?.second?.invoke()
     }
 
     /**
@@ -1073,14 +1084,20 @@ class LookupActivity : Activity() {
         else MarkSettings(this).rules.firstOrNull { it.id == rule }?.name?.takeIf { it.isNotBlank() }
 
     /**
-     * The preview's line with its mark's rule's name if it fits on it beside 🔊 and + Anki, else
-     * with only the dot, rather than the line cut short; with the name until it's laid out.
+     * The preview's line with as much as fits on it beside 🔊 and Anki's icon ([previewHeads]: the
+     * mark's rule's name and the rank, then the rank, then neither), rather than the line cut
+     * short; all of it until it's laid out.
      */
     private fun fitPreviewHead() {
         val room = previewHead.width - previewHead.totalPaddingLeft - previewHead.totalPaddingRight
-        val fits = room <= 0 || android.text.Layout.getDesiredWidth(previewHeadFull, previewHead.paint) <= room
-        val text = if (fits) previewHeadFull else previewHeadShort
-        previewHead.text = text
+        previewHead.text = previewHeads.firstOrNull { room <= 0 || android.text.Layout.getDesiredWidth(it, previewHead.paint) <= room } ?: previewHeads.lastOrNull() ?: ""
+    }
+
+    /** A frequency rank in short: ▮480, ▮4.8k, ▮12k */
+    private fun shortRank(rank: Int): String = "▮" + when {
+        rank < 1000 -> rank.toString()
+        rank < 10_000 -> String.format(java.util.Locale.ROOT, "%.1fk", rank / 1000.0).replace(".0k", "k")
+        else -> "${rank / 1000}k"
     }
 
     /**
@@ -1123,10 +1140,50 @@ class LookupActivity : Activity() {
         menu.show()
     }
 
+    /**
+     * The preview's Anki button as the first result's card button is ([LookupSession.onCard]):
+     * the word in Anki, Anki's card, which opens its note, never ＋ Anki again or Replace; not in
+     * it, ＋ and Anki's card, which adds it; while a card's added, or once it is, what that says.
+     */
+    private fun showPreviewAnki(label: String, enabled: Boolean, kind: String, inAnki: Boolean) {
+        previewAnkiOpens = inAnki && kind != CARD_TEXT
+        val icon = when {
+            previewAnkiOpens -> R.drawable.ic_anki
+            kind == CARD_ADD -> R.drawable.ic_anki_add
+            else -> null
+        }
+        previewAnki.isEnabled = enabled || previewAnkiOpens
+        previewAnki.alpha = if (previewAnki.isEnabled) 1f else 0.6f
+        if (icon != null) {
+            val drawable = getDrawable(icon)!!.mutate().apply {
+                setTint(themeColor(android.R.attr.colorAccent))
+                val size = (26 * dp).toInt()
+                setBounds(0, 0, size, size)
+            }
+            previewAnki.text = ""
+            previewAnki.setCompoundDrawablesRelative(drawable, null, null, null)
+            previewAnki.contentDescription = if (previewAnkiOpens) getString(R.string.anki_open) else label
+            previewAnki.tooltipText = previewAnki.contentDescription
+            val pad = (8 * dp).toInt()
+            previewAnki.setPadding(pad, pad, pad, pad)
+            previewAnki.background = themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
+        } else {
+            previewAnki.text = label
+            previewAnki.setCompoundDrawablesRelative(null, null, null, null)
+            previewAnki.contentDescription = null
+            previewAnki.tooltipText = null
+            previewAnki.setPadding((12 * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
+            previewAnki.background = GradientDrawable().apply {
+                setStroke((1.5f * dp).toInt(), themeColor(android.R.attr.colorAccent))
+                cornerRadius = 16 * dp
+            }
+        }
+        previewAnki.visibility = if (previewSpeaker.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+    }
+
     /** The preview with [text] instead of a word: nothing found, or looking it up */
     private fun showPreviewMessage(text: CharSequence) {
-        previewHeadFull = text
-        previewHeadShort = text
+        previewHeads = listOf(text)
         previewHead.text = text
         brief.text = ""
         previewSpeaker.visibility = View.GONE
