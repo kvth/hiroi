@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi.dictionary
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -371,6 +372,57 @@ class TranslatorTest {
         assertEquals(listOf("大損", "損傷", "欠損"), Translator(store).commonestFirst(listOf("大損", "損傷", "欠損")))
         // Occurrence counts: the highest first
         assertEquals(listOf("損得勘定", "損傷", "欠損"), Translator(store, { FrequencySort("Freq", ascending = false) }).commonestFirst(listOf("欠損", "損傷", "損得勘定")))
+    }
+
+    @Test
+    fun theListsAverageIsTheHarmonicMeanOfTheirRanks() {
+        val store = object : DictionaryStore by store {
+            override fun findTermMeta(expressions: Collection<String>) = listOf(
+                // 大事: 100 and 10000, 198 on average; 大切: 300 in both; 大分: only B's 150; 大工: in neither
+                TermMeta("大事", "freq", "[100]", "A", 2), TermMeta("大事", "freq", "[10000]", "B", 3),
+                TermMeta("大切", "freq", "[300]", "A", 2), TermMeta("大切", "freq", "[300]", "B", 3),
+                TermMeta("大分", "freq", "[150]", "B", 3),
+                // Each list's lowest value counts, whatever the reading, for words alone
+                TermMeta("大切", "freq", """[{"reading":"たいせつ","frequency":{"value":5000,"displayValue":"5000㋕"}}]""", "A", 2),
+            ).filter { it.expression in expressions }
+        }
+        val words = listOf("大工", "大切", "大分", "大事")
+        // By A alone, 大分 and 大工 unranked, as they were
+        assertEquals(listOf("大事", "大切", "大工", "大分"), Translator(store, { FrequencySort("A", ascending = true) }).commonestFirst(words))
+        val average = FrequencySort(listOf("A", "B"), ascending = true, average = true)
+        assertEquals(listOf("大分", "大事", "大切", "大工"), Translator(store, { average }).commonestFirst(words))
+        assertEquals(198, average.rank(store.findTermMeta(listOf("大事")), null))
+        assertNull(average.rank(store.findTermMeta(listOf("大工")), null))
+    }
+
+    @Test
+    fun wordListsGoByTheirSpellingsRanksNotThoseInKana() {
+        val store = object : DictionaryStore by store {
+            override fun findTermMeta(expressions: Collection<String>) = listOf(
+                // 上手い: 3055 as written, 740㋕ as うまい; 上がる: 900
+                TermMeta("上手い", "freq", """[{"reading":"うまい","frequency":3055}]""", "A", 2),
+                TermMeta("上手い", "freq", """[{"reading":"うまい","frequency":{"value":740,"displayValue":"740㋕"}}]""", "A", 2),
+                TermMeta("上がる", "freq", "[900]", "A", 2),
+            ).filter { it.expression in expressions }
+        }
+        val words = listOf("上手い", "上がる")
+        assertEquals(listOf("上がる", "上手い"), Translator(store, { FrequencySort("A", ascending = true) }).commonestFirst(words))
+        // Counting those in kana too, as you can choose
+        assertEquals(listOf("上手い", "上がる"), Translator(store, { FrequencySort(listOf("A"), ascending = true, kanaInWordLists = true) }).commonestFirst(words))
+        val meta = store.findTermMeta(listOf("上手い"))
+        assertEquals(3055, FrequencySort("A", ascending = true).rank(meta, "うまい", written = true))
+        assertEquals(740, FrequencySort("A", ascending = true).rank(meta, "うまい"))
+        // Text with kanji is that spelling; text in kana the word in kana too
+        assertTrue(FrequencySort.written("上手い"))
+        assertFalse(FrequencySort.written("うまい"))
+    }
+
+    @Test
+    fun resultsSortByTheListsAverage() {
+        // にち: Ranks 100; ひ: Ranks 900 and Counts 7000 (a list of counts, not averaged here, so 900); か: Counts only
+        assertEquals(listOf("にち", "ひ", "か"), readings(FrequencySort(listOf("Ranks"), ascending = true, average = true)))
+        // Both averaged as ranks: か 50, にち 100, ひ 2/(1/900 + 1/7000) = 1594
+        assertEquals(listOf("か", "にち", "ひ"), readings(FrequencySort(listOf("Ranks", "Counts"), ascending = true, average = true)))
     }
 
     @Test

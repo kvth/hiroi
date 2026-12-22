@@ -223,6 +223,10 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_PAUSE_MEDIA, checked).apply() }
         }
         setUpKeepOpen()
+        findViewById<CheckBox>(R.id.kana_ranks_in_word_lists).apply {
+            isChecked = DictionarySettings(this@MainActivity).kanaRanksInWordLists
+            setOnCheckedChangeListener { _, checked -> DictionarySettings(this@MainActivity).kanaRanksInWordLists = checked }
+        }
         findViewById<CheckBox>(R.id.average_frequencies).apply {
             isChecked = DictionarySettings(this@MainActivity).averageFrequencies
             setOnCheckedChangeListener { _, checked -> DictionarySettings(this@MainActivity).averageFrequencies = checked }
@@ -3052,7 +3056,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The frequency list results are sorted by, and its order (picked automatically until chosen). */
+    /** The frequency list results are sorted by, or the lists' average (until one is chosen), and its order. */
     private fun showSorting() {
         val settings = DictionarySettings(this)
         val dictionary = findViewById<Button>(R.id.sort_dictionary)
@@ -3061,9 +3065,15 @@ class MainActivity : Activity() {
             val sort = settings.frequencySort(dictionaries)
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                dictionary.text = getString(R.string.sort_dictionary, sort?.dictionary ?: getString(R.string.sort_none))
+                val name = when {
+                    sort == null -> getString(R.string.sort_none)
+                    sort.average -> getString(R.string.sort_average)
+                    else -> sort.dictionaries.first()
+                }
+                dictionary.text = getString(R.string.sort_dictionary, name)
                 order.setText(if (sort?.ascending != false) R.string.sort_ascending else R.string.sort_descending)
-                order.isEnabled = sort != null
+                // The average is of ranks, the lowest first
+                order.isEnabled = sort != null && !sort.average
             }
         }
     }
@@ -3074,13 +3084,22 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setMessage(R.string.sort_no_lists).setPositiveButton(android.R.string.ok, null).show()
             return
         }
-        val choices = listOf(getString(R.string.sort_none)) + lists
+        val choices = listOf(getString(R.string.sort_none), getString(R.string.sort_average_choice)) + lists
         val current = DictionarySettings(this).sortDictionary
+        val checked = when (current) {
+            "" -> 0
+            in lists -> lists.indexOf(current) + 2
+            else -> 1
+        }
         AlertDialog.Builder(this)
             .setTitle(R.string.sort_title)
-            .setSingleChoiceItems(choices.toTypedArray(), if (current.isNullOrEmpty()) 0 else lists.indexOf(current) + 1) { dialog, which ->
+            .setSingleChoiceItems(choices.toTypedArray(), checked) { dialog, which ->
                 dialog.dismiss()
-                val title = if (which == 0) "" else lists[which - 1]
+                val title = when (which) {
+                    0 -> ""
+                    1 -> DictionarySettings.AVERAGE
+                    else -> lists[which - 2]
+                }
                 background.execute {
                     DictionarySettings(this).choose(dictionaries, title)
                     runOnUiThread { if (!isDestroyed) showSorting() }

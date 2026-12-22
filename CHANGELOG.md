@@ -9,6 +9,14 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.9.0
+
+- **Results are sorted by the average of your frequency lists**: the harmonic mean of each list's rank, the number the average frequency tag shows, instead of one list alone. A word only some lists have is ranked by those. So are the words on a kanji card, *Words with it*, the words a search is the start of and the kanji page's common words.
+- **Choose it or one list** under *Results → Result sorting*: *Average of the lists* is the first choice after *none*. If Hiroi had picked a list for you (the first one with frequencies), it now sorts by the average; a list you chose yourself stays chosen, unless it was that first one, so choose it again if you want it.
+- **Ranks in kana (㋕) count only where they should**: JPDB's and Jiten's lists also rank a word written in kana (上手い 3055, and 740㋕ as うまい). The kanji cards' words, *Words with it*, the words a search is the start of and the kanji page's common words now go by their spellings' ranks only, so 上手い no longer comes before words more often written in kanji; *Rank words in lists by how common they are in kana too* (under *Result sorting*) brings back the old way. Results count them for text in kana, not for text with kanji, and so does the word in short's ▮ rank.
+- **The average frequency tag shows the rank in kana beside it** when a word is mostly written in kana: *3298 · 520㋕* for 上手い. Its number is now the mean of the spelling's ranks.
+- `{frequency-sort-rank}` on cards follows: the average rank, or the chosen list's, by the same rule.
+
 ## 5.8.0
 
 - **Swiping reads on into the next box**: swiping sideways over the sheet past a box's last word goes on to the next box's first word, with a light tick, and back past its first word to the box before, so a page or a manga's speech bubbles read through without tapping each one. Boxes go in rows from top to bottom, from right to left where most of a row is vertical text (manga, a novel), else from left to right; zoomed in, the screen follows the word, into the next box too.

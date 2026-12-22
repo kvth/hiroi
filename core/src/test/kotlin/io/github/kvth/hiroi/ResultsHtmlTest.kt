@@ -921,6 +921,24 @@ class ResultsHtmlTest {
     }
 
     @Test
+    fun theAverageFrequencyTagShowsTheRankInKanaBesideIfItsLower() {
+        fun kana(value: Int) = """[{"reading":"とどく","frequency":{"value":$value,"displayValue":"$value㋕"}}]"""
+        fun value(vararg meta: TermMeta, expression: String = "届く") = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
+            LookupResult(0, 2, listOf(term.copy(expression = expression, headwords = listOf(Headword(expression, "とどく")), meta = meta.map { it.copy(expression = expression) })), emptyList()), null, emptyMap(), cards = false,
+            frequencies = ResultsHtml.Frequencies(average = true),
+        ).substringAfter("<span class=\"value\">").substringBefore("</span><span class=\"more\">")
+        // Mostly written in kana: the spelling's mean, then that in kana, compared in the lists that rank it in kana (740 and 400 against 3000 and 3200)
+        assertEquals(
+            "2285<span class=\"kana-rank\"> · 519<span role=\"img\" aria-label=\" in kana\">㋕</span></span>",
+            value(TermMeta("", "freq", "[3000]", "JPDB", 3), TermMeta("", "freq", kana(740), "JPDB", 3), TermMeta("", "freq", "[3200]", "Jiten", 4), TermMeta("", "freq", kana(400), "Jiten", 4), TermMeta("", "freq", "[1500]", "BCCWJ", 5)),
+        )
+        // Lower than the mean of all lists but not than its spelling's in JPDB: not shown
+        assertEquals("287", value(TermMeta("", "freq", "[120]", "JPDB", 3), TermMeta("", "freq", kana(200), "JPDB", 3), TermMeta("", "freq", "[480]", "BCCWJ", 5), TermMeta("", "freq", "[30000]", "Counts", 6)))
+        // A word written in kana has only ranks in kana, its spelling's
+        assertEquals("160", value(TermMeta("", "freq", kana(120), "JPDB", 3), TermMeta("", "freq", "[240]", "BCCWJ", 5), expression = "とどく"))
+    }
+
+    @Test
     fun theAverageFrequencyTagShowsEachListsWhenTapped() {
         fun page(meta: List<TermMeta>) = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA")).document(
             LookupResult(0, 2, listOf(term.copy(meta = meta)), emptyList()), null, emptyMap(), cards = false,

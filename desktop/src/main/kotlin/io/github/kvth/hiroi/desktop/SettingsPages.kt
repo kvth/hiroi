@@ -172,8 +172,11 @@ class SettingsPages(private val owner: () -> Window?, private val toast: (String
         val frequencies = db.dictionaries().filter { it.frequencies > 0 }.map { it.title }
         val terms = db.dictionaries().filter { it.terms > 0 }.map { it.title }
         val form = Form()
-        form.choice("Sort by", listOf("" to "the dictionaries' order") + frequencies.map { it to it }, { settings.sortDictionary.orEmpty() }) { settings.sortDictionary = it }
-        form.check("Low values first", { settings.sortAscending }, "On for ranks, off for counts of occurrences") { settings.sortAscending = it }
+        // Until one is chosen (or if it was removed), the lists' average
+        val sorting = listOf("" to "the dictionaries' order", DictionarySettings.AVERAGE to "the average of the lists") + frequencies.map { it to it }
+        form.choice("Sort by", sorting, { settings.sortDictionary?.takeIf { it == "" || it in frequencies } ?: DictionarySettings.AVERAGE }) { settings.choose(db, it) }
+        form.check("Low values first", { settings.sortAscending }, "On for ranks, off for counts of occurrences; the average is of ranks") { settings.sortAscending = it }
+        form.check("Rank words in lists by kana too", { settings.kanaRanksInWordLists }, "A kanji card's words, Words with it, completions: count their ranks in kana (㋕), not only their spellings'") { settings.kanaRanksInWordLists = it }
         form.check("Average frequencies", { settings.averageFrequencies }) { settings.averageFrequencies = it }
         form.choice(
             "Grouping",

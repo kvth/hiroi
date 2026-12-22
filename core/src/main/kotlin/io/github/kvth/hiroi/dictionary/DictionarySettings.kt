@@ -22,7 +22,7 @@ data class DictionaryOptions(
 /** How lookups use the dictionaries: the frequency dictionary results are sorted by, as Yomitan's "Result sorting". */
 class DictionarySettings(private val prefs: KeyValueStore) {
 
-    /** Title of the frequency dictionary to sort by; "" for none, null until chosen. */
+    /** Title of the frequency dictionary to sort by; "" for none, [AVERAGE] for the lists' average, null until chosen (the average). */
     var sortDictionary: String?
         get() = prefs.getString("sort_dictionary", null)
         set(value) = prefs.edit().putString("sort_dictionary", value).apply()
@@ -31,6 +31,15 @@ class DictionarySettings(private val prefs: KeyValueStore) {
     var sortAscending: Boolean
         get() = prefs.getBoolean("sort_ascending", true)
         set(value) = prefs.edit().putBoolean("sort_ascending", value).apply()
+
+    /**
+     * Lists of words (a kanji card's, "Words with", the kanji page's common words, the words a
+     * search is the start of) sorted by their ranks in kana (㋕) too, not only their spellings'
+     * (off by default: 上手い isn't as common as うまい)
+     */
+    var kanaRanksInWordLists: Boolean
+        get() = prefs.getBoolean("kana_ranks_in_word_lists", false)
+        set(value) = prefs.edit().putBoolean("kana_ranks_in_word_lists", value).apply()
 
     /** One "Average" frequency tag (harmonic mean) instead of one per list, as Yomitan's "Average frequencies"; tapped, it shows them (on by default) */
     var averageFrequencies: Boolean
@@ -248,26 +257,46 @@ class DictionarySettings(private val prefs: KeyValueStore) {
 
 
     /**
-     * The sorting to use. Until one is chosen, it's the first imported dictionary with
-     * frequencies, in the order it says or Yomitan's check finds; that choice is then kept.
+     * The sorting to use. Until one is chosen, and if the chosen one was removed, it's the
+     * average of the enabled lists of ranks ([averageSort]).
      */
     fun frequencySort(db: DictionaryDb): FrequencySort? {
         val all = db.dictionaries()
         val dictionaries = all.filter { it.enabled }
+        val lists = dictionaries.filter { it.frequencies > 0 }
+        averageForPicked(lists)
         val chosen = sortDictionary
         if (chosen == "") return null
         // One that's turned off sorts nothing, but stays chosen for when it's on again.
-        if (chosen != null && all.any { it.title == chosen }) return FrequencySort(chosen, sortAscending).takeIf { dictionaries.any { it.title == chosen } }
-        // Not chosen yet, or the chosen one was removed.
-        val first = dictionaries.firstOrNull { it.frequencies > 0 } ?: return null
-        choose(db, first.title)
-        return FrequencySort(first.title, sortAscending)
+        if (chosen != null && chosen != AVERAGE && all.any { it.title == chosen }) return FrequencySort(listOf(chosen), sortAscending, kanaInWordLists = kanaRanksInWordLists).takeIf { dictionaries.any { it.title == chosen } }
+        return averageSort(lists)?.copy(kanaInWordLists = kanaRanksInWordLists)
     }
 
-    /** Sorts by [title] (null or "" for none), in the order it says or Yomitan's check finds. */
+    /**
+     * The average of [lists]' ranks, as the average frequency tag's (lists of occurrence counts
+     * left out); without lists of ranks, the first list's counts, the highest first.
+     */
+    private fun averageSort(lists: List<DictionaryInfo>): FrequencySort? {
+        val ranks = lists.filter { it.frequencyMode != "occurrence-based" }.map { it.title }
+        if (ranks.isEmpty()) return lists.firstOrNull()?.let { FrequencySort(it.title, ascending = false) }
+        return FrequencySort(ranks, ascending = true, average = true)
+    }
+
+    /**
+     * Before the average, the first list with frequencies was chosen and kept until you chose
+     * another: that sorts by the average instead, once. A list you chose yourself stays chosen,
+     * unless it was that one.
+     */
+    private fun averageForPicked(lists: List<DictionaryInfo>) {
+        if (prefs.getBoolean("sort_average_offered", false)) return
+        prefs.edit().putBoolean("sort_average_offered", true).apply()
+        if (sortDictionary != null && sortDictionary == lists.firstOrNull()?.title) sortDictionary = AVERAGE
+    }
+
+    /** Sorts by [title] (null or "" for none, [AVERAGE] for the lists' average), in the order it says or Yomitan's check finds. */
     fun choose(db: DictionaryDb, title: String?) {
         sortDictionary = title.orEmpty()
-        if (!title.isNullOrEmpty()) sortAscending = db.frequencyAscending(title) ?: true
+        if (!title.isNullOrEmpty() && title != AVERAGE) sortAscending = db.frequencyAscending(title) ?: true
     }
 
     /** The map of strings stored as JSON under [key]; empty if there's none */
@@ -278,6 +307,9 @@ class DictionarySettings(private val prefs: KeyValueStore) {
     private fun putStringMap(key: String, value: Map<String, String>) = prefs.edit().putString(key, JSONObject(value).toString()).apply()
 
     companion object {
+        /** [sortDictionary] for sorting by the average of the lists of ranks, which no dictionary is called */
+        const val AVERAGE = "(average)"
+
         /** The text sizes to choose from, in CSS pixels */
         val FONT_SIZES = 10..30
 

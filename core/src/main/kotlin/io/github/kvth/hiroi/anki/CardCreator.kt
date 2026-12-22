@@ -514,12 +514,11 @@ private fun StringBuilder.kanjiParts(data: KanjiParts, character: String) {
     append("</div>")
 }
 
-/** The word's rank from the frequency dictionary results are sorted by: its lowest for ranks, its highest for occurrence counts */
-private fun frequencySortRank(data: CardData): Int? {
-    val sort = data.frequencySort ?: return null
-    val values = data.term.meta.filter { it.dictionary == sort.dictionary }.mapNotNull { Yomitan.frequency(it, data.term.reading)?.value }
-    return if (sort.ascending) values.minOrNull() else values.maxOrNull()
-}
+/**
+ * The word's number as results are sorted ([FrequencySort.rank]): one dictionary's lowest for ranks, its highest for
+ * occurrence counts, or the lists' average rank; by its spelling's only if the text had kanji ([FrequencySort.written])
+ */
+private fun frequencySortRank(data: CardData): Int? = data.frequencySort?.rank(data.term.meta, data.term.reading, FrequencySort.written(data.term.source))
 
 /**
  * Makes an Anki note from a lookup, with the user's card format, and finds the notes it would

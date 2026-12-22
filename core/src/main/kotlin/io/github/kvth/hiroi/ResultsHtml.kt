@@ -26,6 +26,7 @@ import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.WordsWith
 import io.github.kvth.hiroi.dictionary.Yomitan
 import io.github.kvth.hiroi.japanese.Deinflector
+import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.japanese.KanjiLevels
 import io.github.kvth.hiroi.japanese.KanjiParts
 import io.github.kvth.hiroi.japanese.KanjiStrokes
@@ -957,14 +958,20 @@ class ResultsHtml(
     }
 
     /** Each headword's frequencies (for its reading); with several headwords, each says which it's for. */
-    private fun termFrequencies(term: TermGroup): List<Pair<String, Yomitan.Frequency>> = term.headwords.indices.flatMap { i ->
+    private fun termFrequencies(term: TermGroup): List<ListFrequency> = term.headwords.indices.flatMap { i ->
         val headword = term.headwords[i]
+        // A word written in kana has only ranks in kana: they're its spelling's
+        val kanji = headword.expression.any(Japanese::isKanji)
         term.meta.filter { it.expression == headword.expression }.mapNotNull { meta ->
             Yomitan.frequency(meta, headword.reading)?.let { frequency ->
-                meta.dictionary to if (term.headwords.size > 1) frequency.copy(display = "${headwordLabel(term, i)} ${frequency.display}") else frequency
+                val shown = if (term.headwords.size > 1) frequency.copy(display = "${headwordLabel(term, i)} ${frequency.display}") else frequency
+                ListFrequency(meta.dictionary, shown, kanji && frequency.inKana)
             }
         }
     }
+
+    /** A frequency list's value for a tag; [inKana]: a rank of a word with kanji written in kana (㋕), not of its spelling */
+    private class ListFrequency(val dictionary: String, val frequency: Yomitan.Frequency, val inKana: Boolean = false)
 
     /**
      * A definition of [entry] with its [tags], and its dictionary's if [dictionaryTag]; [tab]: its
@@ -1017,23 +1024,35 @@ class ResultsHtml(
      * One tag per dictionary with all its values, as Yomitan groups them; or, with
      * [Frequencies.average] and more than one list of ranks, one rank tag ([RANK_ICON] and the
      * harmonic mean of each list's lowest value), which tapped shows the lists' own tags after it
-     * (moreTags()), and a − while they show.
+     * (moreTags()), and a − while they show. A word with kanji has the mean of its spelling's
+     * ranks, and beside it that of its ranks in kana if that's lower than its spelling's in the
+     * same lists (上手い "1739 · 535㋕": it's mostly written うまい).
      */
-    private fun StringBuilder.frequencyTags(list: List<Pair<String, Yomitan.Frequency>>, frequencies: Frequencies, kanji: Boolean = false) {
-        val byDictionary = list.groupBy({ it.first }, { it.second })
+    private fun StringBuilder.frequencyTags(list: List<ListFrequency>, frequencies: Frequencies, kanji: Boolean = false) {
+        val byDictionary = list.groupBy { it.dictionary }
         val each = buildString {
             for ((dictionary, values) in byDictionary) {
-                tag("frequency", name(dictionary), Html.escape(values.map { it.display }.distinct().joinToString(", ")), details = frequencyDetails(dictionary, kanji))
+                tag("frequency", name(dictionary), Html.escape(values.map { it.frequency.display }.distinct().joinToString(", ")), details = frequencyDetails(dictionary, kanji))
             }
         }
         if (frequencies.average) {
-            val ranks = byDictionary.filterKeys { it !in frequencies.occurrenceBased }
-                .values.mapNotNull { values -> values.mapNotNull { it.value?.takeIf { v -> v > 0 } }.minOrNull() }
+            val lists = byDictionary.filterKeys { it !in frequencies.occurrenceBased }.values
+            fun lowest(values: List<ListFrequency>, inKana: Boolean) = values.filter { it.inKana == inKana }.mapNotNull { it.frequency.value?.takeIf { v -> v > 0 } }.minOrNull()
+            fun mean(ranks: List<Int>) = ranks.takeIf { it.isNotEmpty() }?.let(Yomitan::harmonicMean)
             // A mean of one rank would only be that list's
-            if (ranks.size > 1) {
+            if (lists.count { values -> values.any { (it.frequency.value ?: 0) > 0 } } > 1) {
+                val written = mean(lists.mapNotNull { lowest(it, inKana = false) })
+                // Lower than the spelling's in the same lists (only some rank words in kana), it's mostly written in kana
+                val kanaLists = lists.filter { lowest(it, inKana = true) != null }
+                val inKana = mean(kanaLists.mapNotNull { lowest(it, inKana = true) })
+                    ?.takeIf { kana -> mean(kanaLists.mapNotNull { lowest(it, inKana = false) })?.let { kana < it } ?: true }
                 append("<span class=\"tag frequency average\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"moreTags(this)\">")
-                append("<span class=\"label\" role=\"img\" aria-label=\"Rank\">").append(RANK_ICON).append("</span><span class=\"value\">").append(Yomitan.harmonicMean(ranks)).append("</span>")
-                append("<span class=\"more\">−</span></span>")
+                append("<span class=\"label\" role=\"img\" aria-label=\"Rank\">").append(RANK_ICON).append("</span><span class=\"value\">")
+                if (written != null) append(written)
+                if (written != null && inKana != null) append("<span class=\"kana-rank\"> · ")
+                if (inKana != null) append(inKana).append("<span role=\"img\" aria-label=\" in kana\">").append(Yomitan.KANA_MARK).append("</span>")
+                if (written != null && inKana != null) append("</span>")
+                append("</span><span class=\"more\">−</span></span>")
                 append("<span class=\"more-tags\" hidden>").append(each).append("</span>")
                 return
             }
@@ -1054,7 +1073,7 @@ class ResultsHtml(
         append("><div class=\"header\"><span class=\"character\" lang=\"ja\">")
         append(Html.escape(character)).append("</span>").append(FOLD_BUTTON).append("</div><div class=\"tags\">")
         for (tag in tags) tag(tag)
-        frequencyTags(entries.flatMap { it.frequencies }.distinct(), frequencies, kanji = true)
+        frequencyTags(entries.flatMap { it.frequencies }.distinct().map { (dictionary, frequency) -> ListFrequency(dictionary, frequency) }, frequencies, kanji = true)
         append("</div>")
         // A kanji no dictionary has (only its parts are known) has no dictionary's entry
         val known = entries.filter { it.dictionary.isNotEmpty() }
@@ -2146,6 +2165,7 @@ class ResultsHtml(
         .tag .more { background: ${colors.secondary}14; color: ${colors.secondary}; }
         .tag.average[aria-expanded="false"] .more { display: none; }
         .tag.average .label { display: inline-flex; align-items: center; }
+        .tag.average .kana-rank { opacity: 0.75; }
         .tag.average .label svg { width: 1.1em; height: 1.1em; fill: currentColor; }
         .more-tags { display: contents; }
         .more-tags[hidden] { display: none; }

@@ -56,5 +56,10 @@ class ResultBriefTest {
         assertEquals(480, brief(freq("480", "JPDB"), freq("""{"reading":"あらた","frequency":5}""", "JPDB"), freq("3", "JPDB", "新"), freq("100000", "Count"), occurrenceBased = setOf("Count")))
         // Several: their harmonic mean
         assertEquals(240, brief(freq("160", "JPDB"), freq("480", "BCCWJ")))
+        // Found from text with kanji, the spelling's ranks; from text in kana, the better of those and those in kana (㋕)
+        val inKana = freq("""{"value":90,"displayValue":"90㋕"}""", "JPDB")
+        assertEquals(480, brief(freq("480", "JPDB"), inKana))
+        val fromKana = ResultBrief.of(LookupResult(0, 5, listOf(word(entry("[\"new\"]")).copy(source = "あたらしい", meta = listOf(freq("480", "JPDB"), inKana))), emptyList()))
+        assertEquals(90, fromKana?.rank)
     }
 }

@@ -183,8 +183,48 @@ data class Headword(val expression: String, val reading: String, val primary: Bo
 /** A definition to show: an entry with the headwords it's for, as indices into [TermGroup.headwords]. */
 data class Definition(val entry: TermEntry, val headwordIndices: List<Int>)
 
-/** Sorting results by one frequency dictionary, as Yomitan's "Frequency sorting dictionary"; [ascending] for ranks. */
-data class FrequencySort(val dictionary: String, val ascending: Boolean)
+/**
+ * Sorting results by frequency: by one frequency dictionary, as Yomitan's "Frequency sorting
+ * dictionary" ([ascending] for ranks); or, as the [average] of the lists of ranks in
+ * [dictionaries], by the harmonic mean of each one's lowest value, as the average frequency tag
+ * shows it (lower first). [kanaInWordLists]: lists of words (a kanji card's, "Words with"…)
+ * count a word's ranks in kana (㋕) too, not only its spelling's.
+ */
+data class FrequencySort(val dictionaries: List<String>, val ascending: Boolean, val average: Boolean = false, val kanaInWordLists: Boolean = false) {
+    constructor(dictionary: String, ascending: Boolean) : this(listOf(dictionary), ascending)
+
+    /**
+     * A word's number by this sorting, from its frequency [meta] for [reading] (any reading if
+     * null): one list's lowest value for ranks, its highest for occurrence counts; for the
+     * [average], the harmonic mean of the lowest ranks of the lists that have the word. With
+     * [written], a word with kanji has only its spelling's values, not its ranks in kana
+     * ([Yomitan.Frequency.inKana]: 上手い's 740㋕, how common うまい is). Null if none has it.
+     */
+    fun rank(meta: List<TermMeta>, reading: String?, written: Boolean = false): Int? {
+        val byList = meta.filter { it.dictionary in dictionaries }.groupBy({ it.dictionary }) { m ->
+            Yomitan.frequency(m, reading)?.takeUnless { written && it.inKana && m.expression.any(Japanese::isKanji) }?.value
+        }
+        if (average) {
+            val ranks = byList.values.mapNotNull { values -> values.mapNotNull { it?.takeIf { v -> v > 0 } }.minOrNull() }
+            return if (ranks.isEmpty()) null else Yomitan.harmonicMean(ranks)
+        }
+        val values = byList.values.flatten().filterNotNull()
+        return if (ascending) values.minOrNull() else values.maxOrNull()
+    }
+
+    /** A word's place by this sorting ([rank]), the commonest lowest; null if no list has it */
+    fun order(meta: List<TermMeta>, reading: String?, written: Boolean = false): Long? =
+        rank(meta, reading, written)?.let { if (ascending) it.toLong() else -it.toLong() }
+
+    companion object {
+        /**
+         * Whether a result found for [source] is ranked by its spelling's values only
+         * ([rank]'s written): text with kanji is that spelling; text in kana is the word in kana
+         * too, as common as the better of the two.
+         */
+        fun written(source: String): Boolean = source.any(Japanese::isKanji)
+    }
+}
 
 /**
  * A result: entries from one or more dictionaries, by default sharing a headword and reading
@@ -597,12 +637,14 @@ class Translator(
     }
 
     /**
-     * The commonest first: by the frequency list results are sorted by, else by the dictionaries'
-     * scores (★), then the one with the most to say (十分 before 十一, both ★ in JMdict), then the shortest
+     * Words the commonest first: by frequency as results are sorted (by their spellings' ranks,
+     * not in kana, unless [FrequencySort.kanaInWordLists]), else by the dictionaries' scores (★),
+     * then the one with the most to say (十分 before 十一, both ★ in JMdict), then the shortest
      */
     private fun commonestFirst(): Comparator<TermGroup> {
         val sort = frequencySort()
-        return compareBy<TermGroup> { frequencyOrder(it, sort) }.thenByDescending { t -> t.entries.maxOf { it.score } }
+        val written = sort?.kanaInWordLists != true
+        return compareBy<TermGroup> { frequencyOrder(it, sort, written) }.thenByDescending { t -> t.entries.maxOf { it.score } }
             .thenByDescending { t -> t.entries.sumOf { it.glossary.length } }.thenBy { it.expression.length }
     }
 
@@ -651,19 +693,16 @@ class Translator(
             .map { Headword(it.expression, it.reading) }
 
     /**
-     * [words] the commonest first, by the frequency list results are sorted by, whichever reading
-     * of a word it ranks best; those it doesn't rank after them, as they were. As they are without
-     * a frequency list.
+     * [words] the commonest first, as results are sorted (by one frequency list or the lists'
+     * average), whichever reading of a word ranks best, by their spellings' ranks (not in kana,
+     * unless [FrequencySort.kanaInWordLists]); those no list ranks after them, as they were. As
+     * they are without a frequency list.
      */
     fun commonestFirst(words: List<String>): List<String> {
         if (words.size < 2) return words
         val sort = frequencySort() ?: return words
-        val order = HashMap<String, Long>()
-        for (meta in store.findTermMeta(words.toSet())) {
-            if (meta.dictionary != sort.dictionary) continue
-            val value = Yomitan.frequency(meta, null)?.value?.toLong() ?: continue
-            order.merge(meta.expression, if (sort.ascending) value else -value, ::minOf)
-        }
+        val order = store.findTermMeta(words.toSet()).groupBy { it.expression }
+            .mapNotNull { (word, meta) -> sort.order(meta, null, written = !sort.kanaInWordLists)?.let { word to it } }.toMap()
         if (order.isEmpty()) return words
         return words.sortedBy { order[it] ?: Long.MAX_VALUE }
     }
@@ -675,7 +714,7 @@ class Translator(
     private fun common(terms: List<TermGroup>): Boolean {
         val sort = frequencySort() ?: return true
         if (!sort.ascending) return true
-        return frequencyOrder(terms.first(), sort) <= COMMON_RANK
+        return frequencyOrder(terms.first(), sort, FrequencySort.written(terms.first().source)) <= COMMON_RANK
     }
 
     /**
@@ -805,7 +844,7 @@ class Translator(
             )
             // Found by meaning, any spelling is as good (食べる and 喰べる)
             val exact = candidate.fit > 0 || candidate.form == first.expression
-            Sortable(term, candidate.steps, exact, frequencyOrder(term, sort), agreed(entries, matched, candidate.fit), candidate.form.codePointCount(0, candidate.form.length))
+            Sortable(term, candidate.steps, exact, frequencyOrder(term, sort, FrequencySort.written(term.source)), agreed(entries, matched, candidate.fit), candidate.form.codePointCount(0, candidate.form.length))
         }.sortedWith(if (shortestFirst) SHORTEST_FIRST else ORDER)
         val words = sorted.map { it.term }
         val shown = spellingsAfterWords(if (otherSpellings) withOtherSpellings(words) else words).let { terms ->
@@ -1163,18 +1202,14 @@ class Translator(
     private class Sortable(val term: TermGroup, val steps: Int, val exact: Boolean, val frequencyOrder: Long, val fit: Int = 0, val length: Int = 0)
 
     /**
-     * The term's place by the sorting frequency dictionary, as Yomitan computes it: its lowest
-     * value for ranks, its highest (negated) for occurrence counts; without a value, after all
-     * others. 0 for every term when no dictionary is chosen.
+     * The term's place by the sorting ([FrequencySort.order]), as Yomitan computes it for one
+     * frequency dictionary: its lowest value for ranks, its highest (negated) for occurrence
+     * counts; or the lists' average rank; [written]: by its spelling's values only, not its ranks
+     * in kana. Without a value, after all others. 0 for every term when there's no sorting.
      */
-    private fun frequencyOrder(term: TermGroup, sort: FrequencySort?): Long {
+    private fun frequencyOrder(term: TermGroup, sort: FrequencySort?, written: Boolean): Long {
         if (sort == null) return 0
-        val values = term.meta.filter { it.dictionary == sort.dictionary }.mapNotNull { Yomitan.frequency(it, term.reading)?.value }
-        return when {
-            values.isEmpty() -> if (sort.ascending) Long.MAX_VALUE else 0
-            sort.ascending -> values.min().toLong()
-            else -> -values.max().toLong()
-        }
+        return sort.order(term.meta, term.reading, written) ?: if (sort.ascending) Long.MAX_VALUE else 0
     }
 
     private companion object {

@@ -1,9 +1,11 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.dictionary.FrequencySort
 import io.github.kvth.hiroi.dictionary.LookupResult
 import io.github.kvth.hiroi.dictionary.Meanings
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.dictionary.Yomitan
+import io.github.kvth.hiroi.japanese.Japanese
 
 /**
  * A lookup's first result in a line or two, for the panel while a finger slides over the text:
@@ -29,12 +31,17 @@ data class ResultBrief(val headword: String, val reading: String, val meaning: S
 
         /**
          * The word's rank: its lowest in each list of ranks, or with several lists their harmonic
-         * mean, as the results' average rank tag has it; null if no list ranks it.
+         * mean, as the results' average rank tag has it; null if no list ranks it. Found from text
+         * with kanji, its spelling's ranks only, not those in kana (㋕), as results are sorted
+         * ([FrequencySort.written]).
          */
         private fun rank(term: TermGroup, occurrenceBased: Set<String>): Int? {
+            val written = FrequencySort.written(term.source) && term.expression.any(Japanese::isKanji)
             val ranks = term.meta.filter { it.expression == term.expression && it.dictionary !in occurrenceBased }
                 .groupBy { it.dictionary }.values
-                .mapNotNull { metas -> metas.mapNotNull { Yomitan.frequency(it, term.reading)?.value?.takeIf { v -> v > 0 } }.minOrNull() }
+                .mapNotNull { metas ->
+                    metas.mapNotNull { Yomitan.frequency(it, term.reading)?.takeUnless { f -> written && f.inKana }?.value?.takeIf { v -> v > 0 } }.minOrNull()
+                }
             return when (ranks.size) {
                 0 -> null
                 1 -> ranks.single()

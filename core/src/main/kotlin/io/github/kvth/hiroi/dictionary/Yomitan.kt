@@ -347,7 +347,18 @@ object Yomitan {
         }
     }
 
-    data class Frequency(val value: Int?, val display: String)
+    /**
+     * A frequency list's [value] and how it's shown ([display]). [inKana]: a rank of the word
+     * written in kana, as JPDB's and Jiten's lists mark it (上手い's "740㋕": how common うまい
+     * is), not of its spelling; for a word written in kana, every rank is.
+     */
+    data class Frequency(val value: Int?, val display: String) {
+        val inKana: Boolean get() = KANA_MARK in display
+    }
+
+    /** What marks a frequency list's rank of a word written in kana */
+    const val KANA_MARK = '㋕'
+
 
     /** n / (1/v1 + ... + 1/vn), rounded down as Yomitan does; for positive [values]. */
     fun harmonicMean(values: List<Int>): Int = (values.size / values.sumOf { 1.0 / it }).toInt()

@@ -42,6 +42,53 @@ class DictionaryDbTest {
 
     private fun DictionaryDb.titles() = dictionaries().map { it.title }
 
+    /** A frequency list zip: 犬's [value], of the [mode] its index says (none if null) */
+    private fun frequencyZip(title: String, value: Int, mode: String?): File {
+        val file = temp.newFile("$title.zip")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("index.json"))
+            zip.write(("""{"title":"$title","revision":"1","format":3""" + (mode?.let { ""","frequencyMode":"$it"""" } ?: "") + "}").toByteArray())
+            zip.putNextEntry(ZipEntry("term_meta_bank_1.json"))
+            zip.write("""[["犬","freq",$value]]""".toByteArray())
+            zip.closeEntry()
+        }
+        return file
+    }
+
+    @Test
+    fun resultsAreSortedByTheListsAverageUntilOneIsChosen() {
+        val db = db()
+        db.import(zip("Words", "犬" to "dog")) {}
+        db.import(frequencyZip("JPDB", 100, "rank-based")) {}
+        db.import(frequencyZip("Counts", 5000, "occurrence-based")) {}
+        db.import(frequencyZip("BCCWJ", 300, null)) {}
+        val store = io.github.kvth.hiroi.settings.MemoryStore()
+        val settings = DictionarySettings(store)
+        // The lists of ranks, counts left out
+        assertEquals(FrequencySort(listOf("JPDB", "BCCWJ"), ascending = true, average = true), settings.frequencySort(db))
+        settings.choose(db, "Counts")
+        assertEquals(FrequencySort("Counts", ascending = false), settings.frequencySort(db))
+        settings.choose(db, DictionarySettings.AVERAGE)
+        assertTrue(settings.frequencySort(db)!!.average)
+        settings.choose(db, "")
+        assertNull(settings.frequencySort(db))
+        // A chosen list that's removed: the average again
+        settings.choose(db, "BCCWJ")
+        db.delete(db.dictionaries().first { it.title == "BCCWJ" }.id)
+        assertEquals(FrequencySort(listOf("JPDB"), ascending = true, average = true), settings.frequencySort(db))
+
+        // The first list, which was chosen for you before there was an average, becomes the average, once
+        val before = io.github.kvth.hiroi.settings.MemoryStore()
+        DictionarySettings(before).sortDictionary = "JPDB"
+        assertTrue(DictionarySettings(before).frequencySort(db)!!.average)
+        DictionarySettings(before).choose(db, "JPDB")
+        assertEquals(FrequencySort("JPDB", ascending = true), DictionarySettings(before).frequencySort(db))
+        // Another list chosen stays chosen
+        val chosen = io.github.kvth.hiroi.settings.MemoryStore()
+        DictionarySettings(chosen).sortDictionary = "Counts"
+        assertEquals(listOf("Counts"), DictionarySettings(chosen).frequencySort(db)!!.dictionaries)
+    }
+
     /** A name dictionary zip, as JMnedict: its terms have tags of category "name" */
     private fun namesZip(title: String): File {
         val file = temp.newFile("$title.zip")

@@ -106,9 +106,13 @@
     <string name="frequency_rank">ranks</string>
     <string name="frequency_occurrence">occurrence counts</string>
     <string name="sort_title">Result sorting</string>
-    <string name="sort_hint">As in Yomitan: results are sorted by how much of the text they match, then by fewer conjugation steps, then by this frequency list, then by dictionary order. A list counts as ranks (lower = more common) or occurrence counts (higher = more common) as its index.json says; otherwise Hiroi compares its values for common and rare words, as Yomitan does.</string>
+    <string name="sort_hint">As in Yomitan: results are sorted by how much of the text they match, then by fewer conjugation steps, then by frequency (the average of your lists of ranks, as the average frequency tag shows it, unless you choose one list), then by dictionary order. A list counts as ranks (lower = more common) or occurrence counts (higher = more common) as its index.json says; otherwise Hiroi compares its values for common and rare words, as Yomitan does.</string>
     <string name="sort_dictionary">By frequency: %s</string>
     <string name="sort_none">none</string>
+    <string name="sort_average">average of the lists</string>
+    <string name="sort_average_choice">Average of the lists (harmonic mean of their ranks)</string>
+    <string name="kana_ranks_in_word_lists">Rank words in lists by how common they are in kana too</string>
+    <string name="kana_ranks_in_word_lists_hint">JPDB\'s and Jiten\'s lists also rank a word written in kana, marked ㋕: 上手い is 3055, and 740㋕ as うまい. Off, the lists of written words (a kanji card\'s words, Words with it, the words a search is the start of, the kanji page\'s common words) go by their spellings\' ranks only, so 上手い comes after words more often written in kanji. Results always count the kana ranks for text in kana, and not for text with kanji.</string>
     <string name="sort_no_lists">Import a frequency list (e.g. JPDB, BCCWJ) to sort by it.</string>
     <string name="sort_ascending">Lower first (ranks)</string>
     <string name="sort_descending">Higher first (counts)</string>
@@ -436,7 +440,7 @@
     </plurals>
     <string name="custom_css_clear">Clear</string>
     <string name="average_frequencies">Average frequencies</string>
-    <string name="average_frequencies_hint">Compress the frequency tags into one tag with a bar-chart icon, the harmonic mean of each list\'s value, as Yomitan\'s option does; tap it for each list\'s tag. Lists of occurrence counts are left out of the mean.</string>
+    <string name="average_frequencies_hint">Compress the frequency tags into one tag with a bar-chart icon, the harmonic mean of each list\'s value, as Yomitan\'s option does; tap it for each list\'s tag. Lists of occurrence counts are left out of the mean. For a word with kanji it\'s the mean of its spelling\'s ranks, with that of its ranks in kana (㋕) beside it when that\'s lower: 3055 · 729㋕ for 上手い, mostly written うまい.</string>
     <string name="pitch_accent_title">Pitch accents</string>
     <string name="pitch_accent_hint">How pitch accents show under the tags, a line per dictionary, as Yomitan\'s options.</string>
     <string name="pitch_accent_text">Downstep notation: the reading with a line over its high part</string>

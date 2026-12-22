@@ -134,7 +134,7 @@ object MarkerCatalog {
         "frequency-harmonic-occurrence" to (Group.FREQUENCY to "One count from all the frequency dictionaries (harmonic mean)"),
         "frequency-average-rank" to (Group.FREQUENCY to "The frequency dictionaries' ranks, averaged"),
         "frequency-average-occurrence" to (Group.FREQUENCY to "The frequency dictionaries' counts, averaged"),
-        "frequency-sort-rank" to (Group.FREQUENCY to "The rank from the dictionary results are sorted by"),
+        "frequency-sort-rank" to (Group.FREQUENCY to "The rank results are sorted by: the lists' average, or the chosen dictionary's"),
         "sentence" to (Group.SENTENCE to "The sentence the word is in"),
         "sentence-furigana" to (Group.SENTENCE to "The sentence with furigana (ruby)"),
         "sentence-furigana-plain" to (Group.SENTENCE to "The sentence with readings in brackets"),
