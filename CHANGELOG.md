@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.8.0
+
+- **Swiping reads on into the next box**: swiping sideways over the sheet past a box's last word goes on to the next box's first word, with a light tick, and back past its first word to the box before, so a page or a manga's speech bubbles read through without tapping each one. Boxes go in rows from top to bottom, from right to left where most of a row is vertical text (manga, a novel), else from left to right; zoomed in, the screen follows the word, into the next box too.
+- **Sliding over the text works zoomed in**: a finger put down on a box slides over its words as it does zoomed out; one put down outside the boxes, or two fingers anywhere, move the screen about.
+
 ## 5.7.0
 
 - **Hiroi for Linux**, a desktop app of its own beside the phone's: it reads the screen with OCR, as the phone does in apps without accessibility (Linux has no accessibility mode for it), and shows it frozen, full screen, with a box around each block of Japanese. Click a word for its results beside it, with ＋ Anki to desktop Anki through AnkiConnect; drag over text to read that area again; ← and → for the next word; 文A to translate the block (by online services); Esc or a right click to close. **Furigana**, **brackets** under the words and **marks** of the words you have in Anki show over the screen as on the phone (the overlay's あ, [ ] and ●, or F, B and M), the marks synced from desktop Anki with your rules and field script.

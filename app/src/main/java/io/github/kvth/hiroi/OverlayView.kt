@@ -1,5 +1,7 @@
 package io.github.kvth.hiroi
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -1198,9 +1200,10 @@ class OverlayView(
     /**
      * A tap picks a box; a long press translates one at once, or shows its text again
      * ([onBlockHold]), or outside the boxes shows the picture without OCR's text while held; held and then dragged, it marks an
-     * area for OCR to read ([onArea]), as a drag does after Read area ([markingArea]); a drag moves
-     * the frozen screen about while it's zoomed in, gliding on if let go moving ([fling]), else
-     * from a box it slides over the text ([onSlide]), whose words are looked up as it goes. A drag
+     * area for OCR to read ([onArea]), as a drag does after Read area ([markingArea]); a drag from
+     * a box slides over the text ([onSlide]), whose words are looked up as it goes, zoomed in or
+     * not; from outside the boxes it moves the frozen screen about while it's zoomed in, gliding
+     * on if let go moving ([fling]). A drag
      * with two fingers scrolls the app below:
      * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
@@ -1264,7 +1267,8 @@ class OverlayView(
                     removeCallbacks(longPress)
                 }
                 if (!dragging) return true
-                if (zoomBefore[0] > 1f) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
+                // Zoomed in, a finger that came down on a box still slides over its text; outside the boxes it moves the screen
+                if (zoomBefore[0] > 1f && slidFrom == null) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
                 else if (slidFrom == null && maxLift > 0f) lift = (liftBefore - (event.y - downView.y)).coerceIn(0f, maxLift)
                 else slidFrom?.let { from ->
                     // From the word it came down on, which it has moved off by the time it counts as a slide
@@ -1467,6 +1471,44 @@ class OverlayView(
         }
     }
 
+    /**
+     * Zoomed in, the screen moved just so far that [screen] (a word, in screen coordinates) shows,
+     * with a little room around it, before it's moved up for the sheet ([lift]: by [then], once
+     * it's there). Where it doesn't fit, its start shows: its top, and its left, or its right for
+     * [vertical] text. Not zoomed in, or already there: only [then].
+     */
+    fun reveal(screen: Rect, vertical: Boolean, then: () -> Unit) {
+        if (zoomScale <= 1f) return then()
+        getLocationOnScreen(screenOffset)
+        val margin = REVEAL_MARGIN * resources.displayMetrics.density
+        // How far [start] to [end] (in the view, along a side [size] long) has to move to show
+        fun shift(start: Float, end: Float, size: Float, fromEnd: Boolean) = when {
+            end - start + 2 * margin > size -> if (fromEnd) size - margin - end else margin - start
+            start < margin -> margin - start
+            end > size - margin -> size - margin - end
+            else -> 0f
+        }
+        val dx = shift((screen.left - screenOffset[0]) * zoomScale + zoomX, (screen.right - screenOffset[0]) * zoomScale + zoomX, width.toFloat(), vertical)
+        val dy = shift((screen.top - screenOffset[1]) * zoomScale + zoomY, (screen.bottom - screenOffset[1]) * zoomScale + zoomY, height.toFloat(), false)
+        val from = floatArrayOf(zoomX, zoomY)
+        val toX = (zoomX + dx).coerceIn(width * (1 - zoomScale), 0f)
+        val toY = (zoomY + dy).coerceIn(height * (1 - zoomScale), 0f)
+        if (abs(toX - from[0]) < 1f && abs(toY - from[1]) < 1f) return then()
+        zoomAnimation?.cancel()
+        stopFling()
+        zoomAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 200
+            addUpdateListener {
+                val f = it.animatedFraction
+                setZoom(zoomScale, from[0] + (toX - from[0]) * f, from[1] + (toY - from[1]) * f)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = then()
+            })
+            start()
+        }
+    }
+
     /** The zoomed-in screen let go of while the finger moved it fast enough: it keeps going ([fling]) */
     private fun flingZoomed() {
         val tracker = velocity ?: return
@@ -1571,6 +1613,9 @@ class OverlayView(
 
         /** How far a double tap zooms the frozen screen in */
         const val DOUBLE_TAP_ZOOM = 2.5f
+
+        /** The room left around what [reveal] brings into view, in dp */
+        const val REVEAL_MARGIN = 16
 
         /** Hidden boxes flashed ([flashBoxes]) show this long, then fade out over [FLASH_FADE_MS] */
         const val FLASH_SHOWN_MS = 800L

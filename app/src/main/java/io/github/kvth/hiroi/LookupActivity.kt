@@ -915,7 +915,8 @@ class LookupActivity : Activity() {
     /**
      * The next word in the panel's text after the one looked up, or the one before it, looked up
      * as a tap on it would be: the words as the dictionaries split the text, as for its furigana.
-     * At the first or last word, it stays there.
+     * Past a box's last word, the next box's first ([stepBox]), and before its first, the last
+     * word of the box before. At the screen's first or last word, it stays there.
      */
     private fun stepWord(next: Boolean) {
         if (!hasText || editing) return
@@ -926,7 +927,7 @@ class LookupActivity : Activity() {
         }
         val to = ScreenWords.of(segments).step((steppedTo ?: lookedUp)?.takeIf { it.second <= text.length }, next)
         if (to == null) {
-            textView.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            if (!stepBox(next)) textView.performHapticFeedback(HapticFeedbackConstants.REJECT)
             return
         }
         lookUpAt(to.first, quiet = true)
@@ -935,6 +936,32 @@ class LookupActivity : Activity() {
         textView.requestFocus()
         Selection.setSelection(textView.text as Spannable, to.first, to.last + 1)
         highlightOnScreen(to.first, to.last + 1)
+        // Zoomed in, the screen follows it, and so into the next box
+        val lines = overlay.highlight?.lines.orEmpty()
+        if (lines.isNotEmpty()) {
+            val area = Rect().also { r -> lines.forEach { r.union(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }
+            overlay.reveal(area, overlay.highlight!!.vertical) { liftScreen() }
+        }
+    }
+
+    /**
+     * The box after the one in the sheet in reading order ([ReadingOrder]), or the one before it,
+     * in the sheet, its first word looked up (its last going back) as [stepWord] would, which
+     * moves the screen to it zoomed in. A box with no words goes on to the one after it. Whether
+     * there was one: not past the screen's last box, nor for all boxes' text, nor while joining.
+     */
+    private fun stepBox(next: Boolean): Boolean {
+        val from = shownBlock ?: return false
+        if (joining) return false
+        val blocks = overlay.blocks
+        val at = blocks.indexOfFirst { it === from }.takeIf { it >= 0 } ?: return false
+        val items = blocks.map { ReadingOrder.Item(Box(it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom), it.isVertical()) }
+        val to = blocks[ReadingOrder.step(items, at, next) ?: return false]
+        textView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        showBlock(to, null)
+        // From its first word (or last), once the sheet has its text
+        textView.post { if (shownBlock === to) stepWord(next) }
+        return true
     }
 
     /**
