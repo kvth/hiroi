@@ -54,6 +54,12 @@ tasks.register<JavaExec>("importDictionaries") {
 tasks.test {
     dependsOn(":ocrModels")
     systemProperty("hiroi.ocrModels", rootProject.layout.buildDirectory.dir("ocr-models/ocr").get().asFile.absolutePath)
+    // Files the tests read besides their classpath, and the variable that turns on the OCR sweep,
+    // so that the build cache (gradle.properties) runs them again when these change
+    inputs.dir(rootProject.layout.buildDirectory.dir("ocr-models")).withPropertyName("ocrModels").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file("CHANGELOG.md")).withPropertyName("changelog").withPathSensitivity(PathSensitivity.NONE)
+    inputs.file(rootProject.file("app/src/main/assets/yomitan/markers.json")).withPropertyName("markers").withPathSensitivity(PathSensitivity.NONE)
+    inputs.property("ocrSweep", providers.environmentVariable("HIROI_OCR_SWEEP").orElse(""))
     // The models and the screenshots they read take more than Gradle's default 512 MB
     maxHeapSize = "2g"
 }

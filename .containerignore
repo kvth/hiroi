@@ -6,3 +6,6 @@ core/build
 .gradle
 .kotlin
 local.properties
+# Not part of the build: the Jitendex for benchmarks (.git/info/exclude), Claude Code's worktrees
+*jitendex*.zip
+.claude

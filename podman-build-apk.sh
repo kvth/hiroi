@@ -4,8 +4,9 @@
 # the host system. See Containerfile.android.
 #
 # Usage:
-#   podman-build-apk.sh [--install] [--no-lfm2]
+#   podman-build-apk.sh [--install] [--no-lfm2] [--quick]
 #     --install  also `adb install -r` the APK (needs adb on the host)
+#     --quick    only the debug APK: no unit tests, release APK or test APK
 #     --no-lfm2  leave LFM2 out of the APK, the better, slower translation on the phone:
 #                its model (230 MB, downloaded once into Gradle's cache) and llama.cpp
 #
@@ -23,11 +24,13 @@ cd "$REPO_ROOT"
 
 INSTALL=false
 LFM2=true
+QUICK=false
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=true ;;
     --no-lfm2) LFM2=false ;;
-    *) echo "usage: $0 [--install] [--no-lfm2]" >&2; exit 1 ;;
+    --quick) QUICK=true ;;
+    *) echo "usage: $0 [--install] [--no-lfm2] [--quick]" >&2; exit 1 ;;
   esac
 done
 
@@ -55,7 +58,7 @@ if [ -z "$VERSION" ]; then
 fi
 NAME="hiroi-$VERSION$($LFM2 || echo -no-lfm2)"
 
-echo "==> Building $VERSION's APKs inside podman (toolchain layers are cached after the first run), commit $GIT_COMMIT$($LFM2 || echo ", without LFM2")"
+echo "==> Building $VERSION's APKs inside podman (toolchain layers are cached after the first run), commit $GIT_COMMIT$($LFM2 || echo ", without LFM2")$($QUICK && echo ", only the debug APK")"
 # Exported apart first, as the names it exports are links to the last build's APKs
 EXPORT_DIR="$(mktemp -d "$OUT_DIR/.export.XXXXXX")"
 trap 'rm -rf "$EXPORT_DIR"' EXIT
@@ -68,6 +71,7 @@ podman build \
   --build-arg GIT_COMMIT="$GIT_COMMIT" \
   --build-arg GIT_DATE="$GIT_DATE" \
   --build-arg LFM2="$LFM2" \
+  --build-arg QUICK="$QUICK" \
   -o type=local,dest="$EXPORT_DIR" \
   .
 

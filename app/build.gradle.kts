@@ -101,6 +101,9 @@ object Downloads {
  */
 val lfm2 = providers.gradleProperty("hiroi.lfm2").map(String::toBoolean).getOrElse(true)
 
+/** Whether the C++ is compiled through ccache (-Phiroi.ccache=true), which must be on the PATH then */
+val ccache = providers.gradleProperty("hiroi.ccache").map(String::toBoolean).getOrElse(false)
+
 /**
  * LFM2's model in the APK's assets, under lfm2/: Liquid AI's LFM2-350M-ENJP-MT (LFM Open License
  * v1.0), downloaded from Hugging Face at the revision below and kept in Gradle's cache, so only the
@@ -215,6 +218,10 @@ android {
             cmake {
                 val sources = layout.buildDirectory.dir("native-sources").get().asFile.absolutePath
                 arguments += listOf("-DSLIMT_SOURCE_DIR=$sources/slimt", "-DLLAMA_SOURCE_DIR=$sources/llama.cpp", "-DHIROI_LFM2=${if (lfm2) "ON" else "OFF"}")
+                // Compiled through ccache with -Phiroi.ccache=true (podman-build-apk.sh, which keeps its
+                // cache between builds), so a build compiles only the C++ that changed, and the release
+                // build reuses the debug build's (both are optimized alike, CMakeLists.txt)
+                if (ccache) arguments += listOf("-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
                 // Only Hiroi's libraries, not SentencePiece's tools
                 targets += listOf("hiroi_translation") + (if (lfm2) listOf("hiroi_llm") else emptyList())
             }

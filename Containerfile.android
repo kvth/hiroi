@@ -6,6 +6,10 @@
 # Stages: toolchain (JDK + Android SDK, cached) -> native (+ NDK and CMake for
 # the translation's C++, cached) -> build (copies the checkout in, runs the unit
 # tests and builds) -> out (scratch, holds only the APK).
+# The checkout comes in without its build directories, so what keeps builds from
+# starting over are the caches mounted into the build: Gradle's (downloads, and
+# its build cache of compiled Kotlin, dexed classes and tests run) and ccache's
+# (the C++).
 # The emulator stage is only built by scripts/emulator.sh.
 #
 # Versions match app/build.gradle.kts (compileSdk 35, ndkVersion, CMake) and
@@ -52,6 +56,9 @@ RUN sdkmanager "ndk;${ANDROID_NDK}" "cmake;${ANDROID_CMAKE}" > /dev/null
 
 FROM native AS build
 
+RUN apt-get update && apt-get install -y --no-install-recommends ccache \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY . /app
 
 # The commit it's built from, and its date (podman-build-apk.sh), for the About page
@@ -59,19 +66,37 @@ ARG GIT_COMMIT=unknown
 ARG GIT_DATE=
 # LFM2 in the APK, unless podman-build-apk.sh --no-lfm2
 ARG LFM2=true
+# Only the debug APK, no tests, release or test APK (podman-build-apk.sh --quick)
+ARG QUICK=false
 
 # Cache mounts survive across builds but aren't part of any layer:
-#   /root/.gradle   Gradle distribution + dependency downloads
+#   /root/.gradle   Gradle distribution, dependency downloads and build cache
 #   /root/.android  debug.keystore, so every build is signed with the same
 #                   key and installs over the previous one
+#   /root/.ccache   the compiled C++: CCACHE_BASEDIR and CCACHE_NOHASHDIR let
+#                   the release build's directories use the debug build's
+# All three are safe for builds running at the same time. The build directories
+# are removed at the end, so the image this stage leaves behind stays small.
 RUN --mount=type=cache,target=/root/.gradle \
     --mount=type=cache,target=/root/.android \
+    --mount=type=cache,target=/root/.ccache \
     set -eux; \
-    ./gradlew --no-daemon -Phiroi.lfm2="${LFM2}" :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease; \
+    export CCACHE_DIR=/root/.ccache CCACHE_BASEDIR=/app CCACHE_NOHASHDIR=true CCACHE_MAXSIZE=5G; \
+    ccache --zero-stats > /dev/null; \
+    if [ "${QUICK}" = true ]; then \
+        tasks=":app:assembleDebug"; \
+    else \
+        tasks=":core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease"; \
+    fi; \
+    ./gradlew --no-daemon -Phiroi.lfm2="${LFM2}" -Phiroi.ccache=true $tasks; \
+    ccache --show-stats; \
     mkdir /out; \
     cp app/build/outputs/apk/debug/app-debug.apk /out/hiroi-debug.apk; \
-    cp app/build/outputs/apk/release/app-release.apk /out/hiroi-release.apk; \
-    cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk /out/hiroi-debug-androidTest.apk
+    if [ "${QUICK}" != true ]; then \
+        cp app/build/outputs/apk/release/app-release.apk /out/hiroi-release.apk; \
+        cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk /out/hiroi-debug-androidTest.apk; \
+    fi; \
+    rm -rf .gradle .kotlin build app/build app/.cxx core/build
 
 FROM scratch AS out
 COPY --from=build /out/ /
