@@ -301,6 +301,10 @@ class LookupActivity : Activity() {
             showTabsButton()
         }
         setContentView(buildContent())
+        // The screen as it is while a finger is held outside the boxes: the round button and its icons gone too
+        overlay.onPeek = { on ->
+            for (view in listOf(badge, tray)) view.animate().alpha(if (on) 0f else 1f).setDuration(PEEK_FADE_MS).start()
+        }
         shownScreenshot = CaptureStore.screenshot
         newScreen()
         showScreen()
@@ -3558,6 +3562,9 @@ class LookupActivity : Activity() {
 
         /** How far (dp) the sheet is dragged to pull it up or slide it down a step */
         private const val SHEET_STEP_DP = 48
+
+        /** How long the round button takes to fade out and back for a peek at the screen as it is */
+        private const val PEEK_FADE_MS = 120L
 
         /** How far up, of the screen's height, a finger can move the frozen screen while the sheet is open */
         private const val MAX_LIFT = 0.7f

@@ -472,9 +472,18 @@ class OverlayView(
 
     /**
      * A finger held outside the boxes: the screen shows as it is, without OCR's text,
-     * translations, boxes (the app's too), marks or furigana; with the boxes hidden, only where they are
+     * translations, boxes (the app's too), marks or furigana; with the boxes hidden, only where
+     * they are. [onPeek] is told, for what's over the overlay (the round button and its icons).
      */
     private var peeking = false
+        set(value) {
+            if (field == value) return
+            field = value
+            onPeek(value)
+        }
+
+    /** Told when a finger held outside the boxes starts showing the screen as it is ([peeking]), and when it's lifted */
+    var onPeek: (Boolean) -> Unit = {}
     private val markPaint = Paint()
     private val flaggedOutline = Paint(outline).apply { strokeWidth = 3 * dp }
     private val goneOutline = Paint(flaggedOutline).apply {

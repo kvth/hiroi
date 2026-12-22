@@ -11,6 +11,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 
 ## 5.6.0
 
+- **Holding a finger outside the boxes hides the round button too**, with its icons, so the screen shows as it is until you lift it.
 - **Tap the word again for all of it**: with a word in short at the bottom, tapping the same word on the screen once more pulls the sheet up to its results, instead of looking it up again.
 - **Pull the results down to slide the sheet back**: with the results at their top (the first entry showing), dragging them down slides the sheet down to the word in short, as its handle does. Scrolled further, they scroll as before.
 
