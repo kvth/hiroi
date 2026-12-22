@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.0.0
+
+- **Keep Hiroi open when you switch apps is gone**: it was meant to bring the overlay back when you went back to the app it was open over, but it didn't work reliably, as some phones close Hiroi when you switch apps. Leaving Hiroi with Home, Recents or another app no longer brings it back; hold the power button to open it again.
+
 ## 5.9.0
 
 - **Results are sorted by the average of your frequency lists**: the harmonic mean of each list's rank, the number the average frequency tag shows, instead of one list alone. A word only some lists have is ranked by those. So are the words on a kanji card, *Words with it*, the words a search is the start of and the kanji page's common words.

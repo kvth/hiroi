@@ -10,9 +10,6 @@
     <!-- AnkiDroid's API for other apps, to use AnkiDroid on the phone directly (Anki settings) -->
     <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
 
-    <!-- Keep Hiroi open: the overlay's task brought back in front of its app (ActivityManager.moveTaskToFront), not of the home screen -->
-    <uses-permission android:name="android.permission.REORDER_TASKS" />
-
     <!-- The camera page, to read text through the camera as Google Lens does -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
