@@ -1,6 +1,7 @@
 package io.github.kvth.hiroi
 
 import io.github.kvth.hiroi.japanese.Japanese
+import io.github.kvth.hiroi.ocr.OcrLine
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -22,6 +23,17 @@ import kotlin.math.sqrt
  * colours (a sign's lines in blue and in red are two).
  */
 object OcrBlocks {
+    /**
+     * The text of a picture read with OCR alone, with no app's text to go by (the desktop's
+     * screens, a picture opened): its Japanese lines, not furigana over or beside others
+     * ([OcrCheck.isFurigana]) nor a Latin line with a symbol read as kana
+     * ([OcrCheck.isMisreadSymbol]), put together into blocks.
+     */
+    fun ofPicture(lines: List<OcrLine>): List<ScreenBlock> {
+        val blocks = lines.map { it.screenBlock() }
+        return group(blocks.filter { it.hasJapanese() && !OcrCheck.isMisreadSymbol(it) && !OcrCheck.isFurigana(it, blocks) })
+    }
+
     fun group(lines: List<ScreenBlock>): List<ScreenBlock> {
         if (lines.size < 2) return lines
         val pieces = lines.map { Line(listOf(it)) }
@@ -187,3 +199,6 @@ object OcrBlocks {
     /** How far, in characters, the middles of two centred lines of one block may be from each other */
     private const val CENTRED = 0.75f
 }
+
+/** A line OCR read as a box of text read from the screenshot */
+fun OcrLine.screenBlock() = ScreenBlock(text, bounds, characters, ocr = true, look = look)

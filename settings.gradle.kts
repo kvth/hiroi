@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "hiroi"
-include(":core", ":app")
+include(":core", ":app", ":desktop")

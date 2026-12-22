@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Hiroi
+GenericName=Japanese on the screen
+Comment=Reads Japanese on the screen with OCR and looks its words up
+Exec=@BIN@ %F
+Icon=io.github.kvth.hiroi
+Terminal=false
+Categories=Education;Languages;Dictionary;
+MimeType=image/png;image/jpeg;image/webp;image/bmp;
+StartupWMClass=io.github.kvth.hiroi.desktop.HiroiApp
+Actions=capture;
+# KWin lets the launcher take screenshots itself, without Spectacle (KWinScreenshot)
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
+
+[Desktop Action capture]
+Name=Read the screen
+Exec=@BIN@ --capture

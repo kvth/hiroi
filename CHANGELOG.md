@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.7.0
+
+- **Hiroi for Linux**, a desktop app of its own beside the phone's: it reads the screen with OCR, as the phone does in apps without accessibility (Linux has no accessibility mode for it), and shows it frozen, full screen, with a box around each block of Japanese. Click a word for its results beside it, with ＋ Anki to desktop Anki through AnkiConnect; drag over text to read that area again; ← and → for the next word; 文A to translate the block (by online services); Esc or a right click to close. **Furigana**, **brackets** under the words and **marks** of the words you have in Anki show over the screen as on the phone (the overlay's あ, [ ] and ●, or F, B and M), the marks synced from desktop Anki with your rules and field script.
+- **Reading the screen** is bound to a shortcut (`hiroi --capture`, or the menu entry's *Read the screen*), and Hiroi stays in the **tray** in the background, its menu reading the screen, opening a picture or quitting. On KDE, KWin takes the screenshot itself for an installed Hiroi (about 0.2 s), and the overlay opens on the screen in front; otherwise Spectacle, grim, GNOME's screenshot portal or X11.
+- **Its window** has Search (Back goes back through the searches), the Kanji page (the JLPT grid and the radicals, coloured by your words), the dictionaries (Yomitan zips, the collection from the phone, and exporting it), Anki (deck, note type, fields, duplicates, screenshots, Yomitan's templates), Marks (rules, fields, field script, sync), Screen (how it's taken, the shortcut, Open a picture and saved screens), and Settings (results, Tatoeba's example sentences kept offline, audio, translation by online services, profiles, a theme that follows the desktop's light or dark, and settings backups to and from the phone). First made for KDE Plasma on Wayland.
+- **Packages** with their own Java runtime: `scripts/install-linux.sh` installs it for you, `scripts/package-linux.sh` builds a .deb, an .rpm and an AppImage.
+
 ## 5.6.0
 
 - **Anki's buttons are icons**: ＋ and a card with a star adds a card, the card alone opens the word's notes in Anki, with their number if there are several. A word already in Anki shows only that, no more *＋ Anki again* or *Replace*; long-press it for the card dialog to add another, replace or overwrite. In the results and in the word in short.

@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.ocr.OcrLine
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,6 +20,24 @@ class OcrBlocksTest {
     }
 
     private fun texts(vararg lines: ScreenBlock) = OcrBlocks.group(lines.toList()).map { it.text }
+
+    /** [block] as the line OCR read */
+    private fun line(block: ScreenBlock, vertical: Boolean = false) = OcrLine(block.text, block.bounds, block.characters!!, vertical, 0.9f)
+
+    @Test
+    fun aPictureReadAloneKeepsItsJapaneseLinesInBlocks() {
+        // The desktop's screens: a bubble's columns together, its furigana and the Latin line left out
+        val blocks = OcrBlocks.ofPicture(
+            listOf(
+                line(column("行くつもりか？", 540, 100), vertical = true),
+                line(column("お前、本気で", 600, 100), vertical = true),
+                OcrLine("ほん", Box(644, 220, 662, 260), listOf(BoxF(644f, 220f, 662f, 240f), BoxF(644f, 240f, 662f, 260f)), true, 0.9f),
+                line(row("Settings", 40, 600)),
+            ),
+        )
+        assertEquals(listOf("お前、本気で行くつもりか？"), blocks.map { it.text })
+        assertEquals(true, blocks.single().ocr)
+    }
 
     @Test
     fun aBubblesColumnsAreOneBlockReadFromRightToLeft() {

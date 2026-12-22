@@ -8,8 +8,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import io.github.kvth.hiroi.anki.AnkiBackend
 import io.github.kvth.hiroi.anki.AnkiException
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -27,7 +25,7 @@ class FieldScript(context: Context) : AutoCloseable {
 
     fun run(code: String, notes: List<AnkiBackend.Note>): List<ScriptResult> {
         check(Looper.myLooper() != Looper.getMainLooper()) { "FieldScript.run blocks; call it off the main thread" }
-        val script = "(function () {\n\"use strict\";\n$RUNNER\nreturn run(${JSONObject.quote(code)}, ${notesJson(notes)});\n})()"
+        val script = FieldScriptRunner.script(code, notes)
         val answer = AtomicReference<String?>()
         val done = CountDownLatch(1)
         main.post {
@@ -39,14 +37,7 @@ class FieldScript(context: Context) : AutoCloseable {
             }
         }
         if (!done.await(TIMEOUT_S, TimeUnit.SECONDS)) throw AnkiException("The field script didn't finish within $TIMEOUT_S s.")
-        val reply = answer.get()?.takeIf { it != "null" }?.let(::JSONObject) ?: throw AnkiException("No answer from the field script.")
-        if (reply.has("error")) throw AnkiException(reply.getString("error"))
-        val results = reply.getJSONArray("results")
-        return List(results.length()) { i ->
-            val r = results.getJSONObject(i)
-            if (r.has("error")) ScriptResult(error = r.getString("error"))
-            else ScriptResult(words = r.getJSONArray("words").let { w -> List(w.length()) { w.getString(it) } })
-        }
+        return FieldScriptRunner.results(answer.get())
     }
 
     /** Calls [then] with a WebView that has loaded its empty page. */
@@ -79,42 +70,7 @@ class FieldScript(context: Context) : AutoCloseable {
         }
     }
 
-    companion object {
-        private const val TIMEOUT_S = 60L
-
-        // As ankimark/sandbox.js: one { words } or { error } per note, or { error } if the code doesn't compile.
-        private const val RUNNER = """
-function wordList(value) {
-  if (value == null) return [];
-  if (typeof value === "string") return [value];
-  if (Array.isArray(value) && value.every((v) => typeof v === "string")) return value;
-  throw new TypeError("must return an array of strings");
-}
-function run(code, notes) {
-  let fn;
-  try {
-    fn = new Function("note", code);
-  } catch (err) {
-    return { error: (err && err.name || "Error") + ": " + (err && err.message || err) };
-  }
-  return {
-    results: notes.map((note) => {
-      try {
-        return { words: wordList(fn(note)) };
-      } catch (err) {
-        return { error: String(err && err.message !== undefined ? err.message : err) };
-      }
-    }),
-  };
-}"""
-
-        /** The notes as the script sees them: { noteId, modelName, tags, fields: { name: html } }. */
-        fun notesJson(notes: List<AnkiBackend.Note>) = JSONArray(notes.map { note ->
-            JSONObject()
-                .put("noteId", note.id)
-                .put("modelName", note.modelName)
-                .put("tags", JSONArray(note.tags))
-                .put("fields", JSONObject(note.fields as Map<*, *>))
-        }).toString()
+    private companion object {
+        const val TIMEOUT_S = 60L
     }
 }
