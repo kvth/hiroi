@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 5.6.0
+
+- **Tap the word again for all of it**: with a word in short at the bottom, tapping the same word on the screen once more pulls the sheet up to its results, instead of looking it up again.
+- **Pull the results down to slide the sheet back**: with the results at their top (the first entry showing), dragging them down slides the sheet down to the word in short, as its handle does. Scrolled further, they scroll as before.
+
 ## 5.5.0
 
 - **The dictionaries' tabs in the sheet are a small icon** among the box's icons, instead of a line over the results: 📚 and how many results there are, or the tab you chose (🇺🇸 5). Tap it for the tabs, each with its count, and pick one; it stays chosen for the next words, as before.

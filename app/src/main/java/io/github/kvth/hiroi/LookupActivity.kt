@@ -33,6 +33,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
@@ -505,11 +506,57 @@ class LookupActivity : Activity() {
             setPadding(0, (8 * dp).toInt(), 0, 0)
         }
         val maxResultsHeight = (resources.displayMetrics.heightPixels * 0.4f).toInt()
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
         resultsWebFrame = object : FrameLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = super.onMeasure(
                 widthMeasureSpec,
                 MeasureSpec.makeMeasureSpec(maxResultsHeight, MeasureSpec.AT_MOST),
             )
+
+            // Pulled down with the results at their top (the first entry showing): the sheet slides
+            // down, as by its handle ([dragSheetStart]); scrolled down, the results scroll as they do
+            private var downX = 0f
+            private var downY = 0f
+            private var fromY = 0f
+            private var atTop = false
+            private var pulling = false
+
+            // Seen before the page, which may keep a parent from taking its touches once it scrolls
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (pulling) {
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_MOVE -> dragSheetTo(event.rawY - fromY)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            pulling = false
+                            dragSheetEnd()
+                        }
+                    }
+                    return true
+                }
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        atTop = sheetFull && hasText && !editing && !lookup.web.canScrollVertically(-1)
+                    }
+                    MotionEvent.ACTION_MOVE -> if (atTop && event.pointerCount == 1) {
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+                        if (dy > slop && dy > 2 * kotlin.math.abs(dx)) {
+                            pulling = true
+                            fromY = event.rawY
+                            // The page lets go of the touch: no scroll, tap or swipe from it
+                            val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            dragSheetStart()
+                            return true
+                        } else if (dy < -slop || kotlin.math.abs(dx) > slop) atTop = false
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> atTop = false
+                }
+                return super.dispatchTouchEvent(event)
+            }
         }
         resultsWebFrame.addView(lookup.web, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         resultsWebFrame.visibility = View.GONE
@@ -1230,40 +1277,46 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * [view] (the sheet's handle, its short preview) dragged: the sheet follows the finger down,
+     * [view] (the sheet's handle, its short preview) dragged, or the results pulled down at their top: the sheet follows the finger down,
      * and a little up; let go far enough, it's pulled up to all of it ([setSheetFull]), or slid
      * down a step, from all of it to the word in short, from that closed (back to the round
      * button, as Back is).
      */
     private fun sheetDraggable(view: View) {
-        var startY = 0f
-        var moved = 0f
-        view.draggable(
-            onStart = {
-                dragging = true
-                panel.animate().cancel()
-                startY = panel.translationY
-            },
-            onDrag = { _, dy ->
-                moved = dy
-                panel.translationY = startY + if (dy > 0) dy else dy / 4
-            },
-            onDrop = {
-                dragging = false
-                val step = SHEET_STEP_DP * dp
-                // Its height changes with what it shows, and it's placed for that once laid out ([positionPanel])
-                when {
-                    moved < -step && hasText && !sheetFull -> setSheetFull(true)
-                    moved > step && sheetFull && hasText && !editing -> setSheetFull(false)
-                    moved > step -> return@draggable panel.animate().translationY(root.height.toFloat()).setDuration(150).withEndAction {
-                        if (hasText) showHint() else closeStats()
-                        positionPanel()
-                    }.start()
-                    else -> return@draggable panel.animate().translationY(panelY()).setDuration(150).withEndAction { placeSheet() }.start()
-                }
-                panel.post { if (!dragging) positionPanel() }
-            },
-        )
+        view.draggable(onStart = ::dragSheetStart, onDrag = { _, dy -> dragSheetTo(dy) }, onDrop = ::dragSheetEnd)
+    }
+
+    /** How far the sheet started from, and how far it's been dragged ([sheetDraggable], or the results pulled down at their top) */
+    private var sheetDragFrom = 0f
+    private var sheetDragged = 0f
+
+    private fun dragSheetStart() {
+        dragging = true
+        panel.animate().cancel()
+        sheetDragFrom = panel.translationY
+        sheetDragged = 0f
+    }
+
+    private fun dragSheetTo(dy: Float) {
+        sheetDragged = dy
+        panel.translationY = sheetDragFrom + if (dy > 0) dy else dy / 4
+    }
+
+    private fun dragSheetEnd() {
+        dragging = false
+        val moved = sheetDragged
+        val step = SHEET_STEP_DP * dp
+        // Its height changes with what it shows, and it's placed for that once laid out ([positionPanel])
+        when {
+            moved < -step && hasText && !sheetFull -> setSheetFull(true)
+            moved > step && sheetFull && hasText && !editing -> setSheetFull(false)
+            moved > step -> return panel.animate().translationY(root.height.toFloat()).setDuration(150).withEndAction {
+                if (hasText) showHint() else closeStats()
+                positionPanel()
+            }.start()
+            else -> return panel.animate().translationY(panelY()).setDuration(150).withEndAction { placeSheet() }.start()
+        }
+        panel.post { if (!dragging) positionPanel() }
     }
 
     /** Pulled up ([on]): the box's text, its translation and all results, for this word and the next; else the word in short */
@@ -2122,6 +2175,12 @@ class LookupActivity : Activity() {
         // Look the tapped word up right away when the app reported where its characters are.
         val offset = CharacterLocator.characterAt(block, x, y)
         Log.d(TAG, "Tapped character $offset in a box")
+        // The word in short tapped again: all of it, rather than looking it up again
+        val word = picked ?: lookedUp
+        if (block === shownBlock && offset != null && word != null && offset >= word.first && offset < word.second && hasText && !sheetFull && !editing) {
+            setSheetFull(true)
+            return
+        }
         showBlock(block, offset)
     }
 
