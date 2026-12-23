@@ -9,6 +9,18 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.1.0
+
+### Hiroi for Linux catches up with the phone's overlay
+
+- **Join** (J) joins the blocks you click next onto the one in the results, for a sentence split over speech bubbles or lines; the word is looked up again in the joined text, so its sentence goes on into it.
+- **Translate the whole screen**: the toolbar's 文A (Shift+T) draws every block's translation over it, in its colours, as the phone does; a right click translates just one block.
+- **← and → go on into the next block** past a block's last word, in the phone's reading order, passing over punctuation and words the dictionaries don't have.
+- **Zoom** with the wheel, a pinch or a double click; zoomed in, a drag outside the blocks moves the picture, and ← and → move it along with the words.
+- **Share** in the results sends the word, its sentence, the block, all blocks or the translation to Copy, DeepL, ChatGPT and the other share targets, set in *Settings → Sharing* or brought by a backup from the phone.
+- **Profiles for apps**: the overlay uses the profile of the app whose window was in front (KDE, Sway, Hyprland, X11); its profile menu picks one for that app or makes a new one, and *Settings → Profiles → Apps…* lists the apps.
+- **The word under the mouse in short**: rest the mouse on a word to see its reading, mark, frequency rank, conjugation and first meanings beside it.
+
 ## 6.0.0
 
 - **Keep Hiroi open when you switch apps is gone**: it was meant to bring the overlay back when you went back to the app it was open over, but it didn't work reliably, as some phones close Hiroi when you switch apps. Leaving Hiroi with Home, Recents or another app no longer brings it back; hold the power button to open it again.
@@ -451,12 +463,12 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 ## 3.1.0
 
 - **More in the long-press dialog of ＋ Anki**: under the sentence, **More ▾** opens what else you can change for this one card (it stays open next time if you leave it so):
-  - **Translation**: the sentence's translation, filled in as the dialog opens (and again when you change the sentence), to correct before adding. The card takes it as it is instead of translating again.
-  - **Hint**: a hint for this card only, for the new card marker `{hint}`. The ✎ comment is the word's and goes on all its cards; the hint is for this sentence, such as "said sarcastically". A field called *Hint* (Lapis's, jp-mining-note's) that was empty gets `{hint}`.
-  - **Picture**: as the card format has it, the whole screen, the box, the picture the text is on, or none (for a spoiler).
-  - **Tags**: buttons that add a tag to this card: nsfw, blur, spoiler, grammar, check and name to start with, and **+** for others.
-  - **Fields** nothing fills, such as Lapis's *MiscInfo*: what you write replaces the field's value. On-or-off fields (*IsSentenceCard*) are checkboxes.
-  - **Deck**: another deck for this card (off unless you turn it on).
+- **Translation**: the sentence's translation, filled in as the dialog opens (and again when you change the sentence), to correct before adding. The card takes it as it is instead of translating again.
+- **Hint**: a hint for this card only, for the new card marker `{hint}`. The ✎ comment is the word's and goes on all its cards; the hint is for this sentence, such as "said sarcastically". A field called *Hint* (Lapis's, jp-mining-note's) that was empty gets `{hint}`.
+- **Picture**: as the card format has it, the whole screen, the box, the picture the text is on, or none (for a spoiler).
+- **Tags**: buttons that add a tag to this card: nsfw, blur, spoiler, grammar, check and name to start with, and **+** for others.
+- **Fields** nothing fills, such as Lapis's *MiscInfo*: what you write replaces the field's value. On-or-off fields (*IsSentenceCard*) are checkboxes.
+- **Deck**: another deck for this card (off unless you turn it on).
 
   What More offers is set for each card format in *Anki → Cards*: **Long-press ＋ Anki: … things to change**, and the tag buttons next to the tags. Overwriting a duplicate note keeps its deck and tags.
 
@@ -620,9 +632,9 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 ## 1.16.0
 
 - **Kanji** on the main screen, in place of *Write a kanji*, has three tabs:
-  - **JLPT**: the kanji by JLPT level, N5 to N1, then the rest of the Jōyō kanji, the name kanji and the other kanji of your words in Anki. Each is coloured as the marks colour your words (Mature, Learning, New…), by the best known of your words with it, with how many there are, and each level says how many of its kanji are yours. **List** shows each kanji with your words and then common words written with it. A tap on a kanji opens its card, on a word looks it up.
-  - **Radicals**: finds kanji by their parts, as Akebi does: tap radicals, and the kanji with all of them show, while the radicals none of them have are dimmed. Find a radical by typing its meaning, its Japanese name or a name of your own (long-press it to give it one).
-  - **Write**: a kanji written by hand, as *Write a kanji* was; the launcher's *Write kanji* opens it.
+- **JLPT**: the kanji by JLPT level, N5 to N1, then the rest of the Jōyō kanji, the name kanji and the other kanji of your words in Anki. Each is coloured as the marks colour your words (Mature, Learning, New…), by the best known of your words with it, with how many there are, and each level says how many of its kanji are yours. **List** shows each kanji with your words and then common words written with it. A tap on a kanji opens its card, on a word looks it up.
+- **Radicals**: finds kanji by their parts, as Akebi does: tap radicals, and the kanji with all of them show, while the radicals none of them have are dimmed. Find a radical by typing its meaning, its Japanese name or a name of your own (long-press it to give it one).
+- **Write**: a kanji written by hand, as *Write a kanji* was; the launcher's *Write kanji* opens it.
 - A kanji's card, in the results too, has an **In your deck** line: your words with it, in their marks' colours; a tap looks one up.
 
 ## 1.15.0
@@ -658,7 +670,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
   - The row says which form was looked up (*godan verb · Past, negative*; 壊れちゃった: *Completed (てしまう) + -た*), and opens at it.
   - Tap a form's name for what it's for (Potential: "can", with an example).
   - Verbs have their honorific and humble forms: their own words where they have them (食べる: 召し上がる, いただく; 行く: いらっしゃる, 参る), else 〜なさる and 〜いたす, or the regular お〜になる and お〜する, marked *(guessed)*.
-  - **More forms ▸** under the table has those made with them, under what they're made from (て-form, ます-stem, た-form, negative, dictionary form, commands): ている, てある (transitive verbs), てしまう (ちゃう), ておく (とく), てみる, てあげる, てくれる, てもらう, ていく, てくる, てもいい, てはいけない, なければならない (なきゃ), ずに, ず and ぬ, ん, ながら, たり, たばかり, たほうがいい, ことができる, ことにする, 前に, べき, なさい, 食べよ, ら抜き… It's open when the form looked up is one of them.
+- **More forms ▸** under the table has those made with them, under what they're made from (て-form, ます-stem, た-form, negative, dictionary form, commands): ている, てある (transitive verbs), てしまう (ちゃう), ておく (とく), てみる, てあげる, てくれる, てもらう, ていく, てくる, てもいい, てはいけない, なければならない (なきゃ), ずに, ず and ぬ, ん, ながら, たり, たばかり, たほうがいい, ことができる, ことにする, 前に, べき, なさい, 食べよ, ら抜き… It's open when the form looked up is one of them.
   - A verb with an intransitive or transitive partner says so above the table (開ける: *Transitive · intransitive: 開く (guessed)*); tap the partner to look it up.
 - New card marker `{conjugations}`: that table in a field, the form looked up in bold, with the partner verb and the forms' descriptions as tooltips. *Anki → Cards → Conjugations on cards* chooses its rows; by default the forms where the word changes (present, past, て-form, volitional, potential; adjectives' adverb), a verb's own honorific and humble words and its pair. A field named like *Conjugations* gets it suggested.
 

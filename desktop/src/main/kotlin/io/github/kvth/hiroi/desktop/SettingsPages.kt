@@ -9,6 +9,7 @@ import io.github.kvth.hiroi.marks.MarkRule
 import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.SettingsBackup
+import io.github.kvth.hiroi.share.ShareTarget
 import io.github.kvth.hiroi.translation.TargetLanguage
 import io.github.kvth.hiroi.translation.TranslationService
 import io.github.kvth.hiroi.translation.TranslationSettings
@@ -287,6 +288,68 @@ class SettingsPages(private val owner: () -> Window?, private val toast: (String
         return VBox(6.0, heading("Translation"), form.grid, Label("Services, tried in this order (Firefox's models and LFM2 are only on the phone)"), list, buttons)
     }
 
+    // ---- Sharing -----------------------------------------------------------------------------------
+
+    /**
+     * The share targets, as the phone's Sharing → Share targets: links with {text} (and {target},
+     * the translation language), from the presets or your own, each with what it sends.
+     */
+    fun sharing(): Node {
+        val list = ListView<ShareTarget>(FXCollections.observableArrayList(ShareTargets.load())).apply {
+            prefHeight = 130.0
+            setCellFactory { object : ListCell<ShareTarget>() {
+                override fun updateItem(item: ShareTarget?, empty: Boolean) {
+                    super.updateItem(item, empty)
+                    text = when {
+                        empty || item == null -> null
+                        item.type != "url" -> "${item.name}  (an app on the phone; not here)"
+                        else -> "${item.name} · ${item.url}"
+                    }
+                }
+            } }
+        }
+        fun save() = ShareTargets.save(list.items.toList())
+        val preset = ChoiceBox(FXCollections.observableArrayList(ShareTarget.PRESETS.map { it.name })).apply { value = ShareTarget.PRESETS.first().name }
+        val name = TextField().apply { promptText = "Name" ; prefColumnCount = 10 }
+        val url = TextField().apply { promptText = "A link with {text}, e.g. https://example.com/?q={text}"; HBox.setHgrow(this, Priority.ALWAYS) }
+        val template = TextField(ShareTarget.TEXT).apply { promptText = "What's sent: {text}, and {language}"; HBox.setHgrow(this, Priority.ALWAYS) }
+        list.selectionModel.selectedItemProperty().addListener { _, _, item ->
+            if (item == null) return@addListener
+            name.text = item.name
+            url.text = item.url
+            template.text = item.template
+        }
+        val buttons = HBox(
+            6.0,
+            preset,
+            Button("Add").apply { setOnAction { ShareTarget.PRESETS.firstOrNull { it.name == preset.value }?.let { list.items += it; save() } } },
+            Button("Up").apply { setOnAction { move(list, -1); save() } },
+            Button("Remove").apply { setOnAction { list.selectionModel.selectedItem?.let { list.items.remove(it); save() } } },
+        ).apply { alignment = Pos.CENTER_LEFT }
+        val own = HBox(
+            6.0, name, url,
+            Button("Add as new").apply {
+                setOnAction {
+                    if (name.text.isBlank() || "{text}" !in url.text) return@setOnAction toast("A name, and a link with {text} in it")
+                    list.items += ShareTarget("url", name.text.trim(), url.text.trim(), template.text.ifBlank { ShareTarget.TEXT })
+                    save()
+                }
+            },
+            Button("Change").apply {
+                setOnAction {
+                    val i = list.selectionModel.selectedIndex.takeIf { it >= 0 } ?: return@setOnAction
+                    if (name.text.isBlank() || "{text}" !in url.text) return@setOnAction toast("A name, and a link with {text} in it")
+                    list.items[i] = list.items[i].copy(type = "url", name = name.text.trim(), url = url.text.trim(), template = template.text.ifBlank { ShareTarget.TEXT })
+                    save()
+                }
+            },
+        ).apply { alignment = Pos.CENTER_LEFT }
+        return VBox(
+            6.0, heading("Sharing"), note("Where Share in the overlay's results sends the word, its sentence, the block or its translation, besides Copy: links opened in the browser."),
+            list, buttons, own, HBox(6.0, Label("Sends"), template).apply { alignment = Pos.CENTER_LEFT },
+        )
+    }
+
     // ---- Profiles ----------------------------------------------------------------------------------
 
     /** The profiles: the one in use (every page's settings are its), and adding, renaming and removing them */
@@ -298,7 +361,8 @@ class SettingsPages(private val owner: () -> Window?, private val toast: (String
             list.setCellFactory { object : ListCell<io.github.kvth.hiroi.settings.Profile>() {
                 override fun updateItem(item: io.github.kvth.hiroi.settings.Profile?, empty: Boolean) {
                     super.updateItem(item, empty)
-                    text = if (empty || item == null) null else item.name + if (item.id == profiles.default) "  (in use)" else ""
+                    text = if (empty || item == null) null
+                    else item.name + (if (item.id == profiles.default) "  (in use)" else "") + (if (item.apps.isNotEmpty()) "  · " + item.apps.sorted().joinToString(", ") else "")
                 }
             } }
         }
@@ -330,6 +394,15 @@ class SettingsPages(private val owner: () -> Window?, private val toast: (String
                 show()
             }
         }
+        val apps = Button("Apps…").apply {
+            setOnAction {
+                val p = list.selectionModel.selectedItem ?: return@setOnAction
+                chooseApps(p) { chosen ->
+                    profiles.setApps(p.id, chosen)
+                    show()
+                }
+            }
+        }
         val remove = Button("Remove").apply {
             setOnAction {
                 val p = list.selectionModel.selectedItem ?: return@setOnAction
@@ -341,8 +414,42 @@ class SettingsPages(private val owner: () -> Window?, private val toast: (String
                 onChanged()
             }
         }
-        return VBox(6.0, heading("Profiles"), list, HBox(6.0, use, add, rename, remove), note(
-            "Each profile has its own settings, dictionaries' order and switches, and words from Anki. On the phone a profile can be for some apps; here the one in use is for all.",
+        return VBox(6.0, heading("Profiles"), list, HBox(6.0, use, add, rename, apps, remove), note(
+            "Each profile has its own settings, dictionaries' order and switches, and words from Anki. The overlay uses the profile of the app " +
+                "whose window was in front (Apps…, or the overlay's profile menu), every other app the one in use, as do these pages. " +
+                "Hiroi tells the app on KDE, Sway, Hyprland and X11, not on GNOME's Wayland.",
         ))
+    }
+
+    /**
+     * The apps profile [p] is for, ticked: those it has, then those Hiroi was opened over lately
+     * ([ActiveApp.recent]), and one typed in. An app already in another profile says which;
+     * ticking it moves it.
+     */
+    private fun chooseApps(p: io.github.kvth.hiroi.settings.Profile, onChosen: (Set<String>) -> Unit) {
+        val others = Desktop.profiles.list().filter { it.id != p.id }
+        val boxes = VBox(4.0)
+        fun add(app: String, ticked: Boolean) {
+            if (boxes.children.any { (it as CheckBox).userData == app }) return
+            val elsewhere = others.firstOrNull { app in it.apps }?.name
+            boxes.children += CheckBox(app + (elsewhere?.let { "  (in $it)" } ?: "")).apply { userData = app; isSelected = ticked }
+        }
+        ActiveApp.choices(p.apps).forEach { add(it, it in p.apps) }
+        val typed = TextField().apply { promptText = "An app's desktop file or window class, e.g. org.kde.okular"; HBox.setHgrow(this, Priority.ALWAYS) }
+        val addTyped = Button("Add").apply { setOnAction { typed.text.trim().takeIf { it.isNotEmpty() }?.let { add(ActiveApp.clean(it), true); typed.clear() } } }
+        val content = VBox(
+            8.0,
+            note(if (boxes.children.isEmpty()) "Open Hiroi over an app first (the shortcut), and it's listed here." else "The apps that use ${p.name}; the ones Hiroi was opened over lately are listed too."),
+            javafx.scene.control.ScrollPane(boxes).apply { prefHeight = 240.0; isFitToWidth = true },
+            HBox(6.0, typed, addTyped),
+        ).apply { prefWidth = 460.0 }
+        val dialog = javafx.scene.control.Dialog<ButtonType>().apply {
+            initOwner(owner())
+            title = "Apps for ${p.name}"
+            dialogPane.content = content
+            dialogPane.buttonTypes.addAll(ButtonType.OK, ButtonType.CANCEL)
+        }
+        if (dialog.showAndWait().orElse(null) != ButtonType.OK) return
+        onChosen(boxes.children.map { it as CheckBox }.filter { it.isSelected }.mapTo(HashSet()) { it.userData as String })
     }
 }

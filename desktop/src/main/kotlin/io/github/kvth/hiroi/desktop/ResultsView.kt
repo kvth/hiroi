@@ -47,6 +47,25 @@ class ResultsView(
         Desktop.comments,
     )
 
+    /**
+     * A second session for the word under the mouse in short ([lookUpBrief]), without a page,
+     * so it doesn't take the place of the lookup the results show (their Back, their Anki buttons)
+     */
+    private val briefSession by lazy {
+        LookupSession(
+            object : LookupHost by Host() {
+                override fun runScript(script: String) {}
+            },
+            Desktop.dictionaries,
+            Desktop.dictionarySettings(),
+            anki,
+            audio,
+            audio.wordAudio { null },
+            Theme.resultColors(),
+        )
+    }
+    private var briefUsed = false
+
     /** Kept, as the page holds the bridge only weakly */
     private val bridge = Bridge()
 
@@ -79,6 +98,16 @@ class ResultsView(
 
     fun lookUp(text: String, offset: Int, screen: Any? = null, onResult: (Lookup) -> Unit) =
         session.lookUp(text, offset, screen, PageMarkup(), onResult = onResult)
+
+    /** The word at [offset] in [text], for showing it in short ([io.github.kvth.hiroi.ResultBrief]); not counted as looked up */
+    fun lookUpBrief(text: String, offset: Int, onResult: (Lookup) -> Unit) {
+        briefUsed = true
+        briefSession.lookUp(text, offset, onResult = onResult)
+    }
+
+    fun cancelBrief() {
+        if (briefUsed) briefSession.cancel()
+    }
 
     fun lookUpCompleting(text: String, offset: Int, onResult: (Lookup) -> Unit) = session.lookUpCompleting(text, offset, onResult)
 
@@ -119,6 +148,7 @@ class ResultsView(
         if (closed) return
         closed = true
         session.close()
+        if (briefUsed) briefSession.close()
         web.engine.load(null)
     }
 

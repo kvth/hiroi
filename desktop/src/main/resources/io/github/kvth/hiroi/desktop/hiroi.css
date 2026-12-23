@@ -73,3 +73,31 @@
     -fx-background-color: #F1F4FA;
     -fx-background-radius: 6;
 }
+
+.overlay-toolbar .menu-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 16;
+}
+
+.overlay-toolbar .menu-button > .label {
+    -fx-text-fill: white;
+    -fx-font-size: 13px;
+}
+
+.overlay-toolbar .menu-button > .arrow-button > .arrow {
+    -fx-background-color: white;
+}
+
+/* The word under the mouse in short */
+.brief {
+    -fx-background-color: white;
+    -fx-background-radius: 8;
+    -fx-border-color: rgba(0, 0, 0, 0.12);
+    -fx-border-radius: 8;
+    -fx-padding: 6 12 8 12;
+}
+
+.brief-text {
+    -fx-font-size: 14px;
+    -fx-text-fill: #1C1B1F;
+}

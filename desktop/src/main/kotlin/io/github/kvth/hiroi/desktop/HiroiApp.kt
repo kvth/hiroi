@@ -84,12 +84,19 @@ class HiroiApp : Application() {
         // Which screen: KWin's in front on KDE; else where the mouse is (on X11, and on Wayland while it's over one of Hiroi's windows)
         val mouse = runCatching { Robot().mousePosition }.getOrNull()
         val screens = Screen.getScreens().map { it.bounds }
+        // Hiroi's own window in front uses the default profile, whatever the desktop calls it
+        val ownWindow = javafx.stage.Window.getWindows().any { it.isFocused }
         Thread({
             if (wasOpen) Thread.sleep(250)
+            // The app in front, for its profile, asked while the screenshot is taken
+            val app = if (ownWindow) java.util.concurrent.CompletableFuture.completedFuture(ActiveApp.HIROI)
+            else java.util.concurrent.CompletableFuture.supplyAsync { ActiveApp.current() }
             val active = ActiveScreen.onKde(screens)
             val started = System.currentTimeMillis()
             val shot = runCatching { ScreenGrabber.grab() }
             log("Screenshot in ${System.currentTimeMillis() - started} ms")
+            val inFront = runCatching { app.get(3, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+            if (inFront != null && inFront != ActiveApp.HIROI) ActiveApp.recent.add(inFront)
             Platform.runLater {
                 capturing = false
                 shot.onSuccess { image ->
@@ -103,13 +110,21 @@ class HiroiApp : Application() {
                         ((screen.maxX - desktop.minX) * sx).toInt(), ((screen.maxY - desktop.minY) * sy).toInt(),
                     )
                     val picture = if (screens.size == 1) image else Images.crop(image, part)
-                    overlays += Overlay(picture, screen, "Hiroi", onClosed = { overlays.remove(it) })
+                    overlay(picture, screen, "Hiroi", null, inFront)
                 }.onFailure {
                     log("Screenshot failed", it)
                     showWindow().error("Can't take a screenshot: ${it.message}\n\nChoose another way to take it on the Screen page.")
                 }
             }
         }, "hiroi-capture").apply { isDaemon = true }.start()
+    }
+
+    /**
+     * An overlay over [image] (on [screen], full screen; else in a window), with [blocks] read
+     * already or none yet, using the profile of [app], the app whose window was in front
+     */
+    fun overlay(image: java.awt.image.BufferedImage, screen: Rectangle2D?, title: String, blocks: List<io.github.kvth.hiroi.ScreenBlock>?, app: String?) {
+        overlays += Overlay(image, screen, title, blocks, app, onClosed = { overlays.remove(it) })
     }
 
     /** A picture read with OCR, or a saved screen with what Hiroi read on it, in a window of its own */
@@ -123,7 +138,7 @@ class HiroiApp : Application() {
             }
             Platform.runLater {
                 opened.onSuccess { (image, blocks) ->
-                    overlays += Overlay(image, null, "${file.name} – Hiroi", blocks?.filterNot { it.removed }, onClosed = { overlays.remove(it) })
+                    overlay(image, null, "${file.name} – Hiroi", blocks?.filterNot { it.removed }, null)
                 }.onFailure {
                     log("Can't open $file", it)
                     showWindow().error("Can't open ${file.name}: ${it.message}")

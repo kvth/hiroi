@@ -6,6 +6,7 @@ import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionaryInfo
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.japanese.Romaji
+import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.SettingsArchive
 import javafx.animation.PauseTransition
 import javafx.application.Platform
@@ -52,6 +53,8 @@ import java.util.concurrent.Executors
  * and Settings (a backup from the phone). Closing it leaves Hiroi running for the shortcut.
  */
 class MainWindow(private val app: HiroiApp) {
+    /** The window's settings are the profile in use's (the default one), also while an overlay for another app's is open */
+    private val profileUse = ActiveProfile.use(Desktop.profiles.default)
     private val stage = Stage()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "hiroi-window").apply { isDaemon = true } }
     private val toastLabel = Label().apply { styleClass += "overlay-toast"; isMouseTransparent = true; isVisible = false }
@@ -104,6 +107,7 @@ class MainWindow(private val app: HiroiApp) {
             e.consume()
         }
         stage.scene = scene
+        stage.focusedProperty().addListener { _, _, focused -> if (focused) profileUse.resume() }
         stage.title = "Hiroi"
         stage.icons += HiroiApp.icons
         stage.setOnCloseRequest {
@@ -484,18 +488,25 @@ class MainWindow(private val app: HiroiApp) {
             }
         }
         val picture = Button("Open a picture…").apply { setOnAction { openPicture() } }
+        val brief = CheckBox("Show the word under the mouse in short").apply {
+            isSelected = Desktop.desktop.getBoolean(Overlay.KEY_BRIEF, true)
+            selectedProperty().addListener { _, _, on -> Desktop.desktop.edit().putBoolean(Overlay.KEY_BRIEF, on).apply() }
+        }
         val help = Label(
             "Hiroi reads the screen with OCR (no accessibility on Linux). Give it a shortcut: in KDE, System Settings → " +
                 "Keyboard → Shortcuts → Add New → Command or Script, with the command above; in GNOME, Settings → Keyboard → " +
                 "Custom Shortcuts. Hiroi keeps running in the background after its window is closed, so the screen is read at once.\n\n" +
-                "Over the screen: click a word to look it up, drag over text to read that area again, ← and → for the next word, " +
-                "R to read again, Esc or a right click to close.",
+                "Over the screen: click a word to look it up, rest the mouse on one to see it in short, drag over text to read that area " +
+                "again, ← and → for the next word (on into the next block), J to join the blocks clicked next onto the one in the results, " +
+                "T to translate the block, Shift+T every block over it (a right click just one), the wheel to zoom in (a drag outside " +
+                "the blocks then moves the picture), R to read again, Esc or a right click outside the blocks to close.",
         ).apply { isWrapText = true; styleClass += "note" }
         val grid = GridPane().apply {
             hgap = 8.0
             vgap = 10.0
             addRow(0, Label("Screenshot with"), method)
             addRow(1, Label("Shortcut command"), HBox(8.0, command, copy))
+            add(brief, 1, 2)
         }
         return VBox(14.0, grid, HBox(8.0, now, picture), help).apply { padding = Insets(12.0) }
     }
@@ -567,7 +578,7 @@ class MainWindow(private val app: HiroiApp) {
         val backup = VBox(8.0, Label("Settings backup").apply { styleClass += "heading" }, HBox(8.0, import, export), explain, result)
         val page = VBox(
             14.0,
-            pages.results(), pages.examples(), pages.audio(), pages.translation(), pages.profiles(::profileChanged), backup,
+            pages.results(), pages.examples(), pages.audio(), pages.translation(), pages.sharing(), pages.profiles(::profileChanged), backup,
             Region().apply { minHeight = 12.0 }, about, HBox(quit),
         ).apply { padding = Insets(12.0) }
         return ScrollPane(page).apply { isFitToWidth = true }
@@ -575,6 +586,7 @@ class MainWindow(private val app: HiroiApp) {
 
     /** Another profile is in use: the window opens again with its settings */
     private fun profileChanged() {
+        profileUse.release()
         stage.close()
         results.close()
         if (tabs.tabs.any { it.text == "Kanji" && it.content != null }) kanji.close()

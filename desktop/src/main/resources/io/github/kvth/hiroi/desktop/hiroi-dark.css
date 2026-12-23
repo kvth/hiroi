@@ -27,3 +27,12 @@
     -fx-text-fill: #E6E1E5;
     -fx-background-color: #2A2D36;
 }
+
+.brief {
+    -fx-background-color: #1F1F23;
+    -fx-border-color: rgba(255, 255, 255, 0.14);
+}
+
+.brief-text {
+    -fx-text-fill: #E6E1E5;
+}

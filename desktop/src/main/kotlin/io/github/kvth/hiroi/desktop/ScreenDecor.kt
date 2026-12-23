@@ -22,7 +22,8 @@ class ScreenDecor(
 ) {
     class Reading(val lines: List<BoxF>, val text: String)
 
-    class Mark(val lines: List<BoxF>, val color: Int, val rule: String)
+    /** A mark over [start] to [end] of the block's text */
+    class Mark(val lines: List<BoxF>, val color: Int, val rule: String, val start: Int = 0, val end: Int = 0)
 
     companion object {
         /**
@@ -49,7 +50,7 @@ class ScreenDecor(
                 if (!brackets) emptyList() else screen.words.mapNotNull { w -> lines(block, w.first, w.last + 1, vertical).takeIf { it.isNotEmpty() } },
                 if (!marks) emptyList() else found.mapNotNull { m ->
                     val color = colors[m.entry.ruleId] ?: return@mapNotNull null
-                    lines(block, m.start, m.end, vertical).takeIf { it.isNotEmpty() }?.let { Mark(it, color, m.entry.ruleId) }
+                    lines(block, m.start, m.end, vertical).takeIf { it.isNotEmpty() }?.let { Mark(it, color, m.entry.ruleId, m.start, m.end) }
                 },
                 vertical,
             )

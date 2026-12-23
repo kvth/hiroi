@@ -5,6 +5,7 @@ import io.github.kvth.hiroi.anki.NoteTypeStyles
 import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionarySettings
+import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.KeyValueStore
 import io.github.kvth.hiroi.settings.Profiles
 import io.github.kvth.hiroi.settings.SettingsBackup
@@ -18,7 +19,8 @@ import javax.imageio.stream.MemoryCacheImageInputStream
 /**
  * What the desktop's windows share: the settings (a [JsonStore] per group and profile, named as
  * the app's SharedPreferences files are, so a backup from the phone fits), the dictionaries, the
- * lookups and comments. Profiles other than the default one come only with a backup.
+ * lookups and comments. An overlay uses the profile of the app it's over ([ActiveApp]), the
+ * window the default one.
  */
 object Desktop {
     private val stores = HashMap<String, JsonStore>()
@@ -27,7 +29,8 @@ object Desktop {
 
     val profiles: Profiles get() = Profiles(store(Profiles.PREFS))
 
-    fun activeProfile(): Int = profiles.default
+    /** The profile settings are read for: the overlay's in front (the app it's over), else the default one */
+    fun activeProfile(): Int = ActiveProfile.current { profiles.default }
 
     /** Settings group [name] of [profile], as the app's Context.preferences */
     fun preferences(name: String, profile: Int = activeProfile()): KeyValueStore = profileStore(name, profile)
