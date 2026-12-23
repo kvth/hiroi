@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.2.1
+
+- **Vertical text whose characters are partly pale is read**: where part of each character is a light colour, such as a radical in light blue or grey, OCR saw only the dark part, so a column like 雨の日は図書館で… read as 雨のヨまヨで争かこヨ…. Now it reads such columns whole. Other text is read as before and no slower; only a column with pale parts takes about as long again.
+
 ## 6.2.0
 
 - **A word already in Anki is told apart from one to add at a glance**: Open in Anki is now the card with a star and a ✓ where ＋ Anki has its ＋, in green, in the results, the word in short and on Linux, while ＋ Anki stays in the accent colour.

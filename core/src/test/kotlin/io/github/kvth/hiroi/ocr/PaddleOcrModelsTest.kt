@@ -22,9 +22,10 @@ import javax.imageio.ImageIO
  * PaddleOcr with the real models (the build downloads them: the root build.gradle.kts) on the pages
  * in test resources' ocr/ and the saved screens' screenshots in captures/: how many of the
  * Japanese characters ocr/truth.json says each has it reads. The pages are ocr/p1.html to
- * p7.html as Android's WebView shows them: small text and rare kanji, vertical
+ * p9.html as Android's WebView shows them: small text and rare kanji, vertical
  * text with furigana, lone kanji, subtitles on busy backgrounds, speech bubbles, vertical text
- * with ー, small kana and ……, a big lone kanji as a reel's title.
+ * with ー, small kana and ……, a big lone kanji as a reel's title, short words as on signs,
+ * vertical text whose glyphs are partly pale.
  */
 class PaddleOcrModelsTest {
     private val models = System.getProperty("hiroi.ocrModels")?.let(::File)?.takeIf { File(it, "rec.onnx").isFile }
@@ -64,6 +65,16 @@ class PaddleOcrModelsTest {
         assertTrue(title.joinToString { it.text }, title.any { it.text == "犇" && it.bounds.height > 200 })
         val cards = ocr.read(picture("p3")!!).map { it.text }
         for (kanji in listOf("犇", "轟", "猫", "龍", "雪", "薔薇")) assertTrue("$kanji: $cards", kanji in cards)
+    }
+
+    @Test
+    fun columnsWhoseGlyphsArePartlyPaleAreReadWhole() {
+        assumeTrue("no OCR models (the build's ocrModels task)", models != null)
+        // Without their pale parts 会 or 雨 read as 云 or 币, 34 of 209 characters of such columns
+        val lines = ocr(models!!).read(picture("p9")!!)
+        val expected = truth("p9")
+        val hits = found(expected, lines)
+        assertTrue("$hits of ${expected.size}: ${lines.joinToString(" | ") { it.text }}", hits >= expected.size * 0.95)
     }
 
     @Test

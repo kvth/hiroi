@@ -10,5 +10,6 @@
 - `p6`: vertical text with ー, small kana, 、。 and ……
 - `p7`: 犇 alone and big as a reel's title, with a play button over the line under it
 - `p8`: short words standing alone, as on signs and in a post's stickers: rows on colour, outlined on a gradient, in a pill, two short columns
+- `p9`: vertical text whose glyphs are partly pale: the left part light blue, the top light pink, the left light grey, the right light blue
 
 Their text was written for these tests.

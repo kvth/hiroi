@@ -594,11 +594,154 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
      * column's left or right edge isn't its (a speech bubble's outline). ー, 〜 and ︙, which
      * stand on end in a column, are turned to lie as they do in a line. Cut out of [picture] as
      * [frame] says, upright.
+     *
+     * Glyphs with a pale part (a radical in light blue or grey) are only ink where they're dark, so
+     * the column is cut and drawn without the pale parts (16% of a test page's characters read). If
+     * the column's ink less unlike its background ([PALE_INK]) is cut otherwise, and some of it is
+     * apart from the darker ink ([paleShare]: a stroke's soft edge or a JPEG's ringing around it
+     * is beside it), the column is read with that ink too, and that reading kept if the
+     * recognizer is sure of it ([PALE_SURE]) and surer than of the other by [PALE_MARGIN]: an
+     * inscription on a stone in a photo, all of it pale, read no better than half sure with it. A column without pale parts is read once, as
+     * before, and only scanned once more for them (a few milliseconds a screen on the emulator).
      */
     private fun readColumn(picture: Picture, frame: Frame): OcrLine? {
         val crop = frame.cut(picture)
         val ink = Ink(crop)
         ink.dropTouchingSides()
+        val dark = layout(crop.width, crop.height, ink.mask)
+        val pale = paleMask(crop, ink.background)
+        val line = readColumn(picture, crop, frame, ink)
+        if (dark == null || cutAlike(dark, layout(crop.width, crop.height, pale)) || paleShare(crop.width, ink.mask, pale) < PALE_SHARE) return line
+        val paler = Ink(crop, PALE_INK)
+        paler.dropTouchingSides()
+        val read = line?.takeIf { it.text.isNotBlank() }
+        val readPaler = readColumn(picture, crop, frame, paler)?.takeIf { it.text.isNotBlank() }
+        if (readPaler == null || readPaler.confidence < PALE_SURE) return line
+        return if (read == null || readPaler.confidence > read.confidence + PALE_MARGIN) readPaler else read
+    }
+
+    /**
+     * Where a column's ink ([mask], [w] by [h] pixels) is: its first and last column of ink (x0,
+     * x1), how many glyphs it's cut into (as [readColumn] cuts them), how many rows have ink and
+     * how many runs of them. Null without any ink.
+     */
+    private fun layout(w: Int, h: Int, mask: BooleanArray): IntArray? {
+        var x0 = w
+        var x1 = -1
+        val rows = BooleanArray(h)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) if (mask[row + x]) {
+                rows[y] = true
+                if (x < x0) x0 = x
+                if (x > x1) x1 = x
+            }
+        }
+        if (x1 < 0) return null
+        x1++
+        var glyphs = 0
+        var runs = 0
+        var inked = 0
+        var glyphStart = -1
+        var y = 0
+        while (y < h) {
+            if (!rows[y]) { y++; continue }
+            val start = y
+            while (y < h && rows[y]) y++
+            runs++
+            inked += y - start
+            if (glyphStart < 0 || y - glyphStart > (x1 - x0) * GLYPH_SPAN) { glyphs++; glyphStart = start }
+        }
+        return intArrayOf(x0, x1, glyphs, inked, runs)
+    }
+
+    /**
+     * Whether a column's ink cut as [dark] and its paler ink cut as [pale] ([layout]) are cut
+     * alike: as many glyphs, as wide (an eighth of its width either way), and no more rows of ink
+     * than a stroke's soft edges add (a row above and below each run)
+     */
+    private fun cutAlike(dark: IntArray, pale: IntArray?): Boolean {
+        if (pale == null) return true
+        val slack = max(1, (dark[1] - dark[0]) / 8)
+        return dark[2] == pale[2] && abs(dark[0] - pale[0]) <= slack && abs(dark[1] - pale[1]) <= slack && pale[3] <= dark[3] + 2 * dark[4] + slack
+    }
+
+    /**
+     * [crop]'s pixels more than [PALE_INK] unlike [background] (the largest difference of a
+     * channel, as [Ink]'s), without those connected to its left or right edge
+     */
+    private fun paleMask(crop: Picture, background: Int): BooleanArray {
+        val w = crop.width
+        val h = crop.height
+        val pixels = crop.pixels
+        val br = (background shr 16) and 0xff
+        val bg = (background shr 8) and 0xff
+        val bb = background and 0xff
+        val mask = BooleanArray(pixels.size)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            mask[i] = abs(((p shr 16) and 0xff) - br) > PALE_INK || abs(((p shr 8) and 0xff) - bg) > PALE_INK || abs((p and 0xff) - bb) > PALE_INK
+        }
+        val stack = IntArray(pixels.size)
+        var top = 0
+        for (y in 0 until h) {
+            val left = y * w
+            if (mask[left]) { mask[left] = false; stack[top++] = left }
+            val right = left + w - 1
+            if (mask[right]) { mask[right] = false; stack[top++] = right }
+        }
+        while (top > 0) {
+            val i = stack[--top]
+            val cx = i % w
+            val cy = i / w
+            for (dy in -1..1) {
+                val ny = cy + dy
+                if (ny < 0 || ny >= h) continue
+                for (dx in -1..1) {
+                    val nx = cx + dx
+                    if (nx < 0 || nx >= w) continue
+                    val j = ny * w + nx
+                    if (mask[j]) { mask[j] = false; stack[top++] = j }
+                }
+            }
+        }
+        return mask
+    }
+
+    /**
+     * How much pale ink there is apart from the ink: the pixels only [pale] has, with none of
+     * [dark]'s within [PALE_REACH] pixels, as a share of [dark]'s pixels ([w] wide). A glyph's pale
+     * part is apart from its dark strokes; a stroke's soft edge, or a JPEG's ringing, is beside them.
+     */
+    private fun paleShare(w: Int, dark: BooleanArray, pale: BooleanArray): Float {
+        val h = dark.size / w
+        // The dark ink grown by PALE_REACH, across, then down
+        val across = BooleanArray(dark.size)
+        for (y in 0 until h) {
+            var last = -PALE_REACH - 1
+            for (x in 0 until w) { if (dark[y * w + x]) last = x; if (x - last <= PALE_REACH) across[y * w + x] = true }
+            last = w + PALE_REACH
+            for (x in w - 1 downTo 0) { if (dark[y * w + x]) last = x; if (last - x <= PALE_REACH) across[y * w + x] = true }
+        }
+        val near = BooleanArray(h)
+        var apart = 0
+        var inked = 0
+        for (x in 0 until w) {
+            near.fill(false)
+            var last = -PALE_REACH - 1
+            for (y in 0 until h) { if (across[y * w + x]) last = y; if (y - last <= PALE_REACH) near[y] = true }
+            last = h + PALE_REACH
+            for (y in h - 1 downTo 0) { if (across[y * w + x]) last = y; if (last - y <= PALE_REACH) near[y] = true }
+            for (y in 0 until h) {
+                val i = y * w + x
+                if (dark[i]) inked++ else if (pale[i] && !near[y]) apart++
+            }
+        }
+        return if (inked == 0) 0f else apart.toFloat() / inked
+    }
+
+    /** The column cut out of [picture] as [crop], read with [ink] (without what touches the column's sides) */
+    private fun readColumn(picture: Picture, crop: Picture, frame: Frame, ink: Ink): OcrLine? {
         val w = crop.width
         val columns = (0 until w).filter { x -> (0 until crop.height).any { y -> ink.mask[y * w + x] } }
         if (columns.isEmpty()) return null
@@ -635,7 +778,8 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             var part = Picture(glyph, bottom - top, IntArray(glyph * (bottom - top)) { i ->
                 val px = x0 + i % glyph
                 val py = top + i / glyph
-                if (ink.mask[py * w + px]) crop[px, py] else ink.background
+                // Read with paler ink, the glyph keeps all its pixels but others' (a stroke's softest edge too)
+                if (ink.mask[py * w + px] || ink.threshold < INK && !ink.dropped[py * w + px]) crop[px, py] else ink.background
             })
             val inkWidth = (0 until glyph).count { x -> (top until bottom).any { yy -> ink.mask[yy * w + x0 + x] } }
             val runHeights = cell.map { it.last - it.first + 1 }
@@ -734,13 +878,14 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
     }
 
     /**
-     * Where a picture of text has ink: the pixels unlike its edges' usual colour; or, where that's
+     * Where a picture of text has ink: the pixels unlike its edges' usual colour (by more than
+     * [threshold] in a channel); or, where that's
      * most of it ([INK_SHARE]) and mostly of one colour ([SIGN_SHARE]: the picture reaches past the
      * sign the text is on, whose colour is then no edge's) filling the box around it
      * ([SIGN_FILL]), unlike that colour, without what touches the edges (around the sign).
      * Outlined text on a gradient is mostly ink too, but its fill is only its strokes.
      */
-    private class Ink(private val picture: Picture) {
+    private class Ink(private val picture: Picture, val threshold: Int = INK) {
         val background: Int
         val mask: BooleanArray
 
@@ -767,7 +912,7 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
             fun median(shift: Int) = IntArray(edge.size) { (edge[it] shr shift) and 0xff }.apply { sort() }[edge.size / 2]
             fun unlike(r: Int, g: Int, b: Int) = BooleanArray(picture.pixels.size) { i ->
                 val p = picture.pixels[i]
-                abs(((p shr 16) and 0xff) - r) > INK || abs(((p shr 8) and 0xff) - g) > INK || abs((p and 0xff) - b) > INK
+                abs(((p shr 16) and 0xff) - r) > threshold || abs(((p shr 8) and 0xff) - g) > threshold || abs((p and 0xff) - b) > threshold
             }
             var r = median(16)
             var g = median(8)
@@ -939,6 +1084,18 @@ class PaddleOcr(private val detector: OcrModel, private val recognizer: OcrModel
         /** A glyph this much of the column's width or less is small kana or punctuation */
         private const val SMALL = 0.75
         private const val INK = 60
+        /**
+         * A column's pale ink is this unlike its background; read with it, a column is kept if the
+         * recognizer is surer of it by [PALE_MARGIN]. Only if its pale ink apart from the dark
+         * ink, more than [PALE_REACH] pixels from it, is at least [PALE_SHARE] of the dark ink: in
+         * columns with a pale radical it was 0.34 to 0.57 of it, in JPEGs of columns at most 0.01
+         * (ringing around the strokes), pale parts in a JPEG 0.04 to 0.15.
+         */
+        private const val PALE_INK = 30
+        private const val PALE_MARGIN = 0.08f
+        private const val PALE_SURE = 0.8f
+        private const val PALE_REACH = 2
+        private const val PALE_SHARE = 0.03f
         /** How the text looks is measured this much of its picture's growth in from its edges */
         private const val LOOK_INSET = 0.25
         /** More of a picture of text than this taken for ink, this much of it of one colour, is a sign the text is on */
