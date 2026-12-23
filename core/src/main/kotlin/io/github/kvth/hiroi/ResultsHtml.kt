@@ -50,6 +50,9 @@ class AnkiStatus(val notes: Map<String, List<Long>>, val error: String? = null) 
  */
 class WordRule(val name: String, val color: Int, val query: String, val note: String? = null, val memory: NoteMemory? = null, val formOf: String? = null)
 
+/** The colour of Open in Anki's icon, a word already in Anki: green, apart from ＋'s accent (the results, the word in short) */
+const val IN_ANKI_COLOR = "#2E9D4F"
+
 /**
  * A lookup result as HTML, laid out like Yomitan's popup: the headword with furigana and its tags,
  * the inflections, a row of tags for Anki, lookups and frequency and the first pronunciation (pitch accent, IPA), then the numbered definitions with their dictionary,
@@ -1935,11 +1938,15 @@ class ResultsHtml(
 
 
         /** The rank tag's label: three bars, rising */
-        /** Anki's card (a card with a star, Hiroi's own glyph): Open in Anki */
-        private const val ANKI_ICON = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6.5 3h11A2.5 2.5 0 0 1 20 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/>" +
-            "<path d=\"M12 7.4l1.35 3.34 3.6.25-2.76 2.32.87 3.5L12 14.9l-3.06 1.91.87-3.5-2.76-2.32 3.6-.25z\" fill=\"currentColor\"/></svg>"
+        /**
+         * In Anki (opens its note): ＋'s card with a star, a ✓ in place of its ＋, in
+         * [IN_ANKI_COLOR] (green), so it isn't taken for ＋, which adds one
+         */
+        private const val ANKI_ICON = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 5.5h8M5 5.5A2.5 2.5 0 0 0 2.5 8v11.5A2.5 2.5 0 0 0 5 22h10a2.5 2.5 0 0 0 2.5-2.5V11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>" +
+            "<path d=\"M10 9l1.18 2.98 3.19.2-2.47 2.04.8 3.1L10 15.6l-2.7 1.72.8-3.1-2.47-2.04 3.19-.2z\" fill=\"currentColor\"/>" +
+            "<path d=\"M15.6 5.2l2.3 2.3 4.5-4.9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
 
-        /** ＋ and Anki's card: adds it */
+        /** ＋ and an outlined card with a star, in the accent colour: adds it */
         private const val ANKI_ADD_ICON = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 5.5h8M5 5.5A2.5 2.5 0 0 0 2.5 8v11.5A2.5 2.5 0 0 0 5 22h10a2.5 2.5 0 0 0 2.5-2.5V11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>" +
             "<path d=\"M10 9l1.18 2.98 3.19.2-2.47 2.04.8 3.1L10 15.6l-2.7 1.72.8-3.1-2.47-2.04 3.19-.2z\" fill=\"currentColor\"/>" +
             "<path d=\"M19 1.8v6.4M15.8 5h6.4\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
@@ -2137,6 +2144,7 @@ class ResultsHtml(
         .card.icon { display: inline-flex; align-items: center; gap: 1px; padding: 2px 4px; border: none; line-height: 1; }
         .card.icon svg { width: 1.6em; height: 1.6em; }
         .card.icon .count { font-size: 0.8em; }
+        .card.icon.open { color: $IN_ANKI_COLOR; }
         .other-form { flex: none; margin-bottom: 4px; padding: 2px 2px; color: #E09B00; font-size: 1.2em; line-height: 1; cursor: pointer; }
         .other-form[hidden] { display: none; }
         .audio { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; font-size: 1.3em; line-height: 1;

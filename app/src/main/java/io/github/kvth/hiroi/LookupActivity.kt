@@ -1127,8 +1127,8 @@ class LookupActivity : Activity() {
 
     /**
      * The preview's Anki button as the first result's card button is ([LookupSession.onCard]):
-     * the word in Anki, Anki's card, which opens its note, never ＋ Anki again or Replace; not in
-     * it, ＋ and Anki's card, which adds it; while a card's added, or once it is, what that says.
+     * the word in Anki, the card with a ✓ in green, which opens its note, never ＋ Anki again or
+     * Replace; not in it, ＋ and the outlined card, which adds it; while a card's added, or once it is, what that says.
      */
     private fun showPreviewAnki(label: String, enabled: Boolean, kind: String, inAnki: Boolean) {
         previewAnkiOpens = inAnki && kind != CARD_TEXT
@@ -1141,7 +1141,8 @@ class LookupActivity : Activity() {
         previewAnki.alpha = if (previewAnki.isEnabled) 1f else 0.6f
         if (icon != null) {
             val drawable = getDrawable(icon)!!.mutate().apply {
-                setTint(themeColor(android.R.attr.colorAccent))
+                // In Anki: green, as the results' Open in Anki, apart from ＋'s accent
+                setTint(if (previewAnkiOpens) android.graphics.Color.parseColor(IN_ANKI_COLOR) else themeColor(android.R.attr.colorAccent))
                 val size = (26 * dp).toInt()
                 setBounds(0, 0, size, size)
             }

@@ -1,15 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- In Anki (open its note): a card with a star, as Anki's cards are drawn; Hiroi's own glyph, not Anki's logo -->
+<!-- In Anki (open its note): the card with a star of ic_anki_add, a ✓ in place of its plus, shown green (IN_ANKI_COLOR, in ResultsHtml.kt); Hiroi's own glyph, not Anki's logo -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M6.5,3H17.5A2.5,2.5 0,0 1,20 5.5V18.5A2.5,2.5 0,0 1,17.5 21H6.5A2.5,2.5 0,0 1,4 18.5V5.5A2.5,2.5 0,0 1,6.5 3Z"
+        android:pathData="M5,5.5H13M5,5.5A2.5,2.5 0,0 0,2.5 8V19.5A2.5,2.5 0,0 0,5 22H15A2.5,2.5 0,0 0,17.5 19.5V11"
         android:strokeWidth="1.8"
-        android:strokeColor="#FF000000" />
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round" />
     <path
-        android:pathData="M12.00,7.40L13.35,10.74L16.95,10.99L14.19,13.31L15.06,16.81L12.00,14.90L8.94,16.81L9.81,13.31L7.05,10.99L10.65,10.74Z"
+        android:pathData="M10.00,9.00L11.18,11.98L14.37,12.18L11.90,14.22L12.70,17.32L10.00,15.60L7.30,17.32L8.10,14.22L5.63,12.18L8.82,11.98Z"
         android:fillColor="#FF000000" />
+    <path
+        android:pathData="M15.6,5.2L17.9,7.5L22.4,2.6"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>
