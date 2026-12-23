@@ -48,10 +48,11 @@ class OverlayPlaces(context: Context) {
 /**
  * Touches that drag this view about: a tap clicks it, a long press that doesn't move long-clicks
  * it, and moving further than a tap would starts a drag, reported in pixels the finger moved on the
- * screen since it went down, then [onDrop] when it lifts.
+ * screen since it went down, then [onDrop] when it lifts. [onDown] is told where in the view the
+ * finger went down, for a click that depends on it.
  */
 @SuppressLint("ClickableViewAccessibility")
-fun View.draggable(onStart: () -> Unit, onDrag: (dx: Float, dy: Float) -> Unit, onDrop: () -> Unit) {
+fun View.draggable(onStart: () -> Unit, onDrag: (dx: Float, dy: Float) -> Unit, onDrop: () -> Unit, onDown: (x: Float, y: Float) -> Unit = { _, _ -> }) {
     val slop = ViewConfiguration.get(context).scaledTouchSlop
     var downX = 0f
     var downY = 0f
@@ -67,6 +68,7 @@ fun View.draggable(onStart: () -> Unit, onDrag: (dx: Float, dy: Float) -> Unit, 
             MotionEvent.ACTION_DOWN -> {
                 downX = event.rawX
                 downY = event.rawY
+                onDown(event.x, event.y)
                 dragging = false
                 longPressed = false
                 isPressed = true

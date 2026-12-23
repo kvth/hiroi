@@ -7,11 +7,14 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Insets
+import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
@@ -23,6 +26,7 @@ import android.text.TextUtils
 import android.text.format.DateUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
+import android.text.style.ReplacementSpan
 import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
@@ -87,6 +91,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Transparent screen over the current app: tap a text box, then tap a word in it to look it up in
@@ -149,6 +154,7 @@ class LookupActivity : Activity() {
     private lateinit var marksButton: ImageButton
     private lateinit var furiganaButton: ImageButton
     private lateinit var translateButton: ImageButton
+    private lateinit var translateIcon: TranslateIcon // its 文A, with LFM2's sparkle
     private lateinit var readAreaButton: ImageButton
     private lateinit var wordsButton: ImageButton
     private lateinit var saveButton: ImageButton
@@ -184,6 +190,7 @@ class LookupActivity : Activity() {
     private val backgroundTranslator: ExecutorService = Executors.newSingleThreadExecutor()
     private val backgroundQueue = ArrayDeque<String>()
     private val backgroundAsked = HashSet<String>()
+    private val backgroundFailed = HashSet<String>() // LFM2 couldn't translate them: Firefox's stay
     private var backgroundRunning = false
     private val screenTranslations = HashMap<String, String>() // a box's text and its translation, while the overlay is open
     private val screenTranslatedBy = HashMap<String, String>() // and the type of the service that made it
@@ -198,6 +205,7 @@ class LookupActivity : Activity() {
     private var shownBlock: TextBlock? = null // the box whose text the panel shows, for the on-screen highlight
     private var lookedUp: Pair<Int, Int>? = null // the looked-up word in the panel's text, whose sentence is translated
     private var shownFound: Lookup.Found? = null // its results
+    private var previewFound: Lookup.Found? = null // the word in short's results, whose kanji it underlines
     private var steppedTo: Pair<Int, Int>? = null // the word a swipe went to ([stepWord]) until its results are back, or without any
     private var picked: Pair<Int, Int>? = null // what the highlight's handles were dragged to, in the panel's text ([dragHandle]), or Select all
     private var handleDragging = false
@@ -555,6 +563,8 @@ class LookupActivity : Activity() {
         // Held, by LFM2
         translateButton = icon(R.drawable.ic_translate, R.string.translate_screen) { toggleScreenTranslation() }.apply {
             if (Lfm2Translation.inApk) setOnLongClickListener { toggleScreenTranslation(slowly = true); true }
+            translateIcon = TranslateIcon(getDrawable(R.drawable.ic_translate)!!.mutate(), themeColor(android.R.attr.colorAccent))
+            setImageDrawable(translateIcon)
         }
         readAreaButton = icon(R.drawable.ic_read_area, R.string.read_area) { startReadingArea() }
         // Held, the screen sent to an app
@@ -680,6 +690,15 @@ class LookupActivity : Activity() {
             setTextColor(themeColor(android.R.attr.textColorPrimary))
             // Narrower once + Anki shows: the rule's name again only if it still fits
             addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ -> if (right - left != oldRight - oldLeft) post { fitPreviewHead() } }
+            // A kanji of the word tapped: all of it, with that kanji's card open; elsewhere, all of it
+            var downAt = 0f to 0f
+            sheetDraggable(this) { x, y -> downAt = x to y }
+            setOnClickListener {
+                val character = previewKanjiAt(downAt.first, downAt.second)
+                setSheetFull(true)
+                val found = previewFound
+                if (character != null && found != null) lookup.openKanji(found, character)
+            }
         }
         previewSpeaker = TextView(this).apply {
             text = "🔊"
@@ -1017,11 +1036,17 @@ class LookupActivity : Activity() {
      */
     private fun showBrief(found: Lookup.Found) {
         val result = ResultBrief.of(found.result, occurrenceBased) ?: return showPreviewMessage(getString(R.string.no_match_short))
+        previewFound = found
         val secondary = ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary))
         val term = found.result.terms.firstOrNull()
         val mark = markOf(found.result.start, found.result.end)
+        val kanjiColor = themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x99000000.toInt()
         fun head(named: Boolean, ranked: Boolean) = SpannableStringBuilder().apply {
             append(result.headword, RelativeSizeSpan(1.6f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            // Its kanji with a card underlined, as the results' headword has them; tapped, the card opens
+            if (term != null) result.headword.forEachIndexed { i, c ->
+                if (c.toString() in found.cardKanji) setSpan(KanjiMark(c.toString(), kanjiColor, 1.5f * dp), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             if (result.reading.isNotEmpty()) append("  ").append(result.reading, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             mark?.let {
                 append("  ").append("●", ForegroundColorSpan(it.color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -1054,6 +1079,46 @@ class LookupActivity : Activity() {
         // As Anki said, if it did for these results (the preview shown again, its marks found), else until it says
         previewAnki.visibility = View.GONE
         previewCard?.takeIf { it.first === found }?.second?.invoke()
+    }
+
+    /**
+     * A kanji of the word in short that opens its card in the results ([previewKanjiAt]):
+     * underlined in the accent colour, each kanji's line apart from its neighbour's
+     */
+    private class KanjiMark(val character: String, private val color: Int, private val thickness: Float) : ReplacementSpan() {
+        override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+            fm?.let { paint.getFontMetricsInt(it) }
+            return paint.measureText(text, start, end).roundToInt()
+        }
+
+        override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+            canvas.drawText(text, start, end, x, y.toFloat(), paint)
+            val width = paint.measureText(text, start, end)
+            val ink = paint.color
+            val style = paint.style
+            paint.color = color
+            paint.style = Paint.Style.FILL
+            val line = y + paint.textSize * 0.12f
+            val gap = width * 0.08f
+            canvas.drawRect(x + gap, line, x + width - gap, line + thickness, paint)
+            paint.color = ink
+            paint.style = style
+        }
+    }
+
+    /** The kanji of the word in short ([KanjiMark]) at [x], [y] in its line, if a finger there is on one */
+    private fun previewKanjiAt(x: Float, y: Float): String? {
+        val layout = previewHead.layout ?: return null
+        val text = previewHead.text as? Spanned ?: return null
+        val line = layout.getLineForVertical((y - previewHead.totalPaddingTop).toInt())
+        val at = x - previewHead.totalPaddingLeft
+        return text.getSpans(0, text.length, KanjiMark::class.java).firstOrNull { mark ->
+            val start = text.getSpanStart(mark)
+            if (layout.getLineForOffset(start) != line) return@firstOrNull false
+            val a = layout.getPrimaryHorizontal(start)
+            val b = layout.getPrimaryHorizontal(text.getSpanEnd(mark))
+            at in minOf(a, b)..maxOf(a, b)
+        }?.character
     }
 
     /**
@@ -1329,8 +1394,8 @@ class LookupActivity : Activity() {
      * down a step, from all of it to the word in short, from that closed (back to the round
      * button, as Back is).
      */
-    private fun sheetDraggable(view: View) {
-        view.draggable(onStart = ::dragSheetStart, onDrag = { _, dy -> dragSheetTo(dy) }, onDrop = ::dragSheetEnd)
+    private fun sheetDraggable(view: View, onDown: (x: Float, y: Float) -> Unit = { _, _ -> }) {
+        view.draggable(onStart = ::dragSheetStart, onDrag = { _, dy -> dragSheetTo(dy) }, onDrop = ::dragSheetEnd, onDown = onDown)
     }
 
     /** How far the sheet started from, and how far it's been dragged ([sheetDraggable], or the results pulled down at their top) */
@@ -1490,7 +1555,7 @@ class LookupActivity : Activity() {
             if (sourceApp() != null) add(profileButton)
             if (CaptureStore.replay != null) add(compareButton)
         }
-        showToggle(translateButton, screenTranslating, R.string.translate_screen, R.string.translate_screen_off)
+        showTranslateIcon()
         val marks = MarkSettings(this)
         showToggle(furiganaButton, marks.furiganaOnScreen, R.string.furigana_button, R.string.furigana_button)
         showToggle(wordsButton, marks.wordsOnScreen, R.string.words_button, R.string.words_button)
@@ -1720,6 +1785,7 @@ class LookupActivity : Activity() {
             ocrOnly = ocrOnly(),
         )
         rowBadge.contentDescription = getString(R.string.row_badge, text)
+        showTranslateIcon()
     }
 
     /** [button], which switches something on and off, shown [on] in a circle of the accent colour, saying what a tap does */
@@ -1732,6 +1798,43 @@ class LookupActivity : Activity() {
                 setColor(themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x33000000)
             }
         } else themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
+    }
+
+    /**
+     * 文A as the screen's translation is: on while it's translated, with a hollow sparkle and a
+     * ring filling as LFM2's translations come in ([screenLfm2]), a filled sparkle once they're all there.
+     */
+    private fun showTranslateIcon() {
+        if (!::translateButton.isInitialized) return
+        showToggle(translateButton, screenTranslating, R.string.translate_screen, R.string.translate_screen_off)
+        val lfm2 = screenLfm2()
+        translateIcon.sparkle = when {
+            lfm2 == null -> TranslateIcon.Sparkle.NONE
+            lfm2 < 1f -> TranslateIcon.Sparkle.HOLLOW
+            else -> TranslateIcon.Sparkle.FILLED
+        }
+        if (lfm2 != null && lfm2 < 1f) {
+            translateButton.background = LayerDrawable(arrayOf(translateButton.background, TranslateIcon.Ring(themeColor(android.R.attr.colorAccent), lfm2, 1.5f * dp)))
+        }
+    }
+
+    /**
+     * How far LFM2's translations have come on the translated screen, 0 to 1; null if it isn't
+     * translated, or shows only the services'. With 文A held, of every box shown; tapped, of those
+     * Firefox's models translated and LFM2 is translating in the background ([translateInBackground]),
+     * which take their place as they come: the sentences, as labels stay Firefox's.
+     */
+    private fun screenLfm2(): Float? {
+        if (!screenTranslating) return null
+        val shown = overlay.blocks.map { it.text }.distinct().filter { translatedBoxes.shows(it) && it !in untranslated }
+        val coming = if (screenSlowly) shown else synchronized(backgroundQueue) {
+            shown.filter { text ->
+                val source = ScreenTranslation.source(text)
+                screenTranslatedBy[text].let { it == "lfm2" || it == "firefox" && source in backgroundAsked && source !in backgroundFailed }
+            }
+        }
+        if (coming.isEmpty()) return null
+        return coming.count { screenTranslatedBy[it] == "lfm2" }.toFloat() / coming.size
     }
 
     /** The hint in short, for TalkBack: the boxes found (or that there are none yet) and how much of their text is marked. */
@@ -1751,7 +1854,7 @@ class LookupActivity : Activity() {
             parts += getString(
                 when {
                     translatingTexts.isNotEmpty() -> if (screenSlowly) R.string.chip_translating_lfm2 else R.string.chip_translating
-                    screenSlowly -> R.string.chip_translated_lfm2
+                    screenSlowly || screenLfm2() == 1f -> R.string.chip_translated_lfm2
                     else -> R.string.chip_translated
                 },
             )
@@ -3205,6 +3308,7 @@ class LookupActivity : Activity() {
         screenTranslationTold = false
         refreshScreenTranslation()
         showHint()
+        showTranslateIcon()
     }
 
     /**
@@ -3232,7 +3336,11 @@ class LookupActivity : Activity() {
                 val text = synchronized(backgroundQueue) { backgroundQueue.removeFirstOrNull().also { if (it == null) backgroundRunning = false } } ?: break
                 if (isDestroyed) break
                 val translated = runCatching { Translations(this).translate(text, listOf(TranslationService("lfm2"))) }
-                    .onFailure { Log.w(TAG, "LFM2 couldn't translate a box in the background", it) }.getOrNull() ?: continue
+                    .onFailure {
+                        Log.w(TAG, "LFM2 couldn't translate a box in the background", it)
+                        synchronized(backgroundQueue) { backgroundFailed += text }
+                        runOnUiThread { if (!isDestroyed) showTranslateIcon() }
+                    }.getOrNull() ?: continue
                 runOnUiThread { if (!isDestroyed) backgroundTranslated(text, translated.text) }
             }
         }
@@ -3252,6 +3360,7 @@ class LookupActivity : Activity() {
             changed = true
         }
         if (changed && translatedBoxes.any()) showScreenTranslations()
+        if (changed) updateBadge()
         translation.translatedByLfm2(text, lfm2)
         shownBlock?.takeIf { it.text in boxes && translatedOver(it) }?.let { showBoxTranslation() }
     }

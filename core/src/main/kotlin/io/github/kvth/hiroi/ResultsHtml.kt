@@ -1894,6 +1894,11 @@ class ResultsHtml(
             append("var folded = b.closest('.entry.folded'); if (open && folded) toggleFold(folded); ")
             append("k.parentNode.querySelectorAll('.kanji-card').forEach(function (c) { c.hidden = !(open && c === k); ")
             append("document.querySelectorAll('[aria-controls=\"' + c.id + '\"]').forEach(function (l) { l.setAttribute('aria-expanded', !c.hidden); }); }); }")
+            // Kanji [k] of result [i]'s word opened from outside the page (the word in short), as its headword's kanji opens it; it waits for the entry
+            append("function openKanji(i, k) { var id = 'kanji' + i + '-' + k, until = performance.now() + 3000; (function again() { var c = document.getElementById(id), e = c && c.closest('.entry'); ")
+            append("if (!e) { if (performance.now() < until) requestAnimationFrame(again); return; } if (e.hidden) useTab(''); ")
+            append("var b = e.querySelector('.kanji-link[aria-controls=\"' + id + '\"]'); if (b && c.hidden) toggleKanji(b, {stopPropagation: function () {}}); ")
+            append("requestAnimationFrame(function () { c.scrollIntoView({block: 'nearest'}); }); })(); }")
             // A spelling chosen in a tile's result: that spelling's tile opens in its place (spellingChoices)
             append("function spellTile(c) { var t = c.closest('.tile'); if (t.id === 'tile' + c.dataset.index) return; t.classList.remove('open'); openTile(c.dataset.index); }")
             // A tile opens into its result (and closes when its headword is tapped)

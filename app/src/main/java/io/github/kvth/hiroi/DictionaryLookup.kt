@@ -155,6 +155,12 @@ class DictionaryLookup(
         if (loaded) web.evaluateJavascript("returnTo($y)", null) else pending += "returnTo($y)"
     }
 
+    /** Opens the card of kanji [character] of the first result's word ([Lookup.Found.cardKanji]), as tapping it in its headword does */
+    fun openKanji(found: Lookup.Found, character: String) {
+        val k = found.cardKanji.indexOf(character).takeIf { it >= 0 } ?: return
+        if (loaded) web.evaluateJavascript("openKanji(0, $k)", null) else pending += "openKanji(0, $k)"
+    }
+
     /** How far the results are scrolled, in CSS pixels */
     val scrollY: Int get() = (web.scrollY / web.resources.displayMetrics.density).toInt()
 

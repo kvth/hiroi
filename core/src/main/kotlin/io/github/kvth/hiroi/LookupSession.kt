@@ -61,6 +61,8 @@ sealed interface Lookup {
         val notes: MutableMap<Int, MutableList<Long>>,
         /** What the web page the text is from said about it: its furigana, links and section, for cards */
         val page: PageMarkup = PageMarkup(),
+        /** The kanji of the first result's word that have a card ([KanjiCards.characters]), for the word in short */
+        val cardKanji: List<String> = emptyList(),
     ) : Lookup {
         /** Each result's existing notes with the same first field (Yomitan's duplicate check), by index. */
         val duplicates = HashMap<Int, List<Long>>()
@@ -516,7 +518,8 @@ class LookupSession(
                                 tilesSearch = onTileSearch != null, tabPicker = onTabs != null,
                             ).also { page = it }
                             val script = results.show(FIRST_PART)
-                            Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup).also {
+                            val cardKanji = result.terms.firstOrNull()?.let { KanjiCards.characters(it, kanjiParts) }.orEmpty()
+                            Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup, cardKanji = cardKanji).also {
                                 it.duplicateCheck = duplicateCheck
                                 it.deckCheck = deckCheck
                             }
