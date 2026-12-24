@@ -89,6 +89,9 @@ class LookupSessionTest {
         }
         override fun clipboardText() = clipboard
         override fun browseInLocalAnki(query: String, note: Long) = false
+        /** The words from Anki with a mark rule */
+        var wordRules: Map<String, WordRule> = emptyMap()
+        override fun wordRule(word: String) = wordRules[word]
         override fun play(audio: ByteArray, volume: Int) {}
         override fun speak(text: String, volume: Int, onFailure: () -> Unit) {}
         override fun playFallback(sound: String, volume: Int) {}
@@ -166,6 +169,18 @@ class LookupSessionTest {
         session.show(found)
         assertTrue(host.scripts.first().startsWith("showResults("))
         assertTrue(host.scripts.any { it.startsWith("useTab(") })
+    }
+
+    @Test
+    fun theWordInShortHasItsOwnRuleNotItsPartsOne() {
+        import(""",["大麦","おおむぎ","","n",0,["barley"],0,""],["大","だい","","n",0,["large"],0,""]""")
+        host.wordRules = mapOf("大" to WordRule("Mature", 0xFF28C85A.toInt(), ""), "食べる" to WordRule("Learning", 0, "", formOf = "喰べる"))
+        val barley = lookUp("大麦") as Lookup.Found
+        assertEquals("大麦", barley.result.terms.first().expression)
+        assertEquals(null, barley.rule)
+        assertEquals("Mature", (lookUp("大") as Lookup.Found).rule?.shortName)
+        // Conjugated in the text, and another spelling of a note's word
+        assertEquals("Learning · 喰べる", (lookUp("食べた") as Lookup.Found).rule?.shortName)
     }
 
     @Test

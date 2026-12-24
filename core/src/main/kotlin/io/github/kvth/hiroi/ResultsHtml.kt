@@ -48,7 +48,10 @@ class AnkiStatus(val notes: Map<String, List<Long>>, val error: String? = null) 
  * [memory], how well the note is known as of the last sync, if it's shown; [formOf], the note's
  * own word when the word is only one of its other spellings (ほぐす of 解す, by the field script).
  */
-class WordRule(val name: String, val color: Int, val query: String, val note: String? = null, val memory: NoteMemory? = null, val formOf: String? = null)
+class WordRule(val name: String, val color: Int, val query: String, val note: String? = null, val memory: NoteMemory? = null, val formOf: String? = null) {
+    /** For the word in short: the rule's name, with the note's word for another spelling of it (Learning · 解す); null without a name */
+    val shortName get() = listOfNotNull(name.takeIf { it.isNotBlank() }, formOf).joinToString(" · ").ifEmpty { null }
+}
 
 /** The colour of Open in Anki's icon, a word already in Anki: green, apart from ＋'s accent (the results, the word in short) */
 const val IN_ANKI_COLOR = "#2E9D4F"

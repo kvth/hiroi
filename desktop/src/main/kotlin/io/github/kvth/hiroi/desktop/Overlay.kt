@@ -971,7 +971,7 @@ class Overlay(
 
     /**
      * The word in short: its headword, its reading, a dot in its mark's colour and its rule's name
-     * if it's marked, its frequency rank in short (▮480, ▮12k), how it's conjugated, and its first
+     * if it has one ([markOf]), its frequency rank in short (▮480, ▮12k), how it's conjugated, and its first
      * meanings, a line for each language; under the word's line, or over it where there's no room.
      */
     private fun showBrief(block: ScreenBlock, found: Lookup.Found) {
@@ -979,15 +979,15 @@ class Overlay(
         val start = found.result.start
         val end = found.result.end
         briefWord = start to end
-        val mark = decor[block]?.marks?.filter { it.start < end && start < it.end }?.maxByOrNull { min(it.end, end) - max(it.start, start) }
+        val mark = markOf(block, found)
         val secondary = Color.web(Theme.resultColors().secondary)
         val ink = Color.web(Theme.resultColors().text)
         briefHead.children.setAll(
             listOfNotNull(
                 Text(result.headword).apply { font = Font.font(null, FontWeight.BOLD, 22.0); fill = ink },
                 result.reading.takeIf { it.isNotEmpty() }?.let { Text("  $it").apply { font = Font.font(15.0); fill = secondary } },
-                mark?.let { Text("  ●").apply { font = Font.font(15.0); fill = argb(it.color, 1.0) } },
-                mark?.let { markName(it.rule) }?.let { Text(" $it").apply { font = Font.font(13.0); fill = secondary } },
+                mark?.let { (color, _) -> Text("  ●").apply { font = Font.font(15.0); fill = argb(color, 1.0) } },
+                mark?.second?.let { Text(" $it").apply { font = Font.font(13.0); fill = secondary } },
                 result.rank?.let { Text("  ${shortRank(it)}").apply { font = Font.font(13.0); fill = secondary } },
             ),
         )
@@ -1011,9 +1011,15 @@ class Overlay(
         draw()
     }
 
-    /** A mark's rule's name, as the marks' page has it */
-    private fun markName(rule: String): String? =
-        if (rule == MarkSettings.LOOKED_UP) "Looked up" else Marks.settings().rules.firstOrNull { it.id == rule }?.name?.takeIf { it.isNotBlank() }
+    /**
+     * The colour and name of the word's mark: its own rule's, as its Anki tag in the results has
+     * it ([Lookup.Found.rule]), else the looked-up mark on just its characters in [block]. Not
+     * any mark there: that may be on a part of the word (大 in 大麦) or a longer one.
+     */
+    private fun markOf(block: ScreenBlock, found: Lookup.Found): Pair<Int, String?>? =
+        found.rule?.let { it.color to it.shortName }
+            ?: decor[block]?.marks?.firstOrNull { it.rule == MarkSettings.LOOKED_UP && it.start == found.result.start && it.end == found.result.end }
+                ?.let { it.color to "Looked up" }
 
     private fun hidePanel() {
         setJoining(false)

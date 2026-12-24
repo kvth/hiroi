@@ -63,6 +63,8 @@ sealed interface Lookup {
         val page: PageMarkup = PageMarkup(),
         /** The kanji of the first result's word that have a card ([KanjiCards.characters]), for the word in short */
         val cardKanji: List<String> = emptyList(),
+        /** The mark rule the first result's word is in, as its Anki tag has it ([LookupHost.wordRule]), for the word in short */
+        val rule: WordRule? = null,
     ) : Lookup {
         /** Each result's existing notes with the same first field (Yomitan's duplicate check), by index. */
         val duplicates = HashMap<Int, List<Long>>()
@@ -519,7 +521,8 @@ class LookupSession(
                             ).also { page = it }
                             val script = results.show(FIRST_PART)
                             val cardKanji = result.terms.firstOrNull()?.let { KanjiCards.characters(it, kanjiParts) }.orEmpty()
-                            Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup, cardKanji = cardKanji).also {
+                            val rule = result.terms.firstOrNull()?.let { host.wordRule(it.expression) }
+                            Lookup.Found(result, text, script, results.styledSoFar, notes = HashMap(), page = markup, cardKanji = cardKanji, rule = rule).also {
                                 it.duplicateCheck = duplicateCheck
                                 it.deckCheck = deckCheck
                             }

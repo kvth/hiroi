@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.4.2
+
+- **The word in short shows the word's own mark**: 大麦 said *● Mature* when only 大 was in Anki, as the text marks that part. It now says what the word's Anki tag in the results says, so nothing for a word you don't have.
+
 ## 6.4.1
 
 - **A basic kanji's card no longer lists its strokes as parts**: for a kanji that's a part of others but has no smaller parts, such as 子, the card showed JPDB Kanji's *漢字分解 乛 亅 一*. It now shows only *Used in* (字, 好, 学…), as for kanji whose parts Hiroi knows.

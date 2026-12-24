@@ -1032,7 +1032,7 @@ class LookupActivity : Activity() {
 
     /**
      * The word looked up in short, in the sheet ([preview]): a line with its headword, its reading
-     * and a dot in the colour of its mark with its rule's name, if it's marked ([markOf]), and its
+     * and a dot in the colour of its mark with its rule's name, if it has one ([markOf]), and its
      * frequency rank, those two where they fit ([fitPreviewHead]); how it's conjugated, if
      * it is (食べさせられた « causative « passive « past); its first meanings, a line for each
      * language (English without a flag, German with 🇩🇪: [ResultBrief.meaningsOf]). 🔊 and Anki's
@@ -1042,7 +1042,7 @@ class LookupActivity : Activity() {
         val result = ResultBrief.of(found.result, occurrenceBased, languages) ?: return showPreviewMessage(getString(R.string.no_match_short))
         previewFound = found
         val term = found.result.terms.firstOrNull()
-        val mark = markOf(found.result.start, found.result.end)
+        val mark = markOf(found)
         val kanjiColor = themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x99000000.toInt()
         fun head(named: Boolean, ranked: Boolean) = SpannableStringBuilder().apply {
             append(result.headword, RelativeSizeSpan(1.6f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -1051,9 +1051,9 @@ class LookupActivity : Activity() {
                 if (c.toString() in found.cardKanji) setSpan(KanjiMark(c.toString(), kanjiColor, 1.5f * dp), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             if (result.reading.isNotEmpty()) append("  ").append(result.reading, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            mark?.let {
-                append("  ").append("●", ForegroundColorSpan(it.color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                if (named) markName(it.rule)?.let { name -> append(" ").append(name, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            mark?.let { (color, markName) ->
+                append("  ").append("●", ForegroundColorSpan(color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (named) markName?.let { name -> append(" ").append(name, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             }
             if (ranked) result.rank?.let { rank ->
                 val start = length
@@ -1127,16 +1127,14 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * The mark on [start] to [end] in the panel's text, the one covering most of it: by where the
-     * words are in the text, not on the screen, where a neighbour's mark may touch the word's.
+     * The colour and name of the word's mark: its own rule's, as its Anki tag in the results has
+     * it ([Lookup.Found.rule]), else the looked-up mark on just its characters in the panel's
+     * text. Not any mark there: that may be on a part of the word (大 in 大麦) or a longer one.
      */
-    private fun markOf(start: Int, end: Int): MarkedTextView.Mark? =
-        textView.marks.filter { it.start < end && start < it.end }.maxByOrNull { minOf(it.end, end) - maxOf(it.start, start) }
-
-    /** A mark's rule's name, as the marks' page has it */
-    private fun markName(rule: String): String? =
-        if (rule == MarkSettings.LOOKED_UP) getString(R.string.preview_looked_up)
-        else MarkSettings(this).rules.firstOrNull { it.id == rule }?.name?.takeIf { it.isNotBlank() }
+    private fun markOf(found: Lookup.Found): Pair<Int, String?>? =
+        found.rule?.let { it.color to it.shortName }
+            ?: textView.marks.firstOrNull { it.rule == MarkSettings.LOOKED_UP && it.start == found.result.start && it.end == found.result.end }
+                ?.let { it.color to getString(R.string.preview_looked_up) }
 
     /**
      * The preview's line with as much as fits on it beside 🔊 and Anki's icon ([previewHeads]: the
