@@ -11,7 +11,10 @@ object KanjiCards {
     /** How many kanji built with a kanji its card shows before the others are folded */
     const val USED_IN = 24
 
-    /** The label of the notes that say what a kanji is built from (JPDB's "漢字分解:"), which its parts say too */
+    /**
+     * The label of the notes that say what a kanji is built from (JPDB's "漢字分解:"), which its
+     * parts say too, or that it's a part of its own (子, which JPDB splits into its strokes 乛 亅 一)
+     */
     const val PARTS_NOTE = "漢字分解"
 
     const val ON = "on"
@@ -117,7 +120,7 @@ object KanjiCards {
      * [on] and [kun] readings each once, with their share of the words where a dictionary says;
      * the readings only words have ([inWords]: ぞん of 大損), the commonest first; the [numbers]
      * and the [words] each once; and the [notes], without the parts ([PARTS_NOTE]) if Hiroi
-     * knows them ([hasParts]).
+     * knows what the kanji is built from or with ([knownParts]).
      */
     class Combined(
         val meanings: List<Pair<String, List<String>>>,
@@ -129,7 +132,7 @@ object KanjiCards {
         val notes: List<Pair<String, String>>,
     )
 
-    fun combine(infos: List<Info>, character: String, hasParts: Boolean): Combined {
+    fun combine(infos: List<Info>, character: String, knownParts: Boolean): Combined {
         val readings = infos.flatMap { it.readings }
         val usage = readings.filter { it.kind == USAGE }
         fun grouped(kind: String) = readings.filter { it.kind == kind }.groupBy { it.key }.map { (key, same) ->
@@ -153,7 +156,7 @@ object KanjiCards {
             inWords = inWords.map { Readings(listOf(it.text), it.shareText) },
             numbers = infos.flatMap { it.stats }.distinctBy { it.first }.map { it.second },
             words = infos.flatMap { it.words }.filter { it != character }.distinct(),
-            notes = infos.flatMap { it.notes }.filter { !(hasParts && it.first == PARTS_NOTE) }.distinct(),
+            notes = infos.flatMap { it.notes }.filter { !(knownParts && it.first == PARTS_NOTE) }.distinct(),
         )
     }
 }

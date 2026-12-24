@@ -39,7 +39,7 @@ class KanjiCardsTest {
 
     @Test
     fun combinesTheDictionaries() {
-        val combined = KanjiCards.combine(listOf(KanjiCards.info(kanjidic), KanjiCards.info(jpdb)), "損", hasParts = true)
+        val combined = KanjiCards.combine(listOf(KanjiCards.info(kanjidic), KanjiCards.info(jpdb)), "損", knownParts = true)
         assertEquals(listOf("KANJIDIC" to listOf("damage", "loss")), combined.meanings)
         // Each reading once with its share of words; a prefix's or suffix's dash only if there's no plain one
         assertEquals(listOf(KanjiCards.Readings(listOf("ソン"), "68%")), combined.on)
@@ -51,12 +51,12 @@ class KanjiCardsTest {
         assertEquals(listOf("損ねる", "損傷", "機嫌を損ねる"), combined.words)
         // The parts are Hiroi's own
         assertEquals(emptyList<Pair<String, String>>(), combined.notes)
-        assertEquals(listOf(KanjiCards.PARTS_NOTE to "扌 員"), KanjiCards.combine(listOf(KanjiCards.info(jpdb)), "損", hasParts = false).notes)
+        assertEquals(listOf(KanjiCards.PARTS_NOTE to "扌 員"), KanjiCards.combine(listOf(KanjiCards.info(jpdb)), "損", knownParts = false).notes)
     }
 
     @Test
     fun showsAllReadingsInWordsWithoutOnAndKun() {
-        val combined = KanjiCards.combine(listOf(KanjiCards.info(jpdb)), "損", hasParts = false)
+        val combined = KanjiCards.combine(listOf(KanjiCards.info(jpdb)), "損", knownParts = false)
         assertEquals(emptyList<KanjiCards.Readings>(), combined.on + combined.kun)
         assertEquals(listOf("そん", "そこ", "ぞん", "ぞこ", "そこな"), combined.inWords.map { it.texts.single() })
     }

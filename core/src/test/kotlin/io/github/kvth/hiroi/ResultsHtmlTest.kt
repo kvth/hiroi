@@ -622,6 +622,13 @@ class ResultsHtmlTest {
         val usedIn = page.substringAfter("<span class=\"kanji-label\">Used in</span> ")
         assertTrue(usedIn, usedIn.startsWith("<span class=\"link\" data-kanji=\"働\">働</span> "))
         assertTrue(usedIn, "<details class=\"used-in-more\"><summary>+7</summary>" in usedIn)
+
+        // A kanji that's a part of its own (子): the kanji built with it, and not a dictionary's parts, its strokes
+        val ko = term.copy(expression = "子", kanji = listOf(KanjiEntry("子", "", "こ(80%) し(15%) す(3%)", "", listOf("子供", "", "漢字分解:", "乛 亅 一"), "JPDB Kanji")))
+        val basic = ResultsHtml(ResultsHtml.Colors("#000000", "#666666", "#0055AA"), kanjiParts = { KanjiParts("字\t⿱宀子\t1\n") })
+            .document(LookupResult(0, 1, listOf(ko), emptyList()), null, emptyMap(), cards = false)
+        assertTrue(basic, "<span class=\"kanji-label\">Used in</span> <span class=\"link\" data-kanji=\"字\">字</span>" in basic)
+        assertFalse(basic, "漢字分解" in basic)
     }
 
     @Test

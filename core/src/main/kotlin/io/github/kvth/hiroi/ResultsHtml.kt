@@ -839,7 +839,7 @@ class ResultsHtml(
      * written with it (those in your [deck] marked) and the notes
      */
     private fun StringBuilder.kanjiCombined(character: String, entries: List<KanjiEntry>, deck: List<Pair<String, Int>>) {
-        val combined = KanjiCards.combine(entries.map(KanjiCards::info), character, kanjiParts()?.parts(character)?.isNotEmpty() == true)
+        val combined = KanjiCards.combine(entries.map(KanjiCards::info), character, kanjiParts()?.has(character) == true)
         for ((dictionary, meanings) in combined.meanings) {
             append("<div class=\"kanji-dictionary\">")
             tag("dictionary", name(dictionary), details = dictionaryDetails(dictionary, kanji = true), title = true)
