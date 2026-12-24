@@ -5,9 +5,10 @@ import java.io.File
 
 /**
  * The dictionaries' stylesheets [StyleDedup] took out of cards, one per dictionary (the latest),
- * for the note type's Styling: added by hand (AnkiConnect Android can't change it), or by Hiroi
- * with "update the note type" on ([NoteTypeStyles.apply]). Kept in a file, with whether they
- * changed since they were last copied, and which note types have them.
+ * and Hiroi's own for its markers ([HiroiStyles]), for the note type's Styling: added by hand
+ * (AnkiConnect Android can't change it), or by Hiroi with "update the note type" on
+ * ([NoteTypeStyles.apply]). Kept in a file, with whether they changed since they were last
+ * copied, and which note types have them.
  */
 class NoteTypeStyles(private val file: File) {
     /** The stylesheets by dictionary, in the order they came. */
@@ -43,12 +44,16 @@ class NoteTypeStyles(private val file: File) {
     /** The section to put at the end of the note type's Styling; null before any card had stylesheets. */
     fun section(): String? = sheets.takeIf { it.isNotEmpty() }?.let(StyleDedup::section)
 
-    /** Keeps [moved] (stylesheets from a card); true if that changed [section]. */
-    fun add(moved: List<String>): Boolean = synchronized(LOCK) {
-        if (moved.isEmpty()) return false
+    /**
+     * Keeps [moved] (stylesheets from a card) and [own] (Hiroi's, [HiroiStyles], by their key);
+     * true if that changed [section].
+     */
+    fun add(moved: List<String>, own: Map<String, String> = emptyMap()): Boolean = synchronized(LOCK) {
+        if (moved.isEmpty() && own.isEmpty()) return false
         val state = read()
         val updated = LinkedHashMap(state.sheets)
         for (sheet in moved) updated[StyleDedup.sheetKey(sheet)] = sheet
+        updated.putAll(own)
         if (updated == state.sheets) return false
         write(state.copy(sheets = updated))
         true

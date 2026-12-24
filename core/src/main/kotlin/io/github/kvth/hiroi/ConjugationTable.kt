@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi
 
+import io.github.kvth.hiroi.anki.HiroiStyles
 import io.github.kvth.hiroi.anki.Html
 import io.github.kvth.hiroi.dictionary.TermGroup
 import io.github.kvth.hiroi.japanese.Conjugations
@@ -100,30 +101,39 @@ object ConjugationTable {
     /**
      * The tables as HTML. On a [card], only the rows [cardRows] has ([cardKey]), the more forms
      * chosen after the others; a table without any is left out, and the pair line without
-     * [PAIR]. Empty if nothing is left.
+     * [PAIR]. Empty if nothing is left. A card's styles are inline unless [inlineStyles] is
+     * false: then they're in the note type ([HiroiStyles]).
      */
-    fun html(tables: List<Conjugations>, bold: List<String>, card: Boolean, pairs: List<VerbPairs.Partner> = emptyList(), cardRows: Set<String> = CARD_DEFAULT): String = buildString {
+    fun html(
+        tables: List<Conjugations>,
+        bold: List<String>,
+        card: Boolean,
+        pairs: List<VerbPairs.Partner> = emptyList(),
+        cardRows: Set<String> = CARD_DEFAULT,
+        inlineStyles: Boolean = true,
+    ): String = buildString {
+        val inline = card && inlineStyles
         val chosen = tables.mapNotNull { conjugations ->
             if (!card) return@mapNotNull conjugations
             val rows = conjugations.rows.filter { cardKey(conjugations.group, it) in cardRows } + conjugations.more.filter { cardKey(MORE, it) in cardRows }
             conjugations.copy(rows = rows, more = emptyList()).takeIf { rows.isNotEmpty() }
         }
-        if (pairs.isNotEmpty() && (!card || PAIR in cardRows)) pairLine(pairs, card)
+        if (pairs.isNotEmpty() && (!card || PAIR in cardRows)) pairLine(pairs, card, inline)
         val match = matcher(bold)
         for (conjugations in chosen) {
             if (chosen.size > 1) {
                 append("<div class=\"conjugation-kind\"")
-                if (card) append(" style=\"margin-top: 0.5em; opacity: 0.65;\"")
+                append(HiroiStyles.CONJUGATION_KIND.attribute(inline))
                 append('>').append(Html.escape(conjugations.kind)).append("</div>")
             }
-            table(conjugations.rows, match, card, kind = conjugations.kind)
+            table(conjugations.rows, match, card, inline, kind = conjugations.kind)
             if (!card && conjugations.more.isNotEmpty()) {
                 fun open(rows: List<Conjugations.Row>) = if (rows.any { row -> row.forms.any(match) }) " open" else ""
                 append("<details class=\"conjugation-more\"").append(open(conjugations.more)).append("><summary>More forms ")
                 count(conjugations.more.size)
                 append("</summary>")
                 val groups = conjugations.more.groupBy { it.group }
-                if (groups.size == 1) table(conjugations.more, match, card = false, kind = null)
+                if (groups.size == 1) table(conjugations.more, match, card = false, inline = false, kind = null)
                 else for ((group, rows) in groups) {
                     append("<details class=\"form-group\"").append(open(rows)).append("><summary>").append(Html.escape(group)).append(' ')
                     count(rows.size)
@@ -134,7 +144,7 @@ object ConjugationTable {
                         append("</span>")
                     }
                     append("</summary>")
-                    table(rows, match, card = false, kind = null)
+                    table(rows, match, card = false, inline = false, kind = null)
                     append("</details>")
                 }
                 append("</details>")
@@ -202,10 +212,9 @@ object ConjugationTable {
     }
 
     /** "Transitive · intransitive: 開く": what the verb is and its partners, each tappable to look up in the results */
-    private fun StringBuilder.pairLine(pairs: List<VerbPairs.Partner>, card: Boolean) {
+    private fun StringBuilder.pairLine(pairs: List<VerbPairs.Partner>, card: Boolean, inline: Boolean) {
         val transitive = !pairs.first().transitive
-        append("<div class=\"verb-pair\"")
-        if (card) append(" style=\"margin-bottom: 0.3em; opacity: 0.8;\"")
+        append("<div class=\"verb-pair\"").append(HiroiStyles.VERB_PAIR.attribute(inline))
         append('>').append(if (transitive) "Transitive (takes an object) · intransitive: " else "Intransitive (no object) · transitive: ")
         pairs.filter { it.transitive != transitive }.forEachIndexed { i, partner ->
             if (i > 0) append("、")
@@ -213,27 +222,26 @@ object ConjugationTable {
             else append("<span class=\"pair-word\" lang=\"ja\" role=\"link\" tabindex=\"0\" data-query=\"").append(Html.escape(partner.written)).append("\">")
                 .append(Html.escape(partner.written)).append("</span>")
         }
-        guess(card)
+        guess(inline)
         append("</div>")
     }
 
-    /** " (guessed)": what's made by a rule that doesn't hold for every word */
-    private fun StringBuilder.guess(card: Boolean) {
-        append(" <span class=\"guessed\"")
-        if (card) append(" style=\"opacity: 0.65; font-size: 0.85em;\"")
+    /** " (guessed)": what's made by a rule that doesn't hold for every word; [inline]: styled for a card */
+    private fun StringBuilder.guess(inline: Boolean) {
+        append(" <span class=\"guessed\"").append(HiroiStyles.GUESSED.attribute(inline))
         append(">(guessed)</span>")
     }
 
-    /** [kind]: the main table's, which has the columns' names; null for the more forms */
-    private fun StringBuilder.table(rows: List<Conjugations.Row>, match: (Conjugations.Form) -> Boolean, card: Boolean, kind: String?) {
-        val cellStyle = if (card) " style=\"padding: 1px 12px 1px 0; vertical-align: top; text-align: left;\"" else ""
-        val nameStyle = if (card) " style=\"padding: 1px 12px 1px 0; vertical-align: top; text-align: left; font-weight: normal; opacity: 0.65;\"" else ""
+    /** [kind]: the main table's, which has the columns' names; null for the more forms. [inline]: a card's, styled inline */
+    private fun StringBuilder.table(rows: List<Conjugations.Row>, match: (Conjugations.Form) -> Boolean, card: Boolean, inline: Boolean, kind: String?) {
+        val cellStyle = HiroiStyles.CONJUGATION_CELL.attribute(inline)
+        val nameStyle = HiroiStyles.CONJUGATION_NAME.attribute(inline)
         fun cell(plain: List<Conjugations.Form>, polite: List<Conjugations.Form>) {
             append("<td lang=\"ja\"").append(cellStyle).append('>')
             for ((forms, kind) in listOf(plain to "plain", polite to "polite")) {
                 for (form in forms) {
                     append("<div class=\"").append(kind).append('"')
-                    if (card && kind == "polite") append(" style=\"opacity: 0.65;\"")
+                    if (kind == "polite") append(HiroiStyles.POLITE.attribute(inline))
                     append('>')
                     val text = Html.escape(form.text)
                     if (match(form)) append("<b class=\"looked-up\">").append(text).append("</b>") else append(text)
@@ -244,7 +252,7 @@ object ConjugationTable {
         }
         append("<table class=\"conjugation-table\"")
         if (kind != null) append(" data-kind=\"").append(Html.escape(kind)).append('"')
-        if (card) append(" style=\"border-collapse: collapse;\"")
+        append(HiroiStyles.CONJUGATION_TABLE.attribute(inline))
         append('>')
         if (kind != null) append("<tr><th").append(nameStyle).append("></th><th").append(nameStyle).append(">Affirmative</th><th").append(nameStyle).append(">Negative</th></tr>")
         for (row in rows) {
@@ -253,7 +261,7 @@ object ConjugationTable {
             append('>')
             if (card || row.description.isEmpty()) append(Html.escape(row.name))
             else append("<span class=\"form-name\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"formInfo(this)\">").append(Html.escape(row.name)).append("</span>")
-            if (row.guessed) guess(card)
+            if (row.guessed) guess(inline)
             append("</th>")
             cell(row.affirmative, row.politeAffirmative)
             cell(row.negative, row.politeNegative)

@@ -108,6 +108,12 @@ class CardData(
     var screenshotPictureBox: ScreenshotBox? = null
 
     /**
+     * Whether {kanji-glossary} and {conjugations} are styled inline; false when their styles go
+     * into the note type with the dictionaries' ([HiroiStyles]); set by [CardCreator]
+     */
+    var inlineStyles: Boolean = true
+
+    /**
      * Each source's examples of the word, asked for once for the card (both passes need them):
      * [SPARE_EXAMPLES] more than [examplesPerSource], to take the place of those whose files
      * can't be downloaded
@@ -278,7 +284,10 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData, languages: Map<Str
             }
             // The word's conjugation table, the form looked up in bold, and its intransitive or transitive partner; empty for a word that doesn't conjugate
             "conjugations" -> ConjugationTable.of(data.term).let { tables ->
-                ConjugationTable.html(tables, listOfNotNull(ConjugationTable.find(tables, data.term)?.text), card = true, pairs = ConjugationTable.pairs(data.term, tables), cardRows = data.conjugationRows)
+                ConjugationTable.html(
+                    tables, listOfNotNull(ConjugationTable.find(tables, data.term)?.text), card = true, pairs = ConjugationTable.pairs(data.term, tables),
+                    cardRows = data.conjugationRows, inlineStyles = data.inlineStyles,
+                )
             }
             "text-block" -> markerHtml(data.text.trim())
             // The text block around the word ({cloze-body} is the word as it is there), as {cloze-prefix} and {cloze-suffix} are the sentence around it
@@ -443,42 +452,43 @@ private fun kanjiLines(term: TermGroup, line: (KanjiEntry) -> String?): String =
  * so that a note type's script can combine the dictionaries as the results' Kanji ▸ tag does: its
  * class, and a reading its data-kind (on, kun, usage: a reading in words), data-key (the same
  * reading's in any dictionary, [KanjiCards.Reading.key]) and data-share (its share of words in
- * percent), a number its data-stat. Styled inline, so it needs nothing from the note type.
+ * percent), a number its data-stat. Styled inline, so it needs nothing from the note type, unless
+ * its styles go there ([CardData.inlineStyles], [HiroiStyles]).
  */
 private fun kanjiGlossary(data: CardData): String = KanjiCards.characters(data.term, data.kanjiParts).joinToString("") { character ->
     buildString {
-        append("<div class=\"kanji-card\" data-character=\"").append(attribute(character)).append("\" style=\"display: flex; gap: 10px; margin: 6px 0; padding: 6px 8px; border-radius: 6px; ")
-        append("background: rgba(128, 128, 128, 0.1); text-align: left;\">")
-        append("<div class=\"kanji-character\" lang=\"ja\" style=\"font-size: 2.2em; line-height: 1.1;\">").append(markerHtml(character)).append("</div><div class=\"kanji-info\">")
+        val inline = data.inlineStyles
+        append("<div class=\"kanji-card\" data-character=\"").append(attribute(character)).append('"').append(HiroiStyles.KANJI_CARD.attribute(inline)).append('>')
+        append("<div class=\"kanji-character\" lang=\"ja\"").append(HiroiStyles.KANJI_CHARACTER.attribute(inline)).append('>')
+        append(markerHtml(character)).append("</div><div class=\"kanji-info\">")
         val entries = data.term.kanji.filter { it.character == character }
-        for (kanji in entries) kanjiDictionary(KanjiCards.info(kanji), data.aliases)
+        for (kanji in entries) kanjiDictionary(KanjiCards.info(kanji), data.aliases, inline)
         // Each kanji dictionary's entry has the frequency dictionaries' ranks: once
         val ranks = entries.flatMap { it.frequencies }.distinctBy { it.first }
         if (ranks.isNotEmpty()) {
-            append("<div class=\"kanji-frequencies\" style=\"font-size: 0.8em; opacity: 0.7;\">")
+            append("<div class=\"kanji-frequencies\"").append(HiroiStyles.KANJI_FREQUENCIES.attribute(inline)).append('>')
             ranks.joinTo(this, " · ") { (dictionary, f) ->
                 "<span class=\"kanji-frequency\" data-dictionary=\"${attribute(dictionary)}\">${markerHtml("${data.aliases[dictionary] ?: dictionary} ${f.display}")}</span>"
             }
             append("</div>")
         }
-        data.kanjiParts?.let { kanjiParts(it, character) }
+        data.kanjiParts?.let { kanjiParts(it, character, inline) }
         append("</div></div>")
     }
 }
 
 /** What one kanji dictionary ([info]) says of a kanji, in {kanji-glossary}: its name, meanings, readings, numbers, words and notes */
-private fun StringBuilder.kanjiDictionary(info: KanjiCards.Info, aliases: Map<String, String>) {
-    val small = "font-size: 0.8em; opacity: 0.7;"
-    append("<div class=\"kanji-dictionary\" data-dictionary=\"").append(attribute(info.dictionary)).append("\" style=\"margin-top: 2px;\">")
-    append("<div class=\"kanji-meanings\" style=\"font-size: 0.9em;\">")
-    append("<span class=\"kanji-source\" style=\"padding: 0 6px; border-radius: 4px; background: #9057ad; color: white; font-size: 0.85em; font-weight: bold; white-space: nowrap;\">")
+private fun StringBuilder.kanjiDictionary(info: KanjiCards.Info, aliases: Map<String, String>, inline: Boolean) {
+    append("<div class=\"kanji-dictionary\" data-dictionary=\"").append(attribute(info.dictionary)).append('"').append(HiroiStyles.KANJI_DICTIONARY.attribute(inline)).append('>')
+    append("<div class=\"kanji-meanings\"").append(HiroiStyles.KANJI_MEANINGS.attribute(inline)).append('>')
+    append("<span class=\"kanji-source\"").append(HiroiStyles.KANJI_SOURCE.attribute(inline)).append('>')
     append(markerHtml(aliases[info.dictionary] ?: info.dictionary)).append("</span>")
     if (info.meanings.isNotEmpty()) append(" ").append(info.meanings.joinToString(", ") { "<span class=\"kanji-meaning\">${markerHtml(it)}</span>" })
     append("</div>")
     val readings = listOf("On" to KanjiCards.ON, "Kun" to KanjiCards.KUN, "Readings" to KanjiCards.USAGE)
         .map { (label, kind) -> label to info.readings.filter { it.kind == kind } }.filter { it.second.isNotEmpty() }
     if (readings.isNotEmpty()) {
-        append("<div class=\"kanji-readings\" lang=\"ja\" style=\"$small\">")
+        append("<div class=\"kanji-readings\" lang=\"ja\"").append(HiroiStyles.KANJI_READINGS.attribute(inline)).append('>')
         readings.joinTo(this, " · ") { (label, list) ->
             "<b>$label</b> " + list.joinToString("、") { reading ->
                 "<span class=\"kanji-reading\" data-kind=\"${reading.kind}\" data-key=\"${attribute(reading.key)}\"" +
@@ -489,17 +499,18 @@ private fun StringBuilder.kanjiDictionary(info: KanjiCards.Info, aliases: Map<St
         append("</div>")
     }
     if (info.stats.isNotEmpty()) {
-        append("<div class=\"kanji-numbers\" style=\"$small\">")
+        append("<div class=\"kanji-numbers\"").append(HiroiStyles.KANJI_NUMBERS.attribute(inline)).append('>')
         info.stats.joinTo(this, " · ") { (stat, text) -> "<span class=\"kanji-number\" data-stat=\"${attribute(stat)}\">${markerHtml(text)}</span>" }
         append("</div>")
     }
     if (info.words.isNotEmpty()) {
-        append("<div class=\"kanji-words\" lang=\"ja\" style=\"$small\"><b>Words</b> ")
+        append("<div class=\"kanji-words\" lang=\"ja\"").append(HiroiStyles.KANJI_WORDS.attribute(inline)).append("><b>Words</b> ")
         info.words.joinTo(this, "、") { "<span class=\"kanji-word\">${markerHtml(it)}</span>" }
         append("</div>")
     }
     for ((label, text) in info.notes) {
-        append("<div class=\"kanji-note\" data-label=\"").append(attribute(label)).append("\" lang=\"ja\" style=\"$small\"><b>").append(markerHtml(label)).append("</b> ")
+        append("<div class=\"kanji-note\" data-label=\"").append(attribute(label)).append("\" lang=\"ja\"").append(HiroiStyles.KANJI_NOTE.attribute(inline))
+        append("><b>").append(markerHtml(label)).append("</b> ")
         append(markerHtml(text)).append("</div>")
     }
     append("</div>")
@@ -519,17 +530,18 @@ private fun kanjiDrawings(data: CardData, draw: (KanjiStrokes.Kanji) -> String?)
 }
 
 /** What [character] is built from ("Parts 亻(人) + 動") and the kanji built with it ("Used in", the commonest first, the rest folded) */
-private fun StringBuilder.kanjiParts(data: KanjiParts, character: String) {
+private fun StringBuilder.kanjiParts(data: KanjiParts, character: String, inline: Boolean) {
     val parts = data.parts(character)
     val usedIn = data.usedIn(character)
     if (parts.isEmpty() && usedIn.isEmpty()) return
-    val label = "style=\"font-size: 0.85em; opacity: 0.7; margin-right: 4px;\""
-    append("<div class=\"kanji-parts\" lang=\"ja\" style=\"margin-top: 4px; font-size: 0.9em; line-height: 1.7;\">")
-    if (parts.isNotEmpty()) append("<div><b $label>Parts</b> ").append(markerHtml(parts.joinToString(" + ") { it.label })).append("</div>")
+    val label = HiroiStyles.KANJI_PARTS_LABEL.attribute(inline)
+    append("<div class=\"kanji-parts\" lang=\"ja\"").append(HiroiStyles.KANJI_PARTS.attribute(inline)).append('>')
+    if (parts.isNotEmpty()) append("<div><b$label>Parts</b> ").append(markerHtml(parts.joinToString(" + ") { it.label })).append("</div>")
     if (usedIn.isNotEmpty()) {
-        append("<div><b $label>Used in</b> ").append(markerHtml(usedIn.take(KanjiCards.USED_IN).joinToString(" ")))
+        append("<div><b$label>Used in</b> ").append(markerHtml(usedIn.take(KanjiCards.USED_IN).joinToString(" ")))
         if (usedIn.size > KanjiCards.USED_IN) {
-            append(" <details style=\"display: inline;\"><summary style=\"display: inline; cursor: pointer; opacity: 0.7;\">+").append(usedIn.size - KanjiCards.USED_IN)
+            append(" <details").append(HiroiStyles.KANJI_PARTS_MORE.attribute(inline)).append("><summary").append(HiroiStyles.KANJI_PARTS_MORE_SUMMARY.attribute(inline)).append(">+")
+            append(usedIn.size - KanjiCards.USED_IN)
             append("</summary>").append(markerHtml(usedIn.drop(KanjiCards.USED_IN).joinToString(" "))).append("</details>")
         }
         append("</div>")
@@ -746,12 +758,16 @@ class CardCreator(
         return markers.isNotEmpty() && markers.all { it in AnkiMarkers.SENTENCE_MARKERS }
     }
 
-    /** [fields] without the dictionaries' stylesheets, which go to [styles], if that's on; and whether they changed it. */
+    /**
+     * [fields] without the dictionaries' stylesheets, which go to [styles], if that's on, with
+     * Hiroi's own ([HiroiStyles]) if the format has a marker they style; and whether they changed it.
+     */
     private fun withoutStyles(fields: Map<String, String>): Pair<Map<String, String>, Boolean> {
         val styles = styles ?: return fields to false
         val moved = mutableListOf<String>()
         val out = fields.mapValues { (_, value) -> StyleDedup.field(value).also { moved += it.moved }.text }
-        return out to styles.add(moved)
+        val own = if (HiroiStyles.used(format.fields.values)) mapOf(HiroiStyles.KEY to HiroiStyles.SHEET) else emptyMap()
+        return out to styles.add(moved, own)
     }
 
     /**
@@ -762,6 +778,8 @@ class CardCreator(
      */
     private fun render(data: CardData, screenshot: Screenshot?, region: Screenshot?, picture: Screenshot?, cancelled: () -> Boolean): RenderedNote {
         val fields = format.fields.values
+        // Hiroi's own styles go into the note type with the dictionaries' ([withoutStyles])
+        data.inlineStyles = styles == null
         val recording = if (wordAudio && fields.any { "{audio}" in it }) background { recording(data) } else null
         val encoded = if (screenshot != null && fields.any { "{screenshot}" in it }) background { image(screenshot) } else null
         if (data.screenshotRegion == null) data.screenshotRegion = stored(region, AnkiMarkers.SCREENSHOT_REGION, "hiroi_screenshot_region")

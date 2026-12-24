@@ -686,4 +686,45 @@ class CardCreatorTest {
         assertEquals(42, failed.noteId)
         assertEquals("unsupported action", failed.noteTypeError)
     }
+
+    @Test
+    fun putsHiroisOwnStylesIntoTheNoteTypeWithTheDictionaries() {
+        val entry = TermEntry("書く", "かく", "", "v5", 0, "[\"to write\"]", 1, "", "JMdict")
+        val kanji = KanjiEntry("書", "ショ", "か.く", "", listOf("write"), "KANJIDIC", listOf("Freq" to Yomitan.Frequency(200, "200")))
+        val term = TermGroup("書く", "かく", "書いた", listOf("-た"), listOf(entry), emptyList(), kanji = listOf(kanji))
+        val users = (1..KanjiCards.USED_IN + 1).joinToString("") { "${'一' + it}\t⿰書口\t1\n" }
+        fun data() = CardData(term, "書いた", 0, 3, kanjiParts = KanjiParts("書\t⿱聿曰\t1\n$users"))
+        val styled = format.copy(fields = linkedMapOf("Word" to "{expression}", "Kanji" to "{kanji-glossary}", "Forms" to "{conjugations}"))
+        // Stands in for Yomitan's templates with Hiroi's markers filled, as YomitanRenderer fills them
+        val renderer = NoteRenderer { data, _, _ ->
+            RenderedNote(hiroiMarkers(styled.fields, data).first.mapValues { (_, value) -> value.replace("{expression}", data.term.expression) }, emptyList(), JSONArray())
+        }
+        fun fields() = requests.last { it.getString("action") == "addNote" }.getJSONObject("params").getJSONObject("note").getJSONObject("fields")
+
+        // Off: styled inline, as the previews are
+        CardCreator(styled, anki, renderer).add(data(), null)
+        val inline = fields()
+        assertTrue(inline.getString("Kanji"), HiroiStyles.KANJI_SOURCE.attribute(true) in inline.getString("Kanji"))
+        assertTrue(inline.getString("Forms"), HiroiStyles.CONJUGATION_TABLE.attribute(true) in inline.getString("Forms"))
+
+        // On: only classes in the card, the same styles in the note type's sheets under Hiroi's key
+        val styles = NoteTypeStyles(File.createTempFile("styles", ".json").apply { delete() })
+        val result = CardCreator(styled, anki, renderer, styles = styles).add(data(), null)
+        val classed = fields()
+        for (field in listOf("Kanji", "Forms")) {
+            assertFalse(classed.getString(field), "style=" in classed.getString(field))
+            assertEquals(inline.getString(field).replace(Regex(" style=\"[^\"]*\""), ""), classed.getString(field))
+        }
+        assertTrue(classed.getString("Kanji"), "<details><summary>+1</summary>" in classed.getString("Kanji"))
+        assertTrue(result.stylesChanged)
+        assertEquals(HiroiStyles.SHEET, styles.sheets[HiroiStyles.KEY])
+        assertTrue(HiroiStyles.SHEET, ".kanji-card .kanji-source { padding: 0 6px;" in HiroiStyles.SHEET)
+        // Once there, the next card changes nothing
+        assertFalse(CardCreator(styled, anki, renderer, styles = styles).add(data(), null).stylesChanged)
+
+        // A format without those markers doesn't bring them
+        val plain = NoteTypeStyles(File.createTempFile("styles", ".json").apply { delete() })
+        CardCreator(format, anki, renderer(format), styles = plain).add(card("届く"), null)
+        assertNull(plain.sheets[HiroiStyles.KEY])
+    }
 }
