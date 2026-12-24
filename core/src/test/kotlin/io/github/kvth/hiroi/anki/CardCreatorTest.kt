@@ -100,6 +100,25 @@ class CardCreatorTest {
     private fun query() = requests.last { it.getString("action") == "findNotes" }.getJSONObject("params").getString("query")
 
     @Test
+    fun theGlossarySummaryHasALineForEachLanguage() {
+        fun entry(glossary: String, dictionary: String) = TermEntry("新しい", "あたらしい", "", "adj-i", 0, glossary, 0, "", dictionary)
+        val term = TermGroup("新しい", "あたらしい", "新しい", emptyList(), listOf(entry("[\"new\", \"<novel>\"]", "Jitendex"), entry("[\"neu\"]", "Wadoku")), emptyList())
+        val languages = mapOf("Jitendex" to "en", "Wadoku" to "de")
+        val fields = mapOf("Short" to "{glossary-summary}", "Plain" to "{glossary-summary-plain}")
+        val filled = hiroiMarkers(fields, CardData(term, "", 0, 3), languages).first
+        assertEquals(
+            "<div class=\"hiroi-summary\"><div class=\"hiroi-summary-line\" lang=\"en\">new; &lt;novel&gt;</div>" +
+                "<div class=\"hiroi-summary-line\" lang=\"de\"><span class=\"hiroi-summary-language\">DE</span> neu</div></div>",
+            filled["Short"],
+        )
+        assertEquals("new; &lt;novel&gt;<br>DE neu", filled["Plain"])
+        // Of the meanings marked, if some are; empty without any
+        val marked = term.copy(entries = listOf(entry("[\"neu\"]", "Wadoku")))
+        assertEquals("DE neu", hiroiMarkers(fields, CardData(term, "", 0, 3, marked = marked), languages).first["Plain"])
+        assertEquals(mapOf("Short" to "", "Plain" to ""), hiroiMarkers(fields, CardData(term("新しい"), "", 0, 3), languages).first)
+    }
+
+    @Test
     fun aWordLinkHasTheWordAndItsReading() {
         assertEquals("hiroi://word?term=%E9%A3%9F%E3%81%B9%E3%82%8B&reading=%E3%81%9F%E3%81%B9%E3%82%8B", wordLink("食べる", "たべる"))
         assertEquals("hiroi://word?term=%E3%81%99%E3%82%8B", wordLink("する", "する"))

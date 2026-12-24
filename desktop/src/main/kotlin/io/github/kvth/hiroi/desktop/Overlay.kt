@@ -161,6 +161,7 @@ class Overlay(
     private var briefOffset = -1
     private var briefWord: Pair<Int, Int>? = null
     private val occurrenceBased by lazy { Desktop.dictionaries.enabledDictionaries().filter { it.frequencyMode == "occurrence-based" }.mapTo(HashSet()) { it.title } }
+    private val languages by lazy { ResultBrief.languages(Desktop.dictionaries, Desktop.dictionarySettings()) }
 
     /** Furigana, brackets and marks over each block ([ScreenDecor]), and the blocks' words as the dictionaries split them */
     private var decor: Map<ScreenBlock, ScreenDecor> = emptyMap()
@@ -971,10 +972,10 @@ class Overlay(
     /**
      * The word in short: its headword, its reading, a dot in its mark's colour and its rule's name
      * if it's marked, its frequency rank in short (▮480, ▮12k), how it's conjugated, and its first
-     * meanings; under the word's line, or over it where there's no room.
+     * meanings, a line for each language; under the word's line, or over it where there's no room.
      */
     private fun showBrief(block: ScreenBlock, found: Lookup.Found) {
-        val result = ResultBrief.of(found.result, occurrenceBased) ?: return hideBrief(keepTarget = true)
+        val result = ResultBrief.of(found.result, occurrenceBased, languages) ?: return hideBrief(keepTarget = true)
         val start = found.result.start
         val end = found.result.end
         briefWord = start to end
@@ -993,7 +994,9 @@ class Overlay(
         val term = found.result.terms.firstOrNull()
         briefText.text = listOfNotNull(
             term?.inflections?.takeIf { it.isNotEmpty() }?.let { term.source + " « " + it.joinToString(" « ") },
-            result.meaning.takeIf { it.isNotEmpty() },
+        ).plus(
+            // A line for each language, the others than English with their code (DE): JavaFX doesn't draw flags
+            result.meanings.map { meaning -> listOfNotNull(meaning.label(flag = false), meaning.text).joinToString(" ") },
         ).joinToString("\n")
         briefText.isVisible = briefText.text.isNotEmpty()
         briefText.isManaged = briefText.isVisible

@@ -15,13 +15,34 @@ object ResultTabs {
 
     /**
      * The tab of a dictionary with definitions in [language] (its index.json's targetLanguage):
-     * 国語 for Japanese, else the language's code (EN, DE). Without one, [latin] tells: definitions
-     * in Latin letters count as English, others as Japanese.
+     * 国語 for Japanese, else the language's code (EN, DE). Without one, the language its [title]
+     * names ([TITLE_LANGUAGES]: Wadoku's 和独大辞典, JMdict (German)), else [latin] tells:
+     * definitions in Latin letters count as English, others as Japanese.
      */
-    fun forLanguage(language: String?, latin: Boolean): String {
-        val code = language?.trim()?.lowercase()?.substringBefore('-')?.takeIf { it.isNotEmpty() } ?: if (latin) "en" else "ja"
+    fun forLanguage(language: String?, latin: Boolean, title: String = ""): String {
+        val code = language?.trim()?.lowercase()?.substringBefore('-')?.takeIf { it.isNotEmpty() }
+            ?: title.lowercase().let { t -> TITLE_LANGUAGES.firstOrNull { (_, words) -> words.any { it in t } }?.first }
+            ?: if (latin) "en" else "ja"
         return if (code == "ja") JAPANESE else code.uppercase()
     }
+
+    /**
+     * Languages a dictionary's title names, for dictionaries whose index.json doesn't say (neither
+     * Wadoku's does, nor JMdict's in other languages than English): 和独 as 和英 is for English, or
+     * the language's name, in English or itself
+     */
+    private val TITLE_LANGUAGES = listOf(
+        "de" to listOf("和独", "独和", "german", "deutsch"),
+        "fr" to listOf("和仏", "仏和", "french", "français"),
+        "es" to listOf("和西", "西和", "spanish", "español"),
+        "it" to listOf("和伊", "伊和", "italian", "italiano"),
+        "pt" to listOf("和葡", "葡和", "portuguese", "português"),
+        "ru" to listOf("和露", "露和", "russian", "русский"),
+        "nl" to listOf("和蘭", "dutch", "nederlands"),
+        "sv" to listOf("swedish", "svenska"),
+        "hu" to listOf("hungarian", "magyar"),
+        "sl" to listOf("slovenian", "slovene"),
+    )
 
     /** The country whose flag stands for a language's tab: English's is the US's, Japanese's Japan's */
     private val flagCountries = mapOf(

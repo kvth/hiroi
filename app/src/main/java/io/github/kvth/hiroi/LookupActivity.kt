@@ -126,6 +126,7 @@ class LookupActivity : Activity() {
     private var previewAnkiOpens = false // the preview's Anki icon opens the word's note, rather than adding a card
     private var previewCard: Pair<Lookup.Found, () -> Unit>? = null // what Anki said of the results' first card button, shown again with the preview
     private val occurrenceBased by lazy { DictionaryDb.get(this).enabledDictionaries().filter { it.frequencyMode == "occurrence-based" }.mapTo(HashSet()) { it.title } }
+    private val languages by lazy { ResultBrief.languages(DictionaryDb.get(this), DictionarySettings(this)) }
     private lateinit var tabsButton: TextView // the results' tabs: the one chosen and how many results it has, tapped the others
     private var resultTabs: List<Pair<String, Int>> = emptyList() // each tab and its results, All ("") first; empty with none to choose
     private var selectedTab = ""
@@ -584,6 +585,8 @@ class LookupActivity : Activity() {
             background = GradientDrawable().apply {
                 setColor(themeColor(android.R.attr.colorBackground))
                 cornerRadius = OverlayBadge.SIZE_DP * dp / 2
+                // A faint outline in the text's colour, so it stands out from what's under it in either theme
+                setStroke(dp.roundToInt().coerceAtLeast(1), themeColor(android.R.attr.textColorPrimary) and 0x00FFFFFF or 0x40000000)
             }
             elevation = 8 * dp
             isClickable = true // taps between its icons don't reach the boxes
@@ -1031,13 +1034,13 @@ class LookupActivity : Activity() {
      * The word looked up in short, in the sheet ([preview]): a line with its headword, its reading
      * and a dot in the colour of its mark with its rule's name, if it's marked ([markOf]), and its
      * frequency rank, those two where they fit ([fitPreviewHead]); how it's conjugated, if
-     * it is (食べさせられた « causative « passive « past); its first meanings; how many other words
-     * pulling the sheet up shows. 🔊 and Anki's icon are its results' first one's.
+     * it is (食べさせられた « causative « passive « past); its first meanings, a line for each
+     * language (English without a flag, German with 🇩🇪: [ResultBrief.meaningsOf]). 🔊 and Anki's
+     * icon are its results' first one's.
      */
     private fun showBrief(found: Lookup.Found) {
-        val result = ResultBrief.of(found.result, occurrenceBased) ?: return showPreviewMessage(getString(R.string.no_match_short))
+        val result = ResultBrief.of(found.result, occurrenceBased, languages) ?: return showPreviewMessage(getString(R.string.no_match_short))
         previewFound = found
-        val secondary = ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary))
         val term = found.result.terms.firstOrNull()
         val mark = markOf(found.result.start, found.result.end)
         val kanjiColor = themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x99000000.toInt()
@@ -1062,18 +1065,20 @@ class LookupActivity : Activity() {
         // The rule's name goes first, the dot saying the mark; then the rank
         previewHeads = listOf(head(named = true, ranked = true), head(named = false, ranked = true), head(named = false, ranked = false))
         fitPreviewHead()
+        // The conjugation, and a line or two of each language's meanings
+        brief.maxLines = 1 + 2 * result.meanings.size.coerceAtLeast(1)
         brief.text = SpannableStringBuilder().apply {
             term?.inflections?.takeIf { it.isNotEmpty() }?.let { names ->
                 append(term.source + " « " + names.joinToString(" « "), RelativeSizeSpan(0.85f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 append("\n")
             }
-            if (result.meaning.isNotEmpty()) append(result.meaning)
-            val others = found.result.terms.size - 1
-            val more = if (others > 0) resources.getQuantityString(R.plurals.preview_more, others, others) else getString(R.string.preview_all)
-            append("\n")
-            append(more, secondary, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(RelativeSizeSpan(0.8f), length - more.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            // A line for each language, the others than English with their flags (🇩🇪)
+            result.meanings.forEachIndexed { i, meaning ->
+                if (i > 0) append("\n")
+                meaning.label(flag = true)?.let { append(it).append(" ") }
+                append(meaning.text)
+            }
         }
         previewSpeaker.visibility = if (term != null) View.VISIBLE else View.GONE
         // As Anki said, if it did for these results (the preview shown again, its marks found), else until it says

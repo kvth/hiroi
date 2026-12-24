@@ -106,6 +106,20 @@ class DictionaryDbTest {
     }
 
     @Test
+    fun theWordInShortTellsTheDictionariesLanguages() {
+        val db = db()
+        db.import(zip("Jitendex", "犬" to "dog")) {}
+        db.import(zip("和独大辞典", "犬" to "Hund")) {}
+        db.import(zip("Mine", "犬" to "chien")) {}
+        db.import(zip("Notes", "犬" to "dog")) {}
+        val settings = DictionarySettings(io.github.kvth.hiroi.settings.MemoryStore())
+        // Wadoku by its title (its index.json doesn't say); a dictionary put in a language's tab is in that language, not in another tab
+        settings.setTab("Mine", "FR", "EN")
+        settings.setTab("Notes", "Mine", "EN")
+        assertEquals(mapOf("Jitendex" to "en", "和独大辞典" to "de", "Mine" to "fr", "Notes" to "en"), io.github.kvth.hiroi.ResultBrief.languages(db, settings))
+    }
+
+    @Test
     fun kindsAreDetectedAndCanBeSet() {
         val db = db()
         db.import(zip("Words", "犬" to "dog")) {}

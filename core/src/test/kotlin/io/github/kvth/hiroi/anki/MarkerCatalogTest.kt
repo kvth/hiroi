@@ -26,8 +26,9 @@ class MarkerCatalogTest {
     @Test
     fun fieldNamesSuggestMarkers() {
         // The guess comes first, then the others like it
-        assertEquals(listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary", "single-glossary-jitendex"),
+        assertEquals(listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary", "glossary-summary", "single-glossary-jitendex"),
             MarkerCatalog.suggestions("Glossary", available))
+        assertEquals("glossary-summary", MarkerCatalog.suggestions("ShortMeaning", available).first())
         assertEquals("expression", MarkerCatalog.suggestions("Expression", available).first())
         assertEquals("furigana-plain", MarkerCatalog.suggestions("ExpressionFurigana", available).first())
         assertEquals("sentence-furigana", MarkerCatalog.suggestions("SentenceFurigana", available).first())

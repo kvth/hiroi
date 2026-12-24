@@ -52,8 +52,9 @@ object MarkerCatalog {
             has("decompos", "tree", "component") -> listOf("kanji-tree", "kanji-parts")
             has("kanji") -> listOf("kanji-glossary", "kanji-meanings", "kanji-readings", "kanji-parts", "kanji-strokes", "kanji-tree")
             has("marked", "selection", "selected", "chosen", "picked") -> listOf("marked-glossary", "marked-glossary-brief", "marked-glossary-no-dictionary", "popup-selection-text")
+            has("summary", "short") -> listOf("glossary-summary", "glossary-summary-plain")
             has("glossary", "meaning", "definition") || n == "back" ->
-                listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary") + dictionaryGlossaries
+                listOf("glossary", "glossary-brief", "glossary-first", "glossary-no-dictionary", "glossary-summary") + dictionaryGlossaries
             has("hint") -> listOf("hint", "comment")
             has("comment", "note", "memo", "personal", "mnemonic") -> listOf("comment", "hint")
             has("section") -> listOf("section-url", "section-url-plain")
@@ -105,6 +106,8 @@ object MarkerCatalog {
         "glossary-no-dictionary" to (Group.MEANING to "All the meanings, without the dictionaries' names"),
         "glossary-plain" to (Group.MEANING to "All the meanings, as plain text"),
         "glossary-plain-no-dictionary" to (Group.MEANING to "All the meanings, as plain text without the dictionaries' names"),
+        "glossary-summary" to (Group.MEANING to "The first meanings in short, as the word in short has them: a line for each language, the ones other than English labelled (DE); of the meanings you marked, if you did"),
+        "glossary-summary-plain" to (Group.MEANING to "The meanings in short, as plain text"),
         "glossary-first" to (Group.MEANING to "The first dictionary's meanings"),
         "glossary-first-brief" to (Group.MEANING to "The first dictionary's meanings, without the tags"),
         "glossary-first-no-dictionary" to (Group.MEANING to "The first dictionary's meanings, without its name"),

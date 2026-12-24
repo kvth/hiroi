@@ -1088,10 +1088,6 @@ The OCR is <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a>\'s 
     <string name="preview_looked_up">Looked up often</string>
     <string name="tabs_all">All</string>
     <string name="tabs_button">Dictionaries: %1$s, %2$d results. Tap to choose others</string>
-    <plurals name="preview_more">
-        <item quantity="one">Pull up for it and %d more word</item>
-        <item quantity="other">Pull up for it and %d more words</item>
-    </plurals>
     <string name="no_match_short">Nothing found</string>
     <string name="alternatives_of">%1$s, or:</string>
     <string name="alternative_put">%1$s instead of %2$s</string>

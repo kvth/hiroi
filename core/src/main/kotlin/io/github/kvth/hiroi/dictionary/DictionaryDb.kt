@@ -428,7 +428,7 @@ class DictionaryDb(
     fun languageTabs(enabledOnly: Boolean = true): Map<String, String> =
         (if (enabledOnly) searchable() else entries()).filter { it.info.terms > 0 }.associate { e ->
             e.info.title to languageTabCache.getOrPut(e.file) {
-                runCatching { file(e).let { ResultTabs.forLanguage(it.targetLanguage(), it.hasMeanings()) } }.getOrDefault(ResultTabs.JAPANESE)
+                runCatching { file(e).let { ResultTabs.forLanguage(it.targetLanguage(), it.hasMeanings(), e.info.title) } }.getOrDefault(ResultTabs.JAPANESE)
             }
         }
 

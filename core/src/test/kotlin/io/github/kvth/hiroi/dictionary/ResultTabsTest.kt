@@ -13,6 +13,13 @@ class ResultTabsTest {
         // Without a language: Latin letters count as English, others as Japanese
         assertEquals("EN", ResultTabs.forLanguage(null, latin = true))
         assertEquals("国語", ResultTabs.forLanguage("", latin = false))
+        // Or the one the title names: Wadoku's, JMdict's in other languages
+        assertEquals("DE", ResultTabs.forLanguage(null, latin = true, title = "和独大辞典"))
+        assertEquals("DE", ResultTabs.forLanguage(null, latin = true, title = "JMdict (German) [2026-09-11]"))
+        assertEquals("RU", ResultTabs.forLanguage(null, latin = false, title = "JMdict (Russian)"))
+        assertEquals("EN", ResultTabs.forLanguage(null, latin = true, title = "Jitendex.org [2026-08-11]"))
+        // What index.json says goes first
+        assertEquals("EN", ResultTabs.forLanguage("en", latin = true, title = "German loanwords"))
     }
 
     @Test

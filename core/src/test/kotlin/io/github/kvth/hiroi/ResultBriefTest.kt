@@ -21,27 +21,46 @@ class ResultBriefTest {
             {"tag":"ul","data":{"content":"glossary"},"content":[{"tag":"li","content":"new"},{"tag":"li","content":"novel"},{"tag":"li","content":"fresh"},{"tag":"li","content":"recent"}]},
             {"tag":"div","data":{"content":"example-sentence"},"content":"新しい車"}]}]"""
         val other = TermGroup("新", "しん", "新", emptyList(), listOf(entry("[\"new\"]")), emptyList())
-        assertEquals(ResultBrief("新しい", "あたらしい", "new; novel; fresh"), ResultBrief.of(LookupResult(0, 3, listOf(word(entry(jitendex)), other), emptyList())))
+        assertEquals(ResultBrief("新しい", "あたらしい", listOf(ResultBrief.Meaning("new; novel; fresh", "en"))), ResultBrief.of(LookupResult(0, 3, listOf(word(entry(jitendex)), other), emptyList())))
     }
 
     @Test
     fun anEntryWithoutMeaningsIsPassedOver() {
         // A form of another word: [term, [rules]]
         val brief = ResultBrief.of(LookupResult(0, 3, listOf(word(entry("""[["新しい", ["adj-i"]]]"""), entry("[\"new\"]"))), emptyList()))
-        assertEquals("new", brief?.meaning)
+        assertEquals(listOf(ResultBrief.Meaning("new", "en")), brief?.meanings)
     }
 
     @Test
     fun noReadingForAKanaWord() {
         val kana = TermGroup("いつ", "いつ", "いつ", emptyList(), listOf(entry("[\"when\"]")), emptyList())
-        assertEquals(ResultBrief("いつ", "", "when"), ResultBrief.of(LookupResult(0, 2, listOf(kana), emptyList())))
+        assertEquals(ResultBrief("いつ", "", listOf(ResultBrief.Meaning("when", "en"))), ResultBrief.of(LookupResult(0, 2, listOf(kana), emptyList())))
     }
 
     @Test
     fun aKanjiWhenOnlyKanjiWereFound() {
         val kanji = KanjiEntry("損", "ソン", "そこ.なう そこ.ねる", "", listOf("damage", "loss", "disadvantage", "hurt"))
-        assertEquals(ResultBrief("損", "ソン、そこ.なう、そこ.ねる", "damage; loss; disadvantage"), ResultBrief.of(LookupResult(0, 1, emptyList(), listOf(kanji))))
+        assertEquals(ResultBrief("損", "ソン、そこ.なう、そこ.ねる", listOf(ResultBrief.Meaning("damage; loss; disadvantage"))), ResultBrief.of(LookupResult(0, 1, emptyList(), listOf(kanji))))
         assertNull(ResultBrief.of(LookupResult(0, 1, emptyList(), emptyList())))
+    }
+
+    @Test
+    fun aLineForEachLanguage() {
+        fun entry(glossary: String, dictionary: String) = TermEntry("新しい", "あたらしい", "", "adj-i", 0, glossary, 0, "", dictionary)
+        val languages = mapOf("Jitendex" to "en", "JMdict English" to "en", "Wadoku" to "de", "大辞林" to "ja")
+        val term = word(entry("[\"neu\", \"frisch\"]", "Wadoku"), entry("[\"new\", \"novel\"]", "Jitendex"), entry("[\"fresh\"]", "JMdict English"), entry("[\"今までになかった\"]", "大辞林"))
+        // In the dictionaries' order, each language's first entry; Japanese definitions left out
+        assertEquals(listOf(ResultBrief.Meaning("neu; frisch", "de"), ResultBrief.Meaning("new; novel", "en")), ResultBrief.meaningsOf(term, languages))
+        // A language only where the word has an entry in it
+        assertEquals(listOf(ResultBrief.Meaning("new; novel", "en")), ResultBrief.meaningsOf(word(entry("[\"new\", \"novel\"]", "Jitendex")), languages))
+        // Japanese ones when there are no others, without saying so
+        assertEquals(listOf(ResultBrief.Meaning("今までになかった")), ResultBrief.meaningsOf(word(entry("[\"今までになかった\"]", "大辞林")), languages))
+        // No label for English; a flag, or the code (DE) where a flag isn't wanted
+        assertNull(ResultBrief.Meaning("new", "en").label(flag = true))
+        assertNull(ResultBrief.Meaning("今までになかった").label(flag = true))
+        assertEquals("\uD83C\uDDE9\uD83C\uDDEA", ResultBrief.Meaning("neu", "de").label(flag = true))
+        assertEquals("DE", ResultBrief.Meaning("neu", "de").label(flag = false))
+        assertEquals("EO", ResultBrief.Meaning("nova", "eo").label(flag = true))
     }
 
     @Test

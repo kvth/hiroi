@@ -1,5 +1,6 @@
 package io.github.kvth.hiroi.anki
 
+import io.github.kvth.hiroi.ResultBrief
 import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.TermGroup
@@ -25,9 +26,10 @@ class YomitanRenderer(
         YomitanNoteData(db, dictionaries, settings.aliases, settings.headwordMarks(dictionaries.map { it.title }))
     }
     private val dictionaries by lazy { noteData.dictionariesJson(db.styles()) }
+    private val languages by lazy { ResultBrief.languages(db, dictionarySettings()) }
 
     override fun render(data: CardData, requirements: JSONArray?, media: JSONObject?): RenderedNote {
-        val (filled, translationError) = hiroiMarkers(format.fields, data)
+        val (filled, translationError) = hiroiMarkers(format.fields, data, languages)
         val marked = markedGlossaries(filled, data, requirements, media)
         // {marked-glossary} goes in after Yomitan's markers are filled, so that its HTML (its styles' {) isn't read for markers
         val placeholders = marked.values.keys.associateWith { "\uE000${it.trim('{', '}')}\uE000" }

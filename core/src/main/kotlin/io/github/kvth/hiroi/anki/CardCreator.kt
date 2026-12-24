@@ -3,6 +3,7 @@ package io.github.kvth.hiroi.anki
 import io.github.kvth.hiroi.ConjugationTable
 import io.github.kvth.hiroi.KanjiCards
 import io.github.kvth.hiroi.KanjiDrawings
+import io.github.kvth.hiroi.ResultBrief
 import io.github.kvth.hiroi.Ruby
 import io.github.kvth.hiroi.SentenceParsing
 import io.github.kvth.hiroi.audio.AudioInfo
@@ -243,9 +244,10 @@ fun interface NoteRenderer {
 /**
  * Fills Hiroi's own markers ([AnkiMarkers.HIROI_MARKERS]) in [fields] before Yomitan's templates
  * fill theirs, each only if a field has it (the sentence is translated only then). Also says why
- * {sentence-translation} is empty, if it is.
+ * {sentence-translation} is empty, if it is. [languages]: the dictionaries' languages, for
+ * {glossary-summary} ([ResultBrief.languages]).
  */
-fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, String>, String?> {
+fun hiroiMarkers(fields: Map<String, String>, data: CardData, languages: Map<String, String> = emptyMap()): Pair<Map<String, String>, String?> {
     val used = AnkiMarkers.HIROI_MARKERS.filter { marker -> fields.values.any { "{$marker}" in it } }
     if (used.isEmpty()) return fields to null
     val errors = LinkedHashSet<String>()
@@ -297,12 +299,33 @@ fun hiroiMarkers(fields: Map<String, String>, data: CardData): Pair<Map<String, 
             "comment" -> markerHtml(data.comment)
             "hint" -> markerHtml(data.edits.hint)
             "word-link" -> Html.escape(wordLink(data.term.expression, data.term.reading))
+            "glossary-summary" -> glossarySummary(data, languages, plain = false)
+            "glossary-summary-plain" -> glossarySummary(data, languages, plain = true)
             in AnkiMarkers.EXAMPLE_LIST_MARKERS -> exampleList(data, marker.removeSuffix("-sentences"), errors)
             else -> AnkiMarkers.exampleMarker(marker)?.let { (source, part) -> exampleField(data, source, part, errors) }.orEmpty()
         }
     }
     val error = errors.joinToString("\n").takeIf { it.isNotEmpty() }
     return fields.mapValues { (_, value) -> values.entries.fold(value) { v, (marker, html) -> v.replace(marker, html) } } to error
+}
+
+/**
+ * {glossary-summary}: the word's meanings as the word in short has them ([ResultBrief.meaningsOf]),
+ * of the definitions marked if some are: a line for each language, English without a label and
+ * others with their code (DE), not a flag, which Windows doesn't draw. In classes a note type's
+ * Styling can hide or style: hiroi-summary round it, hiroi-summary-line for each line (with its
+ * lang), hiroi-summary-language for the code. [plain]: the lines as text, a <br> between them.
+ * Empty without meanings.
+ */
+private fun glossarySummary(data: CardData, languages: Map<String, String>, plain: Boolean): String {
+    val meanings = ResultBrief.meaningsOf(data.marked ?: data.term, languages)
+    if (meanings.isEmpty()) return ""
+    if (plain) return meanings.joinToString("<br>") { meaning -> markerHtml(listOfNotNull(meaning.label(flag = false), meaning.text).joinToString(" ")) }
+    return meanings.joinToString("", "<div class=\"hiroi-summary\">", "</div>") { meaning ->
+        val lang = meaning.language?.let { " lang=\"${Html.escape(it)}\"" }.orEmpty()
+        val label = meaning.label(flag = false)?.let { "<span class=\"hiroi-summary-language\">${markerHtml(it)}</span> " }.orEmpty()
+        "<div class=\"hiroi-summary-line\"$lang>$label${markerHtml(meaning.text)}</div>"
+    }
 }
 
 /**

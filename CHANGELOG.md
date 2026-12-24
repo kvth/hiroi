@@ -9,6 +9,14 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.4.0
+
+- **The word in short shows each language's meanings**: with an English and a German dictionary, a line of each, the German one with 🇩🇪 in front (on Linux, *DE*), when the word is in both; only the one it's in otherwise. Japanese definitions show only for a word with no others.
+- **`{glossary-summary}` for Anki cards**: the same lines, with *DE* in place of the flag, of the meanings you marked if you did; put it before `{glossary}` for a summary at the top. Its classes (`hiroi-summary`, `hiroi-summary-line` with the language in `lang`, `hiroi-summary-language`) let the note type's Styling hide or style it. `{glossary-summary-plain}` is the same as text.
+- **The word in short is a line shorter**: *Pull up for it and 3 more words* is gone; pulling the sheet up still shows all of it.
+- **The round button's icons stand out**: the row beside it has a faint outline, so it's told apart from what's under it.
+- **Wadoku and JMdict in German are in the DE tab**: dictionaries whose index.json doesn't say their language (both Wadokus, JMdict in languages other than English) are told by their title (和独, German), so they're no longer in the EN tab, and the word in short gives them a line of their own. A dictionary you put in a language's tab yourself counts as that language.
+
 ## 6.3.0
 
 - **文A shows whose translation the screen has**: a sparkle at its top right once it's LFM2's, the better one. While LFM2's translations are coming in (held, or in the background after a tap), the sparkle is hollow and a ring round the icon fills; once they're all there, the sparkle is filled. Without a sparkle, the screen has the services' translations alone.

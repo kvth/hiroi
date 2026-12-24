@@ -215,6 +215,8 @@ data class CardFormat(
                 isHintField(name) -> HINT
                 // Hiroi's: the comment written on the word in the results
                 "comment" in n || n in setOf("note", "notes", "mynotes", "personalnotes", "memo") -> "{comment}"
+                // Hiroi's: the meanings in short, a line for each language
+                "summary" in n || "short" in n -> "{glossary-summary}"
                 "glossary" in n || "meaning" in n || "definition" in n || n == "back" -> "{glossary}"
                 else -> ""
             }
