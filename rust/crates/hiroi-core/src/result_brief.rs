@@ -9,6 +9,7 @@ use crate::dictionary::dictionary_settings::DictionarySettings;
 use crate::dictionary::meanings;
 use crate::dictionary::result_tabs;
 use crate::dictionary::translator::{FrequencySort, LookupResult, TermGroup};
+use crate::dictionary::wadoku;
 use crate::dictionary::yomitan;
 use crate::japanese::japanese;
 
@@ -113,8 +114,9 @@ pub fn languages(db: &DictionaryDb, settings: &DictionarySettings) -> IndexMap<S
 
 /// `term`'s meanings in short: a line for each language its entries are in (English and
 /// German), in the dictionaries' order, with the first glosses of its first entry with any in
-/// that language. Japanese definitions only if there are no others, being long. A dictionary not
-/// in `languages` counts as English.
+/// that language (Wadoku's: the first gloss of each of its meanings, [wadoku::glosses]). Japanese
+/// definitions only if there are no others, being long. A dictionary not in `languages` counts as
+/// English.
 pub fn meanings_of(term: &TermGroup, languages: &IndexMap<String, String>) -> Vec<Meaning> {
     let mut first: IndexMap<&str, Vec<String>> = IndexMap::new();
     for entry in &term.entries {
@@ -122,7 +124,10 @@ pub fn meanings_of(term: &TermGroup, languages: &IndexMap<String, String>) -> Ve
         if first.contains_key(language) {
             continue;
         }
-        let glosses = meanings::glosses(&entry.glossary);
+        let mut glosses = if wadoku::is(&entry.dictionary) { wadoku::glosses(&entry.glossary, &entry.expression) } else { Vec::new() };
+        if glosses.is_empty() {
+            glosses = meanings::glosses(&entry.glossary);
+        }
         if !glosses.is_empty() {
             first.insert(language, glosses);
         }

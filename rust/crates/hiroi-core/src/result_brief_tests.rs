@@ -112,6 +112,22 @@ fn a_line_for_each_language() {
 }
 
 #[test]
+fn wadokus_line_is_the_first_gloss_of_each_meaning() {
+    let wadoku = |glossary: &str| TermEntry {
+        dictionary: "和独大辞典".into(),
+        ..TermEntry::new("新しい", "あたらしい", "", "", 0, glossary, 0, "")
+    };
+    let languages: IndexMap<String, String> = [("和独大辞典".to_string(), "de".to_string())].into_iter().collect();
+    let text = "atarashii 新しい adj. (1) neu, frisch; modern.\n◇ ～家 ~ ie das neue Haus\n(2) frisch, unverbraucht.";
+    assert_eq!(
+        vec![Meaning::new("neu; frisch", Some("de"))],
+        meanings_of(&word(vec![wadoku(&serde_json::to_string(&[text]).unwrap())]), &languages)
+    );
+    // Written otherwise, its glosses as before
+    assert_eq!(vec![Meaning::new("neu; frisch", Some("de"))], meanings_of(&word(vec![wadoku("[\"neu\", \"frisch\"]")]), &languages));
+}
+
+#[test]
 fn the_words_rank_from_its_frequency_lists() {
     fn freq_of(value: &str, dictionary: &str, expression: &str) -> TermMeta {
         TermMeta {

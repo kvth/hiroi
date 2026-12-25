@@ -17,5 +17,6 @@ pub mod result_tabs;
 pub mod spelling;
 pub mod tags;
 pub mod translator;
+pub mod wadoku;
 pub mod yomitan;
 pub mod zip_stream;
