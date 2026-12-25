@@ -2583,7 +2583,17 @@ pub static SCRIPT: LazyLock<String> = LazyLock::new(|| {
     s.push_str("function openKanji(i, k) { var id = 'kanji' + i + '-' + k, until = performance.now() + 3000; (function again() { var c = document.getElementById(id), e = c && c.closest('.entry'); ");
     s.push_str("if (!e) { if (performance.now() < until) requestAnimationFrame(again); return; } if (e.hidden) useTab(''); ");
     s.push_str("var b = e.querySelector('.kanji-link[aria-controls=\"' + id + '\"]'); if (b && c.hidden) toggleKanji(b, {stopPropagation: function () {}}); ");
-    s.push_str("requestAnimationFrame(function () { c.scrollIntoView({block: 'nearest'}); }); })(); }");
+    s.push_str("toTop(c); })(); }");
+    // [el]'s top at the top of the results (under the tabs, if they show), kept there each frame until two seconds
+    // after the page's view last changed size, until a finger's on the page or another card opens: the sheet pulled
+    // up with it gives the page its view only later (0 high until then, 1.4 s on a busy emulator), and a card
+    // scrolled to before that ended up above the view; the page above it may still change too
+    s.push_str("function toTop(el) { var h = -1, until = 0, end = performance.now() + 10000, touched = false; toTop.el = el; ");
+    s.push_str("document.addEventListener('touchstart', function () { touched = true; }, {once: true, passive: true}); ");
+    s.push_str("(function again() { if (touched || toTop.el !== el || !el.isConnected) return; var now = performance.now(); ");
+    s.push_str("if (window.innerHeight !== h) { h = window.innerHeight; until = now + 2000; } var bar = document.getElementById('tabs'); ");
+    s.push_str("var y = Math.max(0, el.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight + 8 : 0)); ");
+    s.push_str("if (h > 0 && Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); if ((h === 0 || now < until) && now < end) requestAnimationFrame(again); })(); }");
     // A spelling chosen in a tile's result: that spelling's tile opens in its place (spellingChoices)
     s.push_str("function spellTile(c) { var t = c.closest('.tile'); if (t.id === 'tile' + c.dataset.index) return; t.classList.remove('open'); openTile(c.dataset.index); }");
     // A tile opens into its result (and closes when its headword is tapped)

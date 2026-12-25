@@ -1028,6 +1028,21 @@ fn hides_the_tabs_chosen_from_outside_the_page() {
 }
 
 #[test]
+fn a_kanji_opened_from_the_word_in_short_is_at_the_top() {
+    // Its card's top at the results' top, not just into view, and kept there while the sheet and the page settle:
+    // two seconds from the view's last change of size, not from the tap, and no longer once another card's opened
+    let open = after(&SCRIPT, "function openKanji(").split("function toTop(").next().unwrap();
+    has!(open, "toTop(c);");
+    lacks!(open, "block: 'nearest'");
+    let to_top = after(&SCRIPT, "function toTop(el) {");
+    has!(to_top, "el.getBoundingClientRect().top + window.scrollY");
+    has!(to_top, "requestAnimationFrame(again)");
+    has!(to_top, "'touchstart'");
+    has!(to_top, "if (window.innerHeight !== h) { h = window.innerHeight; until = now + 2000; }");
+    has!(to_top, "toTop.el !== el || !el.isConnected");
+}
+
+#[test]
 fn shows_what_kanji_are_built_from_and_with() {
     let mut text = String::from("働\t⿰亻動\t1\n動\t⿰重力\t1\n");
     for i in 1..=30u32 {

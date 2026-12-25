@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.6.1
+
+- **A kanji tapped in the word in short opens its card at the top of the results**: the card sometimes showed only its end, or not at all, and needed scrolling up. It's now at the top, and stays there while the sheet slides up and the results finish, until you touch them.
+
 ## 6.6.0
 
 - **Hiroi runs on a core written in Rust**, on the phone and on Linux: the same dictionaries, results, cards, marks and settings, faster and in less memory. On the phone lookups take a third to half the time, importing Jitendex about half, and OCR a little less than before; the overlay uses about a fifth less memory. Dictionaries, collections, settings backups and saved screens stay as they are.
