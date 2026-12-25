@@ -1144,6 +1144,7 @@ class OverlayView(
     private var dragging = false
     private var slidFrom: TextBlock? = null // the box a finger came down on, which it slides from when it moves
     private var sliding = false
+    private var movesScreen = false // the finger moves the zoomed-in screen when it drags ([movesScreenFrom])
     private val downView = PointF() // where the finger came down, in the view
     private var zoomBefore = floatArrayOf(1f, 0f, 0f) // the zoom then: scale, x, y
     private var liftBefore = 0f // and how far the screen was moved up ([lift])
@@ -1211,9 +1212,9 @@ class OverlayView(
      * A tap picks a box; a long press translates one at once, or shows its text again
      * ([onBlockHold]), or outside the boxes shows the picture without OCR's text while held; held and then dragged, it marks an
      * area for OCR to read ([onArea]), as a drag does after Read area ([markingArea]); a drag from
-     * a box slides over the text ([onSlide]), whose words are looked up as it goes, zoomed in or
-     * not; from outside the boxes it moves the frozen screen about while it's zoomed in, gliding
-     * on if let go moving ([fling]). A drag
+     * a box slides over the text ([onSlide]), whose words are looked up as it goes; while the
+     * frozen screen is zoomed in only from the box in the sheet ([selected]), and from anywhere
+     * else it moves the screen about, gliding on if let go moving ([fling]). A drag
      * with two fingers scrolls the app below:
      * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
@@ -1261,6 +1262,7 @@ class OverlayView(
                 zoomAnimation?.cancel()
                 zoomBefore = floatArrayOf(zoomScale, zoomX, zoomY)
                 liftBefore = lift
+                movesScreen = movesScreenFrom(slidFrom)
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
@@ -1285,8 +1287,8 @@ class OverlayView(
                     removeCallbacks(longPress)
                 }
                 if (!dragging) return true
-                // Zoomed in, a finger that came down on a box still slides over its text; outside the boxes it moves the screen
-                if (zoomBefore[0] > 1f && slidFrom == null) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
+                // Zoomed in, a finger moves the screen, but on the box in the sheet it slides over its text
+                if (movesScreen) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
                 else if (slidFrom == null && maxLift > 0f) lift = (liftBefore - (event.y - downView.y)).coerceIn(0f, maxLift)
                 else slidFrom?.let { from ->
                     // From the word it came down on, which it has moved off by the time it counts as a slide
@@ -1331,7 +1333,7 @@ class OverlayView(
                             onEmptyTap(x, y)
                         }
                     }
-                } else if (zoomBefore[0] > 1f) {
+                } else if (movesScreen) {
                     flingZoomed()
                 }
             }
@@ -1385,6 +1387,13 @@ class OverlayView(
         ((view.right - zoomX) / zoomScale).roundToInt() + screenOffset[0],
         ((view.bottom - shownY) / zoomScale).roundToInt() + screenOffset[1],
     )
+
+    /**
+     * Whether a finger put down on [block] (null outside the boxes) moves the screen when it drags:
+     * zoomed in, from anywhere but the box in the sheet ([selected]), whose words it slides over;
+     * on a dense page there may be no room outside the boxes to move it from.
+     */
+    private fun movesScreenFrom(block: TextBlock?) = zoomBefore[0] > 1f && (block == null || block !== selected)
 
     /**
      * Two fingers: once they've moved, either they pinch (or the frozen screen is zoomed in

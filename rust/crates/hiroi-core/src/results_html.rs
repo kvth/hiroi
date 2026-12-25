@@ -2640,7 +2640,8 @@ pub static SCRIPT: LazyLock<String> = LazyLock::new(|| {
 /// A tap in a definition or a kanji's meanings looks up the word starting at the character
 /// tapped, in the text of the whole definition (without furigana or hidden parts, a line
 /// break between blocks); a tap on a link to another word looks that up. Not while text is selected, nor
-/// on buttons, images or the inflections.
+/// on buttons, images or the inflections, nor on a link out (a dictionary's to Wikipedia), which
+/// the app opens in the browser. (The script is made one line: no `//` comments in it.)
 ///
 /// What a dictionary says about a part of a definition in its title (shown when hovered in
 /// Yomitan) is shown at the bottom, as a tag's notes, when that part is tapped somewhere other
@@ -2656,6 +2657,7 @@ const NESTED_LOOKUP_SOURCE: &str = r#"
             document.addEventListener('click', function (e) {
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
+              if (t.closest('a[href]')) return;
               if (toggleMark(e)) return;
               var g = t.closest('.glossary, .kanji-summary, .kanji-dictionaries, .kanji-card, .kanji-parts, .kanji-deck, .example-sentence, .verb-pair, .words-with-body');
               if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes, .words-with-all')) return;
@@ -3288,6 +3290,7 @@ const CSS_SOURCE: &str = r#"
         .kanji .character { font-size: 3em; line-height: 1.1; }
         .back { display: inline-block; margin-bottom: 10px; padding: 3px 12px; border-radius: 14px; background: ${colors.accent}1f; color: ${colors.accent}; font-size: 0.9em; }
         .link { color: ${colors.accent}; text-decoration: underline; text-underline-offset: 2px; }
+        .link.external::after { content: "\2197\FE0E"; display: inline-block; margin-left: 0.15em; font-size: 0.8em; text-decoration: none; }
         .kanji-summary { margin-top: 4px; }
         .kanji-each { margin-top: 8px; padding-top: 6px; border-top: 1px solid ${colors.secondary}33; }
     "#;

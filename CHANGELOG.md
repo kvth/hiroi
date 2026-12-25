@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.8.0
+
+- **Zoomed in, a drag on a box moves the screen**: on a page full of boxes there was no room left to move it with one finger. Now one finger moves it from anywhere but the box open in the sheet, whose words it still slides over; tap a box to open it there.
+- **An app's icons are no longer read as text**: OCR took icons for characters, such as the back arrow over a photo in the camera (or in Settings) for 个, and drew them over the screen. Small buttons that the app names for screen readers (back, *Share*, *Delete*) are now left out, as the status bar is.
+- **Hiroi opens over the camera on the lock screen**: with the camera opened from the lock screen (double-pressing power, or the lock screen's shortcut), Hiroi opens over it without *Open on the lock screen*, the phone staying locked. With *Open on the lock screen* on, the overlay now shows over the lock screen too, instead of only once the phone was unlocked. While the phone is locked, Hiroi doesn't use Anki (no ＋ Anki or Open in Anki, nothing sent to it), and Save and Profile aren't among the round button's icons; unlock the phone and they're back, without closing Hiroi.
+- **Links in dictionaries work**: a dictionary's link to a web page (Wikipedia, in some dictionaries' entries) showed as plain text, and a tap on it looked up the word under the finger. Now it's a link, underlined in the accent colour with ↗ after it, and a tap opens it in the browser, on the phone and on Linux. Links to other words look them up, as before.
+
 ## 6.7.0
 
 - **LFM2 comes with Hiroi for Linux**, as it does on the phone: its translation model (230 MB) is in the packages, so it translates right away, offline, with nothing to download first. If you downloaded it before, *Settings → Translation* can delete that copy.

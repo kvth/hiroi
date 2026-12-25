@@ -3,12 +3,15 @@ package io.github.kvth.hiroi
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.util.Log
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.text.InputType
@@ -33,6 +36,7 @@ import io.github.kvth.hiroi.anki.ScreenshotBox
 import io.github.kvth.hiroi.audio.AudioPlayer
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.AudioSources
+import io.github.kvth.hiroi.settings.KeyValueStore
 import io.github.kvth.hiroi.settings.activeProfile
 import io.github.kvth.hiroi.settings.preferences
 import io.github.kvth.hiroi.translation.Translations
@@ -47,7 +51,10 @@ import java.util.concurrent.atomic.AtomicLong
  * the page's bridge to it. Used by the overlay, the search screen and the kanji page.
  * [documentTitle] and [screenshot] fill a card's {document-title} and {screenshot}; [source] its
  * {url}, {screenshot-picture} and {playback-time}. With [briefs], results found come with the
- * word in short ([LookupOutcome.Found.brief]).
+ * word in short ([LookupOutcome.Found.brief]). While [ankiLocked], Anki isn't reached at all
+ * (the overlay over the lock screen): the session sees it as not set up ([WithoutAnki]), so the
+ * results have no card buttons and nothing is asked of Anki; what the page or the word in short
+ * still asks of it is refused with a short message.
  */
 class DictionaryLookup(
     private val activity: Activity,
@@ -60,6 +67,8 @@ class DictionaryLookup(
     /** A finger swiped sideways across the results: to the next word (true) or the one before */
     private val onSwipe: (next: Boolean) -> Unit = {},
     private val briefs: Boolean = false,
+    /** Anki may not be used now: the phone is locked, the overlay shown over the lock screen */
+    private val ankiLocked: () -> Boolean = { false },
     /** Where on the screen the text is (its box), for a cropped {screenshot}; null for all of it */
     private val screenshotArea: () -> Rect? = { null },
 ) {
@@ -79,7 +88,7 @@ class DictionaryLookup(
     private val session: Long = HiroiNative.sessionOpen(
         Host(),
         StoreBridge(activity.preferences("dictionaries")),
-        StoreBridge(activity.preferences("anki")),
+        StoreBridge(WithoutAnki(activity.preferences("anki"), ankiLocked)),
         StoreBridge(activity.preferences("audio")),
         // The words from Anki for the results' rules of words and kanji (crate marks)
         StoreBridge(activity.preferences("marks")),
@@ -112,9 +121,28 @@ class DictionaryLookup(
                 pending.forEach { view.evaluateJavascript(it, null) }
                 pending.clear()
             }
+
+            /** The page is never left: a dictionary's link out (Wikipedia) opens in the browser */
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (request.isForMainFrame && request.hasGesture()) openLink(request.url)
+                return true
+            }
         }
         // One page for all results, which each lookup's script fills
         loadDataWithBaseURL(null, run("shell").orEmpty(), "text/html", "utf-8", null)
+    }
+
+    /**
+     * A link in the results (structured_html.rs keeps only http and https ones) opened in the
+     * browser. From the overlay on the lock screen, it shows once the phone is unlocked.
+     */
+    private fun openLink(url: android.net.Uri) {
+        if (url.scheme?.lowercase() !in setOf("http", "https") || url.host.isNullOrEmpty()) return
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(activity, activity.getString(R.string.no_browser, url.toString()), Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Whether the results page has loaded; scripts for it wait in [pending] until it has. */
@@ -240,7 +268,25 @@ class DictionaryLookup(
     fun addCard(index: Int) = handle(JSONObject().put("type", "addCard").put("index", index).put("marks", JSONArray()))
 
     private fun handle(message: JSONObject) {
+        if (refusedLocked(message)) return
         run("handle", message.toString())
+    }
+
+    /**
+     * Whether [message] (the page's, or the word in short's) would use Anki while [ankiLocked]: a
+     * card button, its dialog or Open in Anki of a page shown before the phone was locked. Says
+     * why, instead.
+     */
+    private fun refusedLocked(message: JSONObject): Boolean {
+        if (message.optString("type") !in ANKI_MESSAGES || !ankiLocked()) return false
+        Toast.makeText(activity, R.string.anki_locked, Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    /** Refuses what reaches Anki while [ankiLocked]: what the session asks of it fails, saying why */
+    private fun <T> unlocked(use: () -> T): T {
+        if (ankiLocked()) throw AnkiException(activity.getString(R.string.anki_locked))
+        return use()
     }
 
     /** The results' tabs, chosen from outside the page */
@@ -267,7 +313,8 @@ class DictionaryLookup(
     var onCard: ((index: Int, label: String, enabled: Boolean, kind: String, inAnki: Boolean) -> Unit)? = null
         set(value) {
             field = value
-            listen("card", value?.let { f -> { a: JSONArray -> f(a.getInt(0), a.getString(1), a.getBoolean(2), a.getString(3), a.getBoolean(4)) } })
+            // Not while Anki's locked away: a check that came back after the phone was locked
+            listen("card", value?.let { f -> { a: JSONArray -> if (!ankiLocked()) f(a.getInt(0), a.getString(1), a.getBoolean(2), a.getString(3), a.getBoolean(4)) } })
         }
 
     fun close() {
@@ -285,7 +332,11 @@ class DictionaryLookup(
             val swipe = runCatching { JSONObject(message).takeIf { it.optString("type") == "swipe" } }.getOrNull()
             activity.runOnUiThread {
                 if (activity.isDestroyed || closed) return@runOnUiThread
-                if (swipe != null) onSwipe(swipe.optBoolean("next")) else run("handle", message)
+                when {
+                    swipe != null -> onSwipe(swipe.optBoolean("next"))
+                    runCatching { refusedLocked(JSONObject(message)) }.getOrDefault(false) -> {}
+                    else -> run("handle", message)
+                }
             }
         }
     }
@@ -323,7 +374,7 @@ class DictionaryLookup(
                 .fold({ JSONObject().put("text", it) }, { JSONObject().put("error", it.message ?: it.javaClass.simpleName) }).toString()
             "clipboardText" -> clipboardText()
             // AnkiDroid's card browser (AnkiDroidApi.browse)
-            "browseInLocalAnki" -> JSONObject(args).let { AnkiDroidApi.browse(activity, it.getString("query"), it.getLong("note")).toString() }
+            "browseInLocalAnki" -> JSONObject(args).let { unlocked { AnkiDroidApi.browse(activity, it.getString("query"), it.getLong("note")).toString() } }
             "speak" -> null.also {
                 val o = JSONObject(args)
                 val id = o.getLong("failure")
@@ -343,12 +394,20 @@ class DictionaryLookup(
                 }
             }
             "editText" -> null.also { JSONObject(args).let { o -> onUi { editText(o) } } }
-            "editCard" -> null.also { JSONObject(args).let { o -> onUi { editCard(o.getLong("id"), o.getJSONObject("editing")) } } }
+            "editCard" -> null.also {
+                JSONObject(args).let { o ->
+                    onUi {
+                        if (!ankiLocked()) return@onUi editCard(o.getLong("id"), o.getJSONObject("editing"))
+                        Toast.makeText(activity, R.string.anki_locked, Toast.LENGTH_SHORT).show()
+                        HiroiNative.answer(o.getLong("id"), null)
+                    }
+                }
+            }
             // Yomitan's templates in their hidden WebView: the result as a one-item array
             "templates" -> JSONObject(args).let { o -> JSONArray().put(AnkiTemplates.call(activity, o.getString("method"), o.getJSONObject("args")) ?: JSONObject.NULL).toString() }
             "screenshots" -> screenshots()
             "forgetScreenshots" -> null.also { shots.remove(args.toLong()) }
-            else -> if (method.startsWith("anki.")) ankiBridge.call(method.removePrefix("anki."), args) else throw IllegalArgumentException("no such method: $method")
+            else -> if (method.startsWith("anki.")) unlocked { ankiBridge.call(method.removePrefix("anki."), args) } else throw IllegalArgumentException("no such method: $method")
         }
 
         override fun bytes(method: String, args: String): ByteArray? = when (method) {
@@ -358,7 +417,7 @@ class DictionaryLookup(
 
         override fun send(method: String, args: String, data: ByteArray): String? = when (method) {
             "play" -> null.also { onUi { player.play(data, args.toInt()) } }
-            "anki.storeMediaFile" -> ankiBridge.storeMediaFile(args, data)
+            "anki.storeMediaFile" -> unlocked { ankiBridge.storeMediaFile(args, data) }
             else -> throw IllegalArgumentException("no such method: $method")
         }
 
@@ -477,8 +536,26 @@ class DictionaryLookup(
         }
     }
 
+    /**
+     * The Anki settings as the session reads them, but while [locked] without the deck, the field
+     * and the card format: Anki then isn't set up as far as the session knows (AnkiSettings.enabled,
+     * CardFormat.complete), so its results have no card buttons and it asks Anki nothing. Back
+     * as they are once unlocked, for the next results.
+     */
+    private class WithoutAnki(private val store: KeyValueStore, private val locked: () -> Boolean) : KeyValueStore by store {
+        override fun getString(key: String, default: String?): String? =
+            if (key in SETTING_UP && locked()) default else store.getString(key, default)
+
+        private companion object {
+            val SETTING_UP = setOf("deck", "field", "card_format")
+        }
+    }
+
     private companion object {
         const val TAG = "HiroiLookup"
+
+        /** What the results page sends that uses Anki (lookup_session.rs's handle) */
+        val ANKI_MESSAGES = setOf("addCard", "editCard", "openNote")
         const val CROP_MARGIN_DP = 12
 
         fun LookupText.resource(): Int = when (this) {

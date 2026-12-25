@@ -7,8 +7,11 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -263,6 +266,8 @@ class LookupActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        showOverLockScreen()
+        registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
         profile = ActiveProfile.use(Profiles(this).forApp(CaptureStore.sourcePackage))
         screenTranslating = keepTranslating
         screenSlowly = keepTranslating && keepSlowly
@@ -284,6 +289,7 @@ class LookupActivity : Activity() {
             { CaptureStore.source.copy(url = CaptureStore.pageUrl) },
             onSwipe = ::stepWord,
             briefs = true,
+            ankiLocked = ::locked,
         ) {
             // The box tapped (around the boxes joined into it); all boxes ("All") are the whole screen
             shownBlock?.bounds
@@ -323,12 +329,13 @@ class LookupActivity : Activity() {
         KnownWords.listeners += onKnownWordsChanged
         RustHistory.listeners += onHistoryChanged
         refreshMarks()
-        KnownWords.syncIfDue(this)
+        if (!locked()) KnownWords.syncIfDue(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        showOverLockScreen()
         // A screen from an app with another profile: its settings, from the start
         if (Profiles(this).forApp(CaptureStore.sourcePackage) != profile.profile) return recreate()
         // A picture opened over the overlay, translated or not
@@ -350,7 +357,78 @@ class LookupActivity : Activity() {
         startScan()
         if (!showSelection() && !showCursorWord()) showHint()
         refreshMarks()
-        KnownWords.syncIfDue(this)
+        if (!locked()) KnownWords.syncIfDue(this)
+    }
+
+    /**
+     * Opened on the lock screen by a trigger WakeGuard let through there (Open on the lock screen,
+     * or the camera in front): shown over it, not behind it until it's unlocked. Anything else
+     * opened from it (Hiroi's settings, search, saved screens; the share sheet, the browser) isn't:
+     * the lock screen comes back, and it shows once the phone is unlocked. What it doesn't offer
+     * meanwhile: [locked].
+     */
+    private fun showOverLockScreen() {
+        overLockScreen = WakeGuard.onLockScreen && getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        setShowWhenLocked(overLockScreen)
+        lockChanged()
+    }
+
+    /** Unlocked meanwhile: not over the lock screen once it's locked again, and all of it offered again */
+    private val unlocked = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            overLockScreen = false
+            setShowWhenLocked(false)
+            lockChanged()
+        }
+    }
+
+    @Volatile // read by the lookups' threads too ([locked])
+    private var overLockScreen = false // shown over the lock screen ([showOverLockScreen]) until it's unlocked
+    private var lockedShown = false // what the overlay offers is as [locked] was then
+
+    /**
+     * Shown over the lock screen, the phone still locked: what would reach Anki (cards, Open in
+     * Anki, syncing the marks), Save and Profile aren't offered, and refuse with a short message
+     * where they're still reached; lookups, translation and the rest are as ever.
+     */
+    private fun locked(): Boolean = overLockScreen && getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    /**
+     * Locked or unlocked since the overlay last looked ([locked]), with it open: Save and Profile
+     * hidden or back, and the results shown looked up again, with or without their card buttons.
+     */
+    private fun lockChanged() {
+        val now = locked()
+        if (now == lockedShown) return
+        lockedShown = now
+        if (!::tray.isInitialized) return
+        showTray()
+        if (now) {
+            previewCard = null
+            previewAnki.visibility = View.GONE
+        } else {
+            KnownWords.syncIfDue(this)
+        }
+        lookUpAgain()
+    }
+
+    /**
+     * The word shown looked up again where it is, quietly, its results scrolled as they were: its
+     * card buttons as Anki may be used now ([lockChanged]). Not counted again.
+     */
+    private fun lookUpAgain() {
+        if (!hasText || slideAt != null || slideLooking) return
+        val text = textView.text.toString()
+        val word = lookedUp?.takeIf { it.second <= text.length } ?: return
+        val chosen = picked
+        val y = lookup.scrollY
+        lookup.lookUp(text, word.first, page = shownBlock?.pageMarkup() ?: PageMarkup(), until = chosen?.second ?: text.length) { outcome ->
+            // Not if another word was looked up meanwhile
+            if (outcome !is LookupOutcome.Found || !hasText || lookedUp != word || textView.text.toString() != text) return@lookUp
+            picked = chosen
+            showLookup(outcome)
+            lookup.scrollTo(y)
+        }
     }
 
     /** Another screen in the overlay: not saved yet, read as set for its app, with its own OCR */
@@ -380,6 +458,7 @@ class LookupActivity : Activity() {
         super.onResume()
         inFront = WeakReference(this)
         profile.resume()
+        lockChanged()
         // Not over a saved screen: the video playing then isn't the one it's from
         if (!CaptureStore.notLive && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, false)) MediaPause.hold(this) else MediaPause.release(this)
     }
@@ -419,6 +498,7 @@ class LookupActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(unlocked)
         lookup.close()
         translation.close()
         screenTranslator.shutdownNow()
@@ -1552,11 +1632,12 @@ class LookupActivity : Activity() {
             if (marksAvailable) add(marksButton)
             add(furiganaButton)
             if (screenshot) add(readAreaButton)
-            if (CaptureStore.replay == null) add(saveButton)
+            // Not on the lock screen ([locked]), nor Profile
+            if (CaptureStore.replay == null && !locked()) add(saveButton)
             if (canCaptureAgain()) add(captureAgainButton)
             if (screenshot) add(ocrOnlyButton)
             add(statsButton)
-            if (sourceApp() != null) add(profileButton)
+            if (sourceApp() != null && !locked()) add(profileButton)
             if (CaptureStore.replay != null) add(compareButton)
         }
         showTranslateIcon()
@@ -2181,6 +2262,13 @@ class LookupActivity : Activity() {
         if (CaptureStore.replay == null && app != packageName) RecentApps(this).add(app)
     }
 
+    /** Whether the phone is locked under the overlay ([locked]), saying [why] it's not done then */
+    private fun refusedLocked(why: Int): Boolean {
+        if (!locked()) return false
+        Toast.makeText(this, why, Toast.LENGTH_SHORT).show()
+        return true
+    }
+
     /** The app the screen is from, unless it's Hiroi's own or unknown */
     private fun sourceApp(): String? = CaptureStore.sourcePackage?.takeIf { it != packageName }
 
@@ -2190,6 +2278,7 @@ class LookupActivity : Activity() {
      * overlay then opens again with the profile's settings.
      */
     private fun showProfileMenu() {
+        if (refusedLocked(R.string.profile_locked)) return
         val app = sourceApp() ?: return
         val label = CaptureStore.replay?.saved?.appLabel ?: appLabel(app)
         val profiles = Profiles(this)
@@ -2300,13 +2389,14 @@ class LookupActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.marks_button)
             .setView(content)
-            .setNeutralButton(R.string.marks_sync) { _, _ -> syncMarks() }
+            .apply { if (!locked()) setNeutralButton(R.string.marks_sync) { _, _ -> syncMarks() } }
             .setNegativeButton(R.string.marks_settings) { _, _ -> startActivity(Intent(this, MarksActivity::class.java).putExtra(MarksActivity.EXTRA_PROFILE, profile.profile).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .setPositiveButton(R.string.done, null)
             .show()
     }
 
     private fun syncMarks() {
+        if (refusedLocked(R.string.anki_locked)) return
         Toast.makeText(this, R.string.marks_syncing, Toast.LENGTH_SHORT).show()
         KnownWords.sync(this) { result ->
             val message = result.fold(
@@ -2997,11 +3087,11 @@ class LookupActivity : Activity() {
         if (changed) refreshMarks()
         if (pendingSave) {
             pendingSave = false
-            saveNow()
+            if (!refusedLocked(R.string.save_screen_locked)) saveNow()
         }
         if (pendingShare) {
             pendingShare = false
-            shareNow()
+            if (!refusedLocked(R.string.save_screen_locked)) shareNow()
         }
         keepRecent()
         if (comparing) showComparison()
@@ -3020,6 +3110,7 @@ class LookupActivity : Activity() {
      * Undo does.
      */
     private fun saveScreen() {
+        if (refusedLocked(R.string.save_screen_locked)) return showTray()
         when {
             savedFile != null -> unsave()
             pendingSave -> pendingSave = false
@@ -3038,6 +3129,7 @@ class LookupActivity : Activity() {
      * already, the saved file.
      */
     private fun shareScreen() {
+        if (refusedLocked(R.string.save_screen_locked)) return
         val saved = savedFile
         when {
             saved != null -> send { app -> FileTransfer.sendFile(app, saved.name).also { saved.copyTo(it, overwrite = true) } }

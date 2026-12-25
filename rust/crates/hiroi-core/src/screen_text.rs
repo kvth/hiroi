@@ -309,6 +309,10 @@ pub mod screen_text_reader {
             if app {
                 window_title = window.title.as_deref();
             }
+            // An app's icons: OCR reads a symbol as a character (the back arrow as 个) and would draw it over the icon
+            if !system {
+                icons(&window.root, short_side, &mut ignored);
+            }
             let first = found.len();
             let labels = Labels {
                 in_window: !system,
@@ -574,6 +578,35 @@ pub mod screen_text_reader {
             return true;
         }
         largest_character(description, &b) > f64::from(short_side) / 10.0
+    }
+
+    /// Whether `node` is an icon: an image the app names for screen readers, small, about square
+    /// and tapped (the back arrow, Share, Delete under a photo), whatever OCR would read in it
+    /// being a symbol, not text. Not in a web page, whose images are pictures as any other.
+    pub(crate) fn is_icon(node: &RawNode, short_side: i32) -> bool {
+        let b = node.r#box;
+        let long = b.width().max(b.height());
+        node.visible
+            && node.clickable
+            && node.class_name.as_deref().is_some_and(|c| c.contains("Image") && c != "android.widget.Image")
+            && node.shown_text().is_none_or(is_blank)
+            && node.description.as_deref().is_some_and(|d| !is_blank(d))
+            && !b.is_empty()
+            && long <= short_side / 7
+            && long * 2 <= b.width().min(b.height()) * 3
+    }
+
+    /// The [is_icon] views in `node` and what shows in it, not in a web page's
+    fn icons(node: &RawNode, short_side: i32, out: &mut Vec<Box>) {
+        if !node.visible || node.class_name.as_deref() == Some(ScreenSourceCollector::WEB_VIEW) {
+            return;
+        }
+        if is_icon(node, short_side) {
+            out.push(node.r#box);
+        }
+        for child in &node.children {
+            icons(child, short_side, out);
+        }
     }
 
     /// The biggest characters `text` could be drawn in to fit in `box`, in as many lines as

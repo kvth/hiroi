@@ -22,6 +22,29 @@
         </intent>
     </queries>
 
+    <!-- Camera apps, and the galleries that show their photos, which Hiroi opens over on the lock screen (WakeGuard) -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA_SECURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE_SECURE" />
+        </intent>
+        <intent>
+            <action android:name="android.provider.action.REVIEW_SECURE" />
+        </intent>
+        <intent>
+            <action android:name="android.provider.action.REVIEW_SECURE" />
+            <data android:mimeType="image/*" />
+        </intent>
+    </queries>
+
     <!-- To open notes in AnkiDroid's card browser, and to use its API -->
     <queries>
         <package android:name="com.ichi2.anki" />

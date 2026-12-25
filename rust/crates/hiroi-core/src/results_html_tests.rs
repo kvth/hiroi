@@ -2269,3 +2269,37 @@ fn golden_results_are_the_kotlins() {
         );
     }
 }
+
+#[test]
+fn links_out_in_a_definition_are_links_the_app_opens() {
+    let word = group(
+        "東京",
+        "とうきょう",
+        "東京",
+        &[],
+        vec![entry(
+            "東京",
+            "とうきょう",
+            "",
+            "n",
+            0,
+            r#"[{"type":"structured-content","content":["Tokyo ",{"tag":"a","href":"https://en.wikipedia.org/wiki/Tokyo","content":"Wikipedia"}," ",{"tag":"a","href":"?query=%E9%83%BD","content":"都"}]}]"#,
+            0,
+            "",
+            "Wiki",
+            1,
+        )],
+        vec![],
+    );
+    let html = doc(&results_html(), &result(vec![word], vec![], 2), None, false);
+    // In the accent colour and underlined as a link to another word is, with ↗ after it
+    has!(html, "<a class=\"link external\" href=\"https://en.wikipedia.org/wiki/Tokyo\">Wikipedia</a>");
+    has!(html, "<span class=\"link\" data-query=\"都\">都</span>");
+    has!(html, ".link.external::after { content: \"\\2197\\FE0E\";");
+    // A tap on it isn't a lookup of the word under the finger: the app opens the link
+    has!(html, "if (t.closest('a[href]')) return;");
+    // Made one line, a // comment in the script would end it there
+    for script in [&*NESTED_LOOKUP, &*MARKS, &*TABS, &*COLLAPSIBLE, &*LONG_RESULTS, &*FOLDING] {
+        assert!(!script.contains("// "), "a // comment in a one-line script");
+    }
+}

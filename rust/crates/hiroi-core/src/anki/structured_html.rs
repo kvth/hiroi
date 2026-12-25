@@ -166,14 +166,24 @@ fn node(node: Option<&Value>, out: &mut String, media: &dyn Fn(&str) -> Option<D
             } else if tag == "img" {
                 image(n, media, out);
             } else if ELEMENTS.contains(&tag.as_str()) || tag == "a" {
-                let name = if tag == "a" { "span" } else { tag.as_str() }; // dictionary-internal links lead nowhere in Anki
+                let href = if tag == "a" { opt_string(n, "href") } else { String::new() };
+                // A link out (a dictionary's to Wikipedia) stays a link, which the app opens in the
+                // browser; any other is a span, a link to another word looking it up when tapped
+                let external = is_web_link(&href);
+                let name = match tag.as_str() {
+                    "a" if external => "a",
+                    "a" => "span",
+                    tag => tag,
+                };
                 out.push('<');
                 out.push_str(name);
                 attributes(n, out);
-                // A link to another word (Yomitan's "?query=…"): tapping it in the results looks that up
-                if tag == "a"
-                    && let Some(query) = link_query(&opt_string(n, "href"))
+                if external {
+                    out.push_str(&format!(" class=\"link external\" href=\"{}\"", html::escape(href.trim())));
+                } else if tag == "a"
+                    && let Some(query) = link_query(&href)
                 {
+                    // A link to another word (Yomitan's "?query=…"): tapping it in the results looks that up
                     out.push_str(&format!(" class=\"link\" data-query=\"{}\"", html::escape(&query)));
                 }
                 out.push('>');
@@ -185,6 +195,17 @@ fn node(node: Option<&Value>, out: &mut String, media: &dyn Fn(&str) -> Option<D
         }
         _ => {}
     }
+}
+
+/// Whether a dictionary's link `href` leads to a web page (http or https), which the results
+/// keep as a link for the app to open in the browser; anything else (javascript:, file:, an
+/// app's scheme) isn't followed
+pub fn is_web_link(href: &str) -> bool {
+    let href = href.trim();
+    let scheme = href.split_once(':').map(|(s, _)| s.to_ascii_lowercase());
+    matches!(scheme.as_deref(), Some("http" | "https"))
+        && href.split_once(':').is_some_and(|(_, rest)| rest.starts_with("//") && rest.len() > 2)
+        && !href.chars().any(char::is_control)
 }
 
 /// The word a dictionary's link `href` searches for: Yomitan's `?query=食べる&wildcards=off`

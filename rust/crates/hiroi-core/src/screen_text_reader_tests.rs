@@ -1209,3 +1209,71 @@ fn boxes_work_as_androids_rects() {
             .intersects(&BoxF::new(10.0, 0.0, 20.0, 10.0))
     );
 }
+
+/// An image view the app names: `clickable` for a button
+fn image(class_name: &str, description: &str, b: Box, clickable: bool) -> RawNode {
+    RawNode {
+        class_name: s(class_name),
+        description: s(description),
+        r#box: b,
+        clickable,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn leaves_an_apps_icons_out_of_ocr() {
+    // The photo just taken in Android's camera (its tree as Hiroi captured it on the emulator):
+    // the photo, the next one's edge, and icons around it, all named for screen readers. OCR read
+    // the back arrow as 个 and drew that over it; Share, Edit and Delete are icons as well.
+    let up = Box::new(0, 128, 147, 275);
+    let more = Box::new(975, 138, 1080, 264);
+    let share = Box::new(225, 2232, 351, 2358);
+    let edit = Box::new(477, 2232, 603, 2358);
+    let delete = Box::new(729, 2232, 855, 2358);
+    let screen = read(vec![app(vec![
+        view(vec![
+            image("android.widget.ImageView", "2026/12/25 18:06:22に撮影した写真", Box::new(162, 696, 918, 1704), false),
+            image("android.widget.ImageView", "2026/12/25 18:03:47に撮影した写真", Box::new(976, 696, 1080, 1704), false),
+        ]),
+        view(vec![
+            image("android.widget.ImageButton", "共有", share, true),
+            image("android.widget.ImageButton", "編集", edit, true),
+            image("android.widget.ImageButton", "削除", delete, true),
+        ]),
+        view(vec![
+            image("android.widget.ImageButton", "上へ移動", up, true),
+            image("android.widget.ImageButton", "その他のオプション", more, true),
+        ]),
+    ])]);
+    // The photos' descriptions aren't text on screen either
+    assert!(screen.blocks.is_empty(), "{:?}", texts(&screen.blocks));
+    assert_eq!(vec![share, edit, delete, up, more], screen.ignored);
+}
+
+#[test]
+fn an_icon_is_a_small_named_image_button() {
+    let icon = |class_name: &str, b: Box, clickable: bool| {
+        let screen = read(vec![app(vec![image(class_name, "共有", b, clickable)])]);
+        !screen.ignored.is_empty()
+    };
+    let small = Box::new(0, 0, 126, 126);
+    assert!(icon("android.widget.ImageButton", small, true));
+    assert!(icon("android.widget.ImageView", small, true));
+    // A picture shown, not tapped, may have text in it for OCR to read; so may a bigger one, or a long one (a banner)
+    assert!(!icon("android.widget.ImageView", small, false));
+    assert!(!icon("android.widget.ImageView", Box::new(0, 0, 360, 360), true));
+    assert!(!icon("android.widget.ImageView", Box::new(0, 0, 150, 60), true));
+    // A button with text, or without a name, isn't one
+    assert!(!icon("android.widget.Button", small, true));
+    let unnamed = read(vec![app(vec![RawNode {
+        class_name: s("android.widget.ImageButton"),
+        r#box: small,
+        clickable: true,
+        ..Default::default()
+    }])]);
+    assert!(unnamed.ignored.is_empty());
+    // Nor a web page's image, which is a picture as any other
+    let web = read(vec![app(vec![page(vec![image("android.widget.Image", "共有", small, true)])])]);
+    assert!(web.ignored.is_empty());
+}
