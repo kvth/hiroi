@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Builds Hiroi for Linux and installs it for you alone, under ~/.local (or $PREFIX): the program
-# and its OCR models in lib/hiroi, a `hiroi` command in bin, and a menu entry whose "Read the
+# and its models (OCR, LFM2) in lib/hiroi, a `hiroi` command in bin, and a menu entry whose "Read the
 # screen" action can get a shortcut (KDE: System Settings → Shortcuts → Hiroi). It uses the
 # system's GTK 4 and WebKitGTK 6.0 (Debian/Ubuntu: libgtk-4-1 libwebkitgtk-6.0-4; Fedora: gtk4
 # webkitgtk6.0).

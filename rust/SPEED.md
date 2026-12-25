@@ -79,9 +79,12 @@ says how much.
 Needs USB debugging on, `adb` on the computer, and the three APKs from one build each:
 
 ```
-./podman-build-apk.sh            # hiroi-<version>-release.apk, hiroi-<version>-debug-androidTest.apk
-./podman-build-apk.sh --tract    # hiroi-<version>-tract-release.apk, hiroi-<version>-tract-debug-androidTest.apk
+./podman-build-apk.sh --benchmark            # hiroi-<version>-benchmark-release.apk, hiroi-<version>-benchmark-debug-androidTest.apk
+./podman-build-apk.sh --tract --benchmark    # hiroi-<version>-tract-benchmark-release.apk, …
 ```
+
+`--benchmark` keeps all the app's code in the release APK and adds the emulator's libraries: the
+everyday release APK is without the code nothing uses (R8), some of which the tests call.
 
 Both are signed with the build container's debug key. If the phone's Hiroi was signed with
 another key, `adb install -r` refuses it, and uninstalling Hiroi deletes its data: export the
@@ -91,8 +94,8 @@ The test APK runs inside the installed app, so the OCR engine measured is the in
 For each build, in turns (ORT, tract, ORT, tract…):
 
 ```
-adb install -r build/outputs/hiroi-<version>-release.apk          # or …-tract-release.apk
-adb install -r build/outputs/hiroi-<version>-debug-androidTest.apk # or …-tract-debug-androidTest.apk
+adb install -r build/outputs/hiroi-<version>-benchmark-release.apk          # or …-tract-benchmark-release.apk
+adb install -r build/outputs/hiroi-<version>-benchmark-debug-androidTest.apk # or …-tract-benchmark-debug-androidTest.apk
 adb shell am force-stop io.github.kvth.hiroi
 adb logcat -c
 adb shell am instrument -w -e class io.github.kvth.hiroi.OcrBenchmarkTest \

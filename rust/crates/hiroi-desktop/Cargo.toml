@@ -64,5 +64,5 @@ hiroi-translation = { path = "../hiroi-translation", optional = true }
 [features]
 # Firefox's translation models, downloaded at runtime (on in the packages)
 offline-translation = ["dep:hiroi-translation", "hiroi-translation/slimt"]
-# LFM2 (single sentences, Japanese ↔ English), its model downloaded at runtime (on in the packages)
+# LFM2 (single sentences, Japanese ↔ English), its model in the packages or downloaded at runtime (on in the packages)
 lfm2 = ["dep:hiroi-translation", "hiroi-translation/lfm2"]

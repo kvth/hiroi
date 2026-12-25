@@ -168,7 +168,7 @@ pub async fn finish(window: &MainWindow, events: &mut Events, report: &mut Strin
             models["firefox"]["text"], models["lfm2"]["text"]
         )
         .unwrap();
-        if models["firefox"]["ready"] == Json::Bool(true) || models["lfm2"]["ready"] == Json::Bool(true) {
+        if models["firefox"]["ready"] == Json::Bool(true) || models["lfm2"]["deletable"] == Json::Bool(true) {
             return Err("a model is still there after Delete".into());
         }
     }

@@ -1,12 +1,14 @@
-//! Translation on this computer, as the phone has it (its OnDeviceTranslation and
-//! Lfm2Translation): Firefox's translation models (core's [firefox_models]) run by slimt, and LFM2
-//! (core's [lfm2_model]) run by llama.cpp, through the hiroi-translation crate (the features
-//! `offline-translation` and `lfm2`). The models aren't in the package: Hiroi downloads them,
-//! Firefox's from Mozilla's Remote Settings as the phone takes them, into
+//! Translation on this computer, as the phone has it (its OnDeviceTranslation and Lfm2Translation):
+//! Firefox's translation models (core's [firefox_models]) run by slimt, and LFM2 (core's
+//! [lfm2_model]) run by llama.cpp, through the hiroi-translation crate (the features
+//! `offline-translation` and `lfm2`). Firefox's models aren't in the packages: Hiroi downloads them
+//! from Mozilla's Remote Settings as the phone takes them, into
 //! `~/.local/share/hiroi/firefox-models/<from>-<to>` (model, lex, vocab or srcvocab and trgvocab,
 //! and version last, the mark it's all there: the phone's layout), on first use or from the
-//! Settings page; LFM2's GGUF from Hugging Face at the revision the APK's build takes, into
-//! `~/.local/share/hiroi/lfm2`, from the Settings page. Each file checked against its SHA-256.
+//! Settings page. LFM2's GGUF is in the packages, `<the program's folder>/../share/hiroi/lfm2`
+//! ([lfm2_packaged]); a build without it (from the checkout) downloads it from the Settings page,
+//! from Hugging Face at the revision the APK's build takes, into `~/.local/share/hiroi/lfm2`. Each
+//! file downloaded is checked against its SHA-256.
 //!
 //! The models loaded live on a thread of their own per engine, fed by a tokio channel: slimt's
 //! service with the two language pairs used last ([firefox_worker]), llama.cpp's LFM2
@@ -15,7 +17,7 @@
 //! answer nobody waits for any more stops LFM2.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -28,7 +30,7 @@ use serde_json::{Value as Json, json};
 use crate::{download, paths};
 
 /// LFM2-350M-ENJP-MT, Q4_K_M (LFM Open License v1.0), at the revision app/build.gradle.kts's
-/// Lfm2Asset puts in the APK
+/// Lfm2Asset puts in the APK. scripts/linux-app-image.sh reads these three constants for the packages.
 const LFM2_URL: &str =
     "https://huggingface.co/LiquidAI/LFM2-350M-ENJP-MT-GGUF/resolve/889c88c3d3681b4f342ae210a1d2a1369aba0e10/LFM2-350M-ENJP-MT-Q4_K_M.gguf";
 const LFM2_SHA256: &str = "574ef7980dd20d69b494bce82565db5f25124d404be02052bbca62277d33077b";
@@ -103,16 +105,30 @@ pub fn firefox_ready(source: &str, target: &str) -> bool {
     firefox_models::pairs(source, target).iter().all(installed)
 }
 
-fn lfm2_file() -> PathBuf {
+/// LFM2's model as the packages have it, beside the OCR models; None in a build without it
+fn lfm2_packaged() -> Option<PathBuf> {
+    lfm2_packaged_in(&paths::exe_dir()?)
+}
+
+fn lfm2_packaged_in(exe_dir: &Path) -> Option<PathBuf> {
+    Some(exe_dir.join("../share/hiroi/lfm2").join(LFM2_FILE)).filter(|it| it.is_file())
+}
+
+/// Where Hiroi downloads LFM2's model, if it isn't in the package (or an earlier version did)
+fn lfm2_downloaded() -> PathBuf {
     paths::data().join("lfm2").join(LFM2_FILE)
 }
 
-/// Whether LFM2's model is downloaded
+fn lfm2_file() -> PathBuf {
+    lfm2_packaged().unwrap_or_else(lfm2_downloaded)
+}
+
+/// Whether LFM2's model is here, in the package or downloaded
 pub fn lfm2_ready() -> bool {
     lfm2_file().is_file()
 }
 
-/// Whether LFM2 can translate now: in this build, on this processor, downloaded
+/// Whether LFM2 can translate now: in this build, on this processor, its model here
 pub fn lfm2_usable() -> bool {
     lfm2_unavailable().is_none() && lfm2_ready()
 }
@@ -249,7 +265,7 @@ pub async fn download_lfm2() -> Result<(), String> {
         return Ok(());
     }
     begin(Engine::Lfm2);
-    let file = lfm2_file();
+    let file = lfm2_downloaded();
     let part = file.with_extension("part");
     let done = download::to_file_checked(LFM2_URL, &part, LFM2_SHA256, |done, total| {
         step(Engine::Lfm2, done as f32 / total.unwrap_or(LFM2_SIZE).max(1) as f32)
@@ -269,7 +285,7 @@ pub async fn download_lfm2() -> Result<(), String> {
     done
 }
 
-/// Deletes `engine`'s models, closed first
+/// Deletes `engine`'s downloaded models, closed first
 pub async fn delete(engine: Engine) -> Result<(), String> {
     let _one = DOWNLOADING[engine.index()].lock().await;
     match engine {
@@ -281,7 +297,7 @@ pub async fn delete(engine: Engine) -> Result<(), String> {
         Engine::Lfm2 => {
             #[cfg(feature = "lfm2")]
             lfm2_worker::unload().await;
-            remove(lfm2_file().parent().map(PathBuf::from).unwrap_or_default()).await
+            remove(lfm2_downloaded().parent().map(PathBuf::from).unwrap_or_default()).await
         }
     }?;
     work()[engine.index()].error = None;
@@ -297,8 +313,9 @@ async fn remove(dir: PathBuf) -> Result<(), String> {
 }
 
 /// What the Settings page shows of the engines, for the language translated into: each one's
-/// state as text, whether it's `ready` (downloaded), `working` (downloading) and `available` (in
-/// this build, on this processor)
+/// state as text, whether it's `ready` (downloaded, or in the package), `working` (downloading),
+/// `available` (in this build, on this processor) and `deletable` (downloaded, so Delete has
+/// something to delete)
 pub fn models(target: &str) -> Json {
     let work = work().clone();
     let language = TargetLanguage::of(target).name;
@@ -320,13 +337,20 @@ pub fn models(target: &str) -> Json {
         )
     };
     let lfm2 = &work[Engine::Lfm2.index()];
+    let lfm2_downloaded = lfm2_downloaded().is_file();
     let lfm2_text = if let Some(why) = lfm2_unavailable() {
         why.to_string()
     } else if lfm2.working {
         format!("downloading… {}%", (lfm2.progress * 100.0) as i32)
     } else if let Some(error) = &lfm2.error {
         format!("couldn't download: {error}")
-    } else if lfm2_ready() {
+    } else if lfm2_packaged().is_some() {
+        if lfm2_downloaded {
+            "comes with Hiroi (the copy downloaded before, 230 MB, isn't needed any more)".into()
+        } else {
+            "comes with Hiroi".into()
+        }
+    } else if lfm2_downloaded {
         "downloaded (230 MB)".into()
     } else {
         "not downloaded (230 MB)".into()
@@ -337,12 +361,14 @@ pub fn models(target: &str) -> Json {
             "ready": firefox_ready,
             "working": firefox.working,
             "available": firefox_built(),
+            "deletable": firefox_ready,
         },
         "lfm2": {
             "text": format!("LFM2's model: {lfm2_text}"),
             "ready": lfm2_ready(),
             "working": lfm2.working,
             "available": lfm2_unavailable().is_none(),
+            "deletable": lfm2_downloaded,
         },
     })
 }
@@ -422,7 +448,7 @@ pub async fn translate_lfm2(
         return Err(why.into());
     }
     if !lfm2_ready() {
-        return Err("LFM2's model isn't downloaded (Settings → Translation)".into());
+        return Err("LFM2's model isn't here: download it (Settings → Translation)".into());
     }
     let steps = lfm2_model::steps(source, target).ok_or("LFM2 only translates from or into Japanese")?;
     let last = steps.len() - 1;
@@ -734,5 +760,18 @@ mod tests {
     fn lfm2s_file_is_the_one_the_apk_has() {
         assert!(LFM2_URL.ends_with(LFM2_FILE));
         assert_eq!(LFM2_SHA256.len(), 64);
+    }
+
+    #[test]
+    fn lfm2s_model_is_found_as_the_packages_have_it() {
+        let root = std::env::temp_dir().join(format!("hiroi-lfm2-package-{}", std::process::id()));
+        let (bin, models) = (root.join("bin"), root.join("share/hiroi/lfm2"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&models).unwrap();
+        assert_eq!(lfm2_packaged_in(&bin), None);
+        std::fs::write(models.join(LFM2_FILE), "model").unwrap();
+        let found = lfm2_packaged_in(&bin).map(|it| it.canonicalize().unwrap());
+        assert_eq!(found, Some(models.join(LFM2_FILE).canonicalize().unwrap()));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

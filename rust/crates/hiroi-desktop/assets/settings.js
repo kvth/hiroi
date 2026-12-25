@@ -80,7 +80,7 @@ function TranslationServices() {
       <button onClick=${() => selected >= 0 && save(services.filter((_, i) => i !== selected), -1)}>Remove</button>
     </div>
     <${TranslationModels} />
-    <${Note}>Firefox's models and LFM2 translate on this computer, with nothing sent anywhere, once their models are downloaded: Firefox's (about 70 MB for English, 40 MB more for another language, through English) on first use, LFM2's (230 MB) with its Download. LFM2, Liquid AI's LFM2-350M-ENJP-MT (LFM Open License), a small language model made to translate between Japanese and English, gets casual speech, slang and names right more often, but takes a moment a sentence: it translates single sentences (the results', cards', the overlay's panel and a block right clicked, even below Firefox's models), the whole screen only with a right click on the overlay's 文A. Other languages go on from English with Firefox's models.<//>`;
+    <${Note}>Firefox's models and LFM2 translate on this computer, with nothing sent anywhere. LFM2's model comes with Hiroi; Firefox's are downloaded on first use (about 70 MB for English, 40 MB more for another language, through English). LFM2, Liquid AI's LFM2-350M-ENJP-MT (LFM Open License), a small language model made to translate between Japanese and English, gets casual speech, slang and names right more often, but takes a moment a sentence: it translates single sentences (the results', cards', the overlay's panel and a block right clicked, even below Firefox's models), the whole screen only with a right click on the overlay's 文A. Other languages go on from English with Firefox's models.<//>`;
 }
 
 /** Firefox's models and LFM2's, each with its state and Download or Delete */
@@ -97,7 +97,7 @@ function TranslationModels() {
       <div class="buttons-row">
         <p class="state grow">${model.text}</p>
         <button disabled=${!model.available || model.ready || model.working} onClick=${() => ask({ type: 'downloadModel', engine })}>Download</button>
-        <button disabled=${!model.ready || model.working}
+        <button disabled=${!model.deletable || model.working}
           onClick=${async () => { if (await confirm('Delete the downloaded model?', 'Delete')) setModels(await ask({ type: 'deleteModel', engine }).then(() => ask({ type: 'translationModels' }))); }}>Delete</button>
       </div>`;
   };

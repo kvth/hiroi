@@ -7,8 +7,8 @@
 #   appimage  Hiroi-<version>-x86_64.AppImage, runs as it is on most distributions: GTK 4 and
 #             WebKitGTK 6.0 inside it (Debian 12's, from the build container)
 # <version> is CHANGELOG.md's newest heading. Hiroi is built in rust/containers' build container
-# (scripts/linux-app-image.sh), with translation on the computer (Firefox's models and LFM2,
-# downloaded by Hiroi when they're wanted, not in the packages).
+# (scripts/linux-app-image.sh), with translation on the computer: LFM2's model (230 MB) is in the
+# packages, Firefox's are downloaded by Hiroi when they're wanted.
 #
 # Usage: scripts/package-linux.sh [deb] [rpm] [appimage]   (all three without arguments)
 # Needs podman; dpkg-deb for the deb, rpmbuild for the rpm, mksquashfs (squashfs-tools) for the

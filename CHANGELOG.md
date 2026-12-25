@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.7.0
+
+- **LFM2 comes with Hiroi for Linux**, as it does on the phone: its translation model (230 MB) is in the packages, so it translates right away, offline, with nothing to download first. If you downloaded it before, *Settings → Translation* can delete that copy.
+- **The app for the phone is smaller**: the release APK leaves out the emulator's libraries and the code nothing uses.
+
 ## 6.6.1
 
 - **A kanji tapped in the word in short opens its card at the top of the results**: the card sometimes showed only its end, or not at all, and needed scrolling up. It's now at the top, and stays there while the sheet slides up and the results finish, until you touch them.

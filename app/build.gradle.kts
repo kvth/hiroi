@@ -111,6 +111,13 @@ val ocrEngine = providers.gradleProperty("hiroi.ocr").getOrElse("onnxruntime").a
     require(it == "onnxruntime" || it == "tract") { "hiroi.ocr: onnxruntime or tract, not $it" }
 }
 
+/**
+ * A release APK for the speed tests (rust/SPEED.md), whose test APK runs inside it
+ * (`-Phiroi.benchmark=true`, or `./podman-build-apk.sh --benchmark`): all the code kept, as the tests call
+ * code R8 would take out, and with the emulator's libraries as well as the phone's
+ */
+val benchmark = providers.gradleProperty("hiroi.benchmark").map(String::toBoolean).getOrElse(false)
+
 /** Whether the C++ is compiled through ccache (-Phiroi.ccache=true), which must be on the PATH then */
 val ccache = providers.gradleProperty("hiroi.ccache").map(String::toBoolean).getOrElse(false)
 
@@ -356,11 +363,6 @@ android {
         buildConfigField("boolean", "LFM2", "$lfm2")
         // Instrumented tests (scripts/emulator.sh ocr-test): OCR on saved screens
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Hiroi's Rust core (OCR), ML Kit and the translation (slimt, llama.cpp) come with native code;
-        // only phones (arm64) and the emulator (x86_64), as cargoBuild builds.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
         externalNativeBuild {
             cmake {
                 val sources = layout.buildDirectory.dir("native-sources").get().asFile.absolutePath
@@ -389,9 +391,19 @@ android {
         noCompress += "gguf"
     }
 
+    // Hiroi's Rust core (OCR), ML Kit and the translation (slimt, llama.cpp) come with native code: for
+    // phones (arm64) in every APK, for the emulator (x86_64) too in the debug one, as cargoBuild
+    // builds them (the release APK is 78 MB smaller without)
     buildTypes {
+        debug {
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
         release {
-            isMinifyEnabled = false
+            ndk { abiFilters += if (benchmark) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
+            // R8 takes out the code nothing uses, most of it the libraries' (proguard-rules.pro
+            // names what only the Rust calls)
+            isMinifyEnabled = !benchmark
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Signed with the debug key (podman-build-apk.sh keeps it in a cache mount), so it
             // installs over a debug build and keeps its data. Not a key to publish with.
             signingConfig = signingConfigs.getByName("debug")

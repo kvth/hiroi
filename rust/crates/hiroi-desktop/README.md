@@ -222,13 +222,14 @@ downloaded once), over small C shims shared with the Android app's folder
 answer piece by piece through a callback), declared by hand in Rust (no bindgen), all static in
 the binary (+7.6 MB). The APK keeps its own JNI glue (slimt_jni.cpp, llm_jni.cpp) for now.
 
-- **Models** aren't in the packages: Firefox's are downloaded from Mozilla's Remote Settings as the
-  phone takes them (core's FirefoxModels: desktop Firefox's release choice, ja→en 2.0, 70 MB; other
-  languages through English, 40 MB more) on first use or with Settings → Translation's Download,
-  into `~/.local/share/hiroi/firefox-models/<from>-<to>` (the phone's layout); LFM2's GGUF (230 MB)
-  from Hugging Face at the APK's revision, with its Download only, into `~/.local/share/hiroi/lfm2`.
-  Each file is checked against its SHA-256 as it comes (`download::to_file_checked`); Delete
-  removes them.
+- **Models**: Firefox's aren't in the packages: they're downloaded from Mozilla's Remote Settings as
+  the phone takes them (core's FirefoxModels: desktop Firefox's release choice, ja→en 2.0, 70 MB;
+  other languages through English, 40 MB more) on first use or with Settings → Translation's
+  Download, into `~/.local/share/hiroi/firefox-models/<from>-<to>` (the phone's layout); LFM2's GGUF
+  (230 MB) is in the packages, found as `../share/hiroi/lfm2` from the program; a build without it
+  has a Download, from Hugging Face at the APK's revision, into `~/.local/share/hiroi/lfm2`. Each
+  file is checked against its SHA-256 as it comes (`download::to_file_checked`); Delete removes what
+  was downloaded, never the package's.
 - **Workers**: each engine's models live on a thread of their own (`hiroi-firefox`, `hiroi-lfm2`),
   fed by a tokio channel, the answer back through a oneshot; slimt keeps the two language pairs
   used last, and both close their models after ten minutes without a translation. LFM2 stops
@@ -357,12 +358,12 @@ Numbers from the container aren't a desktop's.
 
 `scripts/package-linux.sh [deb] [rpm] [appimage]` (the JavaFX/jpackage scripts' names and usage)
 builds the release binary in the container with `offline-translation,lfm2`, takes the OCR models
-from Gradle's `:ocrModels` (`build/ocr-models/ocr`; a JDK 21 only the first time) and writes
+from Gradle's `:ocrModels` (`build/ocr-models/ocr`; a JDK 21 only the first time) and LFM2's model with its license (`~/.cache/hiroi/lfm2`) and writes
 `build/linux/`; `scripts/install-linux.sh [--uninstall]` installs the same under `~/.local`
-(`lib/hiroi/{bin/hiroi,share/hiroi/ocr}`, a `bin/hiroi` link, the menu entry and icons). Tools: podman,
+(`lib/hiroi/{bin/hiroi,share/hiroi/{ocr,lfm2}}`, a `bin/hiroi` link, the menu entry and icons). Tools: podman,
 `dpkg-deb`, `rpmbuild`, `mksquashfs` (as before; no fakeroot: `dpkg-deb --root-owner-group`).
 
-- **deb / rpm**: `/usr/bin/hiroi`, `/usr/share/hiroi/ocr` (found as `../share/hiroi/ocr` from the
+- **deb / rpm**: `/usr/bin/hiroi`, `/usr/share/hiroi/ocr` and `/usr/share/hiroi/lfm2` (found as `../share/hiroi/…` from the
   program), `/usr/share/applications/io.github.kvth.hiroi.desktop` (`linux/`: the app id
   `io.github.kvth.hiroi`, Read the screen, and `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2`,
   which KWin checks against the program that asks: so KWin's own screenshots for the deb's, the
@@ -395,9 +396,10 @@ from Gradle's `:ocrModels` (`build/ocr-models/ocr`; a JDK 21 only the first time
   quarter as big (`innerWidth` 7256 for 1920 pixels), with the AppImage's GTK 4.8 without the
   interface schema and with Fedora's and Ubuntu's GTK 4.2x always. Hiroi now sets `gtk-xft-dpi` to
   96 where the desktop leaves it unset (`hiroi_app::font_dpi`), as GTK's own text.
-- **Sizes** (6.4.0): binary 53.7 MB (46 MB without the translation); deb 32.9 MB, rpm 34.3 MB,
-  installed 72 MB (with the OCR models, 21 MB); AppImage 125.6 MB. The JavaFX ones were: deb 119 MB,
-  rpm 119 MB (installed 210 MB), AppImage 130 MB.
+- **Sizes** (6.7.0, with LFM2's model, 229 MB): binary 53.7 MB (46 MB without the translation); deb
+  247.5 MB, rpm 249.1 MB, installed 297 MB (with the OCR models, 21 MB); AppImage 342.8 MB. Without
+  the model (6.4.0): deb 32.9 MB, rpm 34.3 MB, installed 72 MB, AppImage 125.6 MB. The JavaFX ones
+  were: deb 119 MB, rpm 119 MB (installed 210 MB), AppImage 130 MB.
 
 `scripts/smoke-test-linux.sh [APPIMAGE] [IMAGE…]` runs the AppImage's `--self-test` (the example
 dictionary, an empty data folder; p1's clicks left out, as that dictionary hasn't its words) in clean
@@ -407,4 +409,7 @@ a desktop has (Mesa, ALSA, a CJK font, D-Bus, bubblewrap); images it pulls it re
 `HIROI_SMOKE_SANDBOX=1` (privileged containers, where bubblewrap works) too, WebKit's processes then
 in its sandbox. `HIROI_SMOKE_INSTALL=1` installs the deb (apt) or rpm (dnf) instead, with the
 distribution's own GTK and WebKitGTK, and runs `/usr/bin/hiroi`'s: Fedora 45 (GTK 4.24, WebKitGTK 2.54),
-Ubuntu 26.04 (4.22, 2.52) and Debian 12 (4.8, 2.50) pass, in about 75–100 s each.
+Ubuntu 26.04 (4.22, 2.52) and Debian 12 (4.8, 2.50) pass, in about 75–100 s each. `HIROI_SELF_TEST_*`
+variables go on to the self-test: with `HIROI_SELF_TEST_TRANSLATION=firefox,lfm2`, both ways pass on
+the three, LFM2 translating with the package's model ("comes with Hiroi", nothing downloaded, left
+there by Delete) and Firefox's models downloaded.

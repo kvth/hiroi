@@ -707,7 +707,7 @@ fn translation() -> Form {
         form.rows.push(check_help(
             "background",
             "LFM2 in the background",
-            "Every block's sentences translated by LFM2 as the overlay opens, shown instead of Firefox's translation once it's there (the processor for a second or so a block; once LFM2's model is downloaded)",
+            "Every block's sentences translated by LFM2 as the overlay opens, shown instead of Firefox's translation once it's there (the processor for a second or so a block)",
             settings.background(),
         ));
     }

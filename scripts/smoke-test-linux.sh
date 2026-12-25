@@ -17,6 +17,7 @@
 #   HIROI_SMOKE_PACKAGES   more packages to install, e.g. xdg-dbus-proxy
 #   HIROI_SMOKE_INSTALL=1  the deb (apt) or the rpm (dnf) of build/linux installed instead, with the
 #                          distribution's GTK 4 and WebKitGTK, and /usr/bin/hiroi's self-test
+#   HIROI_SELF_TEST_*      passed on to the self-test, e.g. HIROI_SELF_TEST_TRANSLATION=firefox,lfm2
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APPIMAGE="${1:-}"
@@ -31,6 +32,8 @@ IMAGES=("$@")
 OUT="$REPO_ROOT/build/linux/smoke"
 PRIVILEGED=()
 [[ "${HIROI_SMOKE_SANDBOX:-}" == 1 ]] && PRIVILEGED=(--privileged)
+SELF_TEST_ENV=()
+while IFS= read -r name; do SELF_TEST_ENV+=(-e "$name"); done < <(compgen -e | grep '^HIROI_SELF_TEST_' || true)
 
 # What a desktop has, by package manager
 SETUP='
@@ -88,7 +91,7 @@ for image in "${IMAGES[@]}"; do
   rm -rf "${OUT:?}/$name"
   mkdir -p "$OUT/$name"
   started=$SECONDS
-  podman run --rm "${PRIVILEGED[@]}" -e EXTRA="${HIROI_SMOKE_PACKAGES:-}" -e HIROI="$HIROI" "${MOUNTS[@]}" -v "$REPO_ROOT:/work:ro" -v "$OUT/$name:/out" \
+  podman run --rm "${PRIVILEGED[@]}" "${SELF_TEST_ENV[@]}" -e EXTRA="${HIROI_SMOKE_PACKAGES:-}" -e HIROI="$HIROI" "${MOUNTS[@]}" -v "$REPO_ROOT:/work:ro" -v "$OUT/$name:/out" \
     "$image" bash -c "$SETUP$RUN"
   status=$?
   RESULTS[$name]="$([[ $status -eq 0 ]] && echo passed || echo "FAILED ($status)") in $((SECONDS - started)) s"
