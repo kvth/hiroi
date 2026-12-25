@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Hiroi</title>
+<link rel="stylesheet" href="hiroi.css">
+<link rel="stylesheet" href="overlay.css">
+<script src="hiroi.js"></script>
+<script src="overlay.js" defer></script>
+</head>
+<body>
+<img id="picture" alt="">
+<canvas id="canvas"></canvas>
+<div id="status" hidden></div>
+<div id="toast" hidden></div>
+<div id="brief" hidden><div id="brief-head"></div><div id="brief-text"></div></div>
+<nav id="toolbar">
+  <button id="translate-all" type="button" class="toggle" title="Translate every block, drawn over it (Shift+T); a right click on a block translates just that one, a right click here every block with LFM2">文A</button>
+  <button id="furigana" type="button" class="toggle" title="Furigana over the words' kanji (F)">あ</button>
+  <button id="brackets" type="button" class="toggle" title="A bracket under each word (B)">[ ]</button>
+  <button id="marks" type="button" class="toggle" title="The words you have in Anki, in their rules' colours (M)">●</button>
+  <button id="profile" type="button" class="menu-button" title="The profile for this screen">Profile ▾</button>
+  <button id="close" type="button" title="Close (Esc)">✕</button>
+</nav>
+<div id="menu" class="menu" hidden></div>
+<aside id="panel" hidden>
+  <header>
+    <span id="panel-text"></span>
+    <button id="translate" type="button" title="Translate the block (T)">文A</button>
+    <button id="share" type="button" title="The word, its sentence, the block or its translation: copy it or send it to DeepL, ChatGPT…">Share</button>
+    <button id="join" type="button" title="Join other blocks onto this one (J)">Join</button>
+    <button id="copy" type="button" title="Copy the block's text (Ctrl+C)">Copy</button>
+    <button id="close-panel" type="button" title="Close the results (Esc)">✕</button>
+  </header>
+  <div id="join-hint" class="message" hidden>Click the blocks to join onto this one, in the order they're read; ✓ or Esc when done.</div>
+  <div id="translation" hidden></div>
+  <div id="message" hidden></div>
+  <!-- The results' own web view goes over this (overlay.rs) -->
+  <div id="slot"></div>
+</aside>
+</body>
+</html>

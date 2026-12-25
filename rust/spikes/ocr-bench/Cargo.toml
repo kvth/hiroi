@@ -1,0 +1,33 @@
+[package]
+name = "ocr-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: not part of the main workspace
+[workspace]
+
+[features]
+default = ["tract", "tract-mt", "ort"]
+tract = ["dep:tract-onnx"]
+# tract's own rayon pool for its matrix products (else tract is single-threaded)
+tract-mt = ["tract", "dep:tract-linalg", "tract-linalg/multithread-mm"]
+ort = ["dep:ort"]
+
+[dependencies]
+# without its default `transformers` feature (LLM operators): the OCR models need none of them
+tract-onnx = { version = "0.23.12", optional = true, default-features = false }
+tract-linalg = { version = "0.23.12", optional = true }
+# ONNX Runtime 1.31, pyke's prebuilt static library (downloaded by ort-sys's build script)
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "download-binaries", "tls-native"] }
+png = "0.18"
+
+# Quicker to try things in: dependencies optimized
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"

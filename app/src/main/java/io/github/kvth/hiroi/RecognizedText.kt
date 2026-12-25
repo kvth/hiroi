@@ -6,8 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
-import io.github.kvth.hiroi.ocr.Inpaint
-import io.github.kvth.hiroi.ocr.Picture
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -152,7 +150,7 @@ class RecognizedText private constructor(
             return Color.rgb(mix(Color.red(colour), Color.red(dim)), mix(Color.green(colour), Color.green(dim)), mix(Color.blue(colour), Color.blue(dim)))
         }
 
-        /** The screenshot under [block] with its text taken out ([Inpaint]) and [dim] over it, transparent but there; and where it is */
+        /** The screenshot under [block] with its text taken out ([RustScreen.inpaint]) and [dim] over it, transparent but there; and where it is */
         private fun patch(block: TextBlock, look: TextLook, screen: Bitmap, dim: Int): Pair<Bitmap, Rect>? {
             val glyphs = (block.textOffset until block.textOffset + block.text.length).mapNotNull { look.glyphs.getOrNull(it) }
             if (glyphs.isEmpty()) return null
@@ -164,9 +162,9 @@ class RecognizedText private constructor(
             if (!area.intersect(0, 0, screen.width, screen.height) || area.isEmpty) return null
             val pixels = IntArray(area.width() * area.height())
             screen.getPixels(pixels, 0, area.width(), area.left, area.top, area.width(), area.height())
-            val hole = Inpaint.covered(area.width(), area.height(), area.left, area.top, glyphs, look.angle, margin)
-            val filled = Inpaint.fill(Picture(area.width(), area.height(), pixels), hole).pixels
-            for (i in filled.indices) filled[i] = if (hole[i]) dimmed(filled[i], dim) else Color.TRANSPARENT
+            val filled = RustScreen.inpaint(pixels, area.width(), area.height(), area.left, area.top, glyphs.map { it.rectF() }, look.angle, margin)
+            // The hole's pixels, the rest transparent
+            for (i in filled.indices) if (filled[i] != Color.TRANSPARENT) filled[i] = dimmed(filled[i], dim)
             return Bitmap.createBitmap(filled, area.width(), area.height(), Bitmap.Config.ARGB_8888) to area
         }
 

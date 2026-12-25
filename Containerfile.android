@@ -4,12 +4,12 @@
 # so the APK is exported straight to the host with no `podman run`.
 #
 # Stages: toolchain (JDK + Android SDK, cached) -> native (+ NDK and CMake for
-# the translation's C++, cached) -> build (copies the checkout in, runs the unit
+# the translation's C++, and Rust for Hiroi's Rust core, cached) -> build (copies the checkout in, runs the unit
 # tests and builds) -> out (scratch, holds only the APK).
 # The checkout comes in without its build directories, so what keeps builds from
 # starting over are the caches mounted into the build: Gradle's (downloads, and
-# its build cache of compiled Kotlin, dexed classes and tests run) and ccache's
-# (the C++).
+# its build cache of compiled Kotlin, dexed classes and tests run), ccache's
+# (the C++) and cargo's (the crates downloaded, and its target directory).
 # The emulator stage is only built by scripts/emulator.sh.
 #
 # Versions match app/build.gradle.kts (compileSdk 35, ndkVersion, CMake) and
@@ -54,6 +54,26 @@ ARG ANDROID_NDK
 ARG ANDROID_CMAKE
 RUN sdkmanager "ndk;${ANDROID_NDK}" "cmake;${ANDROID_CMAKE}" > /dev/null
 
+# Rust for Hiroi's Rust core (rust/crates/hiroi-android, app/build.gradle.kts's cargoBuild): rustup
+# at a version checked by its SHA-256, the toolchain rust/rust-toolchain.toml pins (with the
+# components it names, so cargo doesn't fetch them on each build) and the two Android targets. The
+# NDK's clang links the library; gcc links the build scripts cargo runs here.
+ARG RUSTUP_VERSION=1.29.4
+ARG RUSTUP_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+ENV RUSTUP_HOME=/opt/rust/rustup \
+    CARGO_HOME=/opt/rust/cargo
+ENV PATH="${CARGO_HOME}/bin:${PATH}"
+COPY rust/rust-toolchain.toml /tmp/rust-toolchain.toml
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" \
+    && echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum -c - \
+    && chmod +x /tmp/rustup-init \
+    && channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' /tmp/rust-toolchain.toml)" \
+    && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$channel" \
+        --component clippy,rustfmt --target aarch64-linux-android,x86_64-linux-android \
+    && rm /tmp/rustup-init /tmp/rust-toolchain.toml
+
 FROM native AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends ccache \
@@ -66,6 +86,8 @@ ARG GIT_COMMIT=unknown
 ARG GIT_DATE=
 # LFM2 in the APK, unless podman-build-apk.sh --no-lfm2
 ARG LFM2=true
+# What runs OCR's models: onnxruntime, or tract with podman-build-apk.sh --tract
+ARG OCR=onnxruntime
 # Only the debug APK, no tests, release or test APK (podman-build-apk.sh --quick)
 ARG QUICK=false
 
@@ -75,20 +97,27 @@ ARG QUICK=false
 #                   key and installs over the previous one
 #   /root/.ccache   the compiled C++: CCACHE_BASEDIR and CCACHE_NOHASHDIR let
 #                   the release build's directories use the debug build's
-# All three are safe for builds running at the same time. The build directories
+#   /opt/rust/cargo/registry  the crates cargo downloads
+#   /root/cargo-target        cargo's target directory (CARGO_TARGET_DIR): the
+#                   Rust it compiled, so it builds only what changed; cargo
+#                   locks it while it builds
+# All are safe for builds running at the same time. The build directories
 # are removed at the end, so the image this stage leaves behind stays small.
 RUN --mount=type=cache,target=/root/.gradle \
     --mount=type=cache,target=/root/.android \
     --mount=type=cache,target=/root/.ccache \
+    --mount=type=cache,target=/opt/rust/cargo/registry \
+    --mount=type=cache,target=/root/cargo-target \
     set -eux; \
     export CCACHE_DIR=/root/.ccache CCACHE_BASEDIR=/app CCACHE_NOHASHDIR=true CCACHE_MAXSIZE=5G; \
+    export CARGO_TARGET_DIR=/root/cargo-target; \
     ccache --zero-stats > /dev/null; \
     if [ "${QUICK}" = true ]; then \
         tasks=":app:assembleDebug"; \
     else \
-        tasks=":core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease"; \
+        tasks=":app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease"; \
     fi; \
-    ./gradlew --no-daemon -Phiroi.lfm2="${LFM2}" -Phiroi.ccache=true $tasks; \
+    ./gradlew --no-daemon -Phiroi.lfm2="${LFM2}" -Phiroi.ocr="${OCR}" -Phiroi.ccache=true $tasks; \
     ccache --show-stats; \
     mkdir /out; \
     cp app/build/outputs/apk/debug/app-debug.apk /out/hiroi-debug.apk; \
@@ -96,7 +125,7 @@ RUN --mount=type=cache,target=/root/.gradle \
         cp app/build/outputs/apk/release/app-release.apk /out/hiroi-release.apk; \
         cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk /out/hiroi-debug-androidTest.apk; \
     fi; \
-    rm -rf .gradle .kotlin build app/build app/.cxx core/build
+    rm -rf .gradle .kotlin build app/build app/.cxx
 
 FROM scratch AS out
 COPY --from=build /out/ /

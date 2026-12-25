@@ -10,18 +10,13 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
+import io.github.kvth.hiroi.BlockJson
 import io.github.kvth.hiroi.Box
 import io.github.kvth.hiroi.CaptureStore
 import io.github.kvth.hiroi.HIROI_VERSION
-import io.github.kvth.hiroi.RawScreen
-import io.github.kvth.hiroi.ScreenJson
+import io.github.kvth.hiroi.RustScreen
 import io.github.kvth.hiroi.ScreenSource
-import io.github.kvth.hiroi.ScreenTextReader
 import io.github.kvth.hiroi.TextBlock
-import io.github.kvth.hiroi.box
-import io.github.kvth.hiroi.rect
-import io.github.kvth.hiroi.screenBlock
-import io.github.kvth.hiroi.textBlock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -52,7 +47,7 @@ data class Snapshot(
     val assistUrl: String?,
     val via: String,
     val ocrDone: Boolean,
-    val tree: RawScreen? = null,
+    val tree: String? = null,
     val ocr: String = SavedScreens.OCR_PADDLE,
     /** Saved with lossy compression: a photo, which takes megabytes saved losslessly */
     val lossy: Boolean = false,
@@ -65,8 +60,8 @@ data class Snapshot(
      * screenshot again.
      */
     fun reread(): Snapshot {
-        val text = ScreenTextReader.read(tree ?: return this)
-        return copy(blocks = ScreenTextReader.boxes(text.blocks).map { it.textBlock() }, source = text.source, ignored = text.ignored.map { it.rect() })
+        val text = RustScreen.read(tree ?: return this)
+        return copy(blocks = RustScreen.boxes(text.blocks), source = text.source, ignored = text.ignored)
     }
 
     /**
@@ -134,12 +129,12 @@ class Replay(val saved: SavedScreen, val savedBlocks: List<TextBlock>, val saved
 /**
  * Screens saved from the overlay, to replay later, in the app's files: each a WebP of the
  * screenshot that any image viewer shows, with what Hiroi read in a chunk of its own
- * ([HiroiWebp]), a zip of:
+ * (core's HiroiWebp, through [RustScreen.writeSaved] and [RustScreen.savedEntries]), a zip of:
  *
  * - capture.json: the format, Hiroi's version, when, the app, the screen and the phone, the boxes' count
  * - blocks.json: the boxes, the app's and OCR's, with their characters' positions
  * - source.json: what the app showed about where its text is from, and the areas left out
- * - tree.json: the windows and views the app's boxes were read from ([RawScreen]), if they were
+ * - tree.json: the windows and views the app's boxes were read from (core's RawScreen), if they were
  *
  * The picture is lossless (lossy for a photo, [Snapshot.lossy]); without a screenshot (an app
  * that forbids them) it's black, and capture.json says there was none.
@@ -185,19 +180,18 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
         savedAt.format(FILE_TIME) + (snapshot.appLabel ?: snapshot.sourcePackage)?.let { "_" + fileName(it) }.orEmpty()
 
     private fun write(snapshot: Snapshot, now: OffsetDateTime, file: File) {
-        val entries = LinkedHashMap<String, ByteArray>()
-        fun json(name: String, json: Any) { entries[name] = json.toString().toByteArray() }
-        json(CAPTURE, captureJson(snapshot, now))
-        json(BLOCKS, ScreenJson.blocks(snapshot.blocks.map { it.screenBlock() } + snapshot.removed.map { it.screenBlock().copy(removed = true) }))
-        json(SOURCE, ScreenJson.source(snapshot.source, snapshot.ignored.map { it.box() }))
-        snapshot.tree?.let { json(TREE, ScreenJson.tree(it)) }
+        val entries = LinkedHashMap<String, String>()
+        entries[CAPTURE] = captureJson(snapshot, now).toString()
+        entries[BLOCKS] = BlockJson.blocks(snapshot.blocks, snapshot.removed, look = false).toString()
+        entries[SOURCE] = BlockJson.source(snapshot.source, snapshot.ignored).toString()
+        snapshot.tree?.let { entries[TREE] = it }
         val picture = snapshot.screenshot
             ?: Bitmap.createBitmap(snapshot.width.coerceAtLeast(1), snapshot.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
         val image = ByteArrayOutputStream().also {
             if (snapshot.lossy) picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, PICTURE_QUALITY, it)
             else picture.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, SCREENSHOT_EFFORT, it)
         }.toByteArray()
-        file.outputStream().buffered().use { HiroiWebp.write(image, entries, it) }
+        RustScreen.writeSaved(file, image, entries)
     }
 
     /** One of the recent screens moved to the saved ones; what the list shows of it there */
@@ -216,24 +210,24 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
         val zip = entries(file)
         val capture = JSONObject(zip.text(CAPTURE))
         checkFormat(capture)
-        val (source, ignored) = ScreenJson.source(JSONObject(zip.text(SOURCE)))
+        val (source, ignored) = BlockJson.source(JSONObject(zip.text(SOURCE)))
         val app = capture.optJSONObject("app")
         val screen = capture.getJSONObject("screen")
-        val (removed, blocks) = ScreenJson.blocks(JSONArray(zip.text(BLOCKS))).partition { it.removed }
+        val (blocks, removed) = BlockJson.savedBlocks(JSONArray(zip.text(BLOCKS)))
         return Snapshot(
-            blocks = blocks.map { it.textBlock() },
-            removed = removed.map { it.copy(removed = false).textBlock() },
+            blocks = blocks,
+            removed = removed,
             screenshot = if (capture.optBoolean("screenshot", true)) BitmapFactory.decodeFile(file.path) else null,
             width = screen.getInt("width"),
             height = screen.getInt("height"),
             source = source,
-            ignored = ignored.map { it.rect() },
+            ignored = ignored,
             sourcePackage = app?.string("package"),
             appLabel = app?.string("label"),
             assistUrl = capture.string("assistUrl"),
             via = capture.optString("via", CaptureStore.VIA_ACCESSIBILITY),
             ocrDone = capture.optBoolean("ocrDone", true),
-            tree = zip[TREE]?.let { ScreenJson.tree(JSONObject(zip.text(TREE))) },
+            tree = zip[TREE],
             ocr = capture.string("ocr") ?: "mlkit",
         )
     }
@@ -294,7 +288,7 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
     }
 
     /** The files in [file]'s Hiroi data */
-    private fun entries(file: File): Map<String, ByteArray> = HiroiWebp.entries(file) ?: error("Not a saved screen")
+    private fun entries(file: File): Map<String, String> = RustScreen.savedEntries(file) ?: error("Not a saved screen")
 
     private fun checkFormat(capture: JSONObject) {
         val format = capture.optInt("format", -1)
@@ -319,7 +313,7 @@ class SavedScreens(private val context: Context, private val recent: Boolean = f
 
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 
-    private fun Map<String, ByteArray>.text(name: String): String = String(this[name] ?: error("No $name in it"))
+    private fun Map<String, String>.text(name: String): String = this[name] ?: error("No $name in it")
 
     /** [name] as a file name: letters (any script), digits, - and _ */
     private fun fileName(name: String) = name.replace(Regex("[^\\p{L}\\p{N}_-]+"), "-").trim('-').take(40)

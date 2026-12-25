@@ -16,39 +16,38 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
-import io.github.kvth.hiroi.marks.MarkSettings
-import io.github.kvth.hiroi.marks.KnownWords
 import io.github.kvth.hiroi.anki.AnkiDroidApi
+import io.github.kvth.hiroi.anki.AnkiBridge
+import io.github.kvth.hiroi.anki.AnkiException
 import io.github.kvth.hiroi.anki.AnkiSettings
-import io.github.kvth.hiroi.anki.CardCreator
+import io.github.kvth.hiroi.anki.AnkiTemplates
 import io.github.kvth.hiroi.anki.CardEditDialog
 import io.github.kvth.hiroi.anki.CardEditing
 import io.github.kvth.hiroi.anki.CardEdits
+import io.github.kvth.hiroi.anki.CardFormat
+import io.github.kvth.hiroi.anki.WordNote
+import io.github.kvth.hiroi.anki.encode
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.OfflineExamples
-import io.github.kvth.hiroi.anki.Screenshots
 import io.github.kvth.hiroi.anki.ScreenshotBox
-import io.github.kvth.hiroi.anki.asScreenshot
 import io.github.kvth.hiroi.audio.AudioPlayer
-import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.AudioSources
-import io.github.kvth.hiroi.audio.wordAudio
-import io.github.kvth.hiroi.dictionary.DictionaryDb
-import io.github.kvth.hiroi.dictionary.DictionarySettings
-import io.github.kvth.hiroi.dictionary.Wildcard
-import io.github.kvth.hiroi.dictionary.get
-import io.github.kvth.hiroi.stats.LookupHistory
-import io.github.kvth.hiroi.stats.WordComments
-import io.github.kvth.hiroi.stats.get
+import io.github.kvth.hiroi.settings.activeProfile
+import io.github.kvth.hiroi.settings.preferences
 import io.github.kvth.hiroi.translation.Translations
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * The results of a [LookupSession] in [web], a WebView, on the phone: the session's host and the
- * page's bridge to it. Used by the overlay and the search screen. [documentTitle] and
- * [screenshot] fill a card's {document-title} and {screenshot}; [source] its {url},
- * {screenshot-picture} and {playback-time}.
+ * The results of a lookup session in [web], a WebView, on the phone: the session is the Rust
+ * core's (HiroiNative's session*, rust/crates/hiroi-android/src/session.rs), this its host and
+ * the page's bridge to it. Used by the overlay, the search screen and the kanji page.
+ * [documentTitle] and [screenshot] fill a card's {document-title} and {screenshot}; [source] its
+ * {url}, {screenshot-picture} and {playback-time}. With [briefs], results found come with the
+ * word in short ([LookupOutcome.Found.brief]).
  */
 class DictionaryLookup(
     private val activity: Activity,
@@ -60,29 +59,38 @@ class DictionaryLookup(
     private val source: () -> ScreenSource = { ScreenSource() },
     /** A finger swiped sideways across the results: to the next word (true) or the one before */
     private val onSwipe: (next: Boolean) -> Unit = {},
+    private val briefs: Boolean = false,
     /** Where on the screen the text is (its box), for a cropped {screenshot}; null for all of it */
     private val screenshotArea: () -> Rect? = { null },
 ) {
     private val anki = AnkiSettings(activity)
-    private val audio = AudioSettings(activity)
 
-    private val session = LookupSession(
+    /** Anki as the settings choose it, for the Rust's cards ("anki.<method>") */
+    private val ankiBridge = AnkiBridge { anki.client() }
+
+    /** A card's screenshots while the Rust has them, by the number it knows them by */
+    private val shots = ConcurrentHashMap<Long, Map<String, Bitmap>>()
+    private val nextShots = AtomicLong()
+
+    init {
+        RustCore.start(activity)
+    }
+
+    private val session: Long = HiroiNative.sessionOpen(
         Host(),
-        DictionaryDb.get(activity),
-        DictionarySettings(activity),
-        anki,
-        audio,
-        audio.wordAudio(activity),
+        StoreBridge(activity.preferences("dictionaries")),
+        StoreBridge(activity.preferences("anki")),
+        StoreBridge(activity.preferences("audio")),
+        // The words from Anki for the results' rules of words and kanji (crate marks)
+        StoreBridge(activity.preferences("marks")),
+        activity.activeProfile(),
         // Theme colours, so the results match the panel
-        ResultsHtml.Colors(
-            css(themeColor(android.R.attr.textColorPrimary)),
-            css(themeColor(android.R.attr.textColorSecondary)),
-            css(themeColor(android.R.attr.colorAccent)),
-            css(themeColor(android.R.attr.colorBackground)),
-        ),
-        LookupHistory.get(activity),
-        WordComments.get(activity),
+        JSONArray(listOf(android.R.attr.textColorPrimary, android.R.attr.textColorSecondary, android.R.attr.colorAccent, android.R.attr.colorBackground).map { css(themeColor(it)) }).toString(),
+        briefs,
     )
+
+    @Volatile
+    private var closed = false
 
     init {
         // Tatoeba's sentences on the phone, for the results' examples and cards (downloaded if they may be)
@@ -106,7 +114,7 @@ class DictionaryLookup(
             }
         }
         // One page for all results, which each lookup's script fills
-        loadDataWithBaseURL(null, session.html.shell(), "text/html", "utf-8", null)
+        loadDataWithBaseURL(null, run("shell").orEmpty(), "text/html", "utf-8", null)
     }
 
     /** Whether the results page has loaded; scripts for it wait in [pending] until it has. */
@@ -115,48 +123,105 @@ class DictionaryLookup(
 
     private val player by lazy { AudioPlayer(activity) }
 
-    /** [screen]: tells the screens the text is from apart, for counting the word looked up ([LookupSession.lookUp]); null not to count it */
-    fun lookUp(text: String, offset: Int, screen: Any? = null, page: PageMarkup = PageMarkup(), until: Int = text.length, onResult: (Lookup) -> Unit) =
-        session.lookUp(text, offset, screen, page, until, onResult)
+    private fun run(kind: String, args: String = ""): String? = if (closed) null else HiroiNative.sessionRun(session, kind, args)
 
-    fun countLookedUp(found: Lookup.Found, screen: Any) = session.countLookedUp(found, screen)
+    /** Asks the session for [kind] with [args]; [onAnswer] gets what comes back, on the main thread */
+    private fun ask(kind: String, args: JSONObject, onAnswer: (method: String, answer: String) -> Unit) {
+        if (closed) return
+        HiroiNative.sessionAsk(session, kind, args.toString()) { method, answer ->
+            onMain { onAnswer(method, answer) }
+            null
+        }
+    }
 
-    fun parse(text: String, onResult: (List<List<Furigana.Segment>>) -> Unit) = session.parse(text, onResult)
+    private fun lookingUp(kind: String, args: JSONObject, onResult: (LookupOutcome) -> Unit) =
+        ask(kind, args) { _, answer -> onResult(LookupOutcome.of(answer)) }
 
-    fun lookUpWildcard(wildcard: Wildcard, onResult: (Lookup) -> Unit) = session.lookUpWildcard(wildcard, onResult)
+    /** Runs [action] on the main thread (at once if this is it), unless the activity is gone */
+    private fun onMain(action: () -> Unit) = activity.runOnUiThread { if (!activity.isDestroyed && !closed) action() }
 
-    fun lookUpCompleting(text: String, offset: Int, onResult: (Lookup) -> Unit) = session.lookUpCompleting(text, offset, onResult)
+    /** [screen]: tells the screens the text is from apart, for counting the word looked up; null not to count it */
+    fun lookUp(text: String, offset: Int, screen: Int? = null, page: PageMarkup = PageMarkup(), until: Int = text.length, onResult: (LookupOutcome) -> Unit) {
+        val markup = JSONObject()
+            .put("rubies", JSONArray(page.rubies.map { JSONArray().put(it.start).put(it.end).put(it.reading) }))
+            .put("links", JSONArray(page.links.map { JSONArray().put(it.start).put(it.end).put(it.url) }))
+            .put("anchor", page.anchor)
+        val args = JSONObject().put("text", text).put("offset", offset).put("page", markup).put("until", until)
+        if (screen != null) args.put("screen", screen)
+        lookingUp("lookUp", args, onResult)
+    }
 
-    fun lookUpWord(expression: String, reading: String, onResult: (Lookup) -> Unit) = session.lookUpWord(expression, reading, onResult)
+    fun countLookedUp(found: LookupOutcome.Found, screen: Int) {
+        run("count", JSONObject().put("found", found.handle).put("screen", screen).toString())
+    }
 
-    fun lookUpLatin(query: String, kana: String?, correctRomaji: Boolean, onResult: (Lookup) -> Unit) =
-        session.lookUpLatin(query, kana, correctRomaji, onResult)
+    fun parse(text: String, onResult: (List<List<Furigana.Segment>>) -> Unit) =
+        ask("parse", JSONObject().put("text", text)) { _, answer -> onResult(LookupOutcome.segments(answer)) }
 
-    fun lookUpKanji(character: String, onResult: (Lookup) -> Unit) = session.lookUpKanji(character, onResult)
+    fun lookUpWildcard(wildcard: RustSetup.Wildcard, onResult: (LookupOutcome) -> Unit) =
+        lookingUp("lookUpWildcard", JSONObject().put("query", wildcard.query).put("questionMarks", wildcard.questionMarks), onResult)
 
-    fun wordsWith(kanji: String, limit: Int, onResult: (List<Pair<String, String>>) -> Unit) = session.wordsWith(kanji, limit, onResult)
+    fun lookUpCompleting(text: String, offset: Int, onResult: (LookupOutcome) -> Unit) =
+        lookingUp("lookUpCompleting", JSONObject().put("text", text).put("offset", offset), onResult)
 
-    fun cancel() = session.cancel()
+    fun lookUpWord(expression: String, reading: String, onResult: (LookupOutcome) -> Unit) =
+        lookingUp("lookUpWord", JSONObject().put("expression", expression).put("reading", reading), onResult)
 
-    /** The term dictionaries lookups search, by title; null for all those turned on ([LookupSession.scope]) */
+    fun lookUpLatin(query: String, kana: String?, correctRomaji: Boolean, onResult: (LookupOutcome) -> Unit) =
+        lookingUp("lookUpLatin", JSONObject().put("query", query).put("kana", kana).put("correctRomaji", correctRomaji), onResult)
+
+    fun lookUpKanji(character: String, onResult: (LookupOutcome) -> Unit) = lookingUp("lookUpKanji", JSONObject().put("character", character), onResult)
+
+    fun wordsWith(kanji: String, limit: Int, onResult: (List<Pair<String, String>>) -> Unit) =
+        ask("wordsWith", JSONObject().put("kanji", kanji).put("limit", limit)) { _, answer ->
+            val words = JSONArray(answer)
+            onResult(List(words.length()) { i -> words.getJSONArray(i).let { it.getString(0) to it.getString(1) } })
+        }
+
+    fun cancel() {
+        run("cancel")
+    }
+
+    /** The term dictionaries lookups search, by title; null for all those turned on */
     var scope: Set<String>?
-        get() = session.scope
-        set(value) { session.scope = value }
+        get() = run("scope")?.takeIf { it != "null" }?.let { JSONArray(it) }?.let { a -> List(a.length()) { a.getString(it) }.toSet() }
+        set(value) {
+            run("setScope", if (value == null) "null" else JSONArray(value.toList()).toString())
+        }
 
-    fun back(): Boolean = session.back()
+    fun back(): Boolean = run("back") == "true"
 
-    /** What a tile's tap does, with its word and reading ([LookupSession.onTileSearch]); null to open it in place */
-    var onTileSearch: ((expression: String, reading: String) -> Unit)?
-        get() = session.onTileSearch
-        set(value) { session.onTileSearch = value }
+    /** The sentence around [text]'s word at [start]..[end], as the dictionary settings' sentence parsing takes it; null once closed */
+    fun sentence(text: String, start: Int, end: Int): Pair<Int, Int>? =
+        run("sentence", JSONObject().put("text", text).put("start", start).put("end", end).toString())?.let { JSONArray(it) }?.let { it.getInt(0) to it.getInt(1) }
+
+    /** What a tile's tap does, with its word and reading; null to open it in place */
+    var onTileSearch: ((expression: String, reading: String) -> Unit)? = null
+        set(value) {
+            field = value
+            listen("tileSearch", value?.let { f -> { a: JSONArray -> f(a.getString(0), a.getString(1)) } })
+        }
+
+    /** Tells the session's [kind] to [listener] (each told a JSON array or object as its JSONArray, or JSONObject) on the main thread */
+    private fun <T> listen(kind: String, listener: ((T) -> Unit)?) {
+        if (closed) return
+        HiroiNative.sessionListen(session, kind, listener?.let { l ->
+            HiroiNative.Bridge { _, args ->
+                @Suppress("UNCHECKED_CAST")
+                val value = (if (args.startsWith("[")) JSONArray(args) else JSONObject(args)) as T
+                onMain { l(value) }
+                null
+            }
+        })
+    }
 
     /** Scrolls the results to [y] (CSS pixels), as they were left, once the page has taken them ([scrollY]) */
     fun scrollTo(y: Int) {
         if (loaded) web.evaluateJavascript("returnTo($y)", null) else pending += "returnTo($y)"
     }
 
-    /** Opens the card of kanji [character] of the first result's word ([Lookup.Found.cardKanji]), as tapping it in its headword does */
-    fun openKanji(found: Lookup.Found, character: String) {
+    /** Opens the card of kanji [character] of the first result's word ([LookupOutcome.Found.cardKanji]), as tapping it in its headword does */
+    fun openKanji(found: LookupOutcome.Found, character: String) {
         val k = found.cardKanji.indexOf(character).takeIf { it >= 0 } ?: return
         if (loaded) web.evaluateJavascript("openKanji(0, $k)", null) else pending += "openKanji(0, $k)"
     }
@@ -164,170 +229,223 @@ class DictionaryLookup(
     /** How far the results are scrolled, in CSS pixels */
     val scrollY: Int get() = (web.scrollY / web.resources.displayMetrics.density).toInt()
 
-    fun show(found: Lookup.Found) = session.show(found)
+    fun show(found: LookupOutcome.Found) {
+        run("show", found.handle.toString())
+    }
 
     /** Plays the shown results' result [index]'s word, as its 🔊 does */
-    fun playAudio(index: Int) = session.handle(JSONObject().put("type", "playAudio").put("index", index).toString())
+    fun playAudio(index: Int) = handle(JSONObject().put("type", "playAudio").put("index", index))
 
     /** Adds a card for the shown results' result [index], as its card button does (cancels one being added) */
-    fun addCard(index: Int) = session.handle(JSONObject().put("type", "addCard").put("index", index).put("marks", org.json.JSONArray()).toString())
+    fun addCard(index: Int) = handle(JSONObject().put("type", "addCard").put("index", index).put("marks", JSONArray()))
 
-    /** The results' tabs, chosen from outside the page ([LookupSession.onTabs]) */
-    var onTabs: ((tabs: List<Pair<String, Int>>, selected: String) -> Unit)?
-        get() = session.onTabs
-        set(value) { session.onTabs = value }
+    private fun handle(message: JSONObject) {
+        run("handle", message.toString())
+    }
+
+    /** The results' tabs, chosen from outside the page */
+    var onTabs: ((tabs: List<Pair<String, Int>>, selected: String) -> Unit)? = null
+        set(value) {
+            field = value
+            listen("tabs", value?.let { f ->
+                { o: JSONObject ->
+                    val tabs = o.getJSONArray("tabs")
+                    f(List(tabs.length()) { i -> tabs.getJSONArray(i).let { it.getString(0) to it.getInt(1) } }, o.getString("selected"))
+                }
+            })
+        }
 
     /** Shows the results in [tab] ("" for All), and the next results too */
-    fun selectTab(tab: String) = session.selectTab(tab)
+    fun selectTab(tab: String) {
+        run("selectTab", tab)
+    }
 
     /** Opens the shown results' result [index]'s notes in Anki, as its Open in Anki does */
-    fun openNote(index: Int) = session.handle(JSONObject().put("type", "openNote").put("index", index).toString())
+    fun openNote(index: Int) = handle(JSONObject().put("type", "openNote").put("index", index))
 
-    /** Told what the shown results' card buttons say ([LookupSession.onCard]) */
-    var onCard: ((index: Int, label: String, enabled: Boolean, kind: String, inAnki: Boolean) -> Unit)?
-        get() = session.onCard
-        set(value) { session.onCard = value }
+    /** Told what the shown results' card buttons say */
+    var onCard: ((index: Int, label: String, enabled: Boolean, kind: String, inAnki: Boolean) -> Unit)? = null
+        set(value) {
+            field = value
+            listen("card", value?.let { f -> { a: JSONArray -> f(a.getInt(0), a.getString(1), a.getBoolean(2), a.getString(3), a.getBoolean(4)) } })
+        }
 
     fun close() {
-        session.close()
+        if (closed) return
+        closed = true
+        HiroiNative.sessionClose(session)
         player.release()
         web.destroy()
     }
 
-    /** What the page sends ([ResultsHtml]'s hiroi()), handed to the session on the main thread */
+    /** What the page sends (the results page's hiroi()), handed to the session on the main thread */
     private inner class Bridge {
         @JavascriptInterface
         fun post(message: String) {
             val swipe = runCatching { JSONObject(message).takeIf { it.optString("type") == "swipe" } }.getOrNull()
             activity.runOnUiThread {
-                if (activity.isDestroyed) return@runOnUiThread
-                if (swipe != null) onSwipe(swipe.optBoolean("next")) else session.handle(message)
+                if (activity.isDestroyed || closed) return@runOnUiThread
+                if (swipe != null) onSwipe(swipe.optBoolean("next")) else run("handle", message)
             }
         }
     }
 
-    private inner class Host : LookupHost {
-        override fun onMain(action: () -> Unit) = activity.runOnUiThread { if (!activity.isDestroyed) action() }
-
-        override fun onMain(action: () -> Unit, gone: () -> Unit) =
-            activity.runOnUiThread { if (activity.isFinishing || activity.isDestroyed) gone() else action() }
-
-        // A duplicate check can finish before the page has loaded
-        override fun runScript(script: String) {
-            if (loaded) web.evaluateJavascript(script, null) else pending += script
+    /** The session's host, for the Rust (session.rs's Host): method names and arguments as it sends them */
+    private inner class Host : HiroiNative.BytesBridge {
+        override fun call(method: String, args: String): String? = when (method) {
+            "onMain" -> null.also { activity.runOnUiThread { HiroiNative.runMain(args.toLong(), !activity.isDestroyed) } }
+            "onMainOr" -> null.also { activity.runOnUiThread { HiroiNative.runMain(args.toLong(), !(activity.isFinishing || activity.isDestroyed)) } }
+            // A duplicate check can finish before the page has loaded
+            "runScript" -> null.also { onUi { if (loaded) web.evaluateJavascript(args, null) else pending += args } }
+            "text" -> JSONObject(args).let { o ->
+                val a = o.getJSONArray("args")
+                activity.getString(LookupText.valueOf(o.getString("name")).resource(), *Array(a.length()) { a.get(it) })
+            }
+            "toast" -> null.also { onUi { Toast.makeText(activity, args, Toast.LENGTH_LONG).show() } }
+            "message" -> null.also {
+                onUi {
+                    if (!activity.isFinishing) AlertDialog.Builder(activity).setMessage(args).setPositiveButton(android.R.string.ok, null).show()
+                }
+            }
+            // The app's, as the activity is gone
+            // Also once the window is gone: a card's "Added" after the overlay closed
+            "notice" -> null.also { activity.applicationContext.let { app -> android.os.Handler(app.mainLooper).post { Toast.makeText(app, args, Toast.LENGTH_LONG).show() } } }
+            "log" -> null.also {
+                val o = JSONObject(args)
+                if (o.isNull("error")) Log.d(TAG, o.getString("message")) else Log.w(TAG, o.getString("message") + ": " + o.getString("error"))
+            }
+            "documentTitle" -> documentTitle()
+            "selection" -> selection()
+            "pageUrl" -> source().url.orEmpty()
+            "playbackTime" -> source().playbackTime.orEmpty()
+            "hiroiVersion" -> HIROI_VERSION
+            "translate" -> runCatching { Translations(activity).translate(args).text }
+                .fold({ JSONObject().put("text", it) }, { JSONObject().put("error", it.message ?: it.javaClass.simpleName) }).toString()
+            "clipboardText" -> clipboardText()
+            // AnkiDroid's card browser (AnkiDroidApi.browse)
+            "browseInLocalAnki" -> JSONObject(args).let { AnkiDroidApi.browse(activity, it.getString("query"), it.getLong("note")).toString() }
+            "speak" -> null.also {
+                val o = JSONObject(args)
+                val id = o.getLong("failure")
+                onUi { player.speak(o.getString("text"), o.getInt("volume")) { activity.runOnUiThread { HiroiNative.runMain(id, true) } } }
+            }
+            "playFallback" -> null.also { JSONObject(args).let { o -> onUi { player.playFallback(o.getString("sound"), o.getInt("volume")) } } }
+            "audioSourceLabel" -> JSONObject(args).let { AudioSources.label(activity, AudioSource(it.getString("type"), it.optString("url"))) }
+            "choose" -> null.also {
+                val o = JSONObject(args)
+                val items = o.getJSONArray("items")
+                onUi {
+                    AlertDialog.Builder(activity)
+                        .setTitle(o.getString("title"))
+                        .setItems(Array(items.length()) { items.getString(it) }) { _, which -> HiroiNative.answer(o.getLong("id"), which.toString()) }
+                        .setOnCancelListener { HiroiNative.answer(o.getLong("id"), null) }
+                        .show()
+                }
+            }
+            "editText" -> null.also { JSONObject(args).let { o -> onUi { editText(o) } } }
+            "editCard" -> null.also { JSONObject(args).let { o -> onUi { editCard(o.getLong("id"), o.getJSONObject("editing")) } } }
+            // Yomitan's templates in their hidden WebView: the result as a one-item array
+            "templates" -> JSONObject(args).let { o -> JSONArray().put(AnkiTemplates.call(activity, o.getString("method"), o.getJSONObject("args")) ?: JSONObject.NULL).toString() }
+            "screenshots" -> screenshots()
+            "forgetScreenshots" -> null.also { shots.remove(args.toLong()) }
+            else -> if (method.startsWith("anki.")) ankiBridge.call(method.removePrefix("anki."), args) else throw IllegalArgumentException("no such method: $method")
         }
 
-        override fun text(text: LookupText, vararg args: Any): String = activity.getString(text.resource(), *args)
-
-        override fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
-
-        override fun message(text: String) {
-            if (activity.isFinishing) return
-            AlertDialog.Builder(activity)
-                .setMessage(text)
-                .setPositiveButton(android.R.string.ok, null)
-                .show()
+        override fun bytes(method: String, args: String): ByteArray? = when (method) {
+            "screenshot" -> JSONObject(args).let { o -> shots[o.getLong("id")]?.get(o.getString("which"))?.encode(o.getString("format"), o.getInt("quality")) }
+            else -> throw IllegalArgumentException("no such method: $method")
         }
 
-        // The app's, as the activity is gone
-        override fun notice(text: String) = Toast.makeText(activity.applicationContext, text, Toast.LENGTH_LONG).show()
-
-        override fun log(message: String, error: Throwable?) {
-            if (error == null) Log.d(TAG, message) else Log.w(TAG, message, error)
+        override fun send(method: String, args: String, data: ByteArray): String? = when (method) {
+            "play" -> null.also { onUi { player.play(data, args.toInt()) } }
+            "anki.storeMediaFile" -> ankiBridge.storeMediaFile(args, data)
+            else -> throw IllegalArgumentException("no such method: $method")
         }
 
-        override fun documentTitle() = this@DictionaryLookup.documentTitle()
-
-        override fun selection() = this@DictionaryLookup.selection()
-
-        override fun pageUrl() = source().url.orEmpty()
-
-        override fun playbackTime() = source().playbackTime.orEmpty()
-
-        override fun hiroiVersion() = HIROI_VERSION
-
-        override fun screenshots(): Screenshots {
-            val full = screenshot() ?: return Screenshots()
+        /**
+         * The screenshots a card gets, kept until the Rust lets them go ("forgetScreenshots"):
+         * the screen, the box cut out of it with a margin, the picture under the text, and where
+         * the box is on the screen and on the picture (cards.rs's screenshots)
+         */
+        private fun screenshots(): String? {
+            val full = screenshot() ?: return null
             val area = screenshotArea()
             val around = source().pictureAround(area?.box())?.rect()
-            val picture = around?.let { crop(full, it, margin = false).asScreenshot() }
+            val picture = around?.let { crop(full, it, margin = false) }
             // The box in the screenshot's pixels, and in the picture's (cut out as crop() cuts it), the part on each
             val box = boxIn(area, Rect(0, 0, full.width, full.height))
             val pictureBox = around?.let { Rect(it) }?.takeIf { it.intersect(0, 0, full.width, full.height) && !it.isEmpty }?.let { boxIn(area, it) }
-            return Screenshots(full.asScreenshot(), crop(full, area).asScreenshot(), picture, box, pictureBox)
+            val id = nextShots.incrementAndGet()
+            shots[id] = listOfNotNull("full" to full, "region" to crop(full, area), picture?.let { "picture" to it }).toMap()
+            fun json(b: ScreenshotBox?) = b?.let { JSONArray(listOf(it.left, it.top, it.right, it.bottom, it.width, it.height)) } ?: JSONObject.NULL
+            return JSONObject().put("id", id).put("full", true).put("region", true).put("picture", picture != null)
+                .put("box", json(box)).put("pictureBox", json(pictureBox)).toString()
         }
 
-        override fun translate(sentence: String) = Translations(activity).translate(sentence).text
-
-        override fun cardCreator(clipboard: String?) = CardCreator(activity, anki) { clipboard }
-
-        override fun clipboardText(): String? = this@DictionaryLookup.clipboardText()
-
-        override fun deckWords(kanji: String): List<Pair<String, Int>> {
-            val settings = MarkSettings(activity)
-            val deck = KnownWords.deckKanji(activity, settings) ?: return emptyList()
-            val colors = settings.markColors
-            return deck.words(kanji).mapNotNull { word -> colors[word.rule]?.let { word.word to it } }
+        /** The dialog of a long-pressed ＋ Anki, asking the Rust for what it shows ([HiroiNative.editingAsk]) */
+        private fun editCard(id: Long, e: JSONObject) {
+            fun pair(a: JSONArray) = a.getInt(0) to a.getInt(1)
+            fun <T> asking(kind: String, arg: String, done: (Result<T>) -> Unit, value: (Any) -> T) =
+                HiroiNative.editingAsk(id, kind, arg) { _, answer ->
+                    val o = JSONObject(answer)
+                    onUi { done(if (o.has("error")) Result.failure(AnkiException(o.getString("error"))) else Result.success(value(o.get("value")))) }
+                    null
+                }
+            val editing = CardEditing(
+                e.getString("text"), pair(e.getJSONArray("sentence")), pair(e.getJSONArray("word")), CardFormat.fromJson(e.getString("format")),
+                translate = { sentence, done -> asking("translate", sentence, done) { it as String } },
+                decks = { done -> asking("decks", "", done) { v -> (v as JSONArray).let { a -> List(a.length()) { a.getString(it) } } } },
+                notes = { done ->
+                    asking("notes", "", done) { v ->
+                        (v as JSONArray).let { a -> List(a.length()) { a.getJSONObject(it).let { n -> WordNote(n.getLong("id"), n.getString("context"), n.getBoolean("studied")) } } }
+                    }
+                },
+            )
+            CardEditDialog(activity, anki, editing, onDone = { edits -> HiroiNative.answer(id, editsJson(edits).toString()) }, onCancelled = { HiroiNative.answer(id, null) }).show()
         }
 
-        override fun kanjiRule(kanji: String): Pair<String, Int>? {
-            val settings = MarkSettings(activity)
-            val rule = KnownWords.deckKanji(activity, settings)?.rule(kanji) ?: return null
-            return settings.rules.firstOrNull { it.id == rule && it.enabled }?.let { it.name to it.argb }
-        }
+        /** What the dialog chose, as cards.rs's card_edits reads it */
+        private fun editsJson(edits: CardEdits) = JSONObject()
+            .put("sentence", edits.sentence?.let { JSONObject().put("text", it.text).put("offset", it.offset) } ?: JSONObject.NULL)
+            .put("translation", edits.translation)
+            .put("hint", edits.hint)
+            .put("picture", edits.picture.name)
+            .put("tags", JSONArray(edits.tags))
+            .put("deck", edits.deck)
+            .put("fields", JSONObject(edits.fields as Map<*, *>))
+            .put("context", edits.context)
+            .put("duplicate", edits.duplicate?.name)
 
-        override fun wordRule(word: String): WordRule? {
-            val settings = MarkSettings(activity)
-            if (!settings.enabled) return null
-            val (rule, note, memory, formOf) = KnownWords.rule(activity, settings, word) ?: return null
-            return WordRule(rule.name, rule.argb, rule.query, note.takeIf { it != word && formOf == null }, memory.takeIf { settings.memoryLevels }, formOf)
-        }
-
-        /** AnkiDroid's card browser ([AnkiDroidApi.browse]) */
-        override fun browseInLocalAnki(query: String, note: Long): Boolean = AnkiDroidApi.browse(activity, query, note)
-
-        override fun play(audio: ByteArray, volume: Int) = player.play(audio, volume)
-
-        override fun speak(text: String, volume: Int, onFailure: () -> Unit) = player.speak(text, volume, onFailure)
-
-        override fun playFallback(sound: String, volume: Int) = player.playFallback(sound, volume)
-
-        override fun audioSourceLabel(source: AudioSource) = AudioSources.label(activity, source)
-
-        override fun choose(title: String, items: List<String>, onChosen: (Int) -> Unit) {
-            AlertDialog.Builder(activity)
-                .setTitle(title)
-                .setItems(items.toTypedArray()) { _, which -> onChosen(which) }
-                .show()
-        }
-
-        override fun editText(title: String, text: String, hint: String, onDone: (String) -> Unit) {
+        private fun editText(o: JSONObject) {
+            val id = o.getLong("id")
             val input = EditText(activity).apply {
-                setText(text)
+                setText(o.getString("text"))
                 setSelection(this.text.length)
-                this.hint = hint
+                this.hint = o.getString("hint")
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 minLines = 2
                 maxLines = 8
             }
             val pad = (20 * activity.resources.displayMetrics.density).toInt()
             val dialog = AlertDialog.Builder(activity)
-                .setTitle(title)
+                .setTitle(o.getString("title"))
                 .setView(FrameLayout(activity).apply {
                     setPadding(pad, 0, pad, 0)
                     addView(input)
                 })
-                .setPositiveButton(android.R.string.ok) { _, _ -> onDone(input.text.toString()) }
-                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ -> HiroiNative.answer(id, input.text.toString()) }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> HiroiNative.answer(id, null) }
+                .setOnCancelListener { HiroiNative.answer(id, null) }
                 .create()
             // The keyboard comes up with it, to write right away
             dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
             dialog.show()
             input.requestFocus()
         }
-
-        override fun editCard(editing: CardEditing, onDone: (CardEdits) -> Unit) = CardEditDialog(activity, anki, editing, onDone).show()
     }
+
+    /** Runs [action] on the main thread: at once if this is it, else as soon as it can */
+    private fun onUi(action: () -> Unit) = activity.runOnUiThread { if (!activity.isDestroyed) action() }
 
     /** The clipboard's text, for {clipboard-text}; Hiroi is in the foreground, so it may read it. */
     private fun clipboardText(): String? =

@@ -16,6 +16,7 @@ import io.github.kvth.hiroi.HiroiAccessibilityService
 import io.github.kvth.hiroi.LookupActivity
 import io.github.kvth.hiroi.ScreenSource
 import io.github.kvth.hiroi.WakeGuard
+import io.github.kvth.hiroi.ocr.PaddleScreenOcr
 
 class HiroiAssistService : VoiceInteractionService() {
     override fun onReady() {
@@ -75,6 +76,8 @@ class HiroiSession(context: Context) : VoiceInteractionSession(context) {
         }
         CaptureStore.screenshot = null
         CaptureStore.assistUrl = null
+        // OCR loads its models (the first time) while the screen is captured
+        PaddleScreenOcr.prepareInBackground(context)
         // The accessibility service sees every window (status bar, notifications, dialogs),
         // so prefer it over the assist structure, which only covers the foreground app.
         if (accessibility != null) {

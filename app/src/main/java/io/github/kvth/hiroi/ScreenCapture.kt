@@ -16,12 +16,14 @@ import android.view.accessibility.AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTE
 import android.view.accessibility.AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY
 import android.view.accessibility.AccessibilityWindowInfo
 import io.github.kvth.hiroi.japanese.Japanese
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * The text on screen, and what the app it's from showed about where it's from (for cards).
  * [ignored]: where Android's accessibility button is, whose labels aren't the screen's text, and
  * the status and navigation bars, which OCR leaves out.
- * [raw]: the windows and views it was read from, for a saved screen; null from the assistant.
+ * [raw]: the windows and views it was read from (a saved screen's tree.json), for a saved screen; null from the assistant.
  * [unbuiltPages]: the WebViews shown with nothing of their page in them yet, which the service
  * waits for before the overlay opens (HiroiAccessibilityService.awaitPage); [showsPage]: a web
  * page with its views is shown, which the service reads again until it's the same.
@@ -30,13 +32,13 @@ class Capture(
     val blocks: List<TextBlock>,
     val source: ScreenSource = ScreenSource(),
     val ignored: List<Rect> = emptyList(),
-    val raw: RawScreen? = null,
+    val raw: String? = null,
     val unbuiltPages: List<AccessibilityNodeInfo> = emptyList(),
     val showsPage: Boolean = false,
 )
 
 /**
- * Captures every window's views ([snapshot]) and reads their text ([ScreenTextReader]). Hiroi's
+ * Captures every window's views ([snapshot]) and reads their text (the Rust core: [RustScreen.read]). Hiroi's
  * own windows count too (its example section), except while the overlay is showing, so the
  * overlay never reads itself.
  */
@@ -51,8 +53,8 @@ object AccessibilityCapture {
     fun capture(service: AccessibilityService, typing: Boolean): Capture {
         this.typing = typing
         val (raw, unbuilt, built) = snapshot(service)
-        val text = ScreenTextReader.read(raw)
-        return Capture(text.blocks.map(ScreenBlock::textBlock), text.source, text.ignored.map(Box::rect), raw, unbuilt, built)
+        val text = RustScreen.read(raw)
+        return Capture(text.blocks, text.source, text.ignored, raw, unbuilt, built)
     }
 
     /**
@@ -71,7 +73,7 @@ object AccessibilityCapture {
      * ([Walked.unbuiltPage]), except one under a page shown full screen, and whether a page with
      * its views is shown.
      */
-    private fun snapshot(service: AccessibilityService): Triple<RawScreen, List<AccessibilityNodeInfo>, Boolean> {
+    private fun snapshot(service: AccessibilityService): Triple<String, List<AccessibilityNodeInfo>, Boolean> {
         val windows = mutableListOf<Pair<AccessibilityWindowInfo, Walked>>()
         val walking = SystemClock.uptimeMillis()
         visited = 0
@@ -82,7 +84,7 @@ object AccessibilityCapture {
         }
         Log.d(TAG, "Captured ${windows.sumOf { (_, root) -> root.all().size }} of $visited views in ${SystemClock.uptimeMillis() - walking} ms")
         val searching = SystemClock.uptimeMillis()
-        val pages = windows.flatMap { (_, root) -> root.all() }.filter { it.node.className == ScreenSourceCollector.WEB_VIEW && it.node.visible && it.children.isNotEmpty() }
+        val pages = windows.flatMap { (_, root) -> root.all() }.filter { it.node.className == WEB_VIEW && it.node.visible && it.children.isNotEmpty() }
         val asked = pages.sumOf(::headingAbove)
         if (asked > 0) Log.d(TAG, "Looked at $asked views for the heading above the page in ${SystemClock.uptimeMillis() - searching} ms")
         val withText = windows.flatMap { (_, root) -> root.all() }.filter { it.node.visible && !it.node.text.isNullOrBlank() }
@@ -90,21 +92,29 @@ object AccessibilityCapture {
         // Chrome (and its WebView) loads where a page's characters are on the first request, and
         // answers that with the whole node's bounds for each one: ask those again once it has them.
         val started = SystemClock.uptimeMillis()
-        var waiting = withText.filter { ScreenTextReader.placeholder(it.characters) }
+        fun placeholders(views: List<Walked>) = views.zip(RustScreen.placeholders(views.map { it.characters })).filter { it.second }.map { it.first }
+        var waiting = placeholders(withText)
         while (waiting.isNotEmpty() && SystemClock.uptimeMillis() - started < LOAD_TIMEOUT_MS) {
             Thread.sleep(LOAD_POLL_MS)
             for (view in waiting) view.characters = characterBounds(view.info, view.node.text!!)
-            waiting = waiting.filter { ScreenTextReader.placeholder(it.characters) }
+            waiting = placeholders(waiting)
         }
         if (waiting.isNotEmpty()) Log.d(TAG, "${waiting.size} boxes without character positions after ${LOAD_TIMEOUT_MS} ms")
         for (view in waiting) view.characters = null
         val label = service.serviceInfo?.resolveInfo?.loadLabel(service.packageManager)?.toString()
-        val raw = RawScreen(
-            windows.map { (window, root) ->
-                RawWindow(window.type, window.isActive, window.title?.toString(), root.info.packageName?.toString(), Rect().also(window::getBoundsInScreen).box(), root.raw())
-            },
-            label,
-        )
+        // As a saved screen's tree.json has them, which the Rust core reads
+        val raw = JSONObject()
+            .putOpt("accessibilityButtonLabel", label)
+            .put("windows", JSONArray(windows.map { (window, root) ->
+                JSONObject()
+                    .put("type", window.type)
+                    .put("active", window.isActive)
+                    .putOpt("title", window.title?.toString())
+                    .putOpt("package", root.info.packageName?.toString())
+                    .put("box", BlockJson.box(Rect().also(window::getBoundsInScreen)))
+                    .put("root", root.json())
+            }))
+            .toString()
         // A WebView showing a page full screen (mokuro's reader) shows it in a view of its own, over
         // the WebView in the app's layout, which stays there without the page's views
         val unbuilt = windows.flatMap { (_, root) -> root.all().filter(Walked::unbuiltPage) }
@@ -116,40 +126,88 @@ object AccessibilityCapture {
      * A view captured, with its children ([node] has none yet) and where its characters are;
      * [index]: its place among its parent's views
      */
-    private class Walked(val info: AccessibilityNodeInfo, val node: RawNode, var children: List<Walked>, val index: Int = 0) {
-        var characters: List<BoxF?>? = null
+    private class Walked(val info: AccessibilityNodeInfo, val node: CapturedView, var children: List<Walked>, val index: Int = 0) {
+        var characters: List<RectF?>? = null
 
         fun all(): List<Walked> = listOf(this) + children.flatMap { it.all() }
 
-        /** Whether it shows, or has what shows in it (RawNode) */
+        /** Whether it shows, or has what shows in it ([CapturedView]) */
         fun shows() = node.visible || children.isNotEmpty()
 
         /** A WebView shown, with nothing of its page in it yet */
-        fun unbuiltPage() = node.className == ScreenSourceCollector.WEB_VIEW && node.visible && !node.box.isEmpty && children.isEmpty()
+        fun unbuiltPage() = node.className == WEB_VIEW && node.visible && !node.box.isEmpty && children.isEmpty()
 
-        fun raw(): RawNode = node.copy(characters = characters, children = children.map { it.raw() })
+        /** It and what's in it as tree.json has them */
+        fun json(): JSONObject = node.json(characters).apply { if (children.isNotEmpty()) put("children", JSONArray(children.map { it.json() })) }
+    }
+
+    /**
+     * A view as captured, without its children: [viewId] is the whole resource name
+     * ("com.android.chrome:id/url_bar"); [state] what a control says about its state; [hint]:
+     * its text is only the hint of an empty field; [selection] the characters of its text
+     * selected; [cursor] where the cursor is in it, if it's the field typed in; [extras] what else
+     * the app said about it as text (Chrome: each element's role, a <ruby>'s reading, a link's
+     * address). An invisible view's children aren't captured, except in a web page where none of
+     * the views beside it shows, as what's in an element can show outside it.
+     */
+    private class CapturedView(
+        val className: String?,
+        val viewId: String?,
+        val text: String?,
+        val description: String?,
+        val state: String?,
+        val box: Rect,
+        val visible: Boolean,
+        val editable: Boolean,
+        val clickable: Boolean,
+        val hint: Boolean,
+        val selection: IntRange?,
+        val cursor: Int?,
+        val extras: Map<String, String>,
+    ) {
+        /** Whether it's a web page's heading (<h1> to <h6>) */
+        val isHeading get() = extras[CHROME_ROLE] == "heading"
+
+        /** As tree.json has it, leaving out what's as usual (visible, not editable…) and what it hasn't */
+        fun json(characters: List<RectF?>?): JSONObject = JSONObject()
+            .putOpt("class", className)
+            .putOpt("id", viewId)
+            .putOpt("text", text)
+            .putOpt("description", description)
+            .putOpt("state", state)
+            .put("box", BlockJson.box(box))
+            .apply {
+                if (!visible) put("visible", false)
+                if (editable) put("editable", true)
+                if (clickable) put("clickable", true)
+                if (hint) put("hint", true)
+                characters?.let { put("characters", BlockJson.characters(it)) }
+                selection?.let { put("selection", JSONArray().put(it.first).put(it.last + 1)) }
+                cursor?.let { put("cursor", it) }
+                if (extras.isNotEmpty()) put("extras", JSONObject(extras))
+            }
     }
 
     /** [info] and what's in it; [web]: it's in a web page; [index]: its place among its parent's views */
     private fun walk(info: AccessibilityNodeInfo, web: Boolean = false, index: Int = 0): Walked {
         val node = rawNode(info)
         visited++
-        val inWeb = web || node.className == ScreenSourceCollector.WEB_VIEW
+        val inWeb = web || node.className == WEB_VIEW
         val children = if (!node.visible) emptyList() else walkChildren(info, inWeb)
         return Walked(info, node, children, index)
     }
 
     /** [info] as captured, without its children */
-    private fun rawNode(info: AccessibilityNodeInfo): RawNode {
+    private fun rawNode(info: AccessibilityNodeInfo): CapturedView {
         val bounds = Rect()
         info.getBoundsInScreen(bounds)
-        return RawNode(
+        return CapturedView(
             className = info.className?.toString(),
             viewId = info.viewIdResourceName,
             text = info.text?.toString(),
             description = info.contentDescription?.toString(),
             state = info.stateDescription?.toString(),
-            box = bounds.box(),
+            box = bounds,
             visible = info.isVisibleToUser,
             editable = info.isEditable,
             clickable = info.isClickable,
@@ -161,7 +219,7 @@ object AccessibilityCapture {
     }
 
     /**
-     * The views in [info]. In a web page, what's in an element can show outside it (RawNode): if
+     * The views in [info]. In a web page, what's in an element can show outside it ([CapturedView]): if
      * none of them is visible, what shows in those that aren't, and in theirs if none of those
      * is. Not when one is, so the rest of a page scrolled off screen (its header, its footer)
      * isn't walked through.
@@ -174,7 +232,7 @@ object AccessibilityCapture {
 
     /**
      * Puts the last heading of a web [page] before what of it shows into the tree, if that's
-     * scrolled off screen, so the text at the top knows the section it's in (RawNode.headingId):
+     * scrolled off screen, so the text at the top knows the section it's in (core's RawNode.headingId):
      * looked for from the first view that shows up to the page, among the elements before it that
      * don't show, the nearest first, and only in those that can have headings in them (not
      * paragraphs, lists, links…), asking for [MAX_HEADING_SEARCH] views at most. Nothing if a
@@ -205,7 +263,7 @@ object AccessibilityCapture {
     private fun lastHeading(info: AccessibilityNodeInfo, budget: IntArray): Walked? {
         val node = rawNode(info)
         if (node.isHeading) return Walked(info, node, whole(info, budget))
-        if (node.extras[RawNode.CHROME_ROLE] !in HEADING_CONTAINERS) return null
+        if (node.extras[CHROME_ROLE] !in HEADING_CONTAINERS) return null
         for (i in info.childCount - 1 downTo 0) {
             if (budget[0]-- <= 0) return null
             val child = info.getChild(i) ?: continue
@@ -261,7 +319,7 @@ object AccessibilityCapture {
      * them under AndroidX's names for the same request ([COMPAT_KEYS]), the framework's apps
      * under the framework's.
      */
-    private fun characterBounds(node: AccessibilityNodeInfo, text: String): List<BoxF?>? {
+    private fun characterBounds(node: AccessibilityNodeInfo, text: String): List<RectF?>? {
         val keys = listOf(FRAMEWORK_KEYS, COMPAT_KEYS).firstOrNull { it.key in node.availableExtraData } ?: return null
         if (text.none(Japanese::isJapanese)) return null
         val args = Bundle().apply {
@@ -275,7 +333,7 @@ object AccessibilityCapture {
             @Suppress("DEPRECATION")
             node.extras.getParcelableArray(keys.key)
         }
-        return array?.map { (it as? RectF)?.boxF() }
+        return array?.map { it as? RectF }
     }
 
     /** The extra data request for character positions: its key, and its arguments' */
@@ -293,6 +351,12 @@ object AccessibilityCapture {
     )
 
     private const val TAG = "HiroiCapture"
+
+    /** A browser's page: Chrome's, or a WebView in an app */
+    const val WEB_VIEW = "android.webkit.WebView"
+
+    /** Chrome's (and its WebView's) extra saying what an element is */
+    private const val CHROME_ROLE = "AccessibilityNodeInfo.chromeRole"
 
     /** The views [walk] looked at in this capture, for the log */
     private var visited = 0
@@ -318,22 +382,24 @@ object AccessibilityCapture {
 object AssistStructureCapture {
     fun capture(structure: AssistStructure): Capture {
         val out = mutableListOf<TextBlock>()
-        val source = ScreenSourceCollector()
+        val roots = JSONArray()
         var windowTitle: String? = null
         for (i in 0 until structure.windowNodeCount) {
             val window = structure.getWindowNodeAt(i)
             windowTitle = windowTitle ?: window.title?.toString()
-            collect(window.rootViewNode, window.left, window.top, out, source, false)
+            collect(window.rootViewNode, window.left, window.top, out)?.let(roots::put)
         }
-        return Capture(out, source.result(windowTitle))
+        // Where the text is from, as the views say it (the Rust core's ScreenSourceCollector)
+        return Capture(out, RustScreen.assistSource(roots, windowTitle))
     }
 
     /**
      * [originX]/[originY] is where the parent's content (after its scroll offset) starts on
-     * screen; a WebView's page is placed as it's scrolled already.
+     * screen; a WebView's page is placed as it's scrolled already. The view and those in it as
+     * the source is found from: null if it isn't shown.
      */
-    private fun collect(node: AssistStructure.ViewNode, originX: Int, originY: Int, out: MutableList<TextBlock>, source: ScreenSourceCollector, inToolbar: Boolean) {
-        if (node.visibility != View.VISIBLE) return
+    private fun collect(node: AssistStructure.ViewNode, originX: Int, originY: Int, out: MutableList<TextBlock>): JSONObject? {
+        if (node.visibility != View.VISIBLE) return null
         val x = originX + node.left
         val y = originY + node.top
         val bounds = Rect(x, y, x + node.width, y + node.height)
@@ -348,17 +414,22 @@ object AssistStructureCapture {
             val cursor = start.takeIf { known && end == start && node.isFocused && node.inputType != 0 }
             out += TextBlock(text, bounds, selection = selection, cursor = cursor)
         }
-        val view = SourceNode(
-            node.className, node.idEntry, node.text?.toString(), node.contentDescription?.toString(), null, bounds.box(), editable = node.inputType != 0,
-        )
-        val toolbar = inToolbar || source.toolbar(view)
-        source.visit(view, toolbar)
+        val view = JSONObject()
+            .putOpt("class", node.className)
+            .putOpt("id", node.idEntry)
+            .putOpt("text", node.text?.toString())
+            .putOpt("description", node.contentDescription?.toString())
+            .put("box", BlockJson.box(bounds))
+            .put("editable", node.inputType != 0)
         // A WebView's page is where it's shown already: Chromium places its nodes in the view as
         // scrolled (AnkiDroid's card scrolled by 2006 has its text there, not 2006 higher up)
-        val web = node.className == ScreenSourceCollector.WEB_VIEW
+        val web = node.className == AccessibilityCapture.WEB_VIEW
+        val children = JSONArray()
         for (i in 0 until node.childCount) {
-            collect(node.getChildAt(i), x - if (web) 0 else node.scrollX, y - if (web) 0 else node.scrollY, out, source, toolbar)
+            collect(node.getChildAt(i), x - if (web) 0 else node.scrollX, y - if (web) 0 else node.scrollY, out)?.let(children::put)
         }
+        if (children.length() > 0) view.put("children", children)
+        return view
     }
 }
 
@@ -369,11 +440,3 @@ fun Box.rect() = Rect(left, top, right, bottom)
 fun RectF.boxF() = BoxF(left, top, right, bottom)
 
 fun BoxF.rectF() = RectF(left, top, right, bottom)
-
-/** A box corrected by hand as it was read, with the text it was corrected to ([ScreenBlock.edited]) */
-fun TextBlock.screenBlock(): ScreenBlock = original?.takeIf { parts.isEmpty() }?.let { it.screenBlock().copy(edited = text) }
-    ?: ScreenBlock(text, bounds.box(), characters?.map { it?.boxF() }, textOffset, ocr, selection, rubies, cursor, look, links, anchor, area = area?.box())
-
-fun ScreenBlock.textBlock(): TextBlock =
-    TextBlock(text, bounds.rect(), characters?.map { it?.rectF() }, textOffset, ocr, selection, rubies, cursor, look = look, links = links, anchor = anchor, area = area?.rect())
-        .let { block -> edited?.let(block::editedTo) ?: block }

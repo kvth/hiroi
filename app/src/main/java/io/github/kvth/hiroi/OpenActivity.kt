@@ -7,7 +7,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import io.github.kvth.hiroi.saved.HiroiWebp
 import io.github.kvth.hiroi.saved.SavedScreensActivity
 import java.util.concurrent.Executors
 
@@ -66,7 +65,7 @@ class OpenActivity : Activity() {
 
         /** Whether [uri] is a saved screen: a WebP with Hiroi's data in it. Reads its chunks' headers, so not on the main thread. */
         fun isSavedScreen(context: Context, uri: Uri): Boolean = runCatching {
-            context.contentResolver.openInputStream(uri)!!.buffered().use(HiroiWebp::hasData)
+            context.contentResolver.openInputStream(uri)!!.use(RustScreen::isSaved)
         }.getOrDefault(false)
 
         /** [uris] imported into Saved screens, which opens to show them (the overlay on one saved screen) */

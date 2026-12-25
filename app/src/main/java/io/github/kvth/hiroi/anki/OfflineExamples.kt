@@ -10,16 +10,16 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import io.github.kvth.hiroi.RustSetup
 import java.util.concurrent.CopyOnWriteArraySet
-import java.util.zip.GZIPInputStream
 
 /**
- * Tatoeba's sentences on the phone ([ExampleCorpus]), so that a result's examples and a card's
+ * Tatoeba's sentences on the phone (the Rust core's example corpus), so that a result's examples and a card's
  * come without asking Tatoeba's website: the Tanaka Corpus from the EDRDG, Tatoeba's furigana
  * and its list of recordings (about 14 MB), made into one file of about 28 MB in Hiroi's files.
  * On unless turned off. It's downloaded when it's missing, and again when it's older than
  * [UPDATE_DAYS] days (the EDRDG updates it every week), by itself only without mobile data;
- * [download] does it now, on any network. [installed] sets [ExampleCorpus.installed].
+ * [download] does it now, on any network. [installedFile] is the file the core reads.
  */
 object OfflineExamples {
     private const val TAG = "HiroiExamples"
@@ -47,6 +47,10 @@ object OfflineExamples {
     @Volatile
     private var failedAt = 0L
 
+    /** The phone's file, once it opened */
+    @Volatile
+    private var opened: File? = null
+
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun file(context: Context) = File(context.applicationContext.filesDir, "examples/tatoeba.bin")
@@ -61,8 +65,7 @@ object OfflineExamples {
             start(context)
         } else {
             synchronized(this) {
-                ExampleCorpus.installed?.close()
-                ExampleCorpus.installed = null
+                opened = null
                 file(context).delete()
                 prefs(context).edit().remove("sentences").remove("updated").apply()
                 error = null
@@ -74,18 +77,16 @@ object OfflineExamples {
     /** Opens the file the phone has, if it's on, and downloads it if it's missing or old and the network is no mobile data */
     fun start(context: Context) {
         if (!enabled(context)) return
-        installed(context)
         val updated = prefs(context).getLong("updated", 0)
         val stale = System.currentTimeMillis() - updated > UPDATE_DAYS * 24 * 60 * 60 * 1000
         val retry = System.currentTimeMillis() - failedAt > RETRY_MS
-        if ((ExampleCorpus.installed == null || stale) && !metered(context) && retry) download(context)
+        if ((installedFile(context) == null || stale) && !metered(context) && retry) download(context)
     }
 
-    /** The sentences the phone has, opened; null if it has none or they're off */
-    fun installed(context: Context): ExampleCorpus? = synchronized(this) {
-        ExampleCorpus.installed ?: if (!enabled(context)) null else file(context).takeIf { it.exists() }?.let { f ->
-            runCatching { ExampleCorpus.open(f) }.onFailure { Log.w(TAG, "Couldn't open ${f.name}", it) }.getOrNull()
-                ?.also { ExampleCorpus.installed = it }
+    /** The sentences' file, if the phone has them and they're on, for the Rust core's examples; null if it has none or it can't be opened */
+    fun installedFile(context: Context): File? = synchronized(this) {
+        opened ?: if (!enabled(context)) null else file(context).takeIf { it.exists() }?.let { f ->
+            if (RustSetup.examplesCount(f) != null) f.also { opened = it } else null.also { Log.w(TAG, "Couldn't open ${f.name}") }
         }
     }
 
@@ -106,22 +107,17 @@ object OfflineExamples {
                 val examples = File(dir, "examples.utf.gz")
                 val furigana = File(dir, "jpn_transcriptions.tsv.bz2")
                 val audio = File(dir, "jpn_sentences_with_audio.tsv.bz2")
-                fetch(ExampleCorpus.EXAMPLES_URL, examples) { step(app, it * 0.45f) }
-                fetch(ExampleCorpus.FURIGANA_URL, furigana) { step(app, 0.45f + it * 0.2f) }
-                fetch(ExampleCorpus.AUDIO_URL, audio) {}
+                val (examplesUrl, furiganaUrl, audioUrl) = RustSetup.exampleDownloads()
+                fetch(examplesUrl, examples) { step(app, it * 0.45f) }
+                fetch(furiganaUrl, furigana) { step(app, 0.45f + it * 0.2f) }
+                fetch(audioUrl, audio) {}
                 val out = file(app).apply { parentFile?.mkdirs() }
                 val built = File(out.path + ".new")
-                val count = ExampleCorpus.build(
-                    { GZIPInputStream(examples.inputStream().buffered(1 shl 16)) },
-                    Bzip2InputStream(furigana.inputStream()),
-                    Bzip2InputStream(audio.inputStream()),
-                    built,
-                ) { step(app, 0.65f + it * 0.35f) }
+                val count = RustSetup.buildExamples(app, examples, furigana, audio, built) { step(app, 0.65f + it * 0.35f) }
                 synchronized(this) {
-                    val old = ExampleCorpus.installed
                     if (!built.renameTo(out)) throw IOException("Couldn't move ${out.name} into place")
-                    ExampleCorpus.installed = if (enabled(app)) ExampleCorpus.open(out) else null
-                    old?.close()
+                    // The core opens the new file by its time
+                    opened = if (enabled(app)) out else null
                     if (!enabled(app)) out.delete()
                 }
                 prefs(app).edit().putInt("sentences", count).putLong("updated", System.currentTimeMillis()).apply()

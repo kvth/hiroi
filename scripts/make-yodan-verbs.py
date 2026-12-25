@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds core/src/main/resources/io/github/kvth/hiroi/japanese/yodan-verbs.txt: the
+"""Builds rust/crates/hiroi-core/data/japanese/yodan-verbs.txt: the
 archaic yodan verbs ending in る (JMdict's "v4r": おじゃる, 恐る, 漁る read すなどる), whose
 forms lookups take back to them as godan る verbs' (Deinflector.kt), as JL does.
 
@@ -27,7 +27,7 @@ HEADER = """\
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "core/src/main/resources/io/github/kvth/hiroi/japanese/yodan-verbs.txt"
+    out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "rust/crates/hiroi-core/data/japanese/yodan-verbs.txt"
     verbs = set()
     with zipfile.ZipFile(sys.argv[1]) as z:
         for name in z.namelist():

@@ -1,0 +1,12 @@
+# Builds and tests hiroi-desktop (GTK4 + WebKitGTK 6.0) on Debian 12, whose glibc (2.36) is old
+# enough for the binary to run on current distros. The Rust toolchain and cargo's caches come
+# from the host (mounted ~/.rustup and ~/.cargo), pinned by rust/rust-toolchain.toml.
+#   podman build -t hiroi-desktop-build -f rust/containers/Containerfile.desktop rust/containers
+FROM docker.io/library/debian:12
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential pkg-config cmake ca-certificates curl git file \
+        libgtk-4-dev libwebkitgtk-6.0-dev libasound2-dev \
+        gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+        dbus-x11 xvfb weston fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*

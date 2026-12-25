@@ -13,7 +13,7 @@ import java.io.File
 /**
  * OCR still reads the saved screens in core's test resources (captures/, as SavedScreenFixturesTest
  * reads their views) as it did when they were saved: the same lines in the same places, put
- * together into blocks as they are now ([OcrBlocks]). Only screens with a screenshot whose OCR
+ * together into blocks as they are now ([RustScreen.group]). Only screens with a screenshot whose OCR
  * was done when they were saved, with PaddleOCR (not ML Kit, which Hiroi had before). Runs on a
  * phone or the emulator: scripts/emulator.sh ocr-test.
  */
@@ -41,10 +41,10 @@ class SavedScreenOcrTest {
                 val check = snapshot.via == CaptureStore.VIA_ACCESSIBILITY
                 val now = ScreenOcr.scan(app, screenshot, appText, snapshot.ignored, check).newLines
                 // Saved before OCR's lines were put together into blocks, they're put together as now
-                val saved = OcrBlocks.group(snapshot.blocks.filter { it.ocr }.map { it.screenBlock() })
-                val comparison = BoxComparison.of(saved, now.map { it.screenBlock() })
+                val saved = RustScreen.group(snapshot.blocks.filter { it.ocr })
+                val comparison = RustScreen.compare(saved, now)
                 checked++
-                if (!comparison.unchanged) {
+                if (comparison.changed.isNotEmpty() || comparison.gone.isNotEmpty() || comparison.added.isNotEmpty()) {
                     failures += listOf("$name:") +
                         comparison.changed.map { (saved, read) -> "  read differently: ${saved.text} → ${read.text}" } +
                         comparison.gone.map { "  not read now: ${it.text} at ${it.bounds}" } +

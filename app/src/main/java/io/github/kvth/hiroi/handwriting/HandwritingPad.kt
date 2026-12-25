@@ -20,11 +20,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.mlkit.vision.digitalink.recognition.Ink
 import io.github.kvth.hiroi.R
-import io.github.kvth.hiroi.japanese.WrittenKanji
+import io.github.kvth.hiroi.RustSetup
 
 /**
  * A box to write a kanji (or a radical) in with a finger, as dictionary apps have: after each
- * stroke, the kanji it may be show in a row above it, the likeliest first ([WrittenKanji]: no
+ * stroke, the kanji it may be show in a row above it, the likeliest first ([RustSetup.writtenKanji]: no
  * kana, letters or words), and tapping one hands it to [onCandidate] and marks it, the strokes
  * staying for another to be tried. Stroke order and count don't matter. Beside the box: undo
  * the last stroke, and clear the box for the next kanji.
@@ -137,7 +137,7 @@ class HandwritingPad(
             done = { texts ->
                 if (generation == this.generation) {
                     if (message != null) showStatus(null)
-                    showCandidates(WrittenKanji.of(texts).take(MAX_SHOWN))
+                    showCandidates(RustSetup.writtenKanji(texts).take(MAX_SHOWN))
                 }
             },
             failed = { error -> if (generation == this.generation) showStatus(activity.getString(R.string.handwriting_failed, error)) },

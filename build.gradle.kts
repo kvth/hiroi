@@ -5,12 +5,11 @@ import java.security.MessageDigest
 plugins {
     id("com.android.application") version "8.7.3" apply false
     id("org.jetbrains.kotlin.android") version "2.1.0" apply false
-    id("org.jetbrains.kotlin.jvm") version "2.1.0" apply false
 }
 
 /**
- * PaddleOCR's PP-OCRv5 mobile models (Apache-2.0), for the OCR the APK bundles and core's tests:
- * downloaded from Hugging Face at the revisions below, checked against their SHA-256 and kept in
+ * PaddleOCR's PP-OCRv5 mobile models (Apache-2.0), for the OCR the APK bundles, the Rust tests and
+ * the Linux packages: downloaded from Hugging Face at the revisions below, checked against their SHA-256 and kept in
  * Gradle's cache, so only the first build needs the network for them. Writes ocr/det.onnx (finds
  * the lines), ocr/rec.onnx (reads them) and ocr/characters.txt, the characters rec.onnx reads in
  * its order, one a line, from its inference.yml: "+" before those Japanese has, "-" before the

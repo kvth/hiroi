@@ -4,17 +4,19 @@
 # the host system. See Containerfile.android.
 #
 # Usage:
-#   podman-build-apk.sh [--install] [--no-lfm2] [--quick]
+#   podman-build-apk.sh [--install] [--no-lfm2] [--quick] [--tract]
 #     --install  also `adb install -r` the APK (needs adb on the host)
 #     --quick    only the debug APK: no unit tests, release APK or test APK
 #     --no-lfm2  leave LFM2 out of the APK, the better, slower translation on the phone:
 #                its model (230 MB, downloaded once into Gradle's cache) and llama.cpp
+#     --tract    OCR's models run by tract (in the Rust core) instead of ONNX Runtime, to compare
+#                the two on a phone
 #
 # Output, named after the version (CHANGELOG.md's newest heading): build/outputs/
 # hiroi-<version>-debug.apk, hiroi-<version>-release.apk (not debuggable, signed with the
 # same debug key, so either installs over the other), and hiroi-<version>-debug-androidTest.apk
 # with the instrumented tests (scripts/emulator.sh ocr-test); "-no-lfm2" after the version
-# without LFM2. hiroi-debug.apk, hiroi-release.apk and hiroi-debug-androidTest.apk link to the
+# without LFM2, "-tract" with tract. hiroi-debug.apk, hiroi-release.apk and hiroi-debug-androidTest.apk link to the
 # newest. The release APKs with LFM2 are kept for every version, the others only for this one.
 
 set -euo pipefail
@@ -25,12 +27,14 @@ cd "$REPO_ROOT"
 INSTALL=false
 LFM2=true
 QUICK=false
+OCR=onnxruntime
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=true ;;
     --no-lfm2) LFM2=false ;;
     --quick) QUICK=true ;;
-    *) echo "usage: $0 [--install] [--no-lfm2] [--quick]" >&2; exit 1 ;;
+    --tract) OCR=tract ;;
+    *) echo "usage: $0 [--install] [--no-lfm2] [--quick] [--tract]" >&2; exit 1 ;;
   esac
 done
 
@@ -56,9 +60,9 @@ if [ -z "$VERSION" ]; then
   echo "error: CHANGELOG.md has no version (## X.Y.Z)" >&2
   exit 1
 fi
-NAME="hiroi-$VERSION$($LFM2 || echo -no-lfm2)"
+NAME="hiroi-$VERSION$($LFM2 || echo -no-lfm2)$([ "$OCR" != tract ] || echo -tract)"
 
-echo "==> Building $VERSION's APKs inside podman (toolchain layers are cached after the first run), commit $GIT_COMMIT$($LFM2 || echo ", without LFM2")$($QUICK && echo ", only the debug APK")"
+echo "==> Building $VERSION's APKs inside podman (toolchain layers are cached after the first run), commit $GIT_COMMIT$($LFM2 || echo ", without LFM2")$($QUICK && echo ", only the debug APK")$([ "$OCR" != tract ] || echo ", OCR on tract")"
 # Exported apart first, as the names it exports are links to the last build's APKs
 EXPORT_DIR="$(mktemp -d "$OUT_DIR/.export.XXXXXX")"
 trap 'rm -rf "$EXPORT_DIR"' EXIT
@@ -72,6 +76,7 @@ podman build \
   --build-arg GIT_DATE="$GIT_DATE" \
   --build-arg LFM2="$LFM2" \
   --build-arg QUICK="$QUICK" \
+  --build-arg OCR="$OCR" \
   -o type=local,dest="$EXPORT_DIR" \
   .
 
@@ -83,7 +88,7 @@ fi
 # replaced them. Release APKs with LFM2 stay, one for each version.
 for old in "$OUT_DIR"/hiroi-*.apk; do
   base="$(basename "$old")"
-  if [[ "$base" =~ ^hiroi-[0-9]+\.[0-9]+\.[0-9]+(-no-lfm2)?-(debug|debug-androidTest|release)\.apk$ ]] \
+  if [[ "$base" =~ ^hiroi-[0-9]+\.[0-9]+\.[0-9]+(-no-lfm2)?(-tract)?-(debug|debug-androidTest|release)\.apk$ ]] \
     && [[ "$base" != "hiroi-$VERSION"-* ]] \
     && ! [[ "$base" =~ ^hiroi-[0-9]+\.[0-9]+\.[0-9]+-release\.apk$ ]]; then
     rm -f "$old"

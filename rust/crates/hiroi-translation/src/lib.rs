@@ -1,0 +1,369 @@
+//! Hiroi's on-device translation, as the Android app has it: Firefox's translation models run by
+//! slimt ([slimt], feature `slimt`) and LFM2 run by llama.cpp ([llm], feature `lfm2`), through the
+//! C shims in app/src/main/cpp (hiroi_translation.h), whose functions are declared here by hand.
+//!
+//! The handles aren't thread-safe: each is `Send`, not `Sync`, and is used from one thread (the
+//! app keeps each on a worker thread of its own). Everything here blocks.
+
+use std::fmt;
+
+/// Why the C++ failed, as it says it
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error(pub String);
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The room the shims get to say why they failed
+#[cfg(any(feature = "slimt", feature = "lfm2"))]
+const ERROR_SIZE: usize = 512;
+
+#[cfg(any(feature = "slimt", feature = "lfm2"))]
+fn error_of(buffer: &[u8]) -> Error {
+    let end = buffer.iter().position(|it| *it == 0).unwrap_or(buffer.len());
+    let text = String::from_utf8_lossy(&buffer[..end]).into_owned();
+    Error(if text.is_empty() { "failed".into() } else { text })
+}
+
+#[cfg(any(feature = "slimt", feature = "lfm2"))]
+fn c_path(path: &std::path::Path) -> Result<std::ffi::CString, Error> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| Error(format!("{}: a NUL in the path", path.display())))
+}
+
+/// Firefox's translation models, run by slimt
+#[cfg(feature = "slimt")]
+#[allow(unsafe_code)]
+pub mod slimt {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::path::Path;
+    use std::ptr::NonNull;
+
+    use super::{ERROR_SIZE, Error, c_path, error_of};
+
+    #[repr(C)]
+    struct RawService {
+        _private: [u8; 0],
+    }
+
+    #[repr(C)]
+    struct RawModel {
+        _private: [u8; 0],
+    }
+
+    type Each = unsafe extern "C" fn(user: *mut c_void, index: usize, text: *const c_char, length: usize);
+
+    unsafe extern "C" {
+        fn hiroi_slimt_service_new(error: *mut c_char, error_size: usize) -> *mut RawService;
+        fn hiroi_slimt_service_free(service: *mut RawService);
+        fn hiroi_slimt_model_new(
+            model: *const c_char,
+            vocabulary: *const c_char,
+            target_vocabulary: *const c_char,
+            shortlist: *const c_char,
+            error: *mut c_char,
+            error_size: usize,
+        ) -> *mut RawModel;
+        fn hiroi_slimt_model_free(model: *mut RawModel);
+        fn hiroi_slimt_translate(
+            service: *mut RawService,
+            model: *mut RawModel,
+            pivot: *mut RawModel,
+            texts: *const *const c_char,
+            lengths: *const usize,
+            count: usize,
+            each: Each,
+            user: *mut c_void,
+            error: *mut c_char,
+            error_size: usize,
+        ) -> c_int;
+    }
+
+    /// slimt's translator: one worker, no cache
+    pub struct Service(NonNull<RawService>);
+
+    // Used from one thread at a time (`&mut self`), as slimt wants
+    unsafe impl Send for Service {}
+
+    /// A language pair's model, loaded
+    pub struct Model(NonNull<RawModel>);
+
+    unsafe impl Send for Model {}
+
+    impl Service {
+        pub fn new() -> Result<Service, Error> {
+            let mut error = [0u8; ERROR_SIZE];
+            // SAFETY: the buffer is ERROR_SIZE bytes
+            let raw = unsafe { hiroi_slimt_service_new(error.as_mut_ptr().cast(), ERROR_SIZE) };
+            NonNull::new(raw).map(Service).ok_or_else(|| error_of(&error))
+        }
+
+        /// Each of `texts` by `model`, and then by `pivot` if there's one (Japanese → English →
+        /// German), in one go
+        pub fn translate(&mut self, model: &mut Model, pivot: Option<&mut Model>, texts: &[&str]) -> Result<Vec<String>, Error> {
+            let pointers: Vec<*const c_char> = texts.iter().map(|it| it.as_ptr().cast()).collect();
+            let lengths: Vec<usize> = texts.iter().map(|it| it.len()).collect();
+            let mut out: Vec<Option<String>> = vec![None; texts.len()];
+            unsafe extern "C" fn each(user: *mut c_void, index: usize, text: *const c_char, length: usize) {
+                // SAFETY: `user` is `out`, alive for the call; `text` has `length` bytes
+                let out = unsafe { &mut *user.cast::<Vec<Option<String>>>() };
+                let bytes = unsafe { std::slice::from_raw_parts(text.cast::<u8>(), length) };
+                if let Some(slot) = out.get_mut(index) {
+                    *slot = Some(String::from_utf8_lossy(bytes).into_owned());
+                }
+            }
+            let mut error = [0u8; ERROR_SIZE];
+            let pivot = pivot.map_or(std::ptr::null_mut(), |it| it.0.as_ptr());
+            // SAFETY: the handles are alive and ours alone; the texts and lengths are `texts.len()` long
+            let failed = unsafe {
+                hiroi_slimt_translate(
+                    self.0.as_ptr(),
+                    model.0.as_ptr(),
+                    pivot,
+                    pointers.as_ptr(),
+                    lengths.as_ptr(),
+                    texts.len(),
+                    each,
+                    (&mut out as *mut Vec<Option<String>>).cast(),
+                    error.as_mut_ptr().cast(),
+                    ERROR_SIZE,
+                )
+            };
+            if failed != 0 {
+                return Err(error_of(&error));
+            }
+            out.into_iter()
+                .map(|it| it.ok_or_else(|| Error("slimt gave fewer translations than texts".into())))
+                .collect()
+        }
+    }
+
+    impl Drop for Service {
+        fn drop(&mut self) {
+            // SAFETY: made by hiroi_slimt_service_new, freed once
+            unsafe { hiroi_slimt_service_free(self.0.as_ptr()) }
+        }
+    }
+
+    impl Model {
+        /// A model from its files; `target_vocabulary` only where the model has one for each language
+        pub fn load(model: &Path, vocabulary: &Path, target_vocabulary: Option<&Path>, shortlist: &Path) -> Result<Model, Error> {
+            let model = c_path(model)?;
+            let vocabulary = c_path(vocabulary)?;
+            let target = target_vocabulary.map(c_path).transpose()?;
+            let shortlist = c_path(shortlist)?;
+            let mut error = [0u8; ERROR_SIZE];
+            // SAFETY: NUL-terminated paths (or NULL for no target vocabulary), the buffer ERROR_SIZE bytes
+            let raw = unsafe {
+                hiroi_slimt_model_new(
+                    model.as_ptr(),
+                    vocabulary.as_ptr(),
+                    target.as_ref().map_or(std::ptr::null(), |it| it.as_ptr()),
+                    shortlist.as_ptr(),
+                    error.as_mut_ptr().cast(),
+                    ERROR_SIZE,
+                )
+            };
+            NonNull::new(raw).map(Model).ok_or_else(|| error_of(&error))
+        }
+    }
+
+    impl Drop for Model {
+        fn drop(&mut self) {
+            // SAFETY: made by hiroi_slimt_model_new, freed once
+            unsafe { hiroi_slimt_model_free(self.0.as_ptr()) }
+        }
+    }
+}
+
+/// LFM2 (or another chat model in a GGUF file), run by llama.cpp
+#[cfg(feature = "lfm2")]
+#[allow(unsafe_code)]
+pub mod llm {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::path::Path;
+    use std::ptr::NonNull;
+
+    use super::{ERROR_SIZE, Error, c_path, error_of};
+
+    #[repr(C)]
+    struct RawLlm {
+        _private: [u8; 0],
+    }
+
+    type Piece = unsafe extern "C" fn(user: *mut c_void, piece: *const c_char, length: usize) -> c_int;
+
+    unsafe extern "C" {
+        fn hiroi_llm_init(backends: *const c_char);
+        fn hiroi_llm_load(path: *const c_char, threads: c_int, error: *mut c_char, error_size: usize) -> *mut RawLlm;
+        fn hiroi_llm_free(llm: *mut RawLlm);
+        fn hiroi_llm_generate(
+            llm: *mut RawLlm,
+            system: *const c_char,
+            system_length: usize,
+            text: *const c_char,
+            text_length: usize,
+            max_tokens: c_int,
+            on_piece: Piece,
+            user: *mut c_void,
+            error: *mut c_char,
+            error_size: usize,
+        ) -> c_int;
+    }
+
+    /// llama.cpp's backends, once, before the first [Llm::load]: `backends` is the folder of ggml's
+    /// CPU backends where they're libraries of their own (a build with HIROI_GGML_VARIANTS), else None
+    pub fn init(backends: Option<&Path>) {
+        let backends = backends.and_then(|it| c_path(it).ok());
+        // SAFETY: a NUL-terminated path or NULL; the shim does it once
+        unsafe { hiroi_llm_init(backends.as_ref().map_or(std::ptr::null(), |it| it.as_ptr())) }
+    }
+
+    /// A model loaded, with its context
+    pub struct Llm(NonNull<RawLlm>);
+
+    // Used from one thread at a time (`&mut self`)
+    unsafe impl Send for Llm {}
+
+    impl Llm {
+        /// The model in the GGUF file at `path`, mapped into memory, run with `threads` threads
+        pub fn load(path: &Path, threads: usize) -> Result<Llm, Error> {
+            init(None);
+            let path = c_path(path)?;
+            let mut error = [0u8; ERROR_SIZE];
+            // SAFETY: a NUL-terminated path, the buffer ERROR_SIZE bytes
+            let raw = unsafe { hiroi_llm_load(path.as_ptr(), threads.clamp(1, 64) as c_int, error.as_mut_ptr().cast(), ERROR_SIZE) };
+            NonNull::new(raw).map(Llm).ok_or_else(|| error_of(&error))
+        }
+
+        /// The model's answer to `system` and `text`, greedily, at most `max_tokens` tokens;
+        /// `on_text` gets the answer so far as it grows (whole characters only), and stops it by
+        /// returning false
+        pub fn generate(
+            &mut self,
+            system: &str,
+            text: &str,
+            max_tokens: usize,
+            on_text: &mut dyn FnMut(&str) -> bool,
+        ) -> Result<String, Error> {
+            struct State<'a> {
+                bytes: Vec<u8>,
+                on_text: &'a mut dyn FnMut(&str) -> bool,
+            }
+            unsafe extern "C" fn piece(user: *mut c_void, piece: *const c_char, length: usize) -> c_int {
+                // SAFETY: `user` is the State, alive for the call; `piece` has `length` bytes
+                let State { bytes, on_text } = unsafe { &mut *user.cast::<State<'_>>() };
+                bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(piece.cast::<u8>(), length) });
+                // A character may be split between two pieces: up to the last whole one
+                let whole = match std::str::from_utf8(bytes) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        // SAFETY: valid up to there
+                        unsafe { std::str::from_utf8_unchecked(&bytes[..error.valid_up_to()]) }
+                    }
+                };
+                // A panic mustn't unwind into C++: it stops the answer
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_text(whole))) {
+                    Ok(true) => 0,
+                    _ => 1,
+                }
+            }
+            let mut state = State {
+                bytes: Vec::new(),
+                on_text,
+            };
+            let mut error = [0u8; ERROR_SIZE];
+            // SAFETY: the handle is alive and ours alone; the texts with their lengths; `state` outlives the call
+            let failed = unsafe {
+                hiroi_llm_generate(
+                    self.0.as_ptr(),
+                    system.as_ptr().cast(),
+                    system.len(),
+                    text.as_ptr().cast(),
+                    text.len(),
+                    max_tokens.min(c_int::MAX as usize) as c_int,
+                    piece,
+                    (&mut state as *mut State<'_>).cast(),
+                    error.as_mut_ptr().cast(),
+                    ERROR_SIZE,
+                )
+            };
+            if failed != 0 {
+                return Err(error_of(&error));
+            }
+            Ok(String::from_utf8_lossy(&state.bytes).into_owned())
+        }
+    }
+
+    impl Drop for Llm {
+        fn drop(&mut self) {
+            // SAFETY: made by hiroi_llm_load, freed once
+            unsafe { hiroi_llm_free(self.0.as_ptr()) }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(any(feature = "slimt", feature = "lfm2"))]
+    #[test]
+    fn errors_are_the_shims_text() {
+        let mut buffer = [0u8; 16];
+        buffer[..5].copy_from_slice(b"Oops!");
+        assert_eq!(super::error_of(&buffer).0, "Oops!");
+        assert_eq!(super::error_of(&[0u8; 4]).0, "failed");
+    }
+
+    /// With `HIROI_FIREFOX_MODEL` (a folder with Firefox's ja→en model, lex and vocab)
+    #[cfg(feature = "slimt")]
+    #[test]
+    fn firefox_translates() {
+        use crate::slimt::{Model, Service};
+        let Some(dir) = std::env::var_os("HIROI_FIREFOX_MODEL").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let mut model = Model::load(&dir.join("model"), &dir.join("vocab"), None, &dir.join("lex")).unwrap();
+        let out = Service::new()
+            .unwrap()
+            .translate(&mut model, None, &["毎日、日本語を勉強しています。", "𠮷野家"])
+            .unwrap();
+        assert_eq!(out.len(), 2);
+        assert!(out[0].contains("Japanese"), "{out:?}");
+        assert!(Model::load(&dir.join("missing"), &dir.join("vocab"), None, &dir.join("lex")).is_err());
+    }
+
+    /// With `HIROI_LFM2_MODEL` (LFM2-350M-ENJP-MT's GGUF)
+    #[cfg(feature = "lfm2")]
+    #[test]
+    fn lfm2_translates_as_it_grows() {
+        use crate::llm::Llm;
+        let Some(path) = std::env::var_os("HIROI_LFM2_MODEL").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let mut llm = Llm::load(&path, 4).unwrap();
+        let mut grown = Vec::new();
+        let out = llm
+            .generate(
+                "Translate to English.",
+                "毎日、日本語を勉強しています。",
+                64,
+                &mut |so_far| {
+                    grown.push(so_far.to_owned());
+                    true
+                },
+            )
+            .unwrap();
+        assert!(out.contains("Japanese"), "{out}");
+        assert_eq!(grown.last(), Some(&out));
+        // Stopped after the first piece
+        let first = llm
+            .generate("Translate to English.", "毎日、日本語を勉強しています。", 64, &mut |_| false)
+            .unwrap();
+        assert!(first.len() < out.len());
+    }
+}

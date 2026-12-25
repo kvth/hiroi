@@ -49,7 +49,7 @@ object Lfm2Translation {
     fun translate(context: Context, text: String, target: String, source: String = TargetLanguage.JAPANESE): String {
         if (!inApk) throw TranslationException("LFM2 isn't in this build of Hiroi")
         if (!supported) throw TranslationException("This phone's processor is too old for LFM2")
-        val steps = Lfm2Model.steps(source, target) ?: throw TranslationException("LFM2 only translates from or into Japanese")
+        val steps = RustTranslation.lfm2Steps(source, target) ?: throw TranslationException("LFM2 only translates from or into Japanese")
         var current = text
         for (step in steps) {
             current = if (step.lfm2) generate(context, current, step.to) else OnDeviceTranslation.translate(context, current, step.to, source = step.from)
@@ -59,12 +59,13 @@ object Lfm2Translation {
 
     @Synchronized
     private fun generate(context: Context, text: String, target: String): String = try {
+        val lfm2 = RustTranslation.lfm2(target)
         if (loaded == 0L) {
-            context.applicationContext.assets.openFd(Lfm2Model.ASSET).use { model ->
+            context.applicationContext.assets.openFd(lfm2.asset).use { model ->
                 loaded = Llm.load(model.parcelFileDescriptor.fd, model.startOffset, Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
             }
         }
-        Lfm2Model.clean(String(Llm.generate(loaded, Lfm2Model.systemPrompt(target).toByteArray(), text.toByteArray(), Lfm2Model.MAX_TOKENS)))
+        RustTranslation.lfm2Clean(String(Llm.generate(loaded, lfm2.prompt.toByteArray(), text.toByteArray(), lfm2.maxTokens)))
     } catch (e: RuntimeException) {
         throw TranslationException(e.message ?: e.javaClass.simpleName, e)
     } catch (e: java.io.IOException) {

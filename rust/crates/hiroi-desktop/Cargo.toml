@@ -1,0 +1,68 @@
+[package]
+name = "hiroi-desktop"
+description = "Hiroi for Linux: GTK4 windows whose screens are HTML pages in WebKitGTK 6.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hiroi"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Windows, the main loop, monitors; re-exports glib, gio and gdk, so they aren't listed here.
+# Version feature v4_6 (GDK's FileList, for files dropped on the window); the oldest target (Debian 12) has 4.8.
+# Not 0.11 (gtk-rs 0.22): it puts gtk::Accessible behind v4_10, which webkit6 0.6 needs, so
+# that pair wants GTK 4.10
+gtk = { package = "gtk4", version = "0.10.3", features = ["v4_6"] }
+# Every screen is a page in a WebKitGTK 6.0 web view (the system's library, 2.40 or later);
+# 0.5 is gtk-rs 0.21's, as gtk4 0.10
+webkit6 = "0.5.0"
+# Async I/O off the GTK thread: the single-instance socket, files, HTTP and AnkiConnect (through core)
+tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-thread", "net", "fs", "io-util", "time", "sync", "process"] }
+# Everything that isn't GTK: dictionaries, lookups, the results page, OCR (tract), Anki, marks,
+# translation and word audio over HTTP (its default features `net` and `tract`)
+hiroi-core = { path = "../hiroi-core" }
+# The messages between the pages and Rust are JSON
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# Insertion-ordered maps and sets, as core's API has them (core's own dependency)
+indexmap = { version = "2.15.0", features = ["serde"] }
+# core logs through `log`; the app writes it to stderr (logging.rs)
+log = "0.4"
+# D-Bus: KWin's and the portal's screenshots, the portal's colour scheme, KWin's active output.
+# 5 (not 6) as ksni's; without its default async-io runtime: on our tokio
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
+# The portal's answer is a stream of D-Bus messages (StreamExt::next); already zbus's and ksni's
+futures-util = { version = "0.3", default-features = false }
+# The tray's StatusNotifierItem and its dbusmenu, over the same zbus on tokio (no second runtime)
+ksni = { version = "0.3.9", default-features = false, features = ["tokio"] }
+# Word audio and Yomitan's fallback sounds: decoded by symphonia (only MP3, Ogg Vorbis and WAV,
+# what the audio sources give), played by cpal (ALSA, which PipeWire and PulseAudio take too)
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "ogg", "vorbis", "wav", "pcm"] }
+cpal = "0.18.2"
+# WebP pictures and saved screens (.hiroi.webp), which gdk-pixbuf reads only with a loader most
+# systems lack; PNG and JPEG are gdk-pixbuf's (GTK's own)
+image-webp = "0.2.5"
+# Big downloads streamed to a file with their progress: a dictionary's update, Tatoeba's
+# sentences (core's own reqwest). Its certificates are the system's (rustls-native-certs: they
+# stay current with the system's updates, also in an old build) as well as the bundled ones
+# (webpki-roots, for a system without a store); this one setting is core's HTTP's too.
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
+# Tatoeba's examples.utf.gz (core's own flate2)
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+# The translation models downloaded are checked against their SHA-256 (as the phone's ModelDownload)
+sha2 = { version = "0.10", default-features = false }
+# Translation on this computer, as the phone has it (features below): Firefox's models run by
+# slimt and LFM2 run by llama.cpp, C++ built from pinned sources by its build script
+hiroi-translation = { path = "../hiroi-translation", optional = true }
+
+[features]
+# Firefox's translation models, downloaded at runtime (on in the packages)
+offline-translation = ["dep:hiroi-translation", "hiroi-translation/slimt"]
+# LFM2 (single sentences, Japanese ↔ English), its model downloaded at runtime (on in the packages)
+lfm2 = ["dep:hiroi-translation", "hiroi-translation/lfm2"]

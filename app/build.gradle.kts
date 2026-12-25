@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URI
 import java.security.MessageDigest
 import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     id("com.android.application")
@@ -25,7 +26,7 @@ val gitDate = System.getenv("GIT_DATE")?.takeIf { it.isNotEmpty() } ?: git("log"
 /**
  * Hiroi's version is CHANGELOG.md's newest, its first "## X.Y.Z" heading, so the two can't differ.
  * Android's version code follows from it (1.2.3 is 1002003), so every new version installs over
- * the one before. The headings are checked as the app reads them (core's Changelog): versions
+ * the one before. The headings are checked as the app reads them (the Rust core's changelog.rs): versions
  * only, newest first.
  */
 val versions = rootProject.file("CHANGELOG.md").readLines().filter { it.startsWith("## ") }.map { heading ->
@@ -101,6 +102,15 @@ object Downloads {
  */
 val lfm2 = providers.gradleProperty("hiroi.lfm2").map(String::toBoolean).getOrElse(true)
 
+/**
+ * What runs OCR's models in the Rust core: ONNX Runtime (`onnxruntime`, the default, as main's Kotlin
+ * app: onnxruntime-android's libonnxruntime.so, [OnnxRuntimeLibs]) or tract (`-Phiroi.ocr=tract`, or
+ * `./podman-build-apk.sh --tract`: pure Rust, in libhiroi_android.so), to compare the two on a phone
+ */
+val ocrEngine = providers.gradleProperty("hiroi.ocr").getOrElse("onnxruntime").also {
+    require(it == "onnxruntime" || it == "tract") { "hiroi.ocr: onnxruntime or tract, not $it" }
+}
+
 /** Whether the C++ is compiled through ccache (-Phiroi.ccache=true), which must be on the PATH then */
 val ccache = providers.gradleProperty("hiroi.ccache").map(String::toBoolean).getOrElse(false)
 
@@ -172,6 +182,143 @@ abstract class NativeSources : DefaultTask() {
     }
 }
 
+/** The NDK for the C++ and the Rust (Containerfile.android installs it) */
+val hiroiNdkVersion = "28.0.13004108"
+
+/**
+ * hiroi-android (rust/crates/hiroi-android): Hiroi's Rust core over JNI, libhiroi_android.so for
+ * each ABI in [abis], built by cargo with the NDK's clang as the linker (and as the C compiler of
+ * crates with C or assembly in them: tract's kernels, when it's built with tract). No tools besides rustup's: the toolchain
+ * is rust/rust-toolchain.toml's, with the Android targets added (Containerfile.android). Both the
+ * debug and the release APK get the release profile's library (optimized, as the C++), which cargo
+ * builds once into its target directory: CARGO_TARGET_DIR (podman-build-apk.sh keeps it in a cache
+ * mount between builds) or else rust/target-android. Cargo decides what's to be built, so the
+ * task always runs; when nothing changed it takes a second.
+ */
+abstract class CargoBuild : DefaultTask() {
+    /** ABI → Rust's target for it */
+    @get:Input
+    abstract val abis: MapProperty<String, String>
+
+    @get:Input
+    abstract val minSdk: Property<Int>
+
+    /** hiroi-android's features, instead of its default ones if not empty (its OCR engine: tract) */
+    @get:Input
+    abstract val features: ListProperty<String>
+
+    @get:Internal
+    abstract val workspace: DirectoryProperty
+
+    @get:Internal
+    abstract val ndk: DirectoryProperty
+
+    @get:Internal
+    abstract val targetDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun build() {
+        val bin = ndk.get().dir("toolchains/llvm/prebuilt/linux-x86_64/bin").asFile
+        // cargo from the PATH (the build container's), else rustup's usual place
+        val cargo = System.getenv("PATH").orEmpty().split(File.pathSeparator).map { File(it, "cargo") }.firstOrNull { it.canExecute() }
+            ?: File(System.getProperty("user.home"), ".cargo/bin/cargo")
+        files.delete { delete(output) }
+        // All targets in one go, which cargo builds side by side
+        exec.exec {
+            workingDir = workspace.get().asFile
+            val features = features.get().takeIf { it.isNotEmpty() }?.let { listOf("--no-default-features", "--features", it.joinToString(",")) }.orEmpty()
+            commandLine(listOf(cargo.absolutePath, "build", "--locked", "--release", "-p", "hiroi-android") + features + abis.get().values.flatMap { listOf("--target", it) })
+            environment("CARGO_TARGET_DIR", targetDir.get().asFile.absolutePath)
+            for (target in abis.get().values) {
+                val clang = File(bin, "$target${minSdk.get()}-clang").absolutePath
+                val variable = target.uppercase().replace('-', '_')
+                environment("CARGO_TARGET_${variable}_LINKER", clang)
+                // 16 KB pages (Android 15 on arm64 may use them), as the NDK's own libraries
+                environment("CARGO_TARGET_${variable}_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+                environment("CC_${target.replace('-', '_')}", clang)
+                environment("AR_${target.replace('-', '_')}", File(bin, "llvm-ar").absolutePath)
+            }
+        }
+        for ((abi, target) in abis.get()) {
+            files.copy {
+                from(targetDir.get().file("$target/release/libhiroi_android.so"))
+                into(output.get().dir(abi))
+            }
+        }
+    }
+}
+
+val cargoBuild = tasks.register<CargoBuild>("cargoBuild") {
+    abis.set(mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android"))
+    minSdk.set(30)
+    features.set(if (ocrEngine == "tract") listOf("tract") else emptyList())
+    workspace.set(rootProject.layout.projectDirectory.dir("rust"))
+    // The NDK android.ndkVersion names (sdkComponents.ndkDirectory has no value here)
+    ndk.set(androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/$hiroiNdkVersion") })
+    targetDir.set(System.getenv("CARGO_TARGET_DIR")?.takeIf { it.isNotEmpty() }?.let { file(it) } ?: rootProject.file("rust/target-android"))
+    output.set(layout.buildDirectory.dir("rust-jni-libs"))
+    outputs.upToDateWhen { false }
+}
+
+/**
+ * libonnxruntime.so for each ABI in [abis], out of onnxruntime-android's AAR ([aar]), for the Rust
+ * core to load when OCR's models are first loaded (hiroi-core's `ort` feature, ocr::engines). Only
+ * the library: the AAR's Java API and its JNI glue, which nothing calls, stay out of the APK.
+ */
+abstract class OnnxRuntimeLibs : DefaultTask() {
+    @get:InputFiles
+    abstract val aar: ConfigurableFileCollection
+
+    @get:Input
+    abstract val abis: ListProperty<String>
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @get:Inject
+    abstract val archives: ArchiveOperations
+
+    @TaskAction
+    fun extract() {
+        files.sync {
+            from(archives.zipTree(aar.singleFile)) {
+                for (abi in abis.get()) include("jni/$abi/libonnxruntime.so")
+                eachFile { path = path.removePrefix("jni/") }
+            }
+            includeEmptyDirs = false
+            into(output)
+        }
+        for (abi in abis.get()) {
+            check(output.get().file("$abi/libonnxruntime.so").asFile.isFile) { "${aar.singleFile.name} has no libonnxruntime.so for $abi" }
+        }
+    }
+}
+
+/** onnxruntime-android's AAR alone (for [OnnxRuntimeLibs]), not as a dependency of the app's */
+val onnxRuntime: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
+
+val onnxRuntimeLibs = tasks.register<OnnxRuntimeLibs>("onnxRuntimeLibs") {
+    aar.from(onnxRuntime)
+    abis.set(listOf("arm64-v8a", "x86_64"))
+    output.set(layout.buildDirectory.dir("onnxruntime-jni-libs"))
+}
+
 val nativeSources = tasks.register<NativeSources>("nativeSources") {
     archives.set(
         listOf(
@@ -209,8 +356,8 @@ android {
         buildConfigField("boolean", "LFM2", "$lfm2")
         // Instrumented tests (scripts/emulator.sh ocr-test): OCR on saved screens
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // ONNX Runtime, ML Kit and the translation (slimt, llama.cpp) come with native code; only phones
-        // (arm64) and the emulator (x86_64).
+        // Hiroi's Rust core (OCR), ML Kit and the translation (slimt, llama.cpp) come with native code;
+        // only phones (arm64) and the emulator (x86_64), as cargoBuild builds.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -228,7 +375,7 @@ android {
         }
     }
 
-    ndkVersion = "28.0.13004108"
+    ndkVersion = hiroiNdkVersion
 
     externalNativeBuild {
         cmake {
@@ -251,8 +398,8 @@ android {
         }
     }
 
-    // The saved screens core's tests read (core/src/test/resources/captures), for the OCR test on a phone
-    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("core/src/test/resources"))
+    // The saved screens the Rust tests read (testdata/captures), for the OCR test on a phone
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("testdata"))
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -266,6 +413,8 @@ androidComponents {
             changelog.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, ChangelogAsset::output)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoBuild, CargoBuild::output)
+        if (ocrEngine == "onnxruntime") variant.sources.jniLibs?.addGeneratedSourceDirectory(onnxRuntimeLibs, OnnxRuntimeLibs::output)
         val ocr = tasks.register<OcrAssets>("${variant.name}OcrAssets") {
             dependsOn(":ocrModels")
             models.set(rootProject.layout.buildDirectory.dir("ocr-models"))
@@ -292,10 +441,11 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":core"))
-    // OCR: PaddleOCR's models (in the assets, the root build.gradle.kts) run with ONNX Runtime.
-    // Both open source (Apache-2.0, MIT).
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // OCR: PaddleOCR's models (in the assets, the root build.gradle.kts, Apache-2.0) run by Hiroi's
+    // Rust core (cargoBuild's libhiroi_android.so) with ONNX Runtime (MIT): only the library out of
+    // its AAR (onnxRuntimeLibs), at the version main's Kotlin app had. With -Phiroi.ocr=tract, by
+    // tract (MIT/Apache-2.0) inside libhiroi_android.so instead.
+    onnxRuntime("com.microsoft.onnxruntime:onnxruntime-android:1.32.0@aar")
     // On-device handwriting recognition for the search page's pad; its Japanese model is
     // downloaded from Google on first use. Closed source (Google APIs Terms of Service): fine for
     // building it yourself, but see the README before distributing APKs.

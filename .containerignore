@@ -2,10 +2,13 @@
 .git
 build
 app/build
-core/build
 .gradle
 .kotlin
 local.properties
+# Rust's target directories (the container's is a cache mount)
+rust/target
+rust/target-*
+rust/spikes/*/target
 # Not part of the build: the Jitendex for benchmarks (.git/info/exclude), Claude Code's worktrees
 *jitendex*.zip
 .claude

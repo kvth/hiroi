@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds the kanji page's data (KanjiLevels.kt, Radicals.kt), in
-core/src/main/resources/io/github/kvth/hiroi/japanese/:
+rust/crates/hiroi-core/data/japanese/:
 
 - kanji-levels.txt: each kanji with its JLPT level (N5 to N1), school grade (1 to 6, 8 for the
   rest of the Jōyō kanji, 9 and 10 for the name kanji), strokes and frequency rank, from
@@ -80,7 +80,7 @@ def main():
         sys.exit(__doc__)
     kanji = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     radk = Path(sys.argv[2]).read_bytes().decode("euc_jp")
-    out = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(__file__).resolve().parent.parent / "core/src/main/resources/io/github/kvth/hiroi/japanese"
+    out = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(__file__).resolve().parent.parent / "rust/crates/hiroi-core/data/japanese"
 
     radicals = []  # (glyph, strokes, kanji)
     for line in radk.splitlines():

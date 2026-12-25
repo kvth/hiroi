@@ -1,0 +1,28 @@
+[package]
+name = "hiroi-translation"
+description = "Hiroi's on-device translation: Firefox's models run by slimt, LFM2 run by llama.cpp, through their C shims"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+links = "hiroi_translation"
+
+[lints]
+workspace = true
+
+[features]
+# Firefox's translation models, run by slimt (GPL-2.0-or-later) with SentencePiece and ruy (Apache-2.0)
+slimt = []
+# LFM2, run by llama.cpp (MIT)
+lfm2 = []
+
+[build-dependencies]
+# Builds the C++ (CMakeLists.txt): slimt and llama.cpp from their sources at pinned commits
+cmake = "0.1.54"
+# The sources' archives checked against their SHA-256
+sha2 = { version = "0.10", default-features = false }
+
+# Times the translation (a development aid)
+[[example]]
+name = "translate"
+required-features = ["slimt", "lfm2"]

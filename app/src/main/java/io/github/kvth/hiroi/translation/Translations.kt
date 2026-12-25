@@ -18,7 +18,7 @@ import io.github.kvth.hiroi.R
  * Translations are kept for a while, so tapping a sentence again (or a card made from it) asks
  * no service again. Blocks; call it off the main thread.
  */
-class Translations(context: Context, private val online: OnlineTranslation = OnlineTranslation()) {
+class Translations(context: Context) {
     private val appContext = context
     private val settings = TranslationSettings(context)
 
@@ -79,7 +79,7 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
             if (service.type == "deepl" || service.type == "firefox") {
                 try {
                     val translations = if (service.type == "deepl") {
-                        online.translateAll(service, asked, target, source, context, formality)
+                        RustTranslation.translateAll(appContext, service, asked, target, source, context, formality)
                     } else if (asked.isEmpty()) {
                         emptyList()
                     } else {
@@ -99,7 +99,7 @@ class Translations(context: Context, private val online: OnlineTranslation = Onl
                             if (service.type == "lfm2") {
                                 Lfm2Translation.translate(appContext, text, target, source)
                             } else {
-                                online.translate(service, text, target, source)
+                                RustTranslation.translate(appContext, service, text, target, source)
                             },
                         )
                     } catch (e: Exception) {

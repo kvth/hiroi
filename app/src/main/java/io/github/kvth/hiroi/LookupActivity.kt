@@ -53,12 +53,8 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import io.github.kvth.hiroi.anki.YomitanNoteData
 import io.github.kvth.hiroi.audio.MediaPause
-import io.github.kvth.hiroi.dictionary.DictionaryDb
 import io.github.kvth.hiroi.dictionary.DictionarySettings
-import io.github.kvth.hiroi.dictionary.ResultTabs
-import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.japanese.Japanese
 import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.marks.KnownWords
@@ -76,8 +72,7 @@ import io.github.kvth.hiroi.settings.copy
 import io.github.kvth.hiroi.settings.profilePreferences
 import io.github.kvth.hiroi.share.FileTransfer
 import io.github.kvth.hiroi.share.ShareMenu
-import io.github.kvth.hiroi.stats.LookupHistory
-import io.github.kvth.hiroi.stats.get
+import io.github.kvth.hiroi.stats.RustHistory
 import io.github.kvth.hiroi.translation.Lfm2Translation
 import io.github.kvth.hiroi.translation.ScreenTranslation
 import io.github.kvth.hiroi.translation.TranslationService
@@ -87,7 +82,6 @@ import io.github.kvth.hiroi.translation.TranslationStrip
 import io.github.kvth.hiroi.translation.Translations
 import java.io.File
 import java.lang.ref.WeakReference
-import java.util.IdentityHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -124,9 +118,7 @@ class LookupActivity : Activity() {
     private lateinit var previewHead: TextView
     private var previewHeads: List<CharSequence> = emptyList() // the preview's line with less and less after the reading, the first that fits shown
     private var previewAnkiOpens = false // the preview's Anki icon opens the word's note, rather than adding a card
-    private var previewCard: Pair<Lookup.Found, () -> Unit>? = null // what Anki said of the results' first card button, shown again with the preview
-    private val occurrenceBased by lazy { DictionaryDb.get(this).enabledDictionaries().filter { it.frequencyMode == "occurrence-based" }.mapTo(HashSet()) { it.title } }
-    private val languages by lazy { ResultBrief.languages(DictionaryDb.get(this), DictionarySettings(this)) }
+    private var previewCard: Pair<LookupOutcome.Found, () -> Unit>? = null // what Anki said of the results' first card button, shown again with the preview
     private lateinit var tabsButton: TextView // the results' tabs: the one chosen and how many results it has, tapped the others
     private var resultTabs: List<Pair<String, Int>> = emptyList() // each tab and its results, All ("") first; empty with none to choose
     private var selectedTab = ""
@@ -205,8 +197,8 @@ class LookupActivity : Activity() {
     private lateinit var resultsWebFrame: FrameLayout
     private var shownBlock: TextBlock? = null // the box whose text the panel shows, for the on-screen highlight
     private var lookedUp: Pair<Int, Int>? = null // the looked-up word in the panel's text, whose sentence is translated
-    private var shownFound: Lookup.Found? = null // its results
-    private var previewFound: Lookup.Found? = null // the word in short's results, whose kanji it underlines
+    private var shownFound: LookupOutcome.Found? = null // its results
+    private var previewFound: LookupOutcome.Found? = null // the word in short's results, whose kanji it underlines
     private var steppedTo: Pair<Int, Int>? = null // the word a swipe went to ([stepWord]) until its results are back, or without any
     private var picked: Pair<Int, Int>? = null // what the highlight's handles were dragged to, in the panel's text ([dragHandle]), or Select all
     private var handleDragging = false
@@ -223,7 +215,7 @@ class LookupActivity : Activity() {
     private lateinit var brief: TextView
     private lateinit var panelContent: LinearLayout
     private var compact = false
-    private var briefOutcome: Lookup? = null
+    private var briefOutcome: LookupOutcome? = null
     private var panelSource = R.string.scope_box // where the panel's text is from: a box or all boxes
     private lateinit var translation: TranslationStrip // the box's text translated, with Translate in its row
 
@@ -257,7 +249,6 @@ class LookupActivity : Activity() {
     private var markStats: MarkStats? = null // null: nothing to mark (not synced, or off here)
     private var marksAvailable = false // synced at least once, so the Marks button has something to switch
     private val onKnownWordsChanged: () -> Unit = { refreshMarks() }
-    private val history by lazy { LookupHistory.get(this) }
 
     // A word looked up often enough, or with a card added now, is marked or no longer marked as looked up
     private val onHistoryChanged: () -> Unit = { runOnUiThread { if (!isDestroyed) refreshMarks() } }
@@ -288,6 +279,7 @@ class LookupActivity : Activity() {
             ::selectedText,
             { CaptureStore.source.copy(url = CaptureStore.pageUrl) },
             onSwipe = ::stepWord,
+            briefs = true,
         ) {
             // The box tapped (around the boxes joined into it); all boxes ("All") are the whole screen
             shownBlock?.bounds
@@ -317,7 +309,7 @@ class LookupActivity : Activity() {
         startScan()
         if (!showSelection() && !showCursorWord()) showHint()
         KnownWords.listeners += onKnownWordsChanged
-        history.listeners += onHistoryChanged
+        RustHistory.listeners += onHistoryChanged
         refreshMarks()
         KnownWords.syncIfDue(this)
     }
@@ -424,7 +416,7 @@ class LookupActivity : Activity() {
         saver.shutdown() // a save under way finishes
         marker.shutdownNow()
         KnownWords.listeners -= onKnownWordsChanged
-        history.listeners -= onHistoryChanged
+        RustHistory.listeners -= onHistoryChanged
         profile.release()
         if (isFinishing) {
             CaptureStore.onClosed?.invoke()
@@ -905,7 +897,7 @@ class LookupActivity : Activity() {
             parsed[text] = segments
             if (hasText && textView.text.toString() == text) stepWord(next)
         }
-        val to = ScreenWords.of(segments).step((steppedTo ?: lookedUp)?.takeIf { it.second <= text.length }, next)
+        val to = RustScreen.stepWord(segments, (steppedTo ?: lookedUp)?.takeIf { it.second <= text.length }, next)
         if (to == null) {
             if (!stepBox(next)) textView.performHapticFeedback(HapticFeedbackConstants.REJECT)
             return
@@ -925,7 +917,7 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * The box after the one in the sheet in reading order ([ReadingOrder]), or the one before it,
+     * The box after the one in the sheet in reading order ([RustScreen.order]), or the one before it,
      * in the sheet, its first word looked up (its last going back) as [stepWord] would, which
      * moves the screen to it zoomed in. A box with no words goes on to the one after it. Whether
      * there was one: not past the screen's last box, nor for all boxes' text, nor while joining.
@@ -935,8 +927,7 @@ class LookupActivity : Activity() {
         if (joining) return false
         val blocks = overlay.blocks
         val at = blocks.indexOfFirst { it === from }.takeIf { it >= 0 } ?: return false
-        val items = blocks.map { ReadingOrder.Item(Box(it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom), it.isVertical()) }
-        val to = blocks[ReadingOrder.step(items, at, next) ?: return false]
+        val to = blocks[RustScreen.order(blocks.map { it.bounds to it.isVertical() }, at, next) ?: return false]
         textView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         showBlock(to, null)
         // From its first word (or last), once the sheet has its text
@@ -988,10 +979,10 @@ class LookupActivity : Activity() {
             val before = lookedUp
             // Over punctuation or a gap in the text, the word it was on stays; lifted by now, it's shown in full.
             // What the handles chose shows, found or not
-            if (outcome is Lookup.Found || shownFound == null || picked != null) showLookup(outcome) else if (!compact) briefOutcome?.let(::showLookup)
+            if (outcome is LookupOutcome.Found || shownFound == null || picked != null) showLookup(outcome) else if (!compact) briefOutcome?.let(::showLookup)
             if (!compact) briefOutcome = null
             // Felt as the finger moves from word to word, as it hides them
-            if (outcome is Lookup.Found && lookedUp != before) overlay.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+            if (outcome is LookupOutcome.Found && lookedUp != before) overlay.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
             val wanted = slideWanted
             slideWanted = null
             when {
@@ -1038,10 +1029,10 @@ class LookupActivity : Activity() {
      * language (English without a flag, German with 🇩🇪: [ResultBrief.meaningsOf]). 🔊 and Anki's
      * icon are its results' first one's.
      */
-    private fun showBrief(found: Lookup.Found) {
-        val result = ResultBrief.of(found.result, occurrenceBased, languages) ?: return showPreviewMessage(getString(R.string.no_match_short))
+    private fun showBrief(found: LookupOutcome.Found) {
+        val result = found.brief ?: return showPreviewMessage(getString(R.string.no_match_short))
         previewFound = found
-        val term = found.result.terms.firstOrNull()
+        val term = found.term
         val mark = markOf(found)
         val kanjiColor = themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x99000000.toInt()
         fun head(named: Boolean, ranked: Boolean) = SpannableStringBuilder().apply {
@@ -1128,12 +1119,12 @@ class LookupActivity : Activity() {
 
     /**
      * The colour and name of the word's mark: its own rule's, as its Anki tag in the results has
-     * it ([Lookup.Found.rule]), else the looked-up mark on just its characters in the panel's
+     * it ([LookupOutcome.Found.rule]), else the looked-up mark on just its characters in the panel's
      * text. Not any mark there: that may be on a part of the word (大 in 大麦) or a longer one.
      */
-    private fun markOf(found: Lookup.Found): Pair<Int, String?>? =
+    private fun markOf(found: LookupOutcome.Found): Pair<Int, String?>? =
         found.rule?.let { it.color to it.shortName }
-            ?: textView.marks.firstOrNull { it.rule == MarkSettings.LOOKED_UP && it.start == found.result.start && it.end == found.result.end }
+            ?: textView.marks.firstOrNull { it.rule == MarkSettings.LOOKED_UP && it.start == found.start && it.end == found.end }
                 ?.let { it.color to getString(R.string.preview_looked_up) }
 
     /**
@@ -1171,16 +1162,17 @@ class LookupActivity : Activity() {
     }
 
     /** A tab as its flag, for a language's (🇺🇸 for EN), else its name */
-    private fun tabLabel(tab: String) = ResultTabs.flag(tab)?.emoji ?: tab
+    private fun tabLabel(tab: String) = RustSetup.tabFlags(listOf(tab))[tab] ?: tab
 
     /** The results' tabs to choose from, each with how many results it has, the one chosen ticked */
     private fun showTabsMenu() {
         val menu = PopupMenu(this, tabsButton)
+        val flags = RustSetup.tabFlags(resultTabs.map { it.first })
         for ((i, pair) in resultTabs.withIndex()) {
             val (tab, count) = pair
             val name = when {
                 tab.isEmpty() -> "📚 " + getString(R.string.tabs_all)
-                ResultTabs.flag(tab) != null -> tabLabel(tab) + " " + tab
+                tab in flags -> flags.getValue(tab) + " " + tab
                 else -> tab
             }
             menu.menu.add(0, i, i, "$name  $count").isChecked = tab == selectedTab
@@ -1249,26 +1241,26 @@ class LookupActivity : Activity() {
         shownFound?.let { lookup.countLookedUp(it, captureGeneration) }
     }
 
-    private fun showLookup(outcome: Lookup) {
-        shownFound = outcome as? Lookup.Found
+    private fun showLookup(outcome: LookupOutcome) {
+        shownFound = outcome as? LookupOutcome.Found
         // Until the new results say which tabs they have
         resultTabs = emptyList()
         showTabsButton()
         if (compact) briefOutcome = outcome
         when (outcome) {
-            is Lookup.Message -> {
+            is LookupOutcome.Message -> {
                 lookedUp = null
                 showPreviewMessage(outcome.text)
                 if (compact) return
                 showResultsText(outcome.text)
             }
-            is Lookup.Found -> {
-                lookedUp = outcome.result.start to outcome.result.end
+            is LookupOutcome.Found -> {
+                lookedUp = outcome.start to outcome.end
                 steppedTo = null
                 // Select the matched word so Copy and Look up act on it. The selection only shows
                 // while the text has focus, which it lacks when the tap was on a box.
                 textView.requestFocus()
-                val (start, end) = picked ?: (outcome.result.start to outcome.result.end)
+                val (start, end) = picked ?: (outcome.start to outcome.end)
                 Selection.setSelection(textView.text as Spannable, start, end)
                 highlightOnScreen(start, end)
                 // The results and the translation once the finger is lifted, in the sheet pulled up or
@@ -1291,9 +1283,6 @@ class LookupActivity : Activity() {
         if (!hasText) return null
         return allBoxesText().trim().takeIf { it != translationSource() }?.take(TRANSLATION_CONTEXT_MAX)
     }
-
-    /** How the sentence around the looked-up word is cut out, as the profile's sentence parsing says */
-    private fun sentenceParsing() = DictionarySettings(this).sentenceParsing
 
     /** The translation strip for the panel's text now: hidden until Translate is tapped, unless translating is automatic */
     private fun refreshTranslation() = translation.refresh()
@@ -1934,24 +1923,24 @@ class LookupActivity : Activity() {
         marker.execute {
             val settings = MarkSettings(this)
             val available = KnownWords.syncInfo(this) != null
-            val matcher = if (settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
+            val found = if (settings.isOffFor(app)) null else KnownWords.find(this, blocks.map { it.text })
             val rules = settings.rules.filter { it.enabled }
             val colors = settings.markColors
             val marks = mutableListOf<OverlayView.Mark>()
             var stats: MarkStats? = null
-            if (matcher != null) {
+            if (found != null) {
                 val chars = HashMap<String, Int>()
                 val notes = HashMap<String, MutableSet<Long>>()
                 val lookedUp = HashSet<String>()
-                for (block in blocks) {
+                for ((block, matches) in blocks.zip(found)) {
                     val vertical = block.isVertical()
-                    for (m in matcher.find(block.text)) {
-                        val rule = m.entry.ruleId
+                    for (m in matches) {
+                        val rule = m.ruleId
                         if (rule == MarkSettings.LOOKED_UP) {
                             lookedUp += m.word
                         } else {
                             chars[rule] = (chars[rule] ?: 0) + block.text.substring(m.start, m.end).count(Japanese::isJapanese)
-                            notes.getOrPut(rule) { HashSet() } += m.entry.noteId
+                            notes.getOrPut(rule) { HashSet() } += m.noteId
                         }
                         val lines = block.lineRects(m.start, m.end)
                         if (lines.isNotEmpty()) marks += OverlayView.Mark(lines, colors[rule] ?: continue, block, vertical)
@@ -1999,13 +1988,14 @@ class LookupActivity : Activity() {
         val blocks = overlay.blocks.filter { it.characters != null && it.hasJapanese() }
         val app = CaptureStore.sourcePackage
         fun show() = marker.execute {
-            val matcher = if (!furigana || mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
+            val allReadings = !furigana || mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)
+            val found = if (allReadings) null else KnownWords.find(this, blocks.map { it.text })
             val readings = mutableListOf<OverlayView.Reading>()
             val words = mutableListOf<OverlayView.Word>()
-            for (block in blocks) {
+            for ((i, block) in blocks.withIndex()) {
                 val segments = parsed[block.text] ?: continue
-                val known = matcher?.find(block.text).orEmpty().filter { it.entry.ruleId != MarkSettings.LOOKED_UP }.map { it.start until it.end }
-                val screen = ScreenWords.of(segments, known, block.textRubies())
+                val known = found?.get(i).orEmpty().filter { it.ruleId != MarkSettings.LOOKED_UP }.map { it.start until it.end }
+                val screen = RustScreen.words(segments, known, block.textRubies())
                 val vertical = block.isVertical()
                 if (furigana) {
                     for (ruby in screen.rubies) block.lineRects(ruby.start, ruby.end).takeIf { it.isNotEmpty() }?.let { readings += OverlayView.Reading(it, ruby.reading, vertical) }
@@ -2051,9 +2041,10 @@ class LookupActivity : Activity() {
         val app = CaptureStore.sourcePackage
         lookup.parse(text) { segments ->
             marker.execute {
-                val matcher = if (!furigana || mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)) null else KnownWords.matcher(this, settings)
-                val known = matcher?.find(text).orEmpty().filter { it.entry.ruleId != MarkSettings.LOOKED_UP }.map { it.start until it.end }
-                val screen = ScreenWords.of(segments, known, given)
+                val allReadings = !furigana || mode != MarkSettings.FURIGANA_UNKNOWN || settings.isOffFor(app)
+                val found = if (allReadings) null else KnownWords.find(this, listOf(text))?.single()
+                val known = found.orEmpty().filter { it.ruleId != MarkSettings.LOOKED_UP }.map { it.start until it.end }
+                val screen = RustScreen.words(segments, known, given)
                 runOnUiThread {
                     if (isDestroyed || !hasText || textView.text.toString() != text) return@runOnUiThread
                     // The page's own readings, which the panel doesn't show otherwise
@@ -2390,7 +2381,7 @@ class LookupActivity : Activity() {
         lookup.parse(block.text.substring(from, to)) { segments ->
             // Unless another box was tapped meanwhile
             if (isDestroyed || shownBlock !== block) return@parse
-            lookUpAt(from + FieldCursor.wordStart(ScreenWords.of(segments).words, at - from))
+            lookUpAt(from + FieldCursor.wordStart(RustScreen.words(segments).words, at - from))
         }
         return true
     }
@@ -2658,7 +2649,7 @@ class LookupActivity : Activity() {
         translatedBoxes.madeFrom(new.text, listOf(old.text))
         overlay.replace(old, new)
         editedAll = null
-        showBlock(new, word?.let { TextEdit.of(old.text, new.text).offset(it) }?.takeIf { it < new.text.length })
+        showBlock(new, word?.let { RustScreen.edit(old.text, new.text, offsets = listOf(it)).offsets.first() }?.takeIf { it < new.text.length })
         refreshMarks()
     }
 
@@ -2759,7 +2750,7 @@ class LookupActivity : Activity() {
         val text = textView.text.toString()
         val word = lookedUp?.takeIf { it.second <= text.length }
         val selection = selectedText()
-        val sentence = word?.let { (s, e) -> YomitanNoteData.sentence(text, s, e, sentenceParsing()).let { (a, b) -> text.substring(a, b).trim() } }.orEmpty()
+        val sentence = word?.let { (s, e) -> lookup.sentence(text, s, e)?.let { (a, b) -> text.substring(a, b).trim() } }.orEmpty()
         val scopes = listOf(
             ShareMenu.Scope(getString(R.string.scope_word), word?.let { text.substring(it.first, it.second) }.orEmpty()),
             ShareMenu.Scope(getString(R.string.scope_sentence), sentence),
@@ -3491,13 +3482,13 @@ class LookupActivity : Activity() {
     }
 
     /** A replayed screen's boxes and those saved with it, the app's and OCR's (null while OCR isn't done, or wasn't when it was saved) */
-    private fun comparisons(): Pair<BoxComparison, BoxComparison?>? {
+    private fun comparisons(): Pair<RustScreen.Comparison, RustScreen.Comparison?>? {
         val replay = CaptureStore.replay ?: return null
         // As read with the screen, not from areas by hand
-        val now = overlay.blocks.flatMap { it.captured() }.filterNot { it.fromArea() }.map { it.screenBlock() }
-        val saved = replay.savedBlocks.filterNot { it.fromArea() }.map { it.screenBlock() }
-        val app = BoxComparison.of(saved.filterNot { it.ocr }, now.filterNot { it.ocr })
-        val ocr = if (scanning || !replay.savedOcrDone) null else BoxComparison.of(saved.filter { it.ocr }, now.filter { it.ocr })
+        val now = overlay.blocks.flatMap { it.captured() }.filterNot { it.fromArea() }
+        val saved = replay.savedBlocks.filterNot { it.fromArea() }
+        val app = RustScreen.compare(saved.filterNot { it.ocr }, now.filterNot { it.ocr })
+        val ocr = if (scanning || !replay.savedOcrDone) null else RustScreen.compare(saved.filter { it.ocr }, now.filter { it.ocr })
         return app to ocr
     }
 
@@ -3509,15 +3500,14 @@ class LookupActivity : Activity() {
             overlay.flagged = emptyMap()
             return
         }
-        // Made from the overlay's boxes, so its boxes lead back to them
-        val shown = IdentityHashMap<ScreenBlock, TextBlock>()
-        val now = overlay.blocks.flatMap { it.captured() }.filterNot { it.fromArea() }.map { block -> block.screenBlock().also { shown[it] = block } }
+        // The overlay's boxes themselves, which the comparison hands back
+        val now = overlay.blocks.flatMap { it.captured() }.filterNot { it.fromArea() }
         // OCR's boxes once OCR is done, and was when the screen was saved (the app's and OCR's never match each other)
         val ocrDone = !scanning && replay.savedOcrDone
-        val comparison = BoxComparison.of(replay.savedBlocks.filterNot { it.fromArea() }.map { it.screenBlock() }.filter { !it.ocr || ocrDone }, now.filter { !it.ocr || ocrDone })
-        overlay.gone = comparison.gone.map { it.bounds.rect() }
-        overlay.flagged = comparison.added.mapNotNull { shown[it] }.associateWith { OverlayView.ADDED } +
-            comparison.changed.mapNotNull { (_, block) -> shown[block] }.associateWith { OverlayView.CHANGED }
+        val comparison = RustScreen.compare(replay.savedBlocks.filterNot { it.fromArea() }.filter { !it.ocr || ocrDone }, now.filter { !it.ocr || ocrDone })
+        overlay.gone = comparison.gone.map { Rect(it.bounds) }
+        overlay.flagged = comparison.added.associateWith { OverlayView.ADDED } +
+            comparison.changed.map { (_, block) -> block }.associateWith { OverlayView.CHANGED }
     }
 
     /** What differs from when the replayed screen was saved, for the hint, while comparing */
@@ -3526,7 +3516,7 @@ class LookupActivity : Activity() {
         val (app, ocr) = comparisons() ?: return null
         val replay = CaptureStore.replay!!
         fun line(text: String) = text.replace('\n', ' ').let { if (it.length > 40) it.take(39) + "…" else it }
-        fun describe(name: Int, comparison: BoxComparison) = buildList {
+        fun describe(name: Int, comparison: RustScreen.Comparison) = buildList {
             add(getString(R.string.compare_counts, getString(name), comparison.same.size, comparison.changed.size, comparison.gone.size, comparison.added.size))
             comparison.changed.take(MAX_LISTED).forEach { (saved, now) -> add("~ ${line(saved.text)} → ${line(now.text)}") }
             comparison.gone.take(MAX_LISTED).forEach { add("− ${line(it.text)}") }

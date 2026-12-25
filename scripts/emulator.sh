@@ -10,8 +10,9 @@
 #                            boot and set everything up, with these dictionaries (a folder's zips in
 #                            the order of their names); the default is scripts/example-dictionary.zip
 #                            (scripts/make-example-dictionary.py). The dictionaries are imported on
-#                            this computer, as the app would (:core:importDictionaries, needs JDK
-#                            17–21), kept in ~/.cache/hiroi/emulator-dictionaries for the next start
+#                            this computer, as the app would (the Rust core's import_dictionaries
+#                            example, needs cargo), kept in ~/.cache/hiroi/emulator-dictionaries for
+#                            the next start
 #                            and copied onto the emulator. The first start saves a snapshot of the
 #                            phone set up, and later ones start from it in seconds, installing the
 #                            APK when it's another (data kept). Other dictionaries, or a change to
@@ -25,7 +26,7 @@
 #                            (closing it leaves the emulator running)
 #   install                  reinstall build/outputs/hiroi-debug.apk, keeping app data
 #   ocr-test                 install both APKs and run the instrumented OCR test on the saved
-#                            screens in core/src/test/resources/captures (SavedScreenOcrTest)
+#                            screens in testdata/captures (SavedScreenOcrTest)
 #   import <dictionary.zip>  import another Yomitan dictionary in the app (slow for big ones)
 #   anki [deck.apkg]         install AnkiDroid and AnkiConnect Android, import a deck (default: the
 #                            Lapis note type) and start AnkiConnect on the emulator's 127.0.0.1:8765
@@ -164,15 +165,11 @@ check_memory() {
   die "only $available MB of memory available, and the emulator takes about $((MEMORY + 2000)); running: ${others:-no other emulator}. Stop one, or start anyway with EMULATOR_LOW_MEMORY=1"
 }
 
-# Runs this checkout's Gradle on a JDK it takes (17 to 21), only configuring core.
-gradle() {
-  local jdk
-  for jdk in "${JAVA_HOME:-}" /usr/lib/jvm/java-21-openjdk* /usr/lib/jvm/java-17-openjdk*; do
-    [ -x "$jdk/bin/java" ] && "$jdk/bin/java" -version 2>&1 | grep -qE 'version "(17|18|19|20|21)[."]' || continue
-    JAVA_HOME=$jdk ./gradlew --configure-on-demand -q "$@"
-    return
-  done
-  die "no JDK 17–21 for Gradle (apt install openjdk-21-jdk-headless, or set JAVA_HOME)"
+# Imports dictionaries on this computer with the Rust core's importer
+# (rust/crates/hiroi-core/examples/import_dictionaries.rs): <out> <dictionary.zip>...
+import_dictionaries() {
+  command -v cargo >/dev/null || die "no cargo to import the dictionaries with (rustup.rs)"
+  (cd "$REPO_ROOT/rust" && cargo run --release -q -p hiroi-core --example import_dictionaries -- "$@")
 }
 
 # The dictionaries to start with, a path a line: zips, and folders' zips in the order of their names.
@@ -194,8 +191,8 @@ dictionary_list() {
 dictionaries_key() {
   {
     while IFS= read -r zip; do stat -c '%n %s %Y' "$zip"; done < "$1"
-    find core/src/main/kotlin/io/github/kvth/hiroi/dictionary core/src/main/kotlin/io/github/kvth/hiroi/japanese \
-      core/src/tools -name '*.kt' | LC_ALL=C sort | xargs cat
+    find "$REPO_ROOT"/rust/crates/hiroi-core/src/dictionary "$REPO_ROOT"/rust/crates/hiroi-core/src/japanese \
+      "$REPO_ROOT"/rust/crates/hiroi-core/examples/import_dictionaries.rs -name '*.rs' | LC_ALL=C sort | xargs cat
   } | sha256sum | cut -c1-16
 }
 
@@ -210,7 +207,9 @@ prepare_dictionaries() {
     echo "==> Importing $(wc -l < "$1") dictionaries on this computer (for the next starts too, until Hiroi's dictionary code changes)"
     mkdir -p "$DICTIONARY_CACHE"
     tmp=$(mktemp -d "$DICTIONARY_CACHE/importing-XXXXXX")
-    if ! gradle :core:importDictionaries -Pout="$tmp/files" -Pdictionaries="$1"; then
+    local zips
+    mapfile -t zips < "$1"
+    if ! import_dictionaries "$tmp/files" "${zips[@]}"; then
       rm -rf "$tmp"
       die "importing the dictionaries failed"
     fi

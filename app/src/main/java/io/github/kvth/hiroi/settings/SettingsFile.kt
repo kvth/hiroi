@@ -1,12 +1,9 @@
 package io.github.kvth.hiroi.settings
 
 import android.content.Context
-import io.github.kvth.hiroi.dictionary.DictionaryDb
-import io.github.kvth.hiroi.dictionary.get
+import io.github.kvth.hiroi.dictionary.RustDictionaries
 import io.github.kvth.hiroi.marks.MarkSettings
-import io.github.kvth.hiroi.stats.LookupHistory
-import io.github.kvth.hiroi.stats.WordComments
-import io.github.kvth.hiroi.stats.get
+import io.github.kvth.hiroi.stats.RustHistory
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.OffsetDateTime
@@ -15,13 +12,15 @@ import java.time.format.DateTimeFormatter
 /**
  * Exports Hiroi's settings to a file and imports them from one: every profile's settings
  * ([SettingsBackup]), the comments written on words and the lookups and cards, in a zip
- * ([SettingsArchive]).
+ * ([SettingsArchive]). The dictionaries' order, the comments and the lookups are the Rust core's
+ * ([RustDictionaries], [RustHistory]).
  */
 object SettingsFile {
-    /** A settings file read: the settings, and the comments and lookups in it (none if it has none) */
-    class Read(val backup: SettingsBackup.Backup, val comments: Map<String, String>, val lookups: String) {
-        /** The lookups, words and cards in it */
-        val history by lazy { LookupHistory.summary(lookups) }
+    /**
+     * A settings file read: the settings, and the comments (their file's JSON, null if it has
+     * none) and lookups in it, with how many of each ([words])
+     */
+    class Read(val backup: SettingsBackup.Backup, val comments: String?, val lookups: String, val words: RustHistory.Summary) {
 
         /** Whether a profile's marks have a field script of their own (which runs when the marks sync) */
         val fieldScript: Boolean
@@ -33,7 +32,7 @@ object SettingsFile {
     /** Writes every profile's settings, the default one's first, then the comments and lookups */
     fun export(context: Context, out: OutputStream, includeKeys: Boolean) {
         val profiles = Profiles(context)
-        val db = DictionaryDb.get(context)
+        val db = RustDictionaries.get(context)
         val list = profiles.list().sortedByDescending { it.id == profiles.default }
         val settings = list.map { profile ->
             SettingsBackup.ProfileSettings(
@@ -44,23 +43,20 @@ object SettingsFile {
             )
         }
         val json = SettingsBackup.toJson(settings, includeKeys, version(context), OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
-        val contents = SettingsArchive.Contents(json.toString(2), WordComments.get(context).json(), LookupHistory.get(context).text())
+        val contents = SettingsArchive.Contents(json.toString(2), RustHistory.comments(context), RustHistory.text(context))
         SettingsArchive.write(out, contents)
     }
 
-    fun read(input: InputStream): Read {
+    fun read(context: Context, input: InputStream): Read {
         val contents = SettingsArchive.read(input)
-        return Read(
-            SettingsBackup.parse(contents.settings),
-            contents.comments?.let(WordComments::parse).orEmpty(),
-            contents.lookups.orEmpty(),
-        )
+        val lookups = contents.lookups.orEmpty()
+        return Read(SettingsBackup.parse(contents.settings), contents.comments, lookups, RustHistory.summary(context, contents.comments, lookups))
     }
 
     /** The comments and lookups of [read] added to those here; how many comments and lookups were new */
     fun addWords(context: Context, read: Read): Pair<Int, Int> {
-        val comments = if (read.comments.isEmpty()) 0 else WordComments.get(context).merge(read.comments)
-        val lookups = if (read.lookups.isBlank()) 0 else LookupHistory.get(context).merge(read.lookups)
+        val comments = if (read.words.comments == 0) 0 else RustHistory.mergeComments(context, read.comments!!)
+        val lookups = if (read.lookups.isBlank()) 0 else RustHistory.merge(context, read.lookups)
         return comments to lookups
     }
 
@@ -102,7 +98,7 @@ object SettingsFile {
             val values = SettingsBackup.merged(name, imported, context.profilePreferences(name, keysFrom).all)
             prefs.edit().clear().putAll(values).commit()
         }
-        return DictionaryDb.get(context).applyOrder(dictionaries, id)
+        return RustDictionaries.get(context).applyOrder(dictionaries.map { it.title to it.enabled }, id)
     }
 
     private fun version(context: Context): String =

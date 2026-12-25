@@ -154,7 +154,7 @@ class TemplatesActivity : Activity() {
         result.setText(R.string.looking_up)
         background.execute {
             val output = runCatching {
-                val note = FieldPreview.fill(this, anki, text, mapOf("Test" to fieldValue), templates)
+                val note = FieldPreview.fill(this, text, mapOf("Test" to fieldValue), templates)
                     ?: return@runCatching getString(R.string.templates_test_no_word)
                 buildString {
                     append(note.fields["Test"].orEmpty())

@@ -20,29 +20,28 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.kvth.hiroi.handwriting.HandwritingPad
-import io.github.kvth.hiroi.japanese.KanjiLevels
-import io.github.kvth.hiroi.japanese.Radicals
-import io.github.kvth.hiroi.marks.DeckKanji
 import io.github.kvth.hiroi.marks.KnownWords
-import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.KanjiPageSettings
 import io.github.kvth.hiroi.settings.activeProfile
+import io.github.kvth.hiroi.settings.preferences
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The kanji, three ways, each a tab: by JLPT level and beyond ([KanjiLevels]), as a grid or a
- * list with words; by their radicals ([Radicals]), as Akebi finds them; and written by hand
- * ([HandwritingPad]). Each kanji is coloured as the marks colour your words in Anki
- * ([DeckKanji]); a tap opens its card, as the overlay shows it, with your words with it ("In
- * your deck"), each looked up with a tap.
+ * The kanji, three ways, each a tab: by JLPT level and beyond, as a grid or a list with words;
+ * by their radicals, as Akebi finds them; and written by hand ([HandwritingPad]). Each kanji is
+ * coloured as the marks colour your words in Anki; a tap opens its card, as the overlay shows
+ * it, with your words with it ("In your deck"), each looked up with a tap. The pages are the Rust
+ * core's ([page]: rust/crates/hiroi-android/src/marks.rs's kanji_page).
  */
 class KanjiActivity : Activity() {
 
     private lateinit var lookup: DictionaryLookup
     private lateinit var settings: KanjiPageSettings
-    private lateinit var page: KanjiPage
+    /** The theme's colours for the pages: text, secondary, accent, background */
+    private lateinit var colors: JSONArray
     private lateinit var grid: WebView
     private lateinit var radicals: WebView
     private lateinit var writing: LinearLayout
@@ -56,8 +55,6 @@ class KanjiActivity : Activity() {
     private lateinit var profile: ActiveProfile.Use
 
     private val loader = Executors.newSingleThreadExecutor()
-    private var deck: DeckKanji? = null
-    private var rules = KanjiPage.Rules(emptyMap(), emptyMap())
 
     /** The radicals chosen, and what was typed to find radicals by name */
     private val chosen = LinkedHashSet<String>()
@@ -70,11 +67,9 @@ class KanjiActivity : Activity() {
         profile = ActiveProfile.use(activeProfile())
         settings = KanjiPageSettings(this)
         lookup = DictionaryLookup(this, { "" }, { null })
-        page = KanjiPage(
-            ResultsHtml.Colors(
-                css(themeColor(android.R.attr.textColorPrimary)), css(themeColor(android.R.attr.textColorSecondary)),
-                css(themeColor(android.R.attr.colorAccent)), css(themeColor(android.R.attr.colorBackground)),
-            ),
+        colors = JSONArray(
+            listOf(android.R.attr.textColorPrimary, android.R.attr.textColorSecondary, android.R.attr.colorAccent, android.R.attr.colorBackground)
+                .map { css(themeColor(it)) },
         )
         grid = pageView()
         radicals = pageView()
@@ -143,17 +138,11 @@ class KanjiActivity : Activity() {
      */
     private fun load() {
         loader.execute {
-            val marks = MarkSettings(this)
-            val deck = KnownWords.deckKanji(this, marks)
-            val enabled = marks.rules.filter { it.enabled }
-            val rules = KanjiPage.Rules(enabled.associate { it.id to it.name }, marks.markColors.filterKeys { id -> enabled.any { it.id == id } }, marks.opacity)
-            val sections = KanjiLevels.sections(deck?.kanji.orEmpty())
-            val gridHtml = page.grid(sections, deck, rules, settings.list)
-            val radicalsHtml = page.radicals(Radicals.all, settings.nicknames)
+            val pages = JSONObject(page("pages"))
+            val gridHtml = pages.getString("grid")
+            val radicalsHtml = pages.getString("radicals")
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                this.deck = deck
-                this.rules = rules
                 grid.loadDataWithBaseURL(null, gridHtml, "text/html", "utf-8", null)
                 radicals.loadDataWithBaseURL(null, radicalsHtml, "text/html", "utf-8", null)
             }
@@ -178,7 +167,7 @@ class KanjiActivity : Activity() {
         }
     }
 
-    /** What a page sends with hiroi() ([KanjiPage]), handled on the main thread */
+    /** What a page sends with hiroi() (core's KanjiPage scripts), handled on the main thread */
     private inner class Bridge(private val view: WebView) {
         @JavascriptInterface
         fun post(text: String) {
@@ -196,7 +185,11 @@ class KanjiActivity : Activity() {
             }
             "common" -> {
                 val kanji = message.getString("kanji")
-                lookup.wordsWith(kanji, COMMON_WORDS) { words -> if (!isDestroyed) view.evaluateJavascript(page.commonWords(kanji, words, deck), null) }
+                lookup.wordsWith(kanji, COMMON_WORDS) { words ->
+                    if (isDestroyed) return@wordsWith
+                    val list = JSONArray(words.map { (word, reading) -> JSONArray().put(word).put(reading) })
+                    view.evaluateJavascript(JSONArray("[" + page("commonWords", JSONObject().put("kanji", kanji).put("words", list)) + "]").getString(0), null)
+                }
             }
             "radical" -> {
                 val glyph = message.getString("glyph")
@@ -217,15 +210,27 @@ class KanjiActivity : Activity() {
 
     /** The radical search as chosen and typed: the radicals marked, dimmed and shown, the kanji found */
     private fun updateRadicals() {
-        val search = Radicals.search(chosen)
-        val named = query.takeIf { it.isNotBlank() }?.let { Radicals.named(it, settings.nicknames) }
-        radicals.evaluateJavascript(page.update(chosen, search.possible, named, search.kanji, deck, rules), null)
+        val script = page("update", JSONObject().put("chosen", JSONArray(chosen.toList())).put("query", query))
+        radicals.evaluateJavascript(JSONArray("[$script]").getString(0), null)
+    }
+
+    /**
+     * The Rust core's kanji page ([kind]: pages, commonWords, update, radicalNames) with [args],
+     * in the profile in use's colours of your words in Anki; its JSON
+     */
+    private fun page(kind: String, args: Any = JSONObject()): String {
+        val a = if (args is JSONObject) args.put("colors", colors) else args
+        val profile = activeProfile()
+        return HiroiNative.kanjiPage(
+            kind, profile, KnownWords.marks(this, profile), KnownWords.anki(this, profile), StoreBridge(preferences("kanji")),
+            JSONArray().put(a).toString().removeSurrounding("[", "]"),
+        )
     }
 
     /** Your own names for [glyph], comma-separated, to find it by */
     private fun editNickname(glyph: String) {
         val nicknames = settings.nicknames
-        val radical = Radicals.all.firstOrNull { it.glyph == glyph } ?: return
+        val radicalNames = JSONArray("[" + page("radicalNames", glyph) + "]").optJSONArray(0)?.let { a -> List(a.length()) { a.getString(it) } } ?: return
         val field = EditText(this).apply {
             setText(nicknames[glyph].orEmpty().joinToString(", "))
             hint = getString(R.string.kanji_nickname_hint)
@@ -233,7 +238,7 @@ class KanjiActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.kanji_nickname_title, glyph))
-            .setMessage(radical.names.joinToString(", ").ifEmpty { null })
+            .setMessage(radicalNames.joinToString(", ").ifEmpty { null })
             .setView(FrameLayout(this).apply {
                 val pad = (20 * dp).toInt()
                 setPadding(pad, 0, pad, 0)
@@ -242,7 +247,7 @@ class KanjiActivity : Activity() {
             .setPositiveButton(R.string.save) { _, _ ->
                 val names = field.text.split(',', '、').map { it.trim() }.filter { it.isNotEmpty() }
                 settings.nicknames = nicknames + (glyph to names)
-                val all = (radical.names + names).joinToString(", ")
+                val all = (radicalNames + names).joinToString(", ")
                 radicals.evaluateJavascript("setNames(" + JSONObject.quote(glyph) + "," + JSONObject.quote(all) + ");", null)
                 updateRadicals()
             }
@@ -294,10 +299,10 @@ class KanjiActivity : Activity() {
         lookup.lookUp(word, 0) { outcome -> show(outcome) }
     }
 
-    private fun show(outcome: Lookup) {
+    private fun show(outcome: LookupOutcome) {
         when (outcome) {
-            is Lookup.Message -> if (writingTab) message.text = outcome.text
-            is Lookup.Found -> {
+            is LookupOutcome.Message -> if (writingTab) message.text = outcome.text
+            is LookupOutcome.Found -> {
                 placeResults()
                 lookup.web.visibility = View.VISIBLE
                 lookup.show(outcome)

@@ -2,7 +2,6 @@ package io.github.kvth.hiroi.translation
 
 import android.content.Context
 import java.io.File
-import java.io.IOException
 
 /**
  * Translation on the phone with Firefox's models ([FirefoxModels]), run by slimt ([Slimt]): once
@@ -26,33 +25,21 @@ object OnDeviceTranslation {
 
     /** Whether [source] (Japanese by default) → [target] works without downloading. */
     fun isReady(context: Context, target: String, source: String = TargetLanguage.JAPANESE): Boolean =
-        FirefoxModels.pairs(source, target).all { installed(context, it) }
+        RustTranslation.pairs(source, target).all { installed(context, it) }
 
     /** Downloads the models [source] → [target] needs, if they aren't there yet. */
     @Synchronized
     fun download(context: Context, target: String, source: String = TargetLanguage.JAPANESE) {
-        val missing = FirefoxModels.pairs(source, target).filterNot { installed(context, it) }
+        val missing = RustTranslation.pairs(source, target).filterNot { installed(context, it) }
         if (missing.isEmpty()) return
         deleteMlKitModels(context)
-        val response = try {
-            Http.DEFAULT.request(FirefoxModels.RECORDS_URL, emptyMap(), null)
-        } catch (e: IOException) {
-            throw TranslationException(e.message ?: e.javaClass.simpleName, e)
-        }
-        if (response.code != 200) throw TranslationException("Mozilla's list of models: HTTP ${response.code}")
-        val models = try {
-            FirefoxModels.models(response.body)
-        } catch (e: org.json.JSONException) {
-            throw TranslationException("Mozilla's list of models: ${e.message}", e)
-        }
-        for (pair in missing) {
-            val model = models[pair] ?: throw TranslationException("Firefox can't translate ${pair.first} into ${pair.second}")
-            install(model, directory(context, pair))
-        }
+        // Mozilla's list (the Rust core reads it): an error says what's wrong, a pair it hasn't too
+        val models = RustTranslation.firefoxModels(context, missing)
+        for (pair in missing) install(models.getValue(pair), directory(context, pair))
     }
 
     /** [model]'s files into [directory], named by their type, each checked against its SHA-256; [VERSION] last, as the mark it's all there. */
-    private fun install(model: FirefoxModels.Model, directory: File) {
+    private fun install(model: RustTranslation.Model, directory: File) {
         val part = File(directory.path + ".part")
         part.deleteRecursively()
         part.mkdirs()
@@ -80,7 +67,7 @@ object OnDeviceTranslation {
             download(context, target, source)
         }
         return synchronized(this) {
-            val models = FirefoxModels.pairs(source, target).map { load(context, it) }
+            val models = RustTranslation.pairs(source, target).map { load(context, it) }
             try {
                 if (service == 0L) service = Slimt.newService()
                 Slimt.translate(service, models[0], models.getOrElse(1) { 0L }, texts.map { it.toByteArray() }.toTypedArray())

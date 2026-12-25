@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.6.0
+
+- **Hiroi runs on a core written in Rust**, on the phone and on Linux: the same dictionaries, results, cards, marks and settings, faster and in less memory. On the phone lookups take a third to half the time, importing Jitendex about half, and OCR a little less than before; the overlay uses about a fifth less memory. Dictionaries, collections, settings backups and saved screens stay as they are.
+- **The Dictionaries page says which dictionaries are damaged**: a dictionary whose file can't be opened or is cut short shows a note saying so, and lookups leave it out instead of failing. Delete it and import it again.
+- **Hiroi for Linux is a new app** with the same features, on GTK 4 and WebKitGTK: the deb and rpm are about 33 MB instead of 119 MB, and it reads the settings and data the earlier one kept. The menu entry and its shortcut stay as they were.
+- **Marks** may say *changed since the last sync* once after the update: the sync is worked out a little differently now. Sync once and it's gone.
+
 ## 6.5.0
 
 - **Kanji boxes and conjugation tables styled from the note type**: with *Dictionary styles once in the note type* on, `{kanji-glossary}` and `{conjugations}` no longer carry their styles inline in every card. Their elements keep their classes (`kanji-card`, `kanji-source`, `conjugation-table`…), and the styles go once into the note type's section with the dictionaries' stylesheets, as the sheet `hiroi`, so the note type's Styling can change how they look. Cards look as before once the note type has the section (Hiroi puts it there with *Let Hiroi update the note type's Styling*, or copy it with *Note type CSS…*); cards made before keep their inline styles. With the option off, nothing changes.

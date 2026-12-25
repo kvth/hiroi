@@ -292,10 +292,10 @@ class MarksActivity : Activity() {
 
     private fun showStatus() {
         if (!::status.isInitialized) return
-        val signature = settings.syncSignature()
         val noBase = settings.baseQuery.isBlank()
         background.execute {
             val info = KnownWords.syncInfo(this)
+            val signature = KnownWords.signature(this)
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 val lines = mutableListOf(
@@ -399,9 +399,7 @@ class MarksActivity : Activity() {
     }
 
     private fun checkRules() {
-        val base = settings.baseQuery
-        val rules = settings.rules
-        askAnki({ MarkSync(it) { _, _ -> emptyList() }.checkRules(base, rules) }) {
+        askAnki({ KnownWords.checkRules(this) }) {
             ruleResults = it
             renderRules()
         }
@@ -493,26 +491,19 @@ class MarksActivity : Activity() {
             showMessage(getString(R.string.marks_need_search), error = true)
             return
         }
-        val fields = settings.fields
-        val code = settings.fieldScript.trim()
-        askAnki({ client ->
-            val notes = client.notesInfo(client.findNotes(query).take(5))
-            val scripted = if (code.isEmpty()) emptyList() else FieldScript(this).use { it.run(code, notes) }
-            notes to scripted
-        }) { (notes, scripted) ->
+        // The notes' words as a sync takes them (the Rust core's), with the field script's
+        askAnki({ KnownWords.testNotes(this, query) }) { notes ->
             testResults.visibility = View.VISIBLE
-            testResults.text = if (notes.isEmpty()) getString(R.string.marks_test_none) else notes.mapIndexed { i, note ->
+            testResults.text = if (notes.isEmpty()) getString(R.string.marks_test_none) else notes.joinToString("\n\n") { note ->
                 val words = { list: List<String> -> list.ifEmpty { listOf("—") }.joinToString("、") }
                 buildString {
                     append(getString(R.string.marks_test_note, note.id))
-                    append('\n').append(getString(R.string.marks_test_fields, words(MarkSync.noteWords(note, fields))))
-                    val r = scripted.getOrNull(i)
-                    if (r != null) {
-                        val script = r.error ?: words(r.words.orEmpty().flatMap(NoteWords::extractWords).distinct())
-                        append('\n').append(getString(R.string.marks_test_script, script))
+                    append('\n').append(getString(R.string.marks_test_fields, words(note.fields)))
+                    if (note.script != null || note.scriptError != null) {
+                        append('\n').append(getString(R.string.marks_test_script, note.scriptError ?: words(note.script.orEmpty())))
                     }
                 }
-            }.joinToString("\n\n")
+            }
         }
     }
 

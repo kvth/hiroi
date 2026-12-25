@@ -31,16 +31,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import io.github.kvth.hiroi.dictionary.DictionaryDb
+import io.github.kvth.hiroi.dictionary.RustDictionaries
 import io.github.kvth.hiroi.dictionary.DictionarySettings
-import io.github.kvth.hiroi.dictionary.LookupResult
-import io.github.kvth.hiroi.dictionary.Meanings
-import io.github.kvth.hiroi.dictionary.ResultTabs
-import io.github.kvth.hiroi.dictionary.Wildcard
-import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.japanese.Japanese
-import io.github.kvth.hiroi.japanese.Romaji
-import io.github.kvth.hiroi.japanese.TextVariants
 import io.github.kvth.hiroi.marks.KnownWords
 import io.github.kvth.hiroi.marks.MarkSettings
 import io.github.kvth.hiroi.marks.MarkStyle
@@ -454,7 +447,7 @@ class SearchActivity : Activity() {
         resumedAt = System.currentTimeMillis()
         // Dictionaries turned off or deleted meanwhile aren't searched; with none left, all are
         scope?.let { chosen ->
-            val on = DictionaryDb.get(this).enabledDictionaries().mapTo(HashSet()) { it.title }
+            val on = RustDictionaries.get(this).enabledDictionaries().mapTo(HashSet()) { it.title }
             val kept = chosen.filterTo(HashSet()) { it in on }
             if (kept != chosen) {
                 scope = kept.ifEmpty { null }
@@ -584,7 +577,9 @@ class SearchActivity : Activity() {
      */
     private fun search() {
         val typed = Japanese.withoutInvisible(input.text.toString()).trim()
-        val text = if (romaji && Romaji.hasRomaji(typed)) Romaji.toKana(typed) else typed
+        // The Rust core's plan: kana for romaji, wildcards, by meaning, where a lookup starts
+        val plan = RustSetup.search(typed, romaji, handed)
+        val text = plan.text
         queryView.text = text
         queryView.highlight = null
         queryView.marks = emptyList()
@@ -594,7 +589,7 @@ class SearchActivity : Activity() {
         // The search shown before is kept, unless this is it typed on or back
         pending?.let { if (text.isEmpty() || !(text.startsWith(it.query) || it.query.startsWith(text))) remember(it) else forgetPending() }
         val first = text.indexOfFirst(Japanese::isJapanese)
-        val wildcard = Wildcard.parse(text, questionMarks = !handed)
+        val wildcard = plan.wildcard
         if (linked?.first != text) linked = null
         if (!stepping) {
             steps.show(step(), lookup.scrollY)
@@ -614,7 +609,7 @@ class SearchActivity : Activity() {
             }
             wildcard != null -> lookUpWildcard(wildcard)
             // Latin letters only: English, German… or romaji that's all kana now
-            typed.none(Japanese::isJapanese) && Meanings.words(typed).isNotEmpty() ->
+            plan.meaning ->
                 lookUpLatin(typed, kana = text.takeIf { first == 0 && it.none { c -> c in 'a'..'z' || c in 'A'..'Z' } })
             first < 0 -> {
                 lookup.cancel()
@@ -629,9 +624,7 @@ class SearchActivity : Activity() {
             }
             else -> {
                 // From the Latin letters right before it (Tシャツ, ＣＤを), or from it if they're no word with it
-                var start = first
-                while (start > 0 && TextVariants.isLatin(text[start - 1])) start--
-                lookUpAt(start, fallback = first, complete = true)
+                lookUpAt(plan.start ?: first, fallback = first, complete = true)
                 showFurigana(text)
             }
         }
@@ -648,13 +641,13 @@ class SearchActivity : Activity() {
         scopeRow.visibility = if (scope == null) View.GONE else View.VISIBLE
         if (scope == null) return
         val aliases = DictionarySettings(this).aliases
-        val names = DictionaryDb.get(this).enabledDictionaries().filter { it.title in scope }.map { aliases[it.title] ?: it.title }
+        val names = RustDictionaries.get(this).enabledDictionaries().filter { it.title in scope }.map { aliases[it.title] ?: it.title }
         scopeLabel.text = getString(R.string.search_scope_only, names.joinToString(", "))
     }
 
     /** Lets the user choose the dictionaries to search, once their tabs are known (read from their files, so not here) */
     private fun chooseScope() {
-        val db = DictionaryDb.get(this)
+        val db = RustDictionaries.get(this)
         val settings = DictionarySettings(this)
         marker.execute {
             val titles = db.enabledDictionaries().filter { it.terms > 0 }.map { it.title }
@@ -674,9 +667,10 @@ class SearchActivity : Activity() {
             Toast.makeText(this, R.string.search_scope_one, Toast.LENGTH_SHORT).show()
             return
         }
-        val groups = titles.groupBy { tabs[it] ?: ResultTabs.JAPANESE }.toList().filter { (_, members) -> members.size in 2 until titles.size }
+        val groups = titles.groupBy { tabs[it] ?: RustSetup.japaneseTab }.toList().filter { (_, members) -> members.size in 2 until titles.size }
+        val flags = RustSetup.tabFlags(groups.map { it.first })
         val labels = groups.map { (tab, members) ->
-            val name = ResultTabs.flag(tab)?.let { "${it.emoji} $tab" } ?: tab
+            val name = flags[tab]?.let { "$it $tab" } ?: tab
             getString(R.string.search_scope_group, name, members.size)
         } + titles.map { aliases[it] ?: it }
         val scope = scope
@@ -717,13 +711,13 @@ class SearchActivity : Activity() {
     private fun lookUpAt(offset: Int, fallback: Int = offset, complete: Boolean = false) {
         val text = queryView.text.toString()
         show(Shown.Message, getString(R.string.looking_up))
-        val onResult = { outcome: Lookup ->
-            if (outcome !is Lookup.Found && fallback != offset) lookUpAt(fallback, complete = complete) else showOutcome(text, outcome, 0)
+        val onResult = { outcome: LookupOutcome ->
+            if (outcome !is LookupOutcome.Found && fallback != offset) lookUpAt(fallback, complete = complete) else showOutcome(text, outcome, 0)
         }
         if (complete) lookup.lookUpCompleting(text, offset) { outcome ->
             onResult(outcome)
-            if (outcome is Lookup.Found && queryView.text.toString() == text) {
-                showContaining(text.substring(outcome.result.start, outcome.result.end.coerceAtMost(text.length)))
+            if (outcome is LookupOutcome.Found && queryView.text.toString() == text) {
+                showContaining(text.substring(outcome.start, outcome.end.coerceAtMost(text.length)))
             }
         } else {
             lookup.lookUp(text, offset, onResult = onResult)
@@ -748,35 +742,35 @@ class SearchActivity : Activity() {
         lookup.lookUpLatin(query, kana, correctRomaji = romaji) { showOutcome(query, it, 0) }
     }
 
-    /** Words the wildcards match ([Wildcard]); the longest text without them is highlighted. */
-    private fun lookUpWildcard(wildcard: Wildcard) {
+    /** Words the wildcards match; the longest text without them is highlighted. */
+    private fun lookUpWildcard(wildcard: RustSetup.Wildcard) {
         val text = queryView.text.toString()
         show(Shown.Message, getString(R.string.looking_up))
         lookup.lookUpWildcard(wildcard) { showOutcome(text, it, wildcard.start) }
     }
 
     /** [outcome] of looking up in [text], unless it changed meanwhile; the result's text starts at [shift] in it. */
-    private fun showOutcome(text: String, outcome: Lookup, shift: Int) {
+    private fun showOutcome(text: String, outcome: LookupOutcome, shift: Int) {
         if (queryView.text.toString() != text) return
         when (outcome) {
-            is Lookup.Message -> {
+            is LookupOutcome.Message -> {
                 rememberNow = false
                 show(Shown.Message, outcome.text)
             }
-            is Lookup.Found -> {
-                queryView.highlight = outcome.result.start + shift to outcome.result.end + shift
+            is LookupOutcome.Found -> {
+                queryView.highlight = outcome.start + shift to outcome.end + shift
                 show(Shown.Results)
                 lookup.show(outcome)
                 returnScroll?.let { lookup.scrollTo(it) }
                 returnScroll = null
-                found(text, outcome.result)
+                found(text, outcome)
             }
         }
     }
 
     /** [result] found for [text]: kept in the history now if the search was asked for outright, else once it has shown a while */
-    private fun found(text: String, result: LookupResult) {
-        val first = result.terms.firstOrNull()
+    private fun found(text: String, result: LookupOutcome.Found) {
+        val first = result.term
         val entry = SearchHistory.Entry(text, first?.expression.orEmpty(), first?.reading.orEmpty())
         forgetPending()
         if (rememberNow) {

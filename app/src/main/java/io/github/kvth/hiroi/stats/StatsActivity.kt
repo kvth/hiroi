@@ -24,13 +24,12 @@ import io.github.kvth.hiroi.settings.Profiles
 import java.util.concurrent.Executors
 
 /**
- * What the lookup history ([LookupHistory]) has: lookups, words and cards added today, in the
+ * What the lookup history ([RustHistory]) has: lookups, words and cards added today, in the
  * last 7 and 30 days and in all; then the words, most looked up (or last looked up) first, with
  * whether they're in Anki, optionally only those that aren't. Tapping one searches it.
  */
 class StatsActivity : Activity() {
 
-    private val history by lazy { LookupHistory.get(this) }
     private val worker = Executors.newSingleThreadExecutor()
     private val dp by lazy { resources.displayMetrics.density }
 
@@ -124,15 +123,17 @@ class StatsActivity : Activity() {
     private fun reload() {
         worker.execute {
             val periodStats = listOf(
-                R.string.stats_today to history.period(1),
-                R.string.stats_week to history.period(7),
-                R.string.stats_month to history.period(30),
-                R.string.stats_all to history.period(null),
+                R.string.stats_today to RustHistory.period(this, 1),
+                R.string.stats_week to RustHistory.period(this, 7),
+                R.string.stats_month to RustHistory.period(this, 30),
+                R.string.stats_all to RustHistory.period(this, null),
             )
             // Whether a word is in Anki is the settings pages' profile's say (each has its own Anki)
             val profile = Profiles(this).edited
             val synced = KnownWords.syncInfo(this, profile) != null
-            val found = history.words().map { it to if (synced) KnownWords.inAnki(this, it.word, profile) else null }
+            val all = RustHistory.words(this)
+            val inAnki = if (synced) KnownWords.inAnki(this, all.map { it.word }, profile) else null
+            val found = all.mapIndexed { i, stats -> stats to inAnki?.get(i) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 showPeriods(periodStats)
@@ -208,7 +209,7 @@ class StatsActivity : Activity() {
     private fun confirmClear() {
         AlertDialog.Builder(this)
             .setMessage(R.string.stats_clear_confirm)
-            .setPositiveButton(R.string.stats_clear) { _, _ -> worker.execute { history.clear(); runOnUiThread { if (!isDestroyed) reload() } } }
+            .setPositiveButton(R.string.stats_clear) { _, _ -> worker.execute { RustHistory.clear(this); runOnUiThread { if (!isDestroyed) reload() } } }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }

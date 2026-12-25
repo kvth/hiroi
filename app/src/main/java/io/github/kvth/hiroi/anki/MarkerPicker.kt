@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import io.github.kvth.hiroi.R
+import io.github.kvth.hiroi.RustSetup
 import java.util.concurrent.Executors
 
 /**
@@ -45,7 +46,7 @@ class MarkerSamples(private val activity: Activity, private val anki: AnkiSettin
         val sampled = markers.filter(::sampled)
         val executor = Executors.newSingleThreadExecutor()
         executor.execute {
-            val result = runCatching { FieldPreview.fill(activity, anki, text, sampled.associateWith { "{$it}" }, anki.fieldTemplates) }.getOrNull()
+            val result = runCatching { FieldPreview.fill(activity, text, sampled.associateWith { "{$it}" }, anki.fieldTemplates) }.getOrNull()
             activity.runOnUiThread {
                 word = result?.word
                 values = result?.fields.orEmpty().mapValues { (_, html) -> plain(html) }.filterValues { it.isNotEmpty() }
@@ -56,7 +57,9 @@ class MarkerSamples(private val activity: Activity, private val anki: AnkiSettin
         }
     }
 
-    private fun sampled(marker: String) = MarkerCatalog.group(marker) !in setOf(MarkerCatalog.Group.PICTURES, MarkerCatalog.Group.EXAMPLES) &&
+    private val groups by lazy { RustSetup.catalog(markers, emptyList()) }
+
+    private fun sampled(marker: String) = groups.group(marker) !in setOf(RustSetup.Catalog.PICTURES, RustSetup.Catalog.EXAMPLES) &&
         marker !in setOf("audio", "sentence-translation", "clipboard-text")
 
     companion object {
@@ -82,10 +85,12 @@ object MarkerPicker {
         fun px(dp: Int) = (dp * density).toInt()
         val accent = activity.obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent)).run { getColor(0, 0).also { recycle() } }
         val groupNames = activity.resources.getStringArray(R.array.cards_marker_groups)
-        val suggested = MarkerCatalog.suggestions(fieldName, markers)
+        // The Rust core's catalog of markers: their groups, what they are, what the field's name suggests
+        val catalog = RustSetup.catalog(markers, listOf(fieldName))
+        val suggested = catalog.suggestions[fieldName].orEmpty()
         val sections: List<Pair<String, List<String>>> =
             listOf(activity.getString(R.string.cards_marker_for_field, fieldName) to suggested) +
-                MarkerCatalog.Group.entries.map { group -> groupNames[group.ordinal] to markers.filter { MarkerCatalog.group(it) == group && it !in suggested } }
+                (0 until RustSetup.Catalog.GROUPS).map { group -> groupNames[group] to markers.filter { catalog.group(it) == group && it !in suggested } }
 
         val adapter = object : BaseAdapter() {
             // Section titles (String) and markers (MarkerRow), of those the search matches
@@ -94,7 +99,7 @@ object MarkerPicker {
             fun filter(query: String) {
                 val q = query.trim().removePrefix("{").removeSuffix("}")
                 items = sections.flatMap { (title, list) ->
-                    val matching = list.filter { it.contains(q, ignoreCase = true) || MarkerCatalog.description(it)?.contains(q, ignoreCase = true) == true }
+                    val matching = list.filter { it.contains(q, ignoreCase = true) || catalog.descriptions[it]?.contains(q, ignoreCase = true) == true }
                     if (matching.isEmpty()) emptyList() else listOf<Any>(title) + matching.map(::MarkerRow)
                 }
                 notifyDataSetChanged()
@@ -135,7 +140,7 @@ object MarkerPicker {
                 }
                 (row.getChildAt(0) as TextView).text = "{$marker}"
                 (row.getChildAt(1) as TextView).apply {
-                    text = MarkerCatalog.description(marker)
+                    text = catalog.descriptions[marker]
                     visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
                 }
                 (row.getChildAt(2) as TextView).apply {

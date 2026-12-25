@@ -31,6 +31,7 @@ import androidx.camera.view.PreviewView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import io.github.kvth.hiroi.ocr.PaddleScreenOcr
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -75,6 +76,8 @@ class CameraActivity : Activity(), LifecycleOwner {
         registry.currentState = Lifecycle.State.CREATED
         translate = intent.getBooleanExtra(EXTRA_TRANSLATE, prefs.getBoolean(KEY_TRANSLATE, false))
         pickOnly = intent.action == ACTION_PICK_PICTURE
+        // OCR loads its models (the first time) while a picture is taken or picked
+        PaddleScreenOcr.prepareInBackground(this)
         if (pickOnly) {
             if (savedInstanceState == null) pickPicture()
             return

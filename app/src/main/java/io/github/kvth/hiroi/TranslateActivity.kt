@@ -34,7 +34,7 @@ import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.activeProfile
 import io.github.kvth.hiroi.translation.TargetLanguage
-import io.github.kvth.hiroi.translation.TranslateDirection
+import io.github.kvth.hiroi.translation.RustTranslation
 import io.github.kvth.hiroi.translation.TranslationHistory
 import io.github.kvth.hiroi.translation.TranslationServices
 import io.github.kvth.hiroi.translation.TranslationSettings
@@ -45,7 +45,7 @@ import java.util.concurrent.Executors
  * Translate, as DeepL's app does: text typed, pasted, selected in another app ("Hiroi translate"
  * in its selection menu, which can also put the translation in its place), shared, or sent with
  * Android's Translate, between Japanese and one other language, either way as the text tells
- * ([TranslateDirection]), translated once typing pauses. With the services in their order, or
+ * ([RustTranslation.direction]), translated once typing pauses. With the services in their order, or
  * each one's translation at once. Japanese can be heard and its words looked up (on the search
  * page, with furigana). A picture, picked or photographed, opens in the overlay, read with OCR
  * and translated over each box as the screen is. What was translated is kept to go back to
@@ -264,7 +264,7 @@ class TranslateActivity : Activity() {
     private fun showDirection() {
         val text = input.text.toString().trim()
         val other = TranslationSettings(this).pageLanguage
-        val source = TranslateDirection.sourceOf(text, other)
+        val source = RustTranslation.direction(text, other)
         val names = listOf(source, if (source == TargetLanguage.JAPANESE) other else TargetLanguage.JAPANESE).map(::languageName)
         direction.text = getString(R.string.translate_direction, names[0], names[1])
         direction.contentDescription = getString(R.string.translate_direction_description, names[0], names[1])
@@ -317,7 +317,7 @@ class TranslateActivity : Activity() {
         historyView.removeAllViews()
         val settings = TranslationSettings(this)
         val other = settings.pageLanguage
-        val source = TranslateDirection.sourceOf(text, other)
+        val source = RustTranslation.direction(text, other)
         val target = if (source == TargetLanguage.JAPANESE) other else TargetLanguage.JAPANESE
         val services = settings.services.filter { it.inPlace }.distinct()
         if (services.isEmpty()) {

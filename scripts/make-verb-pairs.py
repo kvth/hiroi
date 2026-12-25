@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds core/src/main/resources/io/github/kvth/hiroi/japanese/verb-pairs.txt: the
+"""Builds rust/crates/hiroi-core/data/japanese/verb-pairs.txt: the
 intransitive and transitive verbs that go together (上がる and 上げる, 開く and 開ける,
 壊れる and 壊す), for the results' "Conjugations" (VerbPairs.kt).
 
@@ -107,7 +107,7 @@ def fits(intransitive, transitive):
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "core/src/main/resources/io/github/kvth/hiroi/japanese/verb-pairs.txt"
+    out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "rust/crates/hiroi-core/data/japanese/verb-pairs.txt"
     all_verbs = verbs(sys.argv[1])
     groups = defaultdict(list)
     for (written, reading), (kind, common, gloss) in all_verbs.items():

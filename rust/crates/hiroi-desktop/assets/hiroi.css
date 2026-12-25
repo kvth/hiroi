@@ -1,0 +1,41 @@
+/* What all of Hiroi's pages share: the desktop's fonts, light or dark as the theme is (hiroi.js
+   puts .dark on the root as the page's address says) */
+:root {
+  color-scheme: light;
+  --background: #fff;
+  --text: #1b1b1f;
+  --quiet: #5f6368;
+  --accent: #1e3a5f;
+  --line: #d6d9de;
+  --panel: #fdfdfd;
+  --field: #fff;
+  --selected: #e3ebf7;
+  --on-accent: #fff;
+  --error: #c62828;
+  font-family: system-ui, "Noto Sans CJK JP", sans-serif;
+  font-size: 14px;
+}
+:root.dark {
+  color-scheme: dark;
+  --background: #1d1f22;
+  --text: #e6e7ea;
+  --quiet: #a2a6ad;
+  --accent: #8db4e2;
+  --line: #3a3d42;
+  --panel: #26282c;
+  --field: #232528;
+  --selected: #2f3d52;
+  --on-accent: #10161f;
+  --error: #ef9a9a;
+}
+html, body { margin: 0; background: var(--background); color: var(--text); }
+button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }

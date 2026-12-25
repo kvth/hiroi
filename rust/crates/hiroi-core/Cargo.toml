@@ -1,0 +1,54 @@
+[package]
+name = "hiroi-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["net", "tract"]
+# The network: AnkiConnect, online translation and word audio over HTTP (reqwest, rustls with ring).
+# Without it the same code runs on an `Http`/transport the platform gives (Android's own HTTP)
+net = ["dep:reqwest"]
+# OCR's models run by tract (pure Rust): ocr::engines::TractModel
+tract = ["dep:tract-onnx"]
+# OCR's models run by ONNX Runtime: ocr::engines::OrtModel. Its library is loaded when the first model is
+# (ort's load-dynamic: nothing downloaded or linked at build time): the Android app's libonnxruntime.so,
+# from onnxruntime-android; on a computer the one ORT_DYLIB_PATH names
+ort = ["dep:ort"]
+
+[dependencies]
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+indexmap = "2.15.0"
+memmap2 = "0.9.12"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+# StyleDedup's sheet keys (SHA-1 of a stylesheet, as anki-yomitan-css-dedup)
+sha1 = { version = "0.10", default-features = false }
+# The no-audio clip's check (WordAudio)
+sha2 = { version = "0.10", default-features = false }
+thiserror = "2.0.21"
+unicode-normalization = "0.1.26"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# 0.12: its rustls-tls is rustls with ring and webpki-roots (0.13's rustls brings aws-lc)
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"], optional = true }
+# LookupSession's workers (rt: tasks on the app's runtime, spawn_blocking; sync: their queues), AnkiConnect's one
+# request at a time (tokio::sync::Mutex); ExampleSentences' waits before asking a busy server again (time)
+tokio = { version = "1.55.0", default-features = false, features = ["rt", "sync", "time"] }
+
+# OCR's models (spikes/ocr-bench/RESULTS.md): without tract-onnx's default `transformers` (LLM operators)
+tract-onnx = { version = "0.23.12", default-features = false, optional = true }
+# rc.15 asks for ONNX Runtime's C API 17 (its default features off), which 1.32 (the app's) serves
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"], optional = true }
+
+[dev-dependencies]
+# The OCR tests' pictures
+png = "0.18.1"
+# HiroiWebpTest checks that saved screens are still pictures other readers decode
+image-webp = "0.2.5"
+# Async tests, and a tiny local server for AnkiConnect's HTTP
+tokio = { version = "1.55.0", default-features = false, features = ["rt", "macros", "net", "io-util", "sync"] }

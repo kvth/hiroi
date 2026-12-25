@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/hiroi-core", "crates/hiroi-desktop", "crates/hiroi-android", "crates/hiroi-translation"]
+# hiroi-desktop needs GTK4 and WebKitGTK 6.0's development files, which the host doesn't have:
+# it's built in the container (containers/desktop.sh), so a plain `cargo build` skips it
+default-members = ["crates/hiroi-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+module_inception = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+# Line tables only (panics and backtraces still name the line): full debug info took ~12 GB
+[profile.dev]
+debug = "line-tables-only"
+
+# Tests read real dictionaries and run the OCR models: dependencies are optimized even in debug builds
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+# Not "abort": the apps catch a panic around each lookup (a corrupt dictionary must fail one
+# lookup, not crash the app), and a panic must never cross the JNI boundary.

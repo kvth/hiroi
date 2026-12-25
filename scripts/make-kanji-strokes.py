@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds core/src/main/resources/io/github/kvth/hiroi/japanese/kanji-strokes.txt: each kanji's
+"""Builds rust/crates/hiroi-core/data/japanese/kanji-strokes.txt: each kanji's
 strokes in the order they're written, where their numbers go, and what it's built from as a tree
 (働: 亻 and 動, 動: 重 and 力…, each part with the strokes it has), for the kanji cards' stroke
 order and decomposition tree.
@@ -232,7 +232,7 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     source = Path(sys.argv[1])
-    out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "core/src/main/resources/io/github/kvth/hiroi/japanese/kanji-strokes.txt"
+    out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "rust/crates/hiroi-core/data/japanese/kanji-strokes.txt"
 
     lines = {}
     for name, text in files(source):

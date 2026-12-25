@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """A stand-in for AnkiConnect with a small Japanese deck, for trying Hiroi's Anki
 check and marks in the emulator (scripts/emulator.sh fake-anki). Answers deckNames,
-findNotes, notesInfo, notesModTime and canAddNotes on 127.0.0.1:8765; canAddNotes
-(the duplicate check of a card format) after FAKE_ANKI_DELAY seconds, if set.
+findNotes, notesInfo, notesModTime, canAddNotes, addNote and storeMediaFile on
+127.0.0.1:8765; canAddNotes (the duplicate check of a card format) after FAKE_ANKI_DELAY
+seconds, if set. Notes added are new cards, and written to /tmp/fake-anki-added.json (one
+per line) with the names of the media files stored.
 
 Words with notes: 食べる, 届く, 友達, 教える (in HTML) and 使う (with furigana),
 all in the deck "Japanese::Core" with the note type Japanese and the fields Word and Meaning. Their cards are
@@ -180,6 +182,24 @@ def notes_info(ids):
     ]
 
 
+def add_note(note):
+    """A note added: a new card in its deck, kept with the others and written to ADDED"""
+    i = max(NOTES) + 1
+    NOTES[i] = (note["deckName"], note["fields"], 0, 0)
+    with open(ADDED, "a", encoding="utf-8") as out:
+        out.write(json.dumps(note, ensure_ascii=False) + "\n")
+    return i
+
+
+def store_media_file(name):
+    with open(ADDED, "a", encoding="utf-8") as out:
+        out.write(json.dumps({"media": name}, ensure_ascii=False) + "\n")
+    return name
+
+
+ADDED = "/tmp/fake-anki-added.json"
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -191,6 +211,8 @@ class Handler(BaseHTTPRequestHandler):
             "notesInfo": lambda: notes_info(params["notes"]),
             "notesModTime": lambda: [{"noteId": i, "mod": 1} for i in params["notes"] if i in NOTES],
             "canAddNotes": lambda: can_add_notes(params["notes"]),
+            "addNote": lambda: add_note(params["note"]),
+            "storeMediaFile": lambda: store_media_file(params["filename"]),
         }
         action = actions.get(request.get("action"))
         try:

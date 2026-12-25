@@ -75,43 +75,34 @@ import io.github.kvth.hiroi.anki.AnkiBackend
 import io.github.kvth.hiroi.anki.AnkiDroidApi
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.anki.FieldPreview
-import io.github.kvth.hiroi.anki.MarkedGlossary
-import io.github.kvth.hiroi.anki.MarkerCatalog
 import io.github.kvth.hiroi.anki.MarkerPicker
 import io.github.kvth.hiroi.anki.MarkerSamples
 import io.github.kvth.hiroi.anki.CardFormat
-import io.github.kvth.hiroi.anki.DeckDuplicates
-import io.github.kvth.hiroi.anki.ExampleSentences
 import io.github.kvth.hiroi.anki.OfflineExamples
-import io.github.kvth.hiroi.anki.NoteTypeStyles
 import io.github.kvth.hiroi.anki.AnkiMarkers
 import io.github.kvth.hiroi.anki.AnkiTemplates
-import io.github.kvth.hiroi.anki.YomitanCardFormat
-import io.github.kvth.hiroi.anki.YomitanSettings
 import io.github.kvth.hiroi.audio.AndroidLocalAudio
 import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.AudioSources
 import io.github.kvth.hiroi.audio.LocalAudio
 import io.github.kvth.hiroi.audio.LocalRecording
-import io.github.kvth.hiroi.dictionary.DictionaryDb
+import io.github.kvth.hiroi.dictionary.RustDictionaries
 import io.github.kvth.hiroi.dictionary.DictionaryFacts
+import io.github.kvth.hiroi.dictionary.DictionaryProblem
 import io.github.kvth.hiroi.dictionary.DictionaryInfo
 import io.github.kvth.hiroi.dictionary.DictionaryKind
 import io.github.kvth.hiroi.dictionary.DictionarySettings
-import io.github.kvth.hiroi.dictionary.ResultTabs
+import io.github.kvth.hiroi.dictionary.DictionaryDownload
 import io.github.kvth.hiroi.dictionary.DictionaryUpdates
 import io.github.kvth.hiroi.dictionary.FoundUpdates
 import io.github.kvth.hiroi.dictionary.Grouping
 import io.github.kvth.hiroi.dictionary.HeadwordMark
-import io.github.kvth.hiroi.dictionary.HiroiCollection
-import io.github.kvth.hiroi.dictionary.get
 import io.github.kvth.hiroi.marks.MarksActivity
 import io.github.kvth.hiroi.saved.SavedScreens
 import io.github.kvth.hiroi.saved.SavedScreensActivity
-import io.github.kvth.hiroi.stats.LookupHistory
+import io.github.kvth.hiroi.stats.RustHistory
 import io.github.kvth.hiroi.stats.StatsActivity
-import io.github.kvth.hiroi.stats.get
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.AppPicker
 import io.github.kvth.hiroi.settings.Profile
@@ -125,7 +116,7 @@ import io.github.kvth.hiroi.share.FileTransfer
 import io.github.kvth.hiroi.share.ShareTargets
 import io.github.kvth.hiroi.translation.Lfm2Translation
 import io.github.kvth.hiroi.translation.OnDeviceTranslation
-import io.github.kvth.hiroi.translation.OnlineTranslation
+import io.github.kvth.hiroi.translation.RustTranslation
 import io.github.kvth.hiroi.translation.TargetLanguage
 import io.github.kvth.hiroi.translation.TranslationServices
 import io.github.kvth.hiroi.translation.TranslationSettings
@@ -141,7 +132,7 @@ import java.util.concurrent.Executors
  */
 class MainActivity : Activity() {
 
-    private val dictionaries by lazy { DictionaryDb.get(this) }
+    private val dictionaries by lazy { RustDictionaries.get(this) }
     private val anki by lazy { AnkiSettings(this) }
 
     /** The profile the settings pages show, while they're there */
@@ -654,7 +645,7 @@ class MainActivity : Activity() {
         main.addView(homeCard(R.drawable.ic_kanji_writing, getString(R.string.kanji_title), getString(R.string.home_kanji_summary)) {
             startActivity(KanjiActivity.intent(this))
         })
-        val history = LookupHistory.get(this).period(null)
+        val history = RustHistory.period(this, null)
         val historySummary = if (history.words == 0 && history.cards == 0) getString(R.string.page_stats_none)
         else resources.getQuantityString(R.plurals.page_stats_words, history.words, history.words) + " · " +
             resources.getQuantityString(R.plurals.page_stats_cards, history.cards, history.cards)
@@ -670,7 +661,7 @@ class MainActivity : Activity() {
         list.removeAllViews()
         fun row(page: Page, summary: String, title: String = getString(page.title)) = list.addView(pageRow(title, summary) { showPage(page, back = null) })
         val seen = seenVersion()
-        if (seen < currentVersion) row(Page.CHANGELOG, getString(R.string.page_changelog_updated, seen.toString(), currentVersion.toString()))
+        if (seen.updated) row(Page.CHANGELOG, getString(R.string.page_changelog_updated, seen.seen, BuildConfig.VERSION_NAME))
         // With the service on, a phone that may stop Hiroi would switch it off again
         if (ready && !runsInBackground()) row(Page.SETUP, getString(R.string.home_background_summary), getString(R.string.home_background))
         if (!ready) {
@@ -690,12 +681,12 @@ class MainActivity : Activity() {
     }
 
     /** The cards' deck's duplicates as last found ([checkDuplicates]), with the card format they were found for */
-    private var duplicates: Pair<CardFormat, List<DeckDuplicates.Duplicate>>? = null
+    private var duplicates: Pair<CardFormat, List<RustSetup.Duplicate>>? = null
 
     private var checkingDuplicates = false
 
     /**
-     * Asks Anki for the cards' deck's duplicates ([DeckDuplicates]), off the main thread, each
+     * Asks Anki for the cards' deck's duplicates ([RustSetup.duplicates]), off the main thread, each
      * time the home screen shows, and shows the warning if there are any. When Anki can't be
      * reached, the warning stays as it was, and nothing is said.
      */
@@ -704,7 +695,7 @@ class MainActivity : Activity() {
         if (!format.complete || checkingDuplicates) return
         checkingDuplicates = true
         ankiChecks.execute {
-            val found = runCatching { DeckDuplicates.find(anki.client(DUPLICATES_TIMEOUT_MS), format) }
+            val found = runCatching { if (!format.complete) emptyList() else RustSetup.duplicates(this, anki.client(DUPLICATES_TIMEOUT_MS), format.toJson()) }
             runOnUiThread {
                 checkingDuplicates = false
                 if (isDestroyed) return@runOnUiThread
@@ -725,7 +716,9 @@ class MainActivity : Activity() {
             box.visibility = View.GONE
             return
         }
-        box.visibility = if (DeckDuplicates.unseen(all, hiddenDuplicates()).isEmpty()) View.GONE else View.VISIBLE
+        // Unless all of them were hidden: the warning comes back with another duplicate, or note of one
+        val hidden = hiddenDuplicates()
+        box.visibility = if (all.all { hidden.containsAll(it.ids) }) View.GONE else View.VISIBLE
         if (box.visibility == View.GONE) return
         val words = all.take(DUPLICATES_NAMED).joinToString("、", transform = ::duplicateLabel) + if (all.size > DUPLICATES_NAMED) "…" else ""
         box.addView(pageRow(
@@ -736,14 +729,14 @@ class MainActivity : Activity() {
     }
 
     /** A duplicate's word, with its context if it has one */
-    private fun duplicateLabel(duplicate: DeckDuplicates.Duplicate) =
+    private fun duplicateLabel(duplicate: RustSetup.Duplicate) =
         if (duplicate.context.isEmpty()) duplicate.word else getString(R.string.duplicates_with_context, duplicate.word, duplicate.context)
 
     /**
      * The duplicates, each with how many notes it has: a tap shows its notes in Anki, Show all
      * shows all of them; Hide hides the warning until another duplicate (or note of one) comes.
      */
-    private fun listDuplicates(deck: String, all: List<DeckDuplicates.Duplicate>) {
+    private fun listDuplicates(deck: String, all: List<RustSetup.Duplicate>) {
         val items = all.map { duplicateLabel(it) + " · " + resources.getQuantityString(R.plurals.duplicates_notes, it.ids.size, it.ids.size) }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.duplicates_title, deck))
@@ -821,42 +814,44 @@ class MainActivity : Activity() {
         val seen = seenVersion()
         row(
             Page.CHANGELOG,
-            if (seen < currentVersion) getString(R.string.page_changelog_updated, seen.toString(), currentVersion.toString())
-            else getString(R.string.page_changelog_summary, currentVersion.toString()),
+            if (seen.updated) getString(R.string.page_changelog_updated, seen.seen, BuildConfig.VERSION_NAME)
+            else getString(R.string.page_changelog_summary, BuildConfig.VERSION_NAME),
         )
         row(Page.ABOUT, getString(R.string.page_about_summary, versionName(), BuildConfig.GIT_COMMIT))
     }
 
     /** CHANGELOG.md, which the build puts in the assets */
-    private val changelog by lazy { Changelog.parse(assets.open(CHANGELOG_ASSET).bufferedReader().use { it.readText() }) }
-
-    /** This build's version, CHANGELOG.md's newest (app/build.gradle.kts) */
-    private val currentVersion by lazy { checkNotNull(Changelog.Version.parse(BuildConfig.VERSION_NAME)) }
+    private val changelog by lazy { assets.open(CHANGELOG_ASSET).bufferedReader().use { it.readText() } }
 
     /**
-     * The version What's new was last opened in. The first time Hiroi starts with a version, that's
-     * the one it has: there's nothing new to point out after installing it.
+     * The version What's new was last opened in, and whether it's older than this build's. The
+     * first time Hiroi starts with a version, that's the one seen: there's nothing new to point out
+     * after installing it.
      */
-    private fun seenVersion(): Changelog.Version {
+    private fun seenVersion(): RustSetup.News {
         val prefs = getSharedPreferences(CHANGELOG_PREFS, MODE_PRIVATE)
-        prefs.getString(KEY_SEEN_VERSION, null)?.let(Changelog.Version::parse)?.let { return it }
-        prefs.edit().putString(KEY_SEEN_VERSION, currentVersion.toString()).apply()
-        return currentVersion
+        val news = RustSetup.changelog("", BuildConfig.VERSION_NAME, prefs.getString(KEY_SEEN_VERSION, null))
+        if (!prefs.contains(KEY_SEEN_VERSION)) prefs.edit().putString(KEY_SEEN_VERSION, news.seen).apply()
+        return news
     }
 
-    /** What's new: every version's changes, newest first, and after an update the version used before */
+    /**
+     * What's new: every version's changes up to this build's (CHANGELOG.md's newest,
+     * app/build.gradle.kts), newest first (the Rust core makes the HTML), and after an update the
+     * version used before ([seenVersion]).
+     */
     private fun showChangelog() {
-        val seen = seenVersion()
+        val prefs = getSharedPreferences(CHANGELOG_PREFS, MODE_PRIVATE)
+        val news = RustSetup.changelog(changelog, BuildConfig.VERSION_NAME, prefs.getString(KEY_SEEN_VERSION, null))
         findViewById<TextView>(R.id.changelog_updated).apply {
-            visibility = if (seen < currentVersion) View.VISIBLE else View.GONE
-            text = getString(R.string.changelog_updated, seen.toString())
+            visibility = if (news.updated) View.VISIBLE else View.GONE
+            text = getString(R.string.changelog_updated, news.seen)
         }
         findViewById<TextView>(R.id.changelog_text).apply {
-            val versions = changelog.versions.filter { it.version <= currentVersion }
-            text = Html.fromHtml(Changelog.html(versions), Html.FROM_HTML_MODE_LEGACY or Html.FROM_HTML_SEPARATOR_LINE_BREAK_LIST_ITEM)
+            text = Html.fromHtml(news.html, Html.FROM_HTML_MODE_LEGACY or Html.FROM_HTML_SEPARATOR_LINE_BREAK_LIST_ITEM)
             movementMethod = LinkMovementMethod.getInstance()
         }
-        getSharedPreferences(CHANGELOG_PREFS, MODE_PRIVATE).edit().putString(KEY_SEEN_VERSION, currentVersion.toString()).apply()
+        prefs.edit().putString(KEY_SEEN_VERSION, BuildConfig.VERSION_NAME).apply()
     }
 
     private fun versionName() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
@@ -1268,7 +1263,7 @@ class MainActivity : Activity() {
         OfflineExamples.addListener(showOfflineExamples)
         showOfflineExamples(OfflineExamples.status(this))
         findViewById<Button>(R.id.cards_conjugation_rows).apply {
-            text = getString(R.string.cards_conjugation_rows, anki.conjugationCardRows.count { key -> ConjugationTable.CARD_ROWS.any { it.first == key } })
+            text = getString(R.string.cards_conjugation_rows, anki.conjugationCardRows.count { key -> RustSetup.conjugationRows().first.any { it.first == key } })
             setOnClickListener { editConjugationRows(this) }
         }
         findViewById<Button>(R.id.cards_examples_per_source).apply {
@@ -1327,9 +1322,9 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The rows {conjugations} puts on cards: every row the results' tables have, as checkboxes; Default puts back [ConjugationTable.CARD_DEFAULT] */
+    /** The rows {conjugations} puts on cards: every row the results' tables have, as checkboxes; Default puts back the default ones */
     private fun editConjugationRows(button: Button) {
-        val rows = ConjugationTable.CARD_ROWS
+        val (rows, default) = RustSetup.conjugationRows()
         val checked = BooleanArray(rows.size) { rows[it].first in anki.conjugationCardRows }
         fun show() { button.text = getString(R.string.cards_conjugation_rows, anki.conjugationCardRows.count { key -> rows.any { it.first == key } }) }
         AlertDialog.Builder(this)
@@ -1340,7 +1335,7 @@ class MainActivity : Activity() {
                 show()
             }
             .setNeutralButton(R.string.cards_conjugation_rows_default) { _, _ ->
-                anki.conjugationCardRows = ConjugationTable.CARD_DEFAULT
+                anki.conjugationCardRows = default
                 show()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -1371,12 +1366,14 @@ class MainActivity : Activity() {
     }
 
     private fun showExampleSources() {
-        val sources = anki.exampleSources.joinToString(", ") { ExampleSentences.label(it) }.ifEmpty { getString(R.string.cards_example_sources_none) }
+        val labels = RustSetup.exampleSources().second
+        val sources = anki.exampleSources.joinToString(", ") { labels[it] ?: it }.ifEmpty { getString(R.string.cards_example_sources_none) }
         findViewById<Button>(R.id.cards_example_sources).text = getString(R.string.cards_example_sources, sources)
     }
 
     /** The order {example-sentence} tries the sources in: move them, remove one, add it back. */
     private fun editExampleSources() {
+        val (all, labels) = RustSetup.exampleSources()
         val dp = resources.displayMetrics.density
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1401,14 +1398,14 @@ class MainActivity : Activity() {
             val sources = anki.exampleSources
             sources.forEachIndexed { i, source ->
                 val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-                row.addView(TextView(this).apply { text = "${i + 1}. ${ExampleSentences.label(source)}" }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(TextView(this).apply { text = "${i + 1}. ${labels[source] ?: source}" }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(small("▲", i > 0) { change(sources.toMutableList().apply { add(i - 1, removeAt(i)) }) })
                 row.addView(small("▼", i < sources.lastIndex) { change(sources.toMutableList().apply { add(i + 1, removeAt(i)) }) })
                 row.addView(small("✕") { change(sources - source) })
                 list.addView(row)
             }
-            for (source in ExampleSentences.SOURCES - sources.toSet()) {
-                list.addView(small(getString(R.string.example_sources_add, ExampleSentences.label(source))) { change(anki.exampleSources + source) })
+            for (source in all - sources.toSet()) {
+                list.addView(small(getString(R.string.example_sources_add, labels[source] ?: source)) { change(anki.exampleSources + source) })
             }
         }
         render()
@@ -1489,8 +1486,7 @@ class MainActivity : Activity() {
      */
     private fun markerChoices(): List<String> {
         val default = AnkiTemplates.defaultTemplates(this)
-        val custom = anki.fieldTemplates?.let { AnkiMarkers.inlineMarkers(it) - AnkiMarkers.inlineMarkers(default).toSet() }.orEmpty()
-        return (AnkiTemplates.standardMarkers(this) + AnkiMarkers.HIROI_MARKERS + MarkedGlossary.MARKERS + AnkiMarkers.dynamicMarkers(dictionaries.enabledDictionaries()) + custom).distinct()
+        return RustSetup.markers(this, AnkiTemplates.standardMarkers(this), anki.fieldTemplates, default)
     }
 
     /**
@@ -1514,6 +1510,8 @@ class MainActivity : Activity() {
         val modeLabels = resources.getStringArray(R.array.cards_overwrite_modes)
         val modes = HashMap<String, Spinner>()
         val markers = markerChoices()
+        // What each field's name suggests (the Rust core's marker catalog)
+        val catalog = RustSetup.catalog(markers, format.fields.keys.toList())
         val samples = MarkerSamples(this, anki, markers)
         val previews = HashMap<String, TextView>()
         val tryButton = Button(this).apply { setText(R.string.cards_fields_try) }
@@ -1548,7 +1546,7 @@ class MainActivity : Activity() {
             /** Puts [marker] in for a suggestion: in place of the field's value if that's empty or one marker, else at the cursor */
             fun put(marker: String) {
                 val value = input.text.toString().trim()
-                if (value.isNotEmpty() && AnkiMarkers.MARKER.matchEntire(value) == null) return insert(marker)
+                if (value.isNotEmpty() && !RustSetup.isMarker(value)) return insert(marker)
                 input.setText("{$marker}")
                 input.setSelection(input.text.length)
             }
@@ -1574,7 +1572,7 @@ class MainActivity : Activity() {
             }
             form.addView(row)
             // The markers the field's name suggests, the one it has in bold
-            val suggestions = MarkerCatalog.suggestions(name, markers).take(MAX_SUGGESTED_MARKERS)
+            val suggestions = catalog.suggestions[name].orEmpty().take(MAX_SUGGESTED_MARKERS)
             if (suggestions.isNotEmpty()) {
                 val chips = LinearLayout(this).apply { setPadding(0, pad / 4, 0, pad / 4) }
                 val chipButtons = suggestions.map { marker ->
@@ -1630,7 +1628,7 @@ class MainActivity : Activity() {
             tryStatus.visibility = View.VISIBLE
             tryStatus.setText(R.string.looking_up)
             background.execute {
-                val result = runCatching { FieldPreview.fill(this, anki, text, fields, anki.fieldTemplates) }
+                val result = runCatching { FieldPreview.fill(this, text, fields, anki.fieldTemplates) }
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     val note = result.getOrNull()
@@ -1676,7 +1674,7 @@ class MainActivity : Activity() {
     /** Takes a card format from a Yomitan settings export; with several profiles, the user picks one. */
     private fun importYomitanSettings(uri: Uri) {
         val formats = try {
-            YomitanSettings.cardFormats(contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() })
+            RustSetup.yomitanFormats(contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() })
         } catch (e: Exception) {
             showCardStatus(getString(R.string.cards_import_failed, e.message ?: e.javaClass.simpleName))
             return
@@ -1686,7 +1684,7 @@ class MainActivity : Activity() {
             1 -> useCardFormat(formats.single())
             else -> AlertDialog.Builder(this)
                 .setTitle(R.string.cards_import_choose)
-                .setItems(formats.map { "${it.name} (${it.format.model} → ${it.format.deck})" }.toTypedArray()) { _, which ->
+                .setItems(formats.map { f -> CardFormat.fromJson(f.formatJson).let { "${f.name} (${it.model} → ${it.deck})" } }.toTypedArray()) { _, which ->
                     useCardFormat(formats[which])
                 }
                 .show()
@@ -1694,9 +1692,9 @@ class MainActivity : Activity() {
     }
 
     /** A card format from Yomitan, with its profile's templates and glossary and tag layout. */
-    private fun useCardFormat(imported: YomitanCardFormat) {
+    private fun useCardFormat(imported: RustSetup.YomitanFormat) {
         // Yomitan has no context field: the one chosen stays, if the note type has it
-        val format = imported.format.copy(contextField = anki.cardFormat.contextField)
+        val format = CardFormat.fromJson(imported.formatJson).copy(contextField = anki.cardFormat.contextField)
         anki.cardFormat = format
         anki.fieldTemplates = imported.templates
         anki.compactGlossaries = imported.compactGlossaries
@@ -1714,15 +1712,15 @@ class MainActivity : Activity() {
      * Hiroi updating it, since Hiroi last put them there.
      */
     private fun showNoteTypeStyles() {
-        val styles = NoteTypeStyles(this)
         val model = anki.cardFormat.model
+        val styles = RustSetup.styles(this, model)
         val updating = anki.dedupStyles && anki.updateNoteTypeCss
         findViewById<CheckBox>(R.id.cards_update_note_type).isEnabled = anki.dedupStyles
-        findViewById<Button>(R.id.cards_update_note_type_now).isEnabled = styles.sheets.isNotEmpty() && model.isNotEmpty()
+        findViewById<Button>(R.id.cards_update_note_type_now).isEnabled = styles.sheets > 0 && model.isNotEmpty()
         findViewById<TextView>(R.id.cards_note_type_css_status).text = when {
-            styles.sheets.isEmpty() -> getString(R.string.dedup_status_empty)
+            styles.sheets == 0 -> getString(R.string.dedup_status_empty)
             updating && model.isNotEmpty() ->
-                getString(if (styles.needsApplying(model)) R.string.dedup_status_pending else R.string.dedup_status_applied, model)
+                getString(if (styles.needsApplying) R.string.dedup_status_pending else R.string.dedup_status_applied, model)
             styles.changedSinceCopied -> getString(R.string.dedup_status_changed)
             else -> getString(R.string.dedup_status_ok)
         }
@@ -1736,11 +1734,10 @@ class MainActivity : Activity() {
             status.setText(R.string.dedup_update_no_model)
             return
         }
-        val styles = NoteTypeStyles(this)
         val client = anki.client()
         status.setText(R.string.anki_asking)
         background.execute {
-            val result = runCatching { styles.apply(client, model) }
+            val result = runCatching { RustSetup.applyStyles(this, client, model) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 showNoteTypeStyles()
@@ -1754,8 +1751,8 @@ class MainActivity : Activity() {
 
     /** Shows the note type's section, to copy or share it. */
     private fun exportNoteTypeStyles() {
-        val styles = NoteTypeStyles(this)
-        val section = styles.section()
+        val styles = RustSetup.styles(this, anki.cardFormat.model)
+        val section = styles.section
         if (section == null) {
             AlertDialog.Builder(this).setTitle(R.string.dedup_export_title).setMessage(R.string.dedup_export_empty).setPositiveButton(R.string.done, null).show()
             return
@@ -1771,7 +1768,7 @@ class MainActivity : Activity() {
         val size = android.text.format.Formatter.formatShortFileSize(this, section.toByteArray().size.toLong())
         AlertDialog.Builder(this)
             .setTitle(R.string.dedup_export_title)
-            .setMessage(getString(R.string.dedup_export_message, styles.sheets.size, size))
+            .setMessage(getString(R.string.dedup_export_message, styles.sheets, size))
             .setView(object : ScrollView(this) {
                 // At most part of the screen, so the buttons stay on it
                 override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = super.onMeasure(
@@ -1782,12 +1779,12 @@ class MainActivity : Activity() {
             .setPositiveButton(R.string.dedup_copy) { _, _ ->
                 getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.dedup_export_title), section))
-                styles.copied()
+                RustSetup.stylesCopied(this)
                 showNoteTypeStyles()
             }
             .setNeutralButton(R.string.dedup_share) { _, _ ->
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, section), null))
-                styles.copied()
+                RustSetup.stylesCopied(this)
                 showNoteTypeStyles()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -1867,7 +1864,7 @@ class MainActivity : Activity() {
             } else {
                 val ready = getString(R.string.cards_ready, format.model, format.deck, format.fields.values.count { it.isNotBlank() })
                 val templates = anki.fieldTemplates
-                val unknown = AnkiMarkers.unknownMarkers(format, templates ?: AnkiTemplates.defaultTemplates(this), dictionaries.enabledDictionaries())
+                val unknown = RustSetup.unknownMarkers(this, format.toJson(), templates ?: AnkiTemplates.defaultTemplates(this))
                 val lines = listOfNotNull(
                     ready,
                     getString(if (templates == null) R.string.cards_templates_default else R.string.cards_templates_custom, AnkiTemplates.version(this)),
@@ -2116,7 +2113,7 @@ class MainActivity : Activity() {
 
     /** Reads a settings file, asks before replacing the settings, then shows them. */
     private fun importSettings(uri: Uri) {
-        val read = runCatching { contentResolver.openInputStream(uri)!!.use(SettingsFile::read) }.getOrElse {
+        val read = runCatching { contentResolver.openInputStream(uri)!!.use { SettingsFile.read(this, it) } }.getOrElse {
             Toast.makeText(this, getString(R.string.settings_failed, it.message ?: it.javaClass.simpleName), Toast.LENGTH_LONG).show()
             return
         }
@@ -2131,8 +2128,8 @@ class MainActivity : Activity() {
                 backup.profiles.isEmpty() && profiles.list().size > 1 -> getString(R.string.settings_import_one_profile, profiles.get(profile.profile)?.name)
                 else -> null
             },
-            getString(R.string.settings_import_words, read.comments.size, read.history.lookups, read.history.cards)
-                .takeIf { read.comments.isNotEmpty() || read.history.lookups + read.history.cards > 0 },
+            getString(R.string.settings_import_words, read.words.comments, read.words.lookups, read.words.cards)
+                .takeIf { read.words.comments > 0 || read.words.lookups + read.words.cards > 0 },
             getString(R.string.settings_import_script).takeIf { read.fieldScript },
         ).joinToString(" ")
         AlertDialog.Builder(this)
@@ -2158,7 +2155,7 @@ class MainActivity : Activity() {
     }
 
     /** Runs [work] in the background with its progress in the import status line and bar, keeping the screen on. */
-    private fun dictionaryWork(start: Int, work: ((DictionaryDb.Progress) -> Unit) -> String) {
+    private fun dictionaryWork(start: Int, work: ((RustDictionaries.Progress) -> Unit) -> String) {
         val buttons = listOf(R.id.import_dictionary, R.id.check_updates, R.id.update_banner_button, R.id.export_collection, R.id.import_collection).map { findViewById<Button>(it) }
         buttons.forEach { it.isEnabled = false }
         val progress = startProgress(start)
@@ -2183,7 +2180,7 @@ class MainActivity : Activity() {
      * it returns, called from any thread, shows how far the work is: a few times a second at most,
      * as some work tells it after each 64 kB.
      */
-    private fun startProgress(start: Int, statusView: Int = R.id.import_status, barView: Int = R.id.import_progress): (DictionaryDb.Progress) -> Unit {
+    private fun startProgress(start: Int, statusView: Int = R.id.import_status, barView: Int = R.id.import_progress): (RustDictionaries.Progress) -> Unit {
         val status = findViewById<TextView>(statusView)
         val bar = findViewById<ProgressBar>(barView)
         status.visibility = View.VISIBLE
@@ -2237,7 +2234,7 @@ class MainActivity : Activity() {
      */
     private fun exportCollection(open: () -> OutputStream, then: () -> Unit = {}) = dictionaryWork(R.string.collection_exporting) { progress ->
         val count = open().use { out ->
-            dictionaries.exportCollection(out) { done, total -> progress(DictionaryDb.Progress(getString(R.string.collection_export_progress, done, total), done, total)) }
+            dictionaries.exportCollection(out) { done, total -> progress(RustDictionaries.Progress(getString(R.string.collection_export_progress, done, total), done, total)) }
         }
         then()
         getString(R.string.collection_exported, count)
@@ -2249,12 +2246,12 @@ class MainActivity : Activity() {
     }
 
     /** Imports the collection in [input], of [size] bytes (0 if unknown); returns what to show. */
-    private fun importCollection(input: InputStream, size: Long, progress: (DictionaryDb.Progress) -> Unit): String {
+    private fun importCollection(input: InputStream, size: Long, progress: (RustDictionaries.Progress) -> Unit): String {
         val started = SystemClock.elapsedRealtime()
         val result = dictionaries.importCollection(input) { read ->
             progress(
-                if (size > 0) DictionaryDb.Progress(getString(R.string.collection_import_progress_of, fileSize(read), fileSize(size)), read, size)
-                else DictionaryDb.Progress(getString(R.string.collection_import_progress, fileSize(read))),
+                if (size > 0) RustDictionaries.Progress(getString(R.string.collection_import_progress_of, fileSize(read), fileSize(size)), read, size)
+                else RustDictionaries.Progress(getString(R.string.collection_import_progress, fileSize(read))),
             )
         }
         Log.i(TAG, "Imported a collection of ${result.added.size} dictionaries in ${SystemClock.elapsedRealtime() - started} ms")
@@ -2280,6 +2277,20 @@ class MainActivity : Activity() {
         if (page == null) showHome()
     }
 
+    /** Whether [input] (marked and reset: what's read stays to read) is a collection of dictionaries, by its first zip entry */
+    private fun isCollection(input: java.io.InputStream): Boolean {
+        input.mark(COLLECTION_HEAD)
+        val head = ByteArray(COLLECTION_HEAD)
+        var n = 0
+        while (n < head.size) {
+            val read = input.read(head, n, head.size - n)
+            if (read < 0) break
+            n += read
+        }
+        input.reset()
+        return RustSetup.isCollection(head.copyOf(n))
+    }
+
     /** Imports the dictionary, or collection, that [open] reads, of [size] bytes (0 if unknown). */
     private fun importDictionary(size: Long = 0, open: () -> InputStream) {
         val button = findViewById<Button>(R.id.import_dictionary)
@@ -2288,7 +2299,7 @@ class MainActivity : Activity() {
         background.execute {
             val message = try {
                 open().buffered(1 shl 16).use { input ->
-                    if (HiroiCollection.isCollection(input)) {
+                    if (isCollection(input)) {
                         // Read as it comes: a collection can be gigabytes, too much to copy first
                         importCollection(input, size, progress)
                     } else {
@@ -2303,7 +2314,7 @@ class MainActivity : Activity() {
                                     if (n < 0) break
                                     out.write(buffer, 0, n)
                                     copied += n
-                                    progress(DictionaryDb.Progress(getString(R.string.import_copying), copied, size))
+                                    progress(RustDictionaries.Progress(getString(R.string.import_copying), copied, size))
                                 }
                             }
                             val started = SystemClock.elapsedRealtime()
@@ -2328,7 +2339,30 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showDictionaries() {
+    /** The dictionaries that can't be used, as last found ([checkDictionaryProblems]) */
+    private var dictionaryProblems: Map<Long, DictionaryProblem> = emptyMap()
+
+    /** Looks for dictionaries that can't be used, off the main thread, and shows the list again if that changed */
+    private fun checkDictionaryProblems() {
+        background.execute {
+            val problems = runCatching { dictionaries.problems() }.onFailure { Log.e(TAG, "Checking the dictionaries failed", it) }.getOrDefault(dictionaryProblems)
+            runOnUiThread {
+                if (!isDestroyed && problems != dictionaryProblems) {
+                    dictionaryProblems = problems
+                    showDictionaries(check = false)
+                }
+            }
+        }
+    }
+
+    /** The line of a dictionary's row and details that says why it can't be used */
+    private fun problemLine(problem: DictionaryProblem): CharSequence =
+        SpannableStringBuilder(getString(if (problem.damaged) R.string.dictionary_damaged else R.string.dictionary_unopenable, problem.reason)).apply {
+            setSpan(ForegroundColorSpan(themeColor(android.R.attr.colorError)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+    private fun showDictionaries(check: Boolean = true) {
+        if (check) checkDictionaryProblems()
         val list = findViewById<LinearLayout>(R.id.dictionary_list)
         list.removeAllViews()
         val installed = dictionaries.dictionaries()
@@ -2368,6 +2402,7 @@ class MainActivity : Activity() {
                 TextView(this).apply {
                     text = SpannableStringBuilder(describe(info, kinds[info.title])).apply {
                         pending[info.id]?.let { append('\n').append(getString(R.string.update_available_line, it.revision)) }
+                        dictionaryProblems[info.id]?.let { append('\n').append(problemLine(it)) }
                     }
                     alpha = if (info.enabled) 1f else 0.5f
                     // Its details and settings, as Yomitan's per dictionary
@@ -2469,11 +2504,11 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Asks for the tab to show [info]'s definitions in ([ResultTabs]): Reset puts it in its kind's or language's again. */
+    /** Asks for the tab to show [info]'s definitions in: Reset puts it in its kind's or language's again. */
     private fun askTab(info: DictionaryInfo) {
         background.execute {
             val settings = DictionarySettings(this)
-            val language = settings.defaultTabs(dictionaries, enabledOnly = false)[info.title] ?: ResultTabs.JAPANESE
+            val language = settings.defaultTabs(dictionaries, enabledOnly = false)[info.title] ?: RustSetup.japaneseTab
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 val pad = (20 * resources.displayMetrics.density).toInt()
@@ -2686,7 +2721,7 @@ class MainActivity : Activity() {
                             if (n < 0) break
                             output.write(buffer, 0, n)
                             done += n
-                            progress(DictionaryDb.Progress(text, done, total))
+                            progress(RustDictionaries.Progress(text, done, total))
                         }
                     }
                 }
@@ -2885,7 +2920,7 @@ class MainActivity : Activity() {
         if (key == null) return
         view.text = getString(R.string.translation_deepl_usage_checking)
         translationWorker.execute {
-            val usage = runCatching { OnlineTranslation().deeplUsage(key) }
+            val usage = runCatching { RustTranslation.deeplUsage(this, key) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 view.text = usage.fold(
@@ -3094,12 +3129,18 @@ class MainActivity : Activity() {
             // One queued behind another (the page opened again meanwhile) finds it done
             if (quiet && !foundUpdates.due(System.currentTimeMillis())) return@execute
             val installed = (only?.let(::listOf) ?: dictionaries.dictionaries())
-            val sources = installed.mapNotNull { info -> DictionaryUpdates.source(dictionaries.summary(info.id))?.let { info to it } }
-            val checked = DictionaryUpdates.checkAll(sources)
-            for ((info, error) in checked.failed) Log.w(TAG, "Update check of ${info.title} failed", error)
+            // Checked by the Rust core, those with an update source (their index.json's links)
+            val result = RustSetup.checkUpdates(this, installed.map { it.id to dictionaries.summary(it.id) })
+            val byId = installed.associateBy { it.id }
+            val checked = object {
+                val found = result.found.mapNotNull { (id, update) -> byId[id]?.let { it to DictionaryUpdates.Update(update.first, update.second) } }.toMap()
+                val current = result.current.mapNotNull(byId::get)
+                val failed = result.failed.mapNotNull { (id, error) -> byId[id]?.let { it to error } }.toMap()
+            }
+            for ((info, error) in checked.failed) Log.w(TAG, "Update check of ${info.title} failed: $error")
             // The weekly check tries again the next time the page opens if none was reached (most likely no
             // connection), or there were none to check yet (no dictionary has update links till Jitendex is imported)
-            val reached = checked.failed.size < sources.size
+            val reached = checked.failed.size < result.updatable
             foundUpdates.record(checked.found.keys + checked.current, checked.found, all = only == null && reached, now = System.currentTimeMillis())
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -3107,12 +3148,12 @@ class MainActivity : Activity() {
                     // Unless dictionary work started meanwhile (it turns the buttons back on when done)
                     button.isEnabled = findViewById<Button>(R.id.import_dictionary).isEnabled
                     status.text = when {
-                        sources.isEmpty() -> getString(R.string.updates_none_updatable)
+                        result.updatable == 0 -> getString(R.string.updates_none_updatable)
                         else -> listOfNotNull(
                             checked.found.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_available, it.entries.joinToString(", ") { (i, u) -> "${i.title} → ${u.revision}" }) },
                             checked.current.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_up_to_date, it.joinToString(", ") { i -> i.title }) },
                             checked.failed.takeIf { it.isNotEmpty() }?.let {
-                                getString(R.string.updates_failed, it.entries.joinToString(", ") { (i, e) -> "${i.title} (${e.message ?: e.javaClass.simpleName})" })
+                                getString(R.string.updates_failed, it.entries.joinToString(", ") { (i, e) -> "${i.title} ($e)" })
                             },
                         ).joinToString("\n")
                     }
@@ -3181,10 +3222,10 @@ class MainActivity : Activity() {
             val update = pending[old.id] ?: continue
             val zip = File(cacheDir, "update.zip")
             try {
-                DictionaryUpdates.download(update.downloadUrl, zip) { bytes, total ->
+                DictionaryDownload.download(update.downloadUrl, zip) { bytes, total ->
                     progress(
-                        if (total > 0) DictionaryDb.Progress(getString(R.string.updates_downloading_of, old.title, fileSize(bytes), fileSize(total)), bytes, total)
-                        else DictionaryDb.Progress(getString(R.string.updates_downloading, old.title, fileSize(bytes))),
+                        if (total > 0) RustDictionaries.Progress(getString(R.string.updates_downloading_of, old.title, fileSize(bytes), fileSize(total)), bytes, total)
+                        else RustDictionaries.Progress(getString(R.string.updates_downloading, old.title, fileSize(bytes))),
                     )
                 }
                 val info = dictionaries.replace(old.id, zip, progress)
@@ -3204,7 +3245,7 @@ class MainActivity : Activity() {
      */
     private fun renameDictionary(old: String, new: String) {
         if (old == new) return
-        val markers = listOf("single-glossary-", "single-frequency-number-").associate { "{$it${AnkiMarkers.kebabCase(old)}}" to "{$it${AnkiMarkers.kebabCase(new)}}" }
+        val markers = listOf("single-glossary-", "single-frequency-number-").associate { "{$it${RustSetup.kebabCase(old)}}" to "{$it${RustSetup.kebabCase(new)}}" }
         for (profile in Profiles(this).list()) {
             DictionarySettings(this, profile.id).rename(old, new)
             val anki = AnkiSettings(this, profile.id)
@@ -3229,7 +3270,7 @@ class MainActivity : Activity() {
     private fun showDictionaryDetails(info: DictionaryInfo, facts: DictionaryFacts?, summary: String?) {
         val settings = DictionarySettings(this)
         val pad = (20 * resources.displayMetrics.density).toInt()
-        val source = DictionaryUpdates.source(summary)
+        val indexUrl = RustSetup.updateIndexUrl(summary)
         val index = summary?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
         fun hint(text: String) = TextView(this).apply {
             this.text = text
@@ -3242,12 +3283,17 @@ class MainActivity : Activity() {
             isEnabled = enabled
             setOnCheckedChangeListener { _, checked -> onChange(checked) }
         }
+        val problem = dictionaryProblems[info.id]
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
+            if (problem != null) addView(TextView(this@MainActivity).apply {
+                setPadding(0, 0, 0, pad / 2)
+                text = problemLine(problem)
+            })
             addView(TextView(this@MainActivity).apply {
                 setPadding(0, 0, 0, pad / 2)
-                text = source?.let { getString(R.string.dictionary_settings_updates, android.net.Uri.parse(it.indexUrl).host) }
+                text = indexUrl?.let { getString(R.string.dictionary_settings_updates, android.net.Uri.parse(it).host) }
                     ?: getString(R.string.dictionary_settings_no_updates)
             })
             // Every dictionary has them in Hiroi, so it's not a switch
@@ -3325,8 +3371,10 @@ class MainActivity : Activity() {
             .apply {
                 when {
                     update != null -> setPositiveButton(getString(R.string.dictionary_update_to, update.revision)) { _, _ -> confirmUpdate(listOf(info)) }
-                    source != null -> setNeutralButton(R.string.updates_check) { _, _ -> checkForUpdates(info) }
+                    indexUrl != null -> setNeutralButton(R.string.updates_check) { _, _ -> checkForUpdates(info) }
                 }
+                // What it says to do about it, when it can't be used: delete it, then import it again
+                if (problem != null && update == null) setPositiveButton(R.string.dictionary_delete) { _, _ -> confirmDelete(info) }
             }
             .setNegativeButton(R.string.done, null)
             .show()
@@ -3589,6 +3637,9 @@ class MainActivity : Activity() {
 
         /** The duplicates the home screen's warning names; the list has all of them */
         const val DUPLICATES_NAMED = 5
+
+        /** How much of a file is read to tell a collection by its first zip entry's name */
+        const val COLLECTION_HEAD = 512
 
         const val DUPLICATES_PREFS = "deck_duplicates"
         const val KEY_HIDDEN_DUPLICATES = "hidden_"

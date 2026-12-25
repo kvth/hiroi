@@ -14,6 +14,7 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityEvent
+import io.github.kvth.hiroi.ocr.PaddleScreenOcr
 
 class HiroiAccessibilityService : AccessibilityService() {
 
@@ -91,6 +92,8 @@ class HiroiAccessibilityService : AccessibilityService() {
             then()
             return
         }
+        // OCR loads its models (the first time) meanwhile
+        PaddleScreenOcr.prepareInBackground(this)
         captureFresh(then)
     }
 

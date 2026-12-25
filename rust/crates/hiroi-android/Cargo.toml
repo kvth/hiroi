@@ -1,0 +1,39 @@
+[package]
+name = "hiroi-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# OCR's engine: ONNX Runtime (as main's Kotlin app: the libonnxruntime.so of onnxruntime-android, which
+# app/build.gradle.kts puts in the APK) or tract (`./gradlew -Phiroi.ocr=tract`, `podman-build-apk.sh
+# --tract`: cargo with --no-default-features --features tract), to compare them on a phone
+default = ["ort"]
+ort = ["hiroi-core/ort"]
+tract = ["hiroi-core/tract"]
+
+[dependencies]
+hiroi-core = { path = "../hiroi-core", default-features = false }
+jni = { version = "0.22.5", default-features = false }
+thiserror = "2.0.21"
+# The sessions' workers (core's LookupSession takes a runtime's handle), HTTP through Kotlin on its blocking threads
+tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-thread", "sync", "time"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+indexmap = "2.15.0"
+# Tatoeba's examples.utf.gz, made into the phone's file
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+# OCR's text compared with the app's (ScreenOcr.duplicates)
+unicode-normalization = "0.1.26"
+
+[dev-dependencies]
+# The test reading a page with the models
+png = "0.18.1"
+# Small dictionaries written by the tests
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }

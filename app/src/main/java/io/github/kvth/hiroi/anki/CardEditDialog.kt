@@ -43,7 +43,12 @@ class CardEditDialog(
     private val anki: AnkiSettings,
     private val editing: CardEditing,
     private val onDone: (CardEdits) -> Unit,
+    /** Called when it's closed without a card */
+    private val onCancelled: () -> Unit = {},
 ) {
+    /** Whether [onDone] was called, so closing isn't cancelling */
+    private var finished = false
+
     private val format = editing.format
     private val density = activity.resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).toInt()
@@ -139,7 +144,10 @@ class CardEditDialog(
             input.removeCallbacks(retranslate)
             if (more.visibility == View.VISIBLE) input.postDelayed(retranslate, RETRANSLATE_MS)
         })
-        dialog.setOnDismissListener { input.removeCallbacks(retranslate) }
+        dialog.setOnDismissListener {
+            input.removeCallbacks(retranslate)
+            if (!finished) onCancelled()
+        }
         showMore(offered && anki.cardEditsOpen)
         dialog.show()
     }
@@ -153,6 +161,7 @@ class CardEditDialog(
     }
 
     private fun done(sentence: CardSentence) {
+        finished = true
         dialog?.dismiss()
         // The translation as it is in its box, if it's of this sentence or was written by hand; else the card translates it (none without a sentence)
         val translated = translation?.text?.toString()?.trim()

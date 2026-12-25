@@ -4,3 +4,8 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+/rust/target/
+/rust/target-desktop/
+/rust/target-android/
+/rust/spikes/*/target/
+/rust/.cache/

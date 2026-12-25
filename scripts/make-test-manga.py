@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Draws the page of manga for Hiroi's tests (core/src/test/resources/mokuro/snow/001.png): panels,
+"""Draws the page of manga for Hiroi's tests (testdata/mokuro/snow/001.png): panels,
 simple figures, speech bubbles with vertical text (one with its columns a character apart, as some
 scans have them), a narration box, a sound effect and a sign with horizontal text. The drawing and
 the text were made for the tests; the font is Noto Sans CJK JP (SIL Open Font License). Needs
 Pillow with raqm, for vertical text.
 
 Then mokuro (https://github.com/kha-white/mokuro) reads it into snow.mokuro beside it:
-  mokuro core/src/test/resources/mokuro/snow --disable_confirmation=true --disable_html=true
+  mokuro testdata/mokuro/snow --disable_confirmation=true --disable_html=true
 
 Usage: scripts/make-test-manga.py
 """
@@ -156,6 +156,6 @@ person(1030, 1430, 55, hair="long")
 bubble(710, 1300, ["わかったよ", "行けばいいんだろ"], 32, tail=(800, 1380), pitch=2.0)
 bubble(1030, 1270, ["やった！"], 34, pad=(36, 44))
 
-OUT = "core/src/test/resources/mokuro/snow/001.png"
+OUT = "testdata/mokuro/snow/001.png"
 img.save(OUT)
 print("saved", OUT, img.size)

@@ -58,7 +58,7 @@ fun TextBlock.byHand() = parts.isNotEmpty() || original != null
  * as it was read. What was known about its characters goes with them ([TextEdit]): where they
  * are, how OCR saw them, the page's links over them, and its furigana over those left as they
  * were. A character typed in place of others is where they were; one typed among them shares
- * the place of the one before it. A box joined by hand has each of its boxes corrected as their
+ * the place of the one before it (the Rust core's TextEdit says, [RustScreen.edit]). A box joined by hand has each of its boxes corrected as their
  * part of the text says, and is joined again; one whose text is all gone is left out (only one
  * left: that one corrected). Back as it was read when the text is.
  */
@@ -67,17 +67,27 @@ fun TextBlock.editedTo(newText: String): TextBlock {
     if (newText == first.text) return first
     if (newText == text) return this
     if (parts.isNotEmpty()) return joinedEditedTo(newText, first)
-    val edit = TextEdit.of(text, newText)
     val vertical = isVertical()
-    fun places(all: List<BoxF?>?) = all?.let { list -> edit.places(text.indices.map { list.getOrNull(textOffset + it) }, vertical) }
+    fun own(list: List<RectF?>) = text.indices.map { list.getOrNull(textOffset + it) }
+    val characters = characters?.let(::own)
+    val glyphs = look?.glyphs?.map { it?.rectF() }?.let(::own)
+    val rubies = textRubies()
+    val links = textLinks()
+    val edit = RustScreen.edit(
+        text, newText, places = listOfNotNull(characters, glyphs).map { it to vertical },
+        unchanged = rubies.map { it.start until it.end }, spans = links.map { it.start until it.end },
+    )
+    val placed = edit.places.iterator()
+    val newCharacters = characters?.let { placed.next() }
+    val newGlyphs = glyphs?.let { placed.next() }
     return TextBlock(
         text = newText,
         bounds = bounds,
-        characters = places(characters?.map { it?.boxF() })?.takeIf { list -> list.any { it != null } }?.map { it?.rectF() },
+        characters = newCharacters?.takeIf { list -> list.any { it != null } },
         ocr = ocr,
-        rubies = textRubies().mapNotNull { ruby -> edit.unchanged(ruby.start, ruby.end)?.let { ruby.copy(start = it.first, end = it.last + 1) } },
-        look = look?.let { it.copy(glyphs = places(it.glyphs).orEmpty()) },
-        links = textLinks().mapNotNull { link -> edit.span(link.start, link.end)?.let { link.copy(start = it.first, end = it.last + 1) } },
+        rubies = rubies.indices.mapNotNull { i -> edit.unchanged[i]?.let { rubies[i].copy(start = it.first, end = it.last + 1) } },
+        look = look?.let { it.copy(glyphs = newGlyphs.orEmpty().map { g -> g?.boxF() }) },
+        links = links.indices.mapNotNull { i -> edit.spans[i]?.let { links[i].copy(start = it.first, end = it.last + 1) } },
         anchor = anchor,
         original = first,
     )
@@ -88,13 +98,13 @@ private fun TextBlock.joinedEditedTo(newText: String, first: TextBlock): TextBlo
     // Where each box's text starts in this one's: after the others', and the space joining put between
     val starts = mutableListOf(0)
     parts.drop(1).fold(parts.first()) { joined, part -> joined.joinedWith(part).also { starts += it.text.length - part.text.length } }
-    val edit = TextEdit.of(text, newText)
+    val edit = RustScreen.edit(text, newText)
     val texts = parts.map { StringBuilder() }
     for (i in newText.indices) {
-        val origin = edit.origin(i) ?: 0
+        val origin = edit.origins[i].takeIf { it >= 0 } ?: 0
         val part = starts.indexOfLast { it <= origin }.coerceAtLeast(0)
         // A space joining put there, which joining them again puts back
-        if (edit.kept(i) && origin >= starts[part] + parts[part].text.length) continue
+        if (edit.kept[i] && origin >= starts[part] + parts[part].text.length) continue
         texts[part].append(newText[i])
     }
     val edited = parts.indices.filter { texts[it].isNotEmpty() }.map { parts[it].editedTo(texts[it].toString()) }
@@ -139,7 +149,8 @@ fun TextBlock.pageMarkup() = PageMarkup(textRubies(), textLinks(), anchor)
 
 /**
  * Screen rectangles of [text]'s characters [start] to [end], one per line, or per column of
- * vertical text ([TextLines]); empty without character positions.
+ * vertical text (core's [TextLines], called as the overlay draws: until the app no longer has the
+ * Kotlin core, then Kotlin of its own); empty without character positions.
  */
 fun TextBlock.lineRects(start: Int, end: Int): List<RectF> {
     val characters = characters ?: return emptyList()
@@ -199,9 +210,9 @@ object CaptureStore {
     var via: String = VIA_ACCESSIBILITY
         private set
 
-    /** The windows and views the text was read from (for a saved screen); null from the assistant */
+    /** The windows and views the text was read from (a saved screen's tree.json); null from the assistant */
     @Volatile
-    var tree: RawScreen? = null
+    var tree: String? = null
         private set
 
     /** The saved screen the overlay replays ([restore]); null for a capture of the screen now */
@@ -227,8 +238,8 @@ object CaptureStore {
     /** The overlay shows a saved screen or a picture, with no app below it to scroll or pause */
     val notLive get() = replay != null || picture
 
-    /** [raw] boxes as the overlay shows them ([ScreenTextReader.boxes]) */
-    fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList(), via: String = VIA_ACCESSIBILITY, tree: RawScreen? = null) {
+    /** [raw] boxes as the overlay shows them ([RustScreen.boxes]) */
+    fun update(raw: List<TextBlock>, ignored: List<Rect> = emptyList(), via: String = VIA_ACCESSIBILITY, tree: String? = null) {
         replay = null
         picture = false
         pictureLabel = null
@@ -236,7 +247,7 @@ object CaptureStore {
         this.via = via
         this.tree = tree
         this.ignored = ignored
-        blocks = ScreenTextReader.boxes(raw.map { it.screenBlock() }).map { it.textBlock() }
+        blocks = RustScreen.boxes(raw)
     }
 
     /** A saved screen, to replay: the app's boxes as [replay] says, OCR reads the screenshot again. */

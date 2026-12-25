@@ -9,8 +9,6 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import io.github.kvth.hiroi.ocr.Picture
-import io.github.kvth.hiroi.ocr.textColors
 
 /**
  * A box's translation laid out over its text, as Google Lens draws one: on the text's background,
@@ -241,7 +239,7 @@ class TranslatedText private constructor(val area: RectF, val over: List<TextBlo
             if (!crop.intersect(0, 0, screen.width, screen.height) || crop.width() < 2 || crop.height() < 2) return null
             val pixels = IntArray(crop.width() * crop.height())
             screen.getPixels(pixels, 0, crop.width(), crop.left, crop.top, crop.width(), crop.height())
-            return textColors(Picture(crop.width(), crop.height(), pixels))
+            return RustScreen.textColors(pixels, crop.width(), crop.height())?.let { (ink, background) -> TextLook(ink, background, emptyList()) }
         }
 
         private fun median(values: List<Float>) = values.sorted()[values.size / 2]
