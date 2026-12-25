@@ -292,7 +292,7 @@ class OverlayView(
     /**
      * How far up the frozen screen is moved, with its boxes, so the box tapped shows above the
      * sheet over the bottom of the screen (the room under it is empty); 0 where it is. The view
-     * draws everything [shownY] down.
+     * draws everything [shownY] down; not while a finger peeks ([unveiled]), the sheet hidden then.
      */
     var lift = 0f
         set(value) {
@@ -301,7 +301,7 @@ class OverlayView(
             invalidate()
             onMoved()
         }
-    private val shownY get() = zoomY - lift
+    private val shownY get() = zoomY - if (unveiled) 0f else lift
 
     /** How far up one finger dragged outside the boxes can move the screen, while the sheet is open; 0: it can't */
     var maxLift = 0f
@@ -475,16 +475,25 @@ class OverlayView(
     /**
      * A finger held outside the boxes: the screen shows as it is, without OCR's text,
      * translations, boxes (the app's too), marks or furigana; with the boxes hidden, only where
-     * they are. [onPeek] is told, for what's over the overlay (the round button and its icons).
+     * they are. Dragged on, it marks an area, the boxes back.
      */
     private var peeking = false
+
+    /**
+     * From a finger held outside the boxes until it's lifted, an area marked from there too: the
+     * screen where it is, not moved up for the sheet ([lift]). [onPeek] is told, for what's over
+     * the overlay (the round button and its icons, the sheet).
+     */
+    private var unveiled = false
         set(value) {
             if (field == value) return
             field = value
             onPeek(value)
+            invalidate()
+            if (lift != 0f) onMoved()
         }
 
-    /** Told when a finger held outside the boxes starts showing the screen as it is ([peeking]), and when it's lifted */
+    /** Told when a finger held outside the boxes starts showing the screen as it is ([unveiled]), and when it's lifted */
     var onPeek: (Boolean) -> Unit = {}
     private val markPaint = Paint()
     private val flaggedOutline = Paint(outline).apply { strokeWidth = 3 * dp }
@@ -1173,6 +1182,7 @@ class OverlayView(
         block?.let(onBlockHold)
         if (block == null) {
             peeking = true
+            unveiled = true
             invalidate()
         }
     }
@@ -1212,10 +1222,18 @@ class OverlayView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         getLocationOnScreen(screenOffset)
-        if (peeking && (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+        val lifted = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (peeking && lifted) {
             peeking = false
             invalidate()
         }
+        val handled = touch(event)
+        // Only now: an area marked from a peek is read where the screen showed, not moved up
+        if (lifted) unveiled = false
+        return handled
+    }
+
+    private fun touch(event: MotionEvent): Boolean {
         if (scrollTouch(event)) {
             endHandle()
             return true

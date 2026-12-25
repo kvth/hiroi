@@ -1,5 +1,8 @@
 package io.github.kvth.hiroi
 
+import android.animation.Animator
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -125,6 +128,7 @@ class LookupActivity : Activity() {
     private lateinit var previewSpeaker: TextView
     private lateinit var previewAnki: TextView
     private var liftAnimation: ValueAnimator? = null
+    private var peekFade: Animator? = null // the sheet and the undo bar fading while a finger peeks at the screen
     private lateinit var buttons: LinearLayout
     private lateinit var rowBadge: OverlayBadge
     private lateinit var joinButton: ImageButton
@@ -299,9 +303,17 @@ class LookupActivity : Activity() {
             showTabsButton()
         }
         setContentView(buildContent())
-        // The screen as it is while a finger is held outside the boxes: the round button and its icons gone too
+        // The screen as it is while a finger is held outside the boxes: the round button and its
+        // icons gone too, and the sheet with a box's icons and its word or results, if it's open
         overlay.onPeek = { on ->
             for (view in listOf(badge, tray)) view.animate().alpha(if (on) 0f else 1f).setDuration(PEEK_FADE_MS).start()
+            // An animator of their own: the sheet's slides cancel its animate()
+            peekFade?.cancel()
+            peekFade = AnimatorSet().apply {
+                playTogether(listOf(panel, undoBar).map { ObjectAnimator.ofFloat(it, View.ALPHA, if (on) 0f else 1f) })
+                duration = PEEK_FADE_MS
+                start()
+            }
         }
         shownScreenshot = CaptureStore.screenshot
         newScreen()

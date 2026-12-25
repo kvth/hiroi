@@ -14,6 +14,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 - **Hiroi runs on a core written in Rust**, on the phone and on Linux: the same dictionaries, results, cards, marks and settings, faster and in less memory. On the phone lookups take a third to half the time, importing Jitendex about half, and OCR a little less than before; the overlay uses about a fifth less memory. Dictionaries, collections, settings backups and saved screens stay as they are.
 - **The Dictionaries page says which dictionaries are damaged**: a dictionary whose file can't be opened or is cut short shows a note saying so, and lookups leave it out instead of failing. Delete it and import it again.
 - **Hiroi for Linux is a new app** with the same features, on GTK 4 and WebKitGTK: the deb and rpm are about 33 MB instead of 119 MB, and it reads the settings and data the earlier one kept. The menu entry and its shortcut stay as they were.
+- **Holding a finger outside the boxes hides the box's sheet too**: with a box open, the sheet with its icons and its word or results fades away while the finger's held, and the screen moves back down where it was, so the whole screenshot shows as it is; lifted, it's all back. Held and dragged on to read an area, the sheet stays away until the finger's lifted.
 - **Marks** may say *changed since the last sync* once after the update: the sync is worked out a little differently now. Sync once and it's gone.
 
 ## 6.5.0
