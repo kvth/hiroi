@@ -381,6 +381,28 @@
       const translation = document.getElementById('translation');
       translation.hidden = state.translation == null;
       translation.textContent = state.translation || '';
+      // A button for each further language, the first language's named beside them, and their translations under its
+      const more = state.more || [];
+      document.getElementById('translate').textContent = more.length ? `文A ${state.target.toUpperCase()}` : '文A';
+      const buttons = document.getElementById('translate-more');
+      buttons.replaceChildren(...more.map((it) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = `文A ${it.code.toUpperCase()}`;
+        button.title = `Translate the block into ${it.name}`;
+        button.classList.toggle('on', it.translation != null);
+        button.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hiroi.post({ type: 'button', name: `translateInto:${it.code}` });
+        });
+        return button;
+      }));
+      document.getElementById('more-translations').replaceChildren(...more.filter((it) => it.translation != null).map((it) => {
+        const line = document.createElement('div');
+        line.className = 'translation';
+        line.textContent = `${it.name}: ${it.translation}`;
+        return line;
+      }));
       // The results or the message under the text; neither while joining, so the panel covers fewer blocks
       const message = document.getElementById('message');
       message.hidden = state.message == null || state.joining;

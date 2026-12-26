@@ -38,6 +38,14 @@ pub enum Row {
         help: Option<&'static str>,
         value: bool,
     },
+    /// Any of `options` (value, label), each a check box: the values chosen, in the options' order
+    Several {
+        key: &'static str,
+        label: &'static str,
+        help: Option<&'static str>,
+        value: Vec<String>,
+        options: Vec<(String, String)>,
+    },
     /// A choice among `options` (value, label)
     Choice {
         key: &'static str,
@@ -683,6 +691,19 @@ fn translation() -> Form {
                     .map(|it| (it.code.to_owned(), it.name.to_owned()))
                     .collect(),
             ),
+            Row::Several {
+                key: "more_targets",
+                label: "Also into",
+                help: Some(
+                    "Each a button of its own beside 文A in the panel; the language above is the one translated into in the background, by a right click and for cards",
+                ),
+                value: settings.more_targets(),
+                options: TargetLanguage::ALL
+                    .iter()
+                    .filter(|it| it.code != settings.target())
+                    .map(|it| (it.code.to_owned(), it.name.to_owned()))
+                    .collect(),
+            },
             check_help(
                 "auto",
                 "Right away",
@@ -718,7 +739,23 @@ fn set_translation(key: &str, value: &Json) -> Result<Changed, String> {
     let store = desktop::preferences("translation");
     let settings = TranslationSettings::new(&*store);
     match key {
-        "target" => settings.set_target(as_str(value)?),
+        // "Also into" without it
+        "target" => {
+            settings.set_target(as_str(value)?);
+            return Ok(Changed {
+                reload: vec!["translation"],
+                ..Changed::default()
+            });
+        }
+        "more_targets" => {
+            let codes: Vec<&str> = value
+                .as_array()
+                .ok_or_else(|| format!("{value} isn't a list"))?
+                .iter()
+                .filter_map(Json::as_str)
+                .collect();
+            settings.set_more_targets(&codes);
+        }
         "auto" => settings.set_auto(as_bool(value)?),
         "formality" => settings.set_formality(as_str(value)?),
         "background" => settings.set_background(as_bool(value)?),

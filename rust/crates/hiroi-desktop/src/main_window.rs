@@ -94,9 +94,9 @@ fn translation_types() -> Vec<&'static str> {
 
 const PHONE_ONLY: &str = "app";
 
-/// The language the translation settings translate into
-fn translation_target() -> String {
-    TranslationSettings::new(&*desktop::preferences("translation")).target()
+/// The languages the translation settings translate into, the first one first
+fn translation_targets() -> Vec<String> {
+    TranslationSettings::new(&*desktop::preferences("translation")).targets()
 }
 
 /// The toast's look, GTK's (it's over the web views)
@@ -349,7 +349,7 @@ impl MainWindow {
     /// The translation models' state to the Settings page (a download's progress, the language changed)
     fn send_translation_models(&self) {
         self.page.send(&Push::TranslationModels {
-            models: offline_translation::models(&translation_target()),
+            models: offline_translation::models(&translation_targets()),
         });
     }
 
@@ -577,8 +577,8 @@ impl MainWindow {
                         self.show_toast(toast);
                     }
                     reply.ok(changed);
-                    // The models the language translated into needs
-                    if section == "translation" && key == "target" {
+                    // The models the languages translated into need
+                    if section == "translation" && (key == "target" || key == "more_targets") {
                         self.send_translation_models();
                     }
                 }
@@ -872,18 +872,29 @@ impl MainWindow {
                 settings.set_services(&all);
                 reply.ok(Json::Null);
             }
-            Ask::TranslationModels => reply.ok(offline_translation::models(&translation_target())),
+            Ask::TranslationModels => reply.ok(offline_translation::models(&translation_targets())),
             Ask::DownloadModel { engine } => {
                 let Some(engine) = offline_translation::Engine::of(&engine) else {
                     return reply.error(format!("No model {engine}"));
                 };
-                let target = translation_target();
+                let targets = translation_targets();
                 runtime::runtime().spawn(async move {
                     // How it went is in the models' state
-                    let _ = match engine {
-                        offline_translation::Engine::Firefox => offline_translation::download_firefox(TargetLanguage::JAPANESE, &target).await,
-                        offline_translation::Engine::Lfm2 => offline_translation::download_lfm2().await,
-                    };
+                    match engine {
+                        offline_translation::Engine::Firefox => {
+                            for target in &targets {
+                                if offline_translation::download_firefox(TargetLanguage::JAPANESE, target)
+                                    .await
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                        offline_translation::Engine::Lfm2 => {
+                            let _ = offline_translation::download_lfm2().await;
+                        }
+                    }
                 });
                 reply.ok(Json::Null);
             }

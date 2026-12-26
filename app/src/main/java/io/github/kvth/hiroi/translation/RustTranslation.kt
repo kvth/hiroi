@@ -53,6 +53,13 @@ object RustTranslation {
         Lfm2(o.getString("asset"), o.getInt("maxTokens"), o.getString("prompt"))
     }
 
+    /**
+     * The threads to run LFM2 with: one per fast core, at most 4, from the cores' [capacity] (the
+     * scheduler's measure) and highest clock rates ([maxKhz]), each empty where Linux doesn't say
+     */
+    fun lfm2Threads(capacity: List<Long>, maxKhz: List<Long>, cores: Int): Int =
+        run("lfm2Threads", JSONObject().put("capacity", JSONArray(capacity)).put("maxKhz", JSONArray(maxKhz)).put("cores", cores)).trim().toInt()
+
     /** LFM2's [answer] as a translation: what it adds around one taken away */
     fun lfm2Clean(answer: String): String = JSONArray("[" + run("lfm2Clean", JSONObject().put("text", answer)) + "]").getString(0)
 

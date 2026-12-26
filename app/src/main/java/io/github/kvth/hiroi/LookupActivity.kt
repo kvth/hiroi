@@ -185,13 +185,13 @@ class LookupActivity : Activity() {
     @Volatile private var screenGeneration = 0 // a new one when Translate stops or changes how: what was asked before isn't translated any more
     private val screenTranslator: ExecutorService = Executors.newFixedThreadPool(SCREEN_TRANSLATIONS_AT_ONCE)
 
-    // Every box translated by LFM2 in the background, one after another, as soon as the overlay opens
-    // ([translateInBackground]): what's waiting, the box tapped first, and what was asked for this screen
-    private val backgroundTranslator: ExecutorService = Executors.newSingleThreadExecutor()
-    private val backgroundQueue = ArrayDeque<String>()
+    // Every box translated by LFM2 in the background, a few at once, as soon as the overlay opens
+    // ([translateInBackground]): what's waiting, the box tapped first and the others from the top,
+    // and what was asked for this screen
+    private val backgroundQueue = ArrayList<String>()
     private val backgroundAsked = HashSet<String>()
     private val backgroundFailed = HashSet<String>() // LFM2 couldn't translate them: Firefox's stay
-    private var backgroundRunning = false
+    private var backgroundFeed: Lfm2Translation.Background? = null // into the first language when it was made
     private val screenTranslations = HashMap<String, String>() // a box's text and its translation, while the overlay is open
     private val screenTranslatedBy = HashMap<String, String>() // and the type of the service that made it
     private val translatingTexts = HashSet<String>() // being translated
@@ -502,7 +502,7 @@ class LookupActivity : Activity() {
         lookup.close()
         translation.close()
         screenTranslator.shutdownNow()
-        backgroundTranslator.shutdownNow()
+        backgroundFeed?.let { Lfm2Translation.background(this, null, stopping = it) }
         scanner.shutdownNow()
         areaReader.shutdownNow()
         saver.shutdown() // a save under way finishes
@@ -3080,6 +3080,7 @@ class LookupActivity : Activity() {
         val changed = scan.newLines.isNotEmpty() || scan.appText != readBlocks
         readBlocks = scan.appText + scan.newLines
         overlay.showBlocks(fixes.applied(readBlocks))
+        translateInBackground()
         // Where the boxes OCR found are, if they're hidden
         if (scan.newLines.isNotEmpty()) overlay.flashBoxes()
         correctAsSaved()
@@ -3410,38 +3411,53 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * Every box's text that's a sentence (not a label) translated by LFM2 in the background, one
-     * after another, as the overlay opens and as OCR adds boxes, unless that's turned off ([TranslationSettings.background]) or
-     * LFM2 can't run here; [first]'s text (the box tapped) before the others waiting. Firefox's
-     * models then give way to its translations ([Translations.cachedLfm2]), and those on the
-     * screen are replaced as they come ([backgroundTranslated]).
+     * Every box's text that's a sentence (not a label) translated by LFM2 in the background into
+     * the first language ([TranslationSettings.target]), up to four at once, as the overlay opens
+     * and as OCR adds boxes, unless that's turned off ([TranslationSettings.background]) or LFM2
+     * can't run here: [first]'s text (the box tapped) before the others waiting, which go from the
+     * top of the screen down. LFM2 takes the next one as it has room ([Lfm2Translation]), so a box
+     * tapped meanwhile comes next. Firefox's models then give way to its translations
+     * ([Translations.cachedLfm2]), and those on the screen are replaced as they come
+     * ([backgroundTranslated]).
      */
     private fun translateInBackground(first: String? = null) {
-        if (!TranslationSettings(this).background || Lfm2Translation.unavailable(this) != null) return
+        val settings = TranslationSettings(this)
+        if (!settings.background || Lfm2Translation.unavailable(this) != null) return
+        // Into the first language as it's set now (the overlay may stay open while it's changed)
+        val feed = backgroundFeed?.takeIf { it.target == settings.target } ?: backgroundFeedInto(settings.target)
         // Sentences, not labels: LFM2 translates a button's word worse than Firefox's models (保存: "Preservation")
-        val texts = overlay.blocks.map { ScreenTranslation.source(it.text) }
+        val texts = overlay.blocks.sortedWith(compareBy({ it.bounds.top }, { it.bounds.left })).map { ScreenTranslation.source(it.text) }
             .filter { text -> text.any(Japanese::isJapanese) && (text.length >= BACKGROUND_MIN_LENGTH || text.any { it in SENTENCE_MARKS }) }.distinct()
-        val start: Boolean
+        val waiting: Boolean
         synchronized(backgroundQueue) {
-            for (text in texts) if (backgroundAsked.add(text)) backgroundQueue.addLast(text)
-            first?.let(ScreenTranslation::source)?.takeIf { backgroundQueue.remove(it) }?.let(backgroundQueue::addFirst)
-            start = !backgroundRunning && backgroundQueue.isNotEmpty()
-            if (start) backgroundRunning = true
+            for (text in texts) if (backgroundAsked.add(text)) backgroundQueue += text
+            // From the top down, those the screen doesn't show any more last
+            val place = texts.withIndex().associate { (i, text) -> text to i }
+            backgroundQueue.sortBy { place[it] ?: Int.MAX_VALUE }
+            first?.let(ScreenTranslation::source)?.takeIf { backgroundQueue.remove(it) }?.let { backgroundQueue.add(0, it) }
+            waiting = backgroundQueue.isNotEmpty()
         }
-        if (!start) return
-        backgroundTranslator.execute {
-            while (true) {
-                val text = synchronized(backgroundQueue) { backgroundQueue.removeFirstOrNull().also { if (it == null) backgroundRunning = false } } ?: break
-                if (isDestroyed) break
-                val translated = runCatching { Translations(this).translate(text, listOf(TranslationService("lfm2"))) }
-                    .onFailure {
-                        Log.w(TAG, "LFM2 couldn't translate a box in the background", it)
-                        synchronized(backgroundQueue) { backgroundFailed += text }
-                        runOnUiThread { if (!isDestroyed) showTranslateIcon() }
-                    }.getOrNull() ?: continue
-                runOnUiThread { if (!isDestroyed) backgroundTranslated(text, translated.text) }
-            }
+        if (waiting) Lfm2Translation.background(this, feed)
+    }
+
+    /** What LFM2 translates in the background into [target]: this screen's boxes, asked for again in that language */
+    private fun backgroundFeedInto(target: String): Lfm2Translation.Background {
+        synchronized(backgroundQueue) {
+            backgroundQueue.clear()
+            backgroundAsked.clear()
+            backgroundFailed.clear()
         }
+        return Translations(this).inBackground(
+            next = { synchronized(backgroundQueue) { backgroundQueue.removeFirstOrNull() }?.takeUnless { isDestroyed } },
+            done = { text, translated ->
+                translated.onSuccess { runOnUiThread { if (!isDestroyed) backgroundTranslated(text, it) } }.onFailure {
+                    Log.w(TAG, "LFM2 couldn't translate a box in the background", it)
+                    synchronized(backgroundQueue) { backgroundFailed += text }
+                    runOnUiThread { if (!isDestroyed) showTranslateIcon() }
+                }
+            },
+            target = target,
+        ).also { backgroundFeed = it }
     }
 
     /**

@@ -27,6 +27,7 @@
   <header>
     <span id="panel-text"></span>
     <button id="translate" type="button" title="Translate the block (T)">文A</button>
+    <span id="translate-more"></span>
     <button id="share" type="button" title="The word, its sentence, the block or its translation: copy it or send it to DeepL, ChatGPT…">Share</button>
     <button id="join" type="button" title="Join other blocks onto this one (J)">Join</button>
     <button id="copy" type="button" title="Copy the block's text (Ctrl+C)">Copy</button>
@@ -34,6 +35,7 @@
   </header>
   <div id="join-hint" class="message" hidden>Click the blocks to join onto this one, in the order they're read; ✓ or Esc when done.</div>
   <div id="translation" hidden></div>
+  <div id="more-translations"></div>
   <div id="message" hidden></div>
   <!-- The results' own web view goes over this (overlay.rs) -->
   <div id="slot"></div>

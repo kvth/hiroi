@@ -41,10 +41,10 @@ class Translations(context: Context) {
 
     /**
      * Each of [texts] by the first of [services] that has a translation for it: DeepL translates
-     * those it's given in one request, Firefox's models in one go, the other services one at a
-     * time. LFM2 translates single sentences, so not for the whole [screen] (文A), where it would
-     * take seconds a box. A text no service could translate has a [TranslationException] with each
-     * one's reason.
+     * those it's given in one request, Firefox's models in one go, LFM2 up to four at once, the
+     * other services one at a time. LFM2 translates single sentences, so not for the whole
+     * [screen] (文A), where it would take seconds a box. A text no service could translate has a
+     * [TranslationException] with each one's reason.
      */
     fun translateAll(
         texts: List<String>,
@@ -64,7 +64,10 @@ class Translations(context: Context) {
             // DeepL's translation may differ with the text around it and the formality asked for
             val extra = if (service.type == "deepl") listOf(context.orEmpty(), formality) else emptyList()
             fun key(text: String) = (listOf(service.type, service.url, source, target, text) + extra).joinToString("\u0000")
-            val asked = left.filterTo(mutableListOf()) { text -> synchronized(cache) { cache[key(text)] }?.let { done[text] = Translated(it, service) } == null }
+            // Translated by LFM2 already (in the background, or held): that, better, rather than
+            // Firefox's, even one kept from before (a line of the panel's, LFM2's still coming then)
+            if (service.type == "firefox" && settings.background) for (text in left) cachedLfm2(text, target, source)?.let { done[text] = Translated(it, LFM2) }
+            val asked = left.filterTo(mutableListOf()) { text -> text !in done && synchronized(cache) { cache[key(text)] }?.let { done[text] = Translated(it, service) } == null }
             fun failed(text: String, e: Throwable) {
                 errors.getOrPut(text) { mutableListOf() } += "${TranslationServices.label(appContext, service, withDetail = false)}: ${e.message ?: e.javaClass.simpleName}"
             }
@@ -73,10 +76,16 @@ class Translations(context: Context) {
                 synchronized(cache) { cache[key(text)] = translation }
                 done[text] = Translated(translation, service)
             }
-            // Translated by LFM2 already (in the background, or held): that, better, rather than Firefox's
-            if (service.type == "firefox" && settings.background) for (text in asked) cachedLfm2(text, target, source)?.let { done[text] = Translated(it, LFM2) }
-            if (service.type == "firefox") asked.removeAll { it in done }
-            if (service.type == "deepl" || service.type == "firefox") {
+            if (service.type == "lfm2") {
+                val translations = if (asked.isEmpty()) emptyMap() else try {
+                    Lfm2Translation.translateAll(appContext, asked, target, source)
+                } catch (e: Exception) {
+                    Log.w(TAG, "lfm2 couldn't translate", e)
+                    asked.forEach { failed(it, e) }
+                    emptyMap()
+                }
+                for ((text, translation) in translations) translation.fold({ translated(text, it) }, { failed(text, it) })
+            } else if (service.type == "deepl" || service.type == "firefox") {
                 try {
                     val translations = if (service.type == "deepl") {
                         RustTranslation.translateAll(appContext, service, asked, target, source, context, formality)
@@ -94,14 +103,7 @@ class Translations(context: Context) {
             } else {
                 for (text in asked) {
                     try {
-                        translated(
-                            text,
-                            if (service.type == "lfm2") {
-                                Lfm2Translation.translate(appContext, text, target, source)
-                            } else {
-                                RustTranslation.translate(appContext, service, text, target, source)
-                            },
-                        )
+                        translated(text, RustTranslation.translate(appContext, service, text, target, source))
                     } catch (e: Exception) {
                         Log.w(TAG, "${service.type} couldn't translate", e)
                         failed(text, e)
@@ -116,9 +118,37 @@ class Translations(context: Context) {
         }
     }
 
+    /**
+     * The texts [next] gives (null for none now) translated by LFM2 from Japanese into [target]
+     * whenever no one waits for a translation of it ([Lfm2Translation.background]), each one's
+     * translation, or why it has none, given to [done] on a thread of LFM2's; those translated
+     * before at once. Kept as the others are, so Firefox's models give way to them ([cachedLfm2]).
+     * The [Lfm2Translation.Background] to pass to [Lfm2Translation.background] when [next] has new
+     * texts, and to stop it with.
+     */
+    fun inBackground(next: () -> String?, done: (String, Result<String>) -> Unit, target: String = settings.target): Lfm2Translation.Background =
+        Lfm2Translation.Background(
+            target,
+            next = {
+                generateSequence(next).firstOrNull { text ->
+                    val cached = synchronized(cache) { cache[lfm2Key(text, target, TargetLanguage.JAPANESE)] }
+                    cached?.let { done(text, Result.success(it)) }
+                    cached == null
+                }
+            },
+            done = { text, result ->
+                val translation = result.mapCatching { it.ifEmpty { throw TranslationException("Empty translation") } }
+                translation.onSuccess { synchronized(cache) { cache[lfm2Key(text, target, TargetLanguage.JAPANESE)] = it } }
+                done(text, translation)
+            },
+        )
+
     companion object {
         private const val TAG = "HiroiTranslation"
         private val LFM2 = TranslationService("lfm2")
+
+        /** Where LFM2's translation of [text] is kept, as [translateAll] keeps it */
+        private fun lfm2Key(text: String, target: String, source: String) = listOf(LFM2.type, LFM2.url, source, target, text).joinToString("\u0000")
 
         /**
          * LFM2's translation of [text], if it has made one: of the text as one piece
@@ -126,7 +156,7 @@ class Translations(context: Context) {
          * its lines apart (the panel's) finds the same.
          */
         fun cachedLfm2(text: String, target: String, source: String = TargetLanguage.JAPANESE): String? {
-            val keys = listOf(text, ScreenTranslation.source(text)).distinct().map { listOf(LFM2.type, LFM2.url, source, target, it).joinToString("\u0000") }
+            val keys = listOf(text, ScreenTranslation.source(text)).distinct().map { lfm2Key(it, target, source) }
             return synchronized(cache) { keys.firstNotNullOfOrNull { cache[it] } }
         }
         private const val CACHE_SIZE = 200

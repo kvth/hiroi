@@ -49,6 +49,33 @@ impl<'a> TranslationSettings<'a> {
         self.prefs.edit().put_string("target", Some(value)).apply()
     }
 
+    /// The other languages translations are offered in, each with a button of its own beside
+    /// [Self::target]'s: German unless chosen otherwise. In [TargetLanguage::ALL]'s order, without
+    /// the target itself, which stays the one translated into in the background, by gestures and
+    /// for cards.
+    pub fn more_targets(&self) -> Vec<String> {
+        let chosen = self.prefs.get_string_set("more_targets", None);
+        let target = self.target();
+        TargetLanguage::ALL
+            .iter()
+            .map(|it| it.code)
+            .filter(|code| *code != target && chosen.as_ref().map_or(*code == "de", |set| set.contains(*code)))
+            .map(String::from)
+            .collect()
+    }
+
+    pub fn set_more_targets(&self, value: &[&str]) {
+        let set = value.iter().map(|it| it.to_string()).collect();
+        self.prefs.edit().put_string_set("more_targets", Some(set)).apply()
+    }
+
+    /// Every language translated into: [Self::target] first, then [Self::more_targets]
+    pub fn targets(&self) -> Vec<String> {
+        let mut all = vec![self.target()];
+        all.extend(self.more_targets());
+        all
+    }
+
     /// Translate what the panel shows right away, without a tap (never by sending it to an app)
     pub fn auto(&self) -> bool {
         self.prefs.get_boolean("auto", false)
@@ -119,3 +146,7 @@ impl<'a> TranslationSettings<'a> {
         .apply()
     }
 }
+
+#[cfg(test)]
+#[path = "translation_settings_tests.rs"]
+mod tests;

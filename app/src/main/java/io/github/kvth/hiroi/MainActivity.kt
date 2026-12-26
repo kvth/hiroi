@@ -2851,11 +2851,15 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The language to translate into, the services in their order, automatic translation and Firefox's models. */
+    /** The languages to translate into, the services in their order, automatic translation and Firefox's models. */
     private fun setUpTranslation() {
         val settings = TranslationSettings(this)
         val target = findViewById<Button>(R.id.translation_target)
-        fun showTarget() { target.text = getString(R.string.translation_target, TargetLanguage.of(settings.target).name) }
+        val moreTargets = findViewById<Button>(R.id.translation_more_targets)
+        fun showTarget() {
+            target.text = getString(R.string.translation_target, TargetLanguage.of(settings.target).name)
+            moreTargets.text = getString(R.string.translation_more_targets, settings.moreTargets.joinToString(", ") { TargetLanguage.of(it).name }.ifEmpty { getString(R.string.sort_none) })
+        }
         showTarget()
         target.setOnClickListener {
             val languages = TargetLanguage.ALL
@@ -2866,6 +2870,21 @@ class MainActivity : Activity() {
                     showModel()
                     dialog.dismiss()
                 }
+                .show()
+        }
+        moreTargets.setOnClickListener {
+            val languages = TargetLanguage.ALL.filter { it.code != settings.target }
+            val chosen = settings.moreTargets.toSet()
+            val checked = BooleanArray(languages.size) { languages[it].code in chosen }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.translation_more_targets_title)
+                .setMultiChoiceItems(languages.map { it.name }.toTypedArray(), checked) { _, which, isChecked -> checked[which] = isChecked }
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    settings.moreTargets = languages.filterIndexed { i, _ -> checked[i] }.map { it.code }
+                    showTarget()
+                    showModel()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
                 .show()
         }
         val services = findViewById<Button>(R.id.translation_services)
@@ -2931,22 +2950,22 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Whether Firefox's models for the target language are on the phone. */
+    /** Whether Firefox's models for the languages translated into are on the phone. */
     private fun showModel(state: String? = null) {
         val status = findViewById<TextView>(R.id.translation_model_status)
-        val target = TranslationSettings(this).target
-        val language = TargetLanguage.of(target).name
+        val targets = TranslationSettings(this).targets
+        val language = targets.joinToString(", ") { TargetLanguage.of(it).name }
         if (state != null) {
             status.text = getString(R.string.translation_model_status, language, state)
             return
         }
         status.text = getString(R.string.translation_model_status, language, getString(R.string.translation_model_checking))
         translationWorker.execute {
-            val ready = runCatching { OnDeviceTranslation.isReady(this, target) }.getOrDefault(false)
+            val ready = runCatching { targets.all { OnDeviceTranslation.isReady(this, it) } }.getOrDefault(false)
             runOnUiThread {
-                if (isDestroyed || TranslationSettings(this).target != target) return@runOnUiThread
-                // Japanese → English, and from English into another language
-                val missing = getString(R.string.translation_model_missing, if (target == "en") 70 else 110)
+                if (isDestroyed || TranslationSettings(this).targets != targets) return@runOnUiThread
+                // Japanese → English, and from English into each other language
+                val missing = getString(R.string.translation_model_missing, 70 + 40 * targets.count { it != "en" })
                 status.text = getString(R.string.translation_model_status, language, if (ready) getString(R.string.translation_model_ready) else missing)
                 findViewById<Button>(R.id.translation_model_download).isEnabled = !ready
                 findViewById<Button>(R.id.translation_model_delete).isEnabled = ready
@@ -2954,14 +2973,14 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Downloads or deletes Firefox's models in the background, then shows how that went. */
+    /** Downloads or deletes Firefox's models in the background (for each language translated into), then shows how that went. */
     private fun modelAction(working: Int, action: (target: String) -> Unit) {
-        val target = TranslationSettings(this).target
+        val targets = TranslationSettings(this).targets
         findViewById<Button>(R.id.translation_model_download).isEnabled = false
         findViewById<Button>(R.id.translation_model_delete).isEnabled = false
         showModel(getString(working))
         translationWorker.execute {
-            val result = runCatching { action(target) }
+            val result = runCatching { targets.forEach(action) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 result.exceptionOrNull()?.let { showModel(getString(R.string.translation_model_failed, it.message ?: it.javaClass.simpleName)) } ?: showModel()

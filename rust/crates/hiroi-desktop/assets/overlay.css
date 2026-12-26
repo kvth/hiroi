@@ -52,7 +52,7 @@ html, body { background: #000; height: 100%; overflow: hidden; }
 #panel header { display: flex; align-items: center; gap: 6px; padding: 6px 4px 6px 2px; }
 #panel header button { flex: none; }
 #panel-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--quiet); font-size: 15px; }
-#translation {
+#translation, #more-translations .translation {
   font-size: 15px;
   padding: 4px 12px 8px;
   margin: 0 6px 6px 0;
@@ -63,7 +63,8 @@ html, body { background: #000; height: 100%; overflow: hidden; }
   max-height: 30%;
   overflow-y: auto;
 }
-:root.dark #translation { background: #2c3340; color: #e6e1e5; }
+:root.dark #translation, :root.dark #more-translations .translation { background: #2c3340; color: #e6e1e5; }
+#translate-more { display: contents; }
 #message, #join-hint { font-size: 15px; padding: 12px 16px 16px; white-space: pre-line; }
 #join-hint { padding-top: 4px; color: var(--quiet); }
 #translation[hidden], #message[hidden], #slot[hidden], #join-hint[hidden] { display: none; }

@@ -1,7 +1,7 @@
 // Hiroi's on-device translation as a C ABI: Firefox's translation models run by slimt
 // (slimt_c.cpp) and LFM2 run by llama.cpp (llm_c.cpp). Small shims over the two libraries, for
 // any caller that isn't Java: the Linux app (rust/crates/hiroi-translation declares these by hand)
-// and, one day, the Android app's JNI glue (slimt_jni.cpp, llm_jni.cpp do the same today).
+// and the Android app's JNI glue for LFM2 (llm_jni.cpp; slimt_jni.cpp does slimt's itself).
 //
 // Texts are UTF-8 with their lengths (no NUL needed). A function that fails returns NULL or a
 // non-zero number and writes why into `error` (`error_size` bytes, NUL-terminated, cut if longer);
@@ -50,7 +50,8 @@ typedef struct hiroi_llm hiroi_llm;
 // family, the best one loaded), NULL where they're built in.
 void hiroi_llm_init(const char *backends);
 
-// The model in the GGUF file at `path`, mapped into memory, run with `threads` threads
+// The model in the GGUF file at `path`, mapped into memory, run with `threads` threads, with room
+// for up to four texts at once
 hiroi_llm *hiroi_llm_load(const char *path, int threads, char *error, size_t error_size);
 
 // The model at `offset` in the file `fd` is open on (an APK's asset): mapped where its data is
@@ -69,6 +70,29 @@ typedef int (*hiroi_llm_piece)(void *user, const char *piece, size_t length);
 int hiroi_llm_generate(hiroi_llm *llm, const char *system, size_t system_length, const char *text,
                        size_t text_length, int max_tokens, hiroi_llm_piece on_piece, void *user, char *error,
                        size_t error_size);
+
+// As hiroi_llm_piece, for the text at `index`: a non-zero return ends that text's answer there
+typedef int (*hiroi_llm_piece_of)(void *user, size_t index, const char *piece, size_t length);
+
+// The text at `index` is done: its answer is all there (`error` NULL), or it has none (why); a
+// non-zero return stops them all, those not done yet getting no call
+typedef int (*hiroi_llm_end)(void *user, size_t index, const char *error);
+
+// The next text to translate, if there's one now: its bytes and their length (needed only during
+// the call), and 1; 0 for none now. The texts are numbered in the order they're given, from 0.
+typedef int (*hiroi_llm_next)(void *user, const char **text, size_t *length);
+
+// The model's answers to `system` and each text `next` gives, as hiroi_llm_generate's, up to four at a
+// time (each one's translation the same as alone): `next` is asked whenever there's room for a text,
+// so one given later joins those being translated; a text's pieces go to `on_piece`, then `on_end`
+// says it's done. 0 once `next` has none and every text is done (or `on_end` stopped them).
+int hiroi_llm_generate_each(hiroi_llm *llm, const char *system, size_t system_length, int max_tokens, hiroi_llm_next next,
+                            hiroi_llm_piece_of on_piece, hiroi_llm_end on_end, void *user, char *error, size_t error_size);
+
+// hiroi_llm_generate_each with the `count` texts, numbered in their order
+int hiroi_llm_generate_all(hiroi_llm *llm, const char *system, size_t system_length, const char *const *texts,
+                           const size_t *lengths, size_t count, int max_tokens, hiroi_llm_piece_of on_piece,
+                           hiroi_llm_end on_end, void *user, char *error, size_t error_size);
 
 #ifdef __cplusplus
 }

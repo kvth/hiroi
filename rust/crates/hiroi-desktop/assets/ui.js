@@ -146,6 +146,17 @@ function Control({ row, save, fill }) {
   switch (row.kind) {
     case 'check':
       return html`<input id=${id} type="checkbox" checked=${row.value} onChange=${(e) => save(e.target.checked)} />`;
+    case 'several':
+      return html`<div id=${id} class="several">
+        ${row.options.map(([value, label]) => html`<label class="check">
+          <input type="checkbox" checked=${row.value.includes(value)}
+            onChange=${(e) => {
+              const chosen = new Set(row.value);
+              if (e.target.checked) chosen.add(value); else chosen.delete(value);
+              row.value = row.options.map(([it]) => it).filter((it) => chosen.has(it));
+              save(row.value);
+            }} />${label}</label>`)}
+      </div>`;
     case 'choice':
       return html`<select id=${id} value=${row.value} onChange=${(e) => save(e.target.value)}>
         ${row.options.map(([value, label]) => html`<option value=${value} selected=${value === row.value}>${label}</option>`)}

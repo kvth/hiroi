@@ -71,6 +71,19 @@ fn tells_the_models_and_steps_a_translation_takes() {
         run("direction", &json!({"text": "Nice weather", "other": "en"})).unwrap()
     );
     assert!(run("nothing", &Value::Null).is_err());
+    // A fast core and a slow one: one thread; nothing known about them: as many as cores, up to 4
+    assert_eq!(
+        json!(1),
+        run(
+            "lfm2Threads",
+            &json!({"capacity": [300, 1024], "maxKhz": [1_800_000, 3_000_000], "cores": 2})
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        json!(4),
+        run("lfm2Threads", &json!({"capacity": [], "maxKhz": [], "cores": 8})).unwrap()
+    );
 }
 
 #[test]

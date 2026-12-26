@@ -230,8 +230,10 @@
     <string name="settings_imported_words">New comments: %1$d, new lookups and cards: %2$d.</string>
     <string name="settings_failed">Failed: %1$s</string>
     <string name="translation_title">Translation</string>
-    <string name="translation_hint">文A among a box\'s icons draws its translation over it, and the sheet shows it too; the search page offers a translation of what you typed. Long-press the translation for other services or the Translate page. 文A on the overlay\'s round button translates the whole screen, drawn over the text as Google Lens does; long-pressing a box translates just that one there, with LFM2 if it can (or, with the screen translated, shows its Japanese). A box tapped while it shows its translation keeps it, and the sheet shows it too. With LFM2 in the APK, it translates every sentence on the screen in the background as soon as Hiroi opens, shown instead of Firefox\'s models\' translations once it\'s there. Cards can have it too, with {sentence-translation}. DeepL also gets the text around what it translates (the rest of the screen), which it doesn\'t count, and translates many boxes in one request. The Translate page (on the home screen) translates either way between Japanese and the language below.</string>
+    <string name="translation_hint">文A among a box\'s icons draws its translation over it, and the sheet shows it too; the search page offers a translation of what you typed. Long-press the translation for other services or the Translate page. 文A on the overlay\'s round button translates the whole screen, drawn over the text as Google Lens does; long-pressing a box translates just that one there, with LFM2 if it can (or, with the screen translated, shows its Japanese). A box tapped while it shows its translation keeps it, and the sheet shows it too. With LFM2 in the APK, it translates every sentence on the screen in the background as soon as Hiroi opens, shown instead of Firefox\'s models\' translations once it\'s there. Cards can have it too, with {sentence-translation}. DeepL also gets the text around what it translates (the rest of the screen), which it doesn\'t count, and translates many boxes in one request. The Translate page (on the home screen) translates either way between Japanese and the language below. Each language under \"Also into\" has a line of its own under the translation, which translates into it when tapped; everything else uses the first language.</string>
     <string name="translation_target">Translate into: %1$s</string>
+    <string name="translation_more_targets">Also into: %1$s</string>
+    <string name="translation_more_targets_title">Also translate into</string>
     <string name="translation_services">Services: %1$s</string>
     <string name="translation_services_title">Translation services</string>
     <string name="translation_services_help">Tried in this order until one has a translation. Tap a service with a key or address to change it.</string>
@@ -257,6 +259,8 @@
     <string name="translation_custom_help">A URL that answers with the translation, as text or JSON. {text} is the text, {source} ja and {target} the language to translate into. The text you translate goes there.</string>
     <string name="translation_custom_hint">https://example.com/translate?q={text}&amp;to={target}</string>
     <string name="translation_offer">文A Translate</string>
+    <string name="translation_offer_in">文A %1$s</string>
+    <string name="translation_in">%1$s: %2$s</string>
     <string name="translation_translating">Translating…</string>
     <string name="translation_downloading">Downloading Firefox\'s translation models (70 MB or more)…</string>
     <string name="translation_failed">Couldn\'t translate. Tap to try again.\n%1$s</string>

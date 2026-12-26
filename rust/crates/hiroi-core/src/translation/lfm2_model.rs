@@ -54,6 +54,26 @@ pub fn steps(source: &str, target: &str) -> Option<Vec<Step>> {
     }
 }
 
+/// The threads llama.cpp runs LFM2 with: one per fast core, at most 4, from what Linux says of the
+/// processor's cores. Fast are those with at least 60% of the largest `capacity` (the scheduler's
+/// measure of how much a core gets done, by its kind and clock rate, 1024 for the fastest), else,
+/// where that's missing or the same for all, those with at least 80% of the highest clock rate
+/// (`max_khz`, cpufreq's); without either, all the `cores`. On a phone that leaves out the slow,
+/// frugal cores (Cortex-A55, A510, A520 beside A7x and X cores), which every step would wait for,
+/// as each thread gets a like share of the work; on a computer the efficient cores of Intel's newer
+/// processors.
+pub fn threads(capacity: &[u64], max_khz: &[u64], cores: usize) -> usize {
+    let fast = |values: &[u64], percent: u64| -> Option<usize> {
+        let most = values.iter().copied().max().filter(|it| *it > 0)?;
+        Some(values.iter().filter(|&&it| it * 100 >= most * percent).count())
+    };
+    let distinct = capacity.iter().min() != capacity.iter().max();
+    let count = if distinct { fast(capacity, 60) } else { None }
+        .or_else(|| fast(max_khz, 80))
+        .unwrap_or(cores);
+    count.clamp(1, 4)
+}
+
 /// What LFM2 has to be told to translate into `target`; it translates nothing without it.
 pub fn system_prompt(target: &str) -> &'static str {
     if target == JAPANESE {

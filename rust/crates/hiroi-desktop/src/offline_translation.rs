@@ -12,7 +12,7 @@
 //!
 //! The models loaded live on a thread of their own per engine, fed by a tokio channel: slimt's
 //! service with the two language pairs used last ([firefox_worker]), llama.cpp's LFM2
-//! ([lfm2_worker]); closed again after ten minutes without a translation. A translation waits on
+//! ([lfm2_worker], up to four texts at once); closed again after ten minutes without a translation. A translation waits on
 //! the worker's answer (a oneshot), so it's awaited on tokio, never on GTK's thread; one whose
 //! answer nobody waits for any more stops LFM2.
 
@@ -312,15 +312,15 @@ async fn remove(dir: PathBuf) -> Result<(), String> {
     }
 }
 
-/// What the Settings page shows of the engines, for the language translated into: each one's
+/// What the Settings page shows of the engines, for the languages translated into: each one's
 /// state as text, whether it's `ready` (downloaded, or in the package), `working` (downloading),
 /// `available` (in this build, on this processor) and `deletable` (downloaded, so Delete has
 /// something to delete)
-pub fn models(target: &str) -> Json {
+pub fn models(targets: &[String]) -> Json {
     let work = work().clone();
-    let language = TargetLanguage::of(target).name;
+    let language = targets.iter().map(|it| TargetLanguage::of(it).name).collect::<Vec<_>>().join(", ");
     let firefox = &work[Engine::Firefox.index()];
-    let firefox_ready = firefox_ready(TargetLanguage::JAPANESE, target);
+    let firefox_ready = targets.iter().all(|it| firefox_ready(TargetLanguage::JAPANESE, it));
     let firefox_text = if !firefox_built() {
         "not in this build of Hiroi".to_string()
     } else if firefox.working {
@@ -330,10 +330,10 @@ pub fn models(target: &str) -> Json {
     } else if firefox_ready {
         "downloaded".into()
     } else {
-        // Japanese → English, and from English into another language
+        // Japanese → English, and from English into each other language
         format!(
             "not downloaded (about {} MB, downloaded on first use)",
-            if target == "en" { 70 } else { 110 }
+            70 + 40 * targets.iter().filter(|it| *it != "en").count()
         )
     };
     let lfm2 = &work[Engine::Lfm2.index()];
@@ -437,12 +437,13 @@ pub async fn translate_firefox(texts: Vec<String>, source: &str, target: &str) -
 
 /// `text` from `source` into `target`: by LFM2 between Japanese and English, and on with
 /// Firefox's models into or from another language. `on_text` gets LFM2's translation as it
-/// grows, where it's the last step.
+/// grows, where it's the last step. A text for the `background` waits for those someone waits for.
 pub async fn translate_lfm2(
     text: &str,
     source: &str,
     target: &str,
     on_text: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    background: bool,
 ) -> Result<String, String> {
     if let Some(why) = lfm2_unavailable() {
         return Err(why.into());
@@ -455,7 +456,7 @@ pub async fn translate_lfm2(
     let mut current = text.to_string();
     for (i, step) in steps.into_iter().enumerate() {
         current = if step.lfm2 {
-            generate(current, &step.to, if i == last { on_text.clone() } else { None }).await?
+            generate(current, &step.to, if i == last { on_text.clone() } else { None }, background).await?
         } else {
             translate_firefox(vec![current], &step.from, &step.to)
                 .await?
@@ -466,15 +467,20 @@ pub async fn translate_lfm2(
     Ok(current)
 }
 
-async fn generate(text: String, target: &str, on_text: Option<Arc<dyn Fn(&str) + Send + Sync>>) -> Result<String, String> {
+async fn generate(
+    text: String,
+    target: &str,
+    on_text: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    background: bool,
+) -> Result<String, String> {
     #[cfg(not(feature = "lfm2"))]
     {
-        let _ = (text, target, on_text);
+        let _ = (text, target, on_text, background);
         Err("LFM2 isn't in this build of Hiroi".into())
     }
     #[cfg(feature = "lfm2")]
     {
-        let answer = lfm2_worker::generate(lfm2_file(), lfm2_model::system_prompt(target), text, on_text).await?;
+        let answer = lfm2_worker::generate(lfm2_file(), lfm2_model::system_prompt(target), text, on_text, background).await?;
         Ok(lfm2_model::clean(&answer))
     }
 }
@@ -617,9 +623,12 @@ mod firefox_worker {
     }
 }
 
-/// LFM2 loaded, on a thread of its own
+/// LFM2 loaded, on a thread of its own, translating up to four texts at once: those waited for
+/// (a block right clicked, the panel's) as soon as there's room, before the background's, each
+/// joining those being translated at their next token
 #[cfg(feature = "lfm2")]
 mod lfm2_worker {
+    use std::collections::VecDeque;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, LazyLock};
@@ -628,14 +637,18 @@ mod lfm2_worker {
     use hiroi_translation::llm::Llm;
     use tokio::sync::{mpsc, oneshot};
 
+    struct Generate {
+        model: PathBuf,
+        system: &'static str,
+        text: String,
+        on_text: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+        reply: oneshot::Sender<Result<String, String>>,
+        /// A block in the background: after those someone waits for
+        background: bool,
+    }
+
     enum Job {
-        Generate {
-            model: PathBuf,
-            system: &'static str,
-            text: String,
-            on_text: Option<Arc<dyn Fn(&str) + Send + Sync>>,
-            reply: oneshot::Sender<Result<String, String>>,
-        },
+        Generate(Generate),
         Unload(oneshot::Sender<()>),
         /// Closed, nothing translated for a while
         Idle,
@@ -657,17 +670,19 @@ mod lfm2_worker {
         system: &'static str,
         text: String,
         on_text: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+        background: bool,
     ) -> Result<String, String> {
         let (reply, answer) = oneshot::channel();
         let job = JOBS.fetch_add(1, Ordering::Relaxed) + 1;
         WORKER
-            .send(Job::Generate {
+            .send(Job::Generate(Generate {
                 model,
                 system,
                 text,
                 on_text,
                 reply,
-            })
+                background,
+            }))
             .map_err(|_| "The translation stopped".to_string())?;
         let answer = answer.await.map_err(|_| "The translation stopped".to_string())?;
         super::unload_when_idle(&JOBS, job, || {
@@ -690,53 +705,121 @@ mod lfm2_worker {
         (all / 2).clamp(2, 8).min(all)
     }
 
+    /// The jobs waiting, and what's to be done once the texts being translated are
+    #[derive(Default)]
+    struct Waiting {
+        texts: VecDeque<Generate>,
+        unload: Vec<oneshot::Sender<()>>,
+        idle: bool,
+    }
+
+    impl Waiting {
+        fn add(&mut self, job: Job) {
+            match job {
+                // Nobody waits for it any more (the overlay closed)
+                Job::Generate(it) if it.reply.is_closed() => {}
+                Job::Generate(it) => self.texts.push_back(it),
+                Job::Unload(done) => self.unload.push(done),
+                Job::Idle => self.idle = true,
+            }
+        }
+
+        /// The next text for `model` and `system`: one waited for before the background's, none
+        /// while another model or prompt's waits (those being translated finish first)
+        fn next(&mut self, model: &PathBuf, system: &str) -> Option<Generate> {
+            self.texts.retain(|it| !it.reply.is_closed());
+            if !self.unload.is_empty() || self.texts.iter().any(|it| it.model != *model || it.system != system) {
+                return None;
+            }
+            let i = self
+                .texts
+                .iter()
+                .position(|it| !it.background)
+                .or(if self.texts.is_empty() { None } else { Some(0) })?;
+            self.texts.remove(i)
+        }
+    }
+
     fn run(mut jobs: mpsc::UnboundedReceiver<Job>) {
         let mut loaded: Option<(PathBuf, Llm)> = None;
-        while let Some(job) = jobs.blocking_recv() {
-            match job {
-                Job::Generate {
-                    model,
-                    system,
-                    text,
-                    on_text,
-                    reply,
-                } => {
-                    // Nobody waits for it any more (the overlay closed)
-                    if reply.is_closed() {
+        let mut waiting = Waiting::default();
+        loop {
+            while let Ok(job) = jobs.try_recv() {
+                waiting.add(job);
+            }
+            for done in waiting.unload.drain(..) {
+                loaded = None;
+                let _ = done.send(());
+            }
+            if std::mem::take(&mut waiting.idle) && waiting.texts.is_empty() && loaded.is_some() {
+                loaded = None;
+                log::info!("Closed LFM2, not used for a while");
+            }
+            waiting.texts.retain(|it| !it.reply.is_closed());
+            // The first waited for, else the background's first
+            let first = waiting
+                .texts
+                .iter()
+                .position(|it| !it.background)
+                .or(if waiting.texts.is_empty() { None } else { Some(0) });
+            let Some(first) = first.and_then(|i| waiting.texts.remove(i)) else {
+                match jobs.blocking_recv() {
+                    Some(job) => waiting.add(job),
+                    None => return,
+                }
+                continue;
+            };
+            if loaded.as_ref().is_none_or(|(path, _)| *path != first.model) {
+                loaded = None;
+                let started = std::time::Instant::now();
+                match Llm::load(&first.model, threads()) {
+                    Ok(llm) => {
+                        log::info!("Loaded LFM2 in {} ms", started.elapsed().as_millis());
+                        loaded = Some((first.model.clone(), llm));
+                    }
+                    Err(error) => {
+                        let _ = first.reply.send(Err(error.to_string()));
                         continue;
                     }
-                    if loaded.as_ref().is_none_or(|(path, _)| *path != model) {
-                        loaded = None;
-                        let started = std::time::Instant::now();
-                        match Llm::load(&model, threads()) {
-                            Ok(llm) => {
-                                log::info!("Loaded LFM2 in {} ms", started.elapsed().as_millis());
-                                loaded = Some((model, llm));
-                            }
-                            Err(error) => {
-                                let _ = reply.send(Err(error.to_string()));
-                                continue;
-                            }
-                        }
+                }
+            }
+            let (model, llm) = loaded.as_mut().expect("loaded above");
+            let system = first.system;
+            let mut first = Some(first);
+            // Those taken, by their number: where their translation goes
+            let taken: std::cell::RefCell<Vec<Option<Generate>>> = std::cell::RefCell::default();
+            let answered = llm.generate_each(
+                system,
+                lfm2_model::MAX_TOKENS,
+                &mut || {
+                    while let Ok(job) = jobs.try_recv() {
+                        waiting.add(job);
                     }
-                    let (_, llm) = loaded.as_mut().expect("loaded above");
-                    let answer = llm.generate(system, &text, lfm2_model::MAX_TOKENS, &mut |so_far| {
-                        if let Some(on_text) = &on_text {
-                            on_text(&lfm2_model::clean(so_far));
-                        }
-                        !reply.is_closed()
-                    });
-                    let _ = reply.send(answer.map_err(|it| it.to_string()));
+                    let next = first.take().or_else(|| waiting.next(model, system))?;
+                    let text = next.text.clone();
+                    taken.borrow_mut().push(Some(next));
+                    Some(text)
+                },
+                &mut |index, so_far| {
+                    let taken = taken.borrow();
+                    let Some(Some(job)) = taken.get(index) else { return false };
+                    if let Some(on_text) = &job.on_text {
+                        on_text(&lfm2_model::clean(so_far));
+                    }
+                    !job.reply.is_closed()
+                },
+                &mut |index, answer| {
+                    let job = taken.borrow_mut().get_mut(index).and_then(Option::take);
+                    if let Some(job) = job {
+                        let _ = job.reply.send(answer.map_err(|it| it.to_string()));
+                    }
+                    true
+                },
+            );
+            if let Err(error) = answered {
+                for job in taken.into_inner().into_iter().flatten() {
+                    let _ = job.reply.send(Err(error.to_string()));
                 }
-                Job::Unload(done) => {
-                    loaded = None;
-                    let _ = done.send(());
-                }
-                Job::Idle if loaded.is_some() => {
-                    loaded = None;
-                    log::info!("Closed LFM2, not used for a while");
-                }
-                Job::Idle => {}
             }
         }
     }

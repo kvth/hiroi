@@ -197,6 +197,9 @@ pub mod llm {
     }
 
     type Piece = unsafe extern "C" fn(user: *mut c_void, piece: *const c_char, length: usize) -> c_int;
+    type Next = unsafe extern "C" fn(user: *mut c_void, text: *mut *const c_char, length: *mut usize) -> c_int;
+    type PieceOf = unsafe extern "C" fn(user: *mut c_void, index: usize, piece: *const c_char, length: usize) -> c_int;
+    type End = unsafe extern "C" fn(user: *mut c_void, index: usize, error: *const c_char) -> c_int;
 
     unsafe extern "C" {
         fn hiroi_llm_init(backends: *const c_char);
@@ -214,6 +217,27 @@ pub mod llm {
             error: *mut c_char,
             error_size: usize,
         ) -> c_int;
+        fn hiroi_llm_generate_each(
+            llm: *mut RawLlm,
+            system: *const c_char,
+            system_length: usize,
+            max_tokens: c_int,
+            next: Next,
+            on_piece: PieceOf,
+            on_end: End,
+            user: *mut c_void,
+            error: *mut c_char,
+            error_size: usize,
+        ) -> c_int;
+    }
+
+    /// Up to the last whole character of `bytes` (a token may end within one)
+    fn whole(bytes: &[u8]) -> &str {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => text,
+            // SAFETY: valid up to there
+            Err(error) => unsafe { std::str::from_utf8_unchecked(&bytes[..error.valid_up_to()]) },
+        }
     }
 
     /// llama.cpp's backends, once, before the first [Llm::load]: `backends` is the folder of ggml's
@@ -260,13 +284,7 @@ pub mod llm {
                 let State { bytes, on_text } = unsafe { &mut *user.cast::<State<'_>>() };
                 bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(piece.cast::<u8>(), length) });
                 // A character may be split between two pieces: up to the last whole one
-                let whole = match std::str::from_utf8(bytes) {
-                    Ok(text) => text,
-                    Err(error) => {
-                        // SAFETY: valid up to there
-                        unsafe { std::str::from_utf8_unchecked(&bytes[..error.valid_up_to()]) }
-                    }
-                };
+                let whole = whole(bytes);
                 // A panic mustn't unwind into C++: it stops the answer
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_text(whole))) {
                     Ok(true) => 0,
@@ -297,6 +315,100 @@ pub mod llm {
                 return Err(error_of(&error));
             }
             Ok(String::from_utf8_lossy(&state.bytes).into_owned())
+        }
+
+        /// The model's answers to `system` and each text `next` gives (None for none now), as
+        /// [Llm::generate]'s, up to four at a time: `next` is asked whenever there's room for a
+        /// text, so one it has later joins those being translated. The texts are numbered in the
+        /// order `next` gave them: `on_text` gets a text's answer so far as it grows (whole
+        /// characters only), and ends it by returning false; `on_end` gets each one's answer when
+        /// it's done, or why it has none, and stops them all by returning false. Returns once
+        /// `next` has none and every text is done.
+        pub fn generate_each(
+            &mut self,
+            system: &str,
+            max_tokens: usize,
+            next: &mut dyn FnMut() -> Option<String>,
+            on_text: &mut dyn FnMut(usize, &str) -> bool,
+            on_end: &mut dyn FnMut(usize, Result<String, Error>) -> bool,
+        ) -> Result<(), Error> {
+            struct State<'a> {
+                next: &'a mut dyn FnMut() -> Option<String>,
+                on_text: &'a mut dyn FnMut(usize, &str) -> bool,
+                on_end: &'a mut dyn FnMut(usize, Result<String, Error>) -> bool,
+                text: String,
+                answers: Vec<Vec<u8>>,
+            }
+            // A panic mustn't unwind into C++: it counts as none, or as stopping
+            unsafe extern "C" fn next_text(user: *mut c_void, text: *mut *const c_char, length: *mut usize) -> c_int {
+                // SAFETY: `user` is the State, alive for the call; `text` and `length` are the shim's
+                let state = unsafe { &mut *user.cast::<State<'_>>() };
+                let Ok(Some(given)) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (state.next)())) else {
+                    return 0;
+                };
+                state.text = given;
+                state.answers.push(Vec::new());
+                // SAFETY: the shim's pointers; the text stays in `state` until the next call
+                unsafe {
+                    *text = state.text.as_ptr().cast();
+                    *length = state.text.len();
+                }
+                1
+            }
+            unsafe extern "C" fn piece_of(user: *mut c_void, index: usize, piece: *const c_char, length: usize) -> c_int {
+                // SAFETY: `user` is the State, alive for the call; `piece` has `length` bytes
+                let state = unsafe { &mut *user.cast::<State<'_>>() };
+                let Some(bytes) = state.answers.get_mut(index) else { return 1 };
+                bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(piece.cast::<u8>(), length) });
+                let so_far = whole(bytes);
+                let on_text = &mut state.on_text;
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_text(index, so_far))) {
+                    Ok(true) => 0,
+                    _ => 1,
+                }
+            }
+            unsafe extern "C" fn end_of(user: *mut c_void, index: usize, error: *const c_char) -> c_int {
+                // SAFETY: `user` is the State, alive for the call; `error` NULL or NUL-terminated
+                let state = unsafe { &mut *user.cast::<State<'_>>() };
+                let answer = if error.is_null() {
+                    let bytes = state.answers.get_mut(index).map(std::mem::take).unwrap_or_default();
+                    Ok(String::from_utf8_lossy(&bytes).into_owned())
+                } else {
+                    Err(Error(unsafe { std::ffi::CStr::from_ptr(error) }.to_string_lossy().into_owned()))
+                };
+                let on_end = &mut state.on_end;
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_end(index, answer))) {
+                    Ok(true) => 0,
+                    _ => 1,
+                }
+            }
+            let mut state = State {
+                next,
+                on_text,
+                on_end,
+                text: String::new(),
+                answers: Vec::new(),
+            };
+            let mut error = [0u8; ERROR_SIZE];
+            // SAFETY: the handle is alive and ours alone; the system prompt with its length; `state` outlives the call
+            let failed = unsafe {
+                hiroi_llm_generate_each(
+                    self.0.as_ptr(),
+                    system.as_ptr().cast(),
+                    system.len(),
+                    max_tokens.min(c_int::MAX as usize) as c_int,
+                    next_text,
+                    piece_of,
+                    end_of,
+                    (&mut state as *mut State<'_>).cast(),
+                    error.as_mut_ptr().cast(),
+                    ERROR_SIZE,
+                )
+            };
+            if failed != 0 {
+                return Err(error_of(&error));
+            }
+            Ok(())
         }
     }
 
@@ -365,5 +477,59 @@ mod tests {
             .generate("Translate to English.", "毎日、日本語を勉強しています。", 64, &mut |_| false)
             .unwrap();
         assert!(first.len() < out.len());
+    }
+
+    /// With `HIROI_LFM2_MODEL`: several at once, each as alone, one given while the others are translated
+    #[cfg(feature = "lfm2")]
+    #[test]
+    fn lfm2_translates_several_at_once_as_alone() {
+        use crate::llm::Llm;
+        let Some(path) = std::env::var_os("HIROI_LFM2_MODEL").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let texts = [
+            "毎日、日本語を勉強しています。",
+            "ちょっと待って、今行くから！",
+            "桜が満開で、公園は花見客でいっぱいだった。",
+            "設定を保存しますか？",
+            "彼は何も言わずに部屋を出ていった。",
+        ];
+        let mut llm = Llm::load(&path, 4).unwrap();
+        let alone: Vec<String> = texts
+            .iter()
+            .map(|text| llm.generate("Translate to English.", text, 64, &mut |_| true).unwrap())
+            .collect();
+        let mut given = texts.iter().take(4).map(|it| it.to_string()).collect::<Vec<_>>().into_iter();
+        let mut answers = vec![String::new(); texts.len()];
+        let mut grown = vec![0; texts.len()];
+        let ended = std::cell::Cell::new(0);
+        let mut late = Some(texts[4].to_string());
+        llm.generate_each(
+            "Translate to English.",
+            64,
+            // The last one only once one is done
+            &mut || given.next().or_else(|| if ended.get() > 0 { late.take() } else { None }),
+            &mut |index, _| {
+                grown[index] += 1;
+                true
+            },
+            &mut |index, answer| {
+                answers[index] = answer.unwrap();
+                ended.set(ended.get() + 1);
+                true
+            },
+        )
+        .unwrap();
+        assert_eq!(alone, answers);
+        assert!(grown.iter().all(|it| *it > 0), "{grown:?}");
+        // Stopped by on_end after the first
+        let mut count = 0;
+        let mut given = texts.iter().map(|it| it.to_string()).collect::<Vec<_>>().into_iter();
+        llm.generate_each("Translate to English.", 64, &mut || given.next(), &mut |_, _| true, &mut |_, _| {
+            count += 1;
+            false
+        })
+        .unwrap();
+        assert_eq!(1, count);
     }
 }

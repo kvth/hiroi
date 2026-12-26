@@ -27,6 +27,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 /// - "pairs" `{source, target}`: the Firefox models a translation takes, `[[from, to]…]` (through English)
 /// - "lfm2Steps" `{source, target}`: `[{lfm2, from, to}…]`, null if LFM2 can't take part
 /// - "lfm2" `{target}`: `{asset, maxTokens, prompt}`; "lfm2Clean" `{text}`: LFM2's answer cleaned
+/// - "lfm2Threads" `{capacity: […], maxKhz: […], cores}`: the threads to run LFM2 with
 /// - "direction" `{text, other}`: the language the Translate page's text is in
 pub(crate) fn run(kind: &str, args: &Value) -> Result<Value, Error> {
     let source = || args.get("source").and_then(Value::as_str).unwrap_or(TargetLanguage::JAPANESE);
@@ -44,6 +45,16 @@ pub(crate) fn run(kind: &str, args: &Value) -> Result<Value, Error> {
             "prompt": lfm2_model::system_prompt(text(args, "target")),
         }),
         "lfm2Clean" => json!(lfm2_model::clean(text(args, "text"))),
+        "lfm2Threads" => {
+            let numbers = |key: &str| -> Vec<u64> {
+                args.get(key)
+                    .and_then(Value::as_array)
+                    .map(|all| all.iter().filter_map(Value::as_u64).collect())
+                    .unwrap_or_default()
+            };
+            let cores = args.get("cores").and_then(Value::as_u64).unwrap_or(4) as usize;
+            json!(lfm2_model::threads(&numbers("capacity"), &numbers("maxKhz"), cores))
+        }
         "direction" => json!(translate_direction::source_of(text(args, "text"), text(args, "other"))),
         _ => return Err(failed(format!("no such call: {kind}"))),
     })

@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -24,7 +25,10 @@ import java.util.concurrent.Executors
  * translation. [translateSlowly] translates with LFM2, and [translation] hands the translation on
  * (the overlay's Share). A long translation scrolls within a few lines. Without [offer], the strip shows
  * only once something asks for the translation ([toggle], or automatic translation), not the line
- * offering it: the overlay's panel has a button for it.
+ * offering it: the overlay's panel has a button for it. Under it, a line for each of the other
+ * languages chosen ([TranslationSettings.moreTargets]), "文A Deutsch" until tapped, then the
+ * translation into it; the first language's line is the one LFM2's and the overlay's translations
+ * show in.
  */
 class TranslationStrip(
     private val activity: Activity,
@@ -61,14 +65,107 @@ class TranslationStrip(
 
     private val maxHeight = (activity.resources.displayMetrics.heightPixels * MAX_HEIGHT_OF_SCREEN).toInt()
 
+    private val lines = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(textView)
+    }
+
+    /** The other languages' lines, as many as are chosen when the text changes */
+    private val more = mutableListOf<More>()
+
     val view: View = object : ScrollView(activity) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = super.onMeasure(
             widthMeasureSpec,
             MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST),
         )
     }.apply {
-        addView(textView)
+        addView(lines)
         visibility = View.GONE
+    }
+
+    /** A line translating into [target] when tapped: what it shows the translation of, or null while it offers one */
+    private inner class More(val target: String) {
+        private val name = TargetLanguage.of(target).name
+        private var shownFor: String? = null
+        private var translation: String? = null
+        private var generation = 0
+
+        val view = TextView(activity).apply {
+            textSize = 16f
+            setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
+            setOnClickListener { translate() }
+            setOnLongClickListener {
+                translation?.let { copy(it) }
+                translation != null
+            }
+        }
+
+        /** Offering again, unless it's for [text] */
+        fun forText(text: String) {
+            if (shownFor != null && shownFor != text) reset()
+        }
+
+        fun reset() {
+            generation++
+            shownFor = null
+            translation = null
+            show(activity.getString(R.string.translation_offer_in, name), secondary)
+        }
+
+        fun translate() {
+            val text = source() ?: return
+            if (text == shownFor) return
+            val services = TranslationSettings(activity).services.filter { it.inPlace }
+            if (services.isEmpty()) return show(activity.getString(R.string.translation_no_services), secondary)
+            val generation = ++generation
+            val around = context()
+            shownFor = text
+            translation = null
+            show(activity.getString(R.string.translation_translating), secondary)
+            worker.execute {
+                val result = runCatching { Translations(activity).translate(text, services, target = target, context = around) }
+                activity.runOnUiThread {
+                    if (generation != this.generation || activity.isDestroyed) return@runOnUiThread
+                    result.fold(
+                        { translated ->
+                            translation = translated.text
+                            show(activity.getString(R.string.translation_in, name, translated.text), primary)
+                            view.contentDescription = activity.getString(R.string.translation_by, translated.text, TranslationServices.label(activity, translated.service, withDetail = false))
+                        },
+                        { error ->
+                            // Tapping again tries again.
+                            shownFor = null
+                            show(activity.getString(R.string.translation_failed, error.message ?: error.javaClass.simpleName), secondary)
+                        },
+                    )
+                }
+            }
+        }
+
+        private fun show(text: String, color: Int) {
+            view.text = text
+            view.setTextColor(color)
+            view.contentDescription = null
+        }
+    }
+
+    /** The other languages' lines for the languages chosen now, those for another text than [text] offering their translation again */
+    private fun prepareMore(text: String) {
+        val targets = TranslationSettings(activity).moreTargets
+        if (more.map { it.target } != targets) {
+            for (line in more) lines.removeView(line.view)
+            more.clear()
+            for (target in targets) more += More(target).also { lines.addView(it.view) }
+            more.forEach { it.reset() }
+        }
+        more.forEach { it.forText(text) }
+    }
+
+    /** "文A Translate", or with other languages' lines under it, "文A" and the first language */
+    private fun offerText() = if (more.isEmpty()) {
+        activity.getString(R.string.translation_offer)
+    } else {
+        activity.getString(R.string.translation_offer_in, TargetLanguage.of(TranslationSettings(activity).target).name)
     }
 
     /**
@@ -93,9 +190,10 @@ class TranslationStrip(
         translation = null
         busy = false
         told(null)
+        prepareMore(text)
         if (offer) {
             view.visibility = View.VISIBLE
-            show(activity.getString(R.string.translation_offer), secondary)
+            show(offerText(), secondary)
         } else {
             view.visibility = View.GONE
         }
@@ -166,6 +264,7 @@ class TranslationStrip(
     /** [translated] as [text]'s translation, one already in hand (the overlay's, drawn over the box): no service is asked. */
     fun showTranslation(text: String, translated: String) {
         main.removeCallbacks(autoTranslate)
+        prepareMore(text)
         generation++
         busy = false
         shownFor = text
@@ -201,6 +300,7 @@ class TranslationStrip(
         }
         val generation = ++generation
         val around = context()
+        prepareMore(text)
         view.visibility = View.VISIBLE
         shownFor = text
         translation = null

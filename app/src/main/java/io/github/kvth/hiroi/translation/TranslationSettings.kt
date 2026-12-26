@@ -13,10 +13,25 @@ class TranslationSettings(private val prefs: KeyValueStore) {
             ?: listOf(TranslationService("firefox"))
         set(value) = prefs.edit().putString("services", JSONArray(value.map { it.toJson() }).toString()).apply()
 
-    /** The language to translate into, as an ISO 639-1 code */
+    /** The language to translate into, as an ISO 639-1 code: in the background, by gestures and for cards too */
     var target: String
         get() = TargetLanguage.of(prefs.getString("target", "en") ?: "en").code
         set(value) = prefs.edit().putString("target", value).apply()
+
+    /**
+     * The other languages translations are offered in, each with a button of its own beside
+     * [target]'s: German unless chosen otherwise. In [TargetLanguage.ALL]'s order, without [target].
+     */
+    var moreTargets: List<String>
+        get() {
+            val chosen = prefs.getStringSet("more_targets", null)
+            val target = target
+            return TargetLanguage.ALL.map { it.code }.filter { it != target && (chosen?.contains(it) ?: (it == "de")) }
+        }
+        set(value) = prefs.edit().putStringSet("more_targets", value.toSet()).apply()
+
+    /** Every language translated into: [target] first, then [moreTargets] */
+    val targets: List<String> get() = listOf(target) + moreTargets
 
     /** Translate what the panel shows right away, without a tap (never by sending it to an app) */
     var auto: Boolean

@@ -96,9 +96,15 @@ pub fn cached_lfm2(text: &str, target: &str, source: &str) -> Option<String> {
 
 /// `text` from Japanese into the settings' language by the first service that has a translation
 pub async fn translate(text: &str, purpose: Purpose) -> Result<Translated, String> {
-    let (services, target, _) = settings();
+    let (_, target, _) = settings();
+    translate_into(text, &target, purpose).await
+}
+
+/// `text` from Japanese into `target` (one of the languages chosen) by the first service that has a translation
+pub async fn translate_into(text: &str, target: &str, purpose: Purpose) -> Result<Translated, String> {
+    let (services, _, _) = settings();
     let texts = [text.to_string()];
-    translate_all(&texts, &services, &target, TargetLanguage::JAPANESE, None, purpose)
+    translate_all(&texts, &services, target, TargetLanguage::JAPANESE, None, purpose)
         .await
         .shift_remove(text)
         .unwrap_or_else(|| Err("No translation".into()))
@@ -114,7 +120,7 @@ pub async fn translate_lfm2(text: &str, on_text: Option<Arc<dyn Fn(&str) + Send 
     if let Some(known) = cached(&key) {
         return Ok(known);
     }
-    let translation = offline_translation::translate_lfm2(text, source, &target, on_text).await?;
+    let translation = offline_translation::translate_lfm2(text, source, &target, on_text, true).await?;
     if translation.is_empty() {
         return Err("Empty translation".into());
     }
@@ -164,8 +170,24 @@ pub async fn translate_all(
         } else {
             Vec::new()
         };
+        // Translated by LFM2 already (in the background, or right clicked): that, better, rather
+        // than Firefox's, even one kept from before (the panel's, LFM2's still coming then)
+        if service.type_ == "firefox" && background {
+            for text in &left {
+                if let Some(known) = cached_lfm2(text, target, source) {
+                    done.insert(
+                        text.clone(),
+                        Translated {
+                            text: known,
+                            service: TranslationService::new("lfm2"),
+                        },
+                    );
+                }
+            }
+        }
         let mut asked: Vec<String> = Vec::new();
-        for text in &left {
+        let unknown: Vec<String> = left.iter().filter(|it| !done.contains_key(*it)).cloned().collect();
+        for text in &unknown {
             match cached(&key(service, source, target, text, &extra)) {
                 Some(known) => {
                     done.insert(
@@ -178,22 +200,6 @@ pub async fn translate_all(
                 }
                 None => asked.push(text.clone()),
             }
-        }
-        // Translated by LFM2 already (in the background, or right clicked): that, better, rather than Firefox's
-        if service.type_ == "firefox" && background {
-            asked.retain(|text| match cached_lfm2(text, target, source) {
-                Some(known) => {
-                    done.insert(
-                        text.clone(),
-                        Translated {
-                            text: known,
-                            service: TranslationService::new("lfm2"),
-                        },
-                    );
-                    false
-                }
-                None => true,
-            });
         }
         let mut failed = |text: &str, error: &str| {
             errors
@@ -223,11 +229,24 @@ pub async fn translate_all(
                 }
             }
             "lfm2" => {
-                let mut answers = Vec::new();
-                for text in &asked {
-                    answers.push((text.clone(), offline_translation::translate_lfm2(text, source, target, None).await));
+                // All at once, which LFM2 translates up to four of together
+                let mut all = tokio::task::JoinSet::new();
+                for (i, text) in asked.iter().enumerate() {
+                    let (text, source, target) = (text.clone(), source.to_owned(), target.to_owned());
+                    all.spawn(async move { (i, offline_translation::translate_lfm2(&text, &source, &target, None, false).await) });
                 }
-                answers
+                let mut answers: Vec<Option<Result<String, String>>> = vec![None; asked.len()];
+                while let Some(joined) = all.join_next().await {
+                    if let Ok((i, answer)) = joined {
+                        answers[i] = Some(answer);
+                    }
+                }
+                let stopped = || Err("The translation stopped".to_string());
+                asked
+                    .iter()
+                    .cloned()
+                    .zip(answers.into_iter().map(|it| it.unwrap_or_else(stopped)))
+                    .collect()
             }
             _ => {
                 let options = Options {

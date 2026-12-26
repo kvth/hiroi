@@ -48,6 +48,7 @@ use hiroi_core::settings::settings_backup;
 use hiroi_core::share::share_target::ShareTarget;
 use hiroi_core::translation::screen_translation;
 use hiroi_core::translation::translated_boxes::TranslatedBoxes;
+use hiroi_core::translation::translation_service::TargetLanguage;
 use hiroi_core::translation::translation_settings::TranslationSettings;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -197,7 +198,9 @@ enum Call<'a> {
 }
 
 /// The results panel: shown, beside `block`, with the block's `text`, a `message` instead of
-/// results, and the `translation` (None: hidden); while `joining`, the hint and no results
+/// results, and the `translation` into the first language, the `target` (None: hidden), with a
+/// button for each of the `more` languages and their translations under it; while `joining`, the
+/// hint and no results
 #[derive(Debug, Clone, Default, Serialize)]
 struct PanelState {
     visible: bool,
@@ -205,7 +208,18 @@ struct PanelState {
     text: String,
     message: Option<String>,
     translation: Option<String>,
+    target: String,
+    more: Vec<MoreTranslation>,
     joining: bool,
+}
+
+/// A further language's button in the panel ([TranslationSettings::more_targets]), and the block's
+/// translation into it (None: hidden)
+#[derive(Debug, Clone, Default, Serialize)]
+struct MoreTranslation {
+    code: String,
+    name: String,
+    translation: Option<String>,
 }
 
 /// What the page draws, in the picture's pixels
@@ -334,6 +348,10 @@ const WHEEL_ZOOM: f64 = 1.25;
 const MAX_HOPS: usize = 12;
 /// How many blocks are translated at once
 const TRANSLATING_AT_ONCE: usize = 3;
+/// How many blocks LFM2 translates in the background at once (as many as it takes together)
+const LFM2_AT_ONCE: usize = 4;
+/// A further language's button in the panel: this and the language's code
+const TRANSLATE_INTO: &str = "translateInto:";
 /// A block's text is translated by LFM2 in the background if it's this long, or has one of these
 const LFM2_MIN_LENGTH: usize = 12;
 const SENTENCE_MARKS: &str = "。、！？!?…";
@@ -395,12 +413,13 @@ pub struct Overlay {
     /// those of them on their way
     held: RefCell<HashSet<String>>,
     translating_held: RefCell<HashSet<String>>,
-    /// LFM2's translations in the background, one block after another (as ScreenTranslation's
-    /// source): those waiting, all asked for, those it couldn't, and whether it's at work
+    /// LFM2's translations in the background, a few blocks at once (as ScreenTranslation's
+    /// source): those waiting (the block clicked first, the others in reading order), all asked
+    /// for, those it couldn't, and how many are on their way
     lfm2_queue: RefCell<VecDeque<String>>,
     lfm2_asked: RefCell<HashSet<String>>,
     lfm2_failed: RefCell<HashSet<String>>,
-    lfm2_running: Cell<bool>,
+    lfm2_running: Cell<usize>,
     /// 文A right clicked: LFM2's translations in place of every service's, not only Firefox's models'
     lfm2_forced: Cell<bool>,
     models_listener: Cell<u64>,
@@ -508,7 +527,7 @@ impl Overlay {
             lfm2_queue: RefCell::default(),
             lfm2_asked: RefCell::default(),
             lfm2_failed: RefCell::default(),
-            lfm2_running: Cell::new(false),
+            lfm2_running: Cell::new(0),
             lfm2_forced: Cell::new(false),
             models_listener: Cell::new(0),
             translator: Arc::new(tokio::sync::Semaphore::new(TRANSLATING_AT_ONCE)),
@@ -707,6 +726,7 @@ impl Overlay {
                 "closePanel" => self.hide_panel(),
                 "close" => self.close(),
                 "profile" => self.show_profile_menu(),
+                other if other.starts_with(TRANSLATE_INTO) => self.toggle_translation_into(&other[TRANSLATE_INTO.len()..]),
                 other => self.toggle(other),
             },
             Message::Share { section, target } => self.share(section, target),
@@ -964,9 +984,25 @@ impl Overlay {
             let panel = self.panel.borrow();
             panel.visible && panel.translation.is_some()
         };
-        let auto = TranslationSettings::new(&*desktop::preferences("translation")).auto();
+        let store = desktop::preferences("translation");
+        let settings = TranslationSettings::new(&*store);
+        let auto = settings.auto();
+        // Clicked: LFM2 translates it next, if it's waiting
+        self.lfm2_first(&block.text);
         {
             let mut panel = self.panel.borrow_mut();
+            let more = settings.more_targets();
+            if panel.text != block.text || panel.more.iter().map(|it| &it.code).ne(more.iter()) {
+                panel.more = more
+                    .into_iter()
+                    .map(|code| MoreTranslation {
+                        name: TargetLanguage::of(&code).name.into(),
+                        code,
+                        translation: None,
+                    })
+                    .collect();
+            }
+            panel.target = settings.target();
             panel.visible = true;
             panel.block = bounds(block);
             panel.text = block.text.clone();
@@ -1183,6 +1219,50 @@ impl Overlay {
         }
     }
 
+    /// A further language's button: the block's translation into `code` under the first
+    /// language's, by the translation services, or hidden again
+    fn toggle_translation_into(self: &Rc<Self>, code: &str) {
+        let Some(block) = self.current.borrow().clone() else { return };
+        let shown = {
+            let mut panel = self.panel.borrow_mut();
+            let Some(more) = panel.more.iter_mut().find(|it| it.code == code) else {
+                return;
+            };
+            let shown = more.translation.is_some();
+            more.translation = if shown { None } else { Some("Translating…".into()) };
+            shown
+        };
+        self.send_panel();
+        if shown {
+            return;
+        }
+        let (text, code) = (block.text.clone(), code.to_owned());
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let (source, target) = (screen_translation::source(&text), code.clone());
+            let done = runtime::run(async move { translations::translate_into(&source, &target, Purpose::Single).await }).await;
+            let Some(overlay) = weak.upgrade().filter(|it| !it.closed.get()) else {
+                return;
+            };
+            if overlay.current.borrow().as_ref().is_none_or(|it| it.text != text) {
+                return;
+            }
+            if let Some(more) = overlay
+                .panel
+                .borrow_mut()
+                .more
+                .iter_mut()
+                .find(|it| it.code == code && it.translation.is_some())
+            {
+                more.translation = Some(match done {
+                    Ok(translated) => translated.text,
+                    Err(error) => format!("Can't translate: {error}"),
+                });
+            }
+            overlay.send_panel();
+        });
+    }
+
     /// `block`'s translation above its results, by the translation services
     fn show_translation(self: &Rc<Self>, block: &ScreenBlock) {
         let known = self.translations.borrow().get(&block.text).cloned();
@@ -1370,11 +1450,12 @@ impl Overlay {
     }
 
     /// Every block's text that's a sentence (not a label, which LFM2 translates worse than
-    /// Firefox's models: 保存, "Preservation") translated by LFM2 in the background, one after
-    /// another, as the overlay opens and as OCR adds blocks, unless that's off
+    /// Firefox's models: 保存, "Preservation") translated by LFM2 in the background into the first
+    /// language, up to four at once, as the overlay opens and as OCR adds blocks, unless that's off
     /// (TranslationSettings.background) or LFM2 isn't here; `all` (文A right clicked): every block.
-    /// Firefox's models then give way to its translations (translations::cached_lfm2), and those
-    /// drawn are replaced as they come, as on the phone.
+    /// In reading order, the block clicked first ([Overlay::lfm2_first]). Firefox's models then give
+    /// way to its translations (translations::cached_lfm2), and those drawn are replaced as they
+    /// come, as on the phone.
     fn start_lfm2_pass(self: &Rc<Self>, all: bool) {
         let background = TranslationSettings::new(&*desktop::preferences("translation")).background();
         if !(background || all) || !offline_translation::lfm2_usable() {
@@ -1382,9 +1463,11 @@ impl Overlay {
         }
         let texts: Vec<String> = {
             let blocks = self.blocks.borrow();
+            let list: Vec<&ScreenBlock> = blocks.iter().flatten().collect();
+            let items: Vec<Item> = list.iter().map(|it| Item::new(it.bounds, screen_decor::is_vertical(it))).collect();
             let mut texts: Vec<String> = Vec::new();
-            for block in blocks.iter().flatten() {
-                let text = screen_translation::source(&block.text);
+            for i in reading_order::of(&items) {
+                let text = screen_translation::source(&list[i].text);
                 let sentence = text.chars().count() >= LFM2_MIN_LENGTH || text.chars().any(|c| SENTENCE_MARKS.contains(c));
                 if text.chars().any(japanese::is_japanese) && (all || sentence) && !texts.contains(&text) {
                     texts.push(text);
@@ -1395,31 +1478,46 @@ impl Overlay {
         {
             let mut asked = self.lfm2_asked.borrow_mut();
             let mut queue = self.lfm2_queue.borrow_mut();
-            for text in texts {
+            for text in &texts {
                 if asked.insert(text.clone()) {
-                    queue.push_back(text);
+                    queue.push_back(text.clone());
                 }
             }
+            // In reading order, those not on the screen any more last
+            queue
+                .make_contiguous()
+                .sort_by_key(|it| texts.iter().position(|text| text == it).unwrap_or(usize::MAX));
         }
-        if self.lfm2_running.get() || self.lfm2_queue.borrow().is_empty() {
-            return;
+        self.lfm2_more();
+    }
+
+    /// `text`'s block (clicked) translated by LFM2 before the others waiting, if it's waiting
+    fn lfm2_first(&self, text: &str) {
+        let source = screen_translation::source(text);
+        let mut queue = self.lfm2_queue.borrow_mut();
+        if let Some(i) = queue.iter().position(|it| *it == source) {
+            let first = queue.remove(i).expect("found");
+            queue.push_front(first);
         }
-        self.lfm2_running.set(true);
-        self.send_toolbar();
-        let weak = Rc::downgrade(self);
-        glib::spawn_future_local(async move {
-            loop {
-                let Some(overlay) = weak.upgrade().filter(|it| !it.closed.get()) else { return };
-                let next = overlay.lfm2_queue.borrow_mut().pop_front();
-                let Some(text) = next else {
-                    overlay.lfm2_running.set(false);
-                    overlay.send_toolbar();
-                    return;
-                };
-                drop(overlay);
+    }
+
+    /// The next blocks waiting sent to LFM2, as long as fewer than [LFM2_AT_ONCE] are on their way
+    fn lfm2_more(self: &Rc<Self>) {
+        let mut started = false;
+        while self.lfm2_running.get() < LFM2_AT_ONCE {
+            let Some(text) = self.lfm2_queue.borrow_mut().pop_front() else {
+                break;
+            };
+            self.lfm2_running.set(self.lfm2_running.get() + 1);
+            started = true;
+            let weak = Rc::downgrade(self);
+            glib::spawn_future_local(async move {
                 let source = text.clone();
                 let done = runtime::run(async move { translations::translate_lfm2(&source, None).await }).await;
-                let Some(overlay) = weak.upgrade().filter(|it| !it.closed.get()) else { return };
+                let Some(overlay) = weak.upgrade().filter(|it| !it.closed.get()) else {
+                    return;
+                };
+                overlay.lfm2_running.set(overlay.lfm2_running.get() - 1);
                 match done {
                     Ok(translation) => overlay.lfm2_translated(&text, translation),
                     Err(error) => {
@@ -1427,9 +1525,13 @@ impl Overlay {
                         overlay.lfm2_failed.borrow_mut().insert(text);
                     }
                 }
+                overlay.lfm2_more();
                 overlay.send_toolbar();
-            }
-        });
+            });
+        }
+        if started {
+            self.send_toolbar();
+        }
     }
 
     /// LFM2's translation of a block's `source` back from the background: drawn over the blocks
@@ -1473,7 +1575,7 @@ impl Overlay {
             .filter(|(_, service)| *service == "lfm2")
             .filter_map(|(text, _)| Some((text.clone(), translations.get(text)?.clone())))
             .collect();
-        (made, self.lfm2_queue.borrow().len() + usize::from(self.lfm2_running.get()))
+        (made, self.lfm2_queue.borrow().len() + self.lfm2_running.get())
     }
 
     /// The toolbar's 文A's mark of LFM2's background translations: none (none asked, or a
@@ -1484,7 +1586,7 @@ impl Overlay {
             return ("", String::new());
         }
         let failed = self.lfm2_failed.borrow().len();
-        let waiting = self.lfm2_queue.borrow().len() + usize::from(self.lfm2_running.get());
+        let waiting = self.lfm2_queue.borrow().len() + self.lfm2_running.get();
         let done = asked.saturating_sub(waiting + failed);
         if waiting > 0 {
             ("✧", format!("LFM2 is translating the blocks' sentences in the background: {done} of {asked}"))
