@@ -144,3 +144,62 @@ fn a_block_keeps_its_lines_looks() {
     assert_eq!(None, look.glyphs[11]);
     assert_eq!(0xFF222222u32 as i32, look.ink);
 }
+
+#[test]
+fn a_lists_items_are_blocks_of_their_own() {
+    // Not the heading's, nor each other's
+    let lines = [row("遠足の持ち物", 40, 100), row("・お弁当と水筒", 40, 164), row("・帽子とタオル", 40, 228)];
+    assert_eq!(vec!["遠足の持ち物", "・お弁当と水筒", "・帽子とタオル"], texts(&lines));
+    // Numbered ones too, an item's wrapped row joining it where it lines up with the text after the mark
+    let lines = [
+        row("①受付で名前を伝える", 40, 36),
+        row("②番号札を受け取って待合室の椅子", 40, 100),
+        row("に座ってお待ちください", 80, 164),
+        row("③診察室に入る", 40, 228),
+    ];
+    assert_eq!(vec!["①受付で名前を伝える", "②番号札を受け取って待合室の椅子に座ってお待ちください", "③診察室に入る"], texts(&lines));
+    let lines = [row("1.材料を用意する", 40, 36), row("2.鍋に湯を沸かし塩を入れてから麺を", 40, 100), row("袋の表示通りに茹でる", 120, 164)];
+    assert_eq!(vec!["1.材料を用意する", "2.鍋に湯を沸かし塩を入れてから麺を袋の表示通りに茹でる"], texts(&lines));
+}
+
+#[test]
+fn a_lone_items_mark_doesnt_break_a_paragraph() {
+    let lines = [row("持ち物には全部名前を書いてください特に", 40, 100), row("・印のものは必ず持ってきてください", 40, 164)];
+    assert_eq!(vec!["持ち物には全部名前を書いてください特に・印のものは必ず持ってきてください"], texts(&lines));
+    // Nor a list's mark of another kind near it
+    let lines = [
+        row("持ち物には全部名前を書いてください特に", 40, 100),
+        row("・印のものは必ず持ってきてください", 40, 164),
+        row("○晴れの日は外で遊ぶ", 40, 260),
+        row("○雨の日は図書室で本を読む", 40, 324),
+    ];
+    assert_eq!(
+        vec!["持ち物には全部名前を書いてください特に・印のものは必ず持ってきてください", "○晴れの日は外で遊ぶ", "○雨の日は図書室で本を読む"],
+        texts(&lines)
+    );
+}
+
+#[test]
+fn a_note_is_a_block_of_its_own() {
+    // Its wrapped row joins it
+    let lines = [
+        row("受付は午前十時から午後五時までです", 40, 100),
+        row("※混雑時はお待ちいただく場合があります", 40, 164),
+        row("ご了承ください。", 40, 228),
+    ];
+    assert_eq!(vec!["受付は午前十時から午後五時までです", "※混雑時はお待ちいただく場合がありますご了承ください。"], texts(&lines));
+    // Once it ends a sentence, the row after it doesn't, unless it lines up with its text
+    let lines = [row("※2申請書は窓口でも受け取れます。", 40, 100), row("米粉のパンは重い。", 40, 164)];
+    assert_eq!(vec!["※2申請書は窓口でも受け取れます。", "米粉のパンは重い。"], texts(&lines));
+    let lines = [row("※申請書は窓口でも受け取れます。", 40, 100), row("郵送もできます。", 80, 164)];
+    assert_eq!(vec!["※申請書は窓口でも受け取れます。郵送もできます。"], texts(&lines));
+    // A footnote's mark inside a row splits nothing
+    let lines = [row("この制度は昨年始まった※1が利用者は", 40, 100), row("まだ少ない", 40, 164)];
+    assert_eq!(vec!["この制度は昨年始まった※1が利用者はまだ少ない"], texts(&lines));
+}
+
+#[test]
+fn columns_starting_with_a_mark_are_still_one_bubble() {
+    let lines = [column("・明日は", 600, 100), column("・晴れるかな", 540, 100)];
+    assert_eq!(vec!["・明日は・晴れるかな"], texts(&lines));
+}

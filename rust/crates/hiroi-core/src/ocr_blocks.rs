@@ -13,12 +13,20 @@
 //! same height or are centred, a wrapped paragraph's rows start at the same place or are
 //! centred), turned alike (a sign photographed at a slant) and in alike colours (a sign's lines
 //! in blue and in red are two).
+//!
+//! A list's items are each a block, as an app's are ([paragraphs::split]): a row starting with a
+//! list's mark (・, ①, 1.; [paragraphs::item_mark]) isn't read on from the row above where another
+//! of the same kind lines up near it, and its wrapped rows join it where they start under its text
+//! after the mark (a hanging indent) or under the mark. A note (※…) is always a block of its own,
+//! and one ending a sentence ends there unless the next row lines up with its text. Marks inside a
+//! row (a footnote's ※1) split nothing; columns are put together as before.
 
 use indexmap::IndexMap;
 
 use crate::japanese::japanese::is_japanese;
 use crate::ocr::paddle_ocr::OcrLine;
 use crate::ocr_check;
+use crate::paragraphs;
 use crate::screen_source::BoxF;
 use crate::screen_text::{ScreenBlock, TextLook, is_letter_or_digit};
 use crate::text_index::utf16_len;
@@ -43,7 +51,7 @@ pub fn group(lines: &[ScreenBlock]) -> Vec<ScreenBlock> {
         return lines.to_vec();
     }
     let pieces: Vec<Line> = lines.iter().map(|l| Line::new(vec![l.clone()])).collect();
-    let whole: Vec<Line> = connect(&pieces, continues)
+    let mut whole: Vec<Line> = connect(&pieces, continues)
         .into_iter()
         .map(|mut group| {
             group.sort_by(|a, b| {
@@ -53,6 +61,10 @@ pub fn group(lines: &[ScreenBlock]) -> Vec<ScreenBlock> {
             Line::new(group.into_iter().flat_map(|l| l.pieces.iter().cloned()).collect())
         })
         .collect();
+    let starts: Vec<bool> = (0..whole.len()).map(|i| starts_block(&whole[i], &whole)).collect();
+    for (line, starts) in whole.iter_mut().zip(starts) {
+        line.starts = starts;
+    }
     connect(&whole, reads_on)
         .into_iter()
         .map(|mut group| {
@@ -93,6 +105,16 @@ struct Line {
     slant: Option<f32>,
     /// How its text looks ([TextLook]), if OCR said
     look: Option<TextLook>,
+    /// Where its first character starts across the rows, if it's a row
+    first_left: Option<f32>,
+    /// If it's a row starting with a list item's mark ([paragraphs::item_mark]): where the text
+    /// after the mark starts, which the item's wrapped rows line up with, and the mark's kind;
+    /// whether it's a note (※…)
+    item: Option<f32>,
+    kind: Option<char>,
+    note: bool,
+    /// Whether it starts a block of its own ([starts_block])
+    starts: bool,
 }
 
 impl Line {
@@ -132,7 +154,48 @@ impl Line {
         let japanese_size = japanese.get(japanese.len() / 2).copied();
         let look = pieces.iter().find_map(|p| p.look.clone());
         let slant = look.as_ref().map(|l| l.angle).filter(|_| characters.len() >= 3);
-        Line { pieces, r#box, vertical, thickness, size, japanese_size, slant, look }
+        let row = vertical == Some(false);
+        let first = &pieces[0];
+        let at = |i: usize| first.characters.as_ref().and_then(|cs| cs.get(first.text_offset + i).copied().flatten());
+        let first_left = if row { at(first.text.chars().position(|c| !c.is_whitespace()).unwrap_or(0)).map(|c| c.left) } else { None };
+        let mark = if row { paragraphs::item_mark(&first.text) } else { None };
+        let item = mark.and_then(|(n, _)| {
+            let text = first.text.chars().skip(n).position(|c| !c.is_whitespace())? + n;
+            at(text).map(|c| c.left)
+        });
+        let kind = mark.filter(|_| item.is_some()).map(|(_, kind)| kind);
+        let note = kind == Some('※');
+        Line { pieces, r#box, vertical, thickness, size, japanese_size, slant, look, first_left, item, kind, note, starts: false }
+    }
+}
+
+/// Whether `line` starts a block, not read on from the row above: a note (※…) always, a list's
+/// item if another item is near it (a lone ・ line in a paragraph doesn't): a row of text as big,
+/// starting with the same kind of mark (・, ①, 1.) where it starts, at most [ITEM_REACH]
+/// characters above or below. A list's items are each a
+/// box, as an app's are ([paragraphs::split]); a mark inside a row (a footnote's ※1) splits nothing.
+fn starts_block(line: &Line, lines: &[Line]) -> bool {
+    if line.item.is_none() {
+        return false;
+    }
+    if line.note {
+        return true;
+    }
+    let (Some(left), Some(size)) = (line.first_left, line.japanese_size) else { return false };
+    lines.iter().any(|other| {
+        !std::ptr::eq(other, line)
+            && other.kind == line.kind
+            && direction(line, other) == Some(false)
+            && other.first_left.is_some_and(|l| (l - left).abs() <= size * ITEM_ALIGNED)
+            && (other.r#box.center_y() - line.r#box.center_y()).abs() <= size * ITEM_REACH
+    })
+}
+
+impl Line {
+    /// Whether its text ends a sentence (。, ！, ？)
+    fn ends_sentence(&self) -> bool {
+        let last = self.pieces.last().and_then(|p| p.text.trim_end().chars().next_back());
+        last.is_some_and(|c| "。．！？!?".contains(c))
     }
 }
 
@@ -220,6 +283,10 @@ fn reads_on(a: &Line, b: &Line) -> bool {
             && overlap(ab.top, ab.bottom, bb.top, bb.bottom) >= ab.height().min(bb.height()) / 2.0
             && ((ab.top - bb.top).abs() <= size * ALIGNED || (ab.center_y() - bb.center_y()).abs() <= size * CENTRED)
     } else {
+        // A list's item or a note ending a sentence ends there, unless the row under it lines up with its text
+        if b.starts || a.item.is_some() && a.ends_sentence() && !hangs(a, b) {
+            return false;
+        }
         let pitch = match (a.japanese_size, b.japanese_size) {
             (Some(x), Some(y)) => x.max(y),
             (Some(x), None) | (None, Some(x)) => x,
@@ -230,7 +297,17 @@ fn reads_on(a: &Line, b: &Line) -> bool {
             && bb.center_y() - ab.center_y() <= pitch * ROW_PITCH
             && overlap(ab.left, ab.right, bb.left, bb.right) >= ab.width().min(bb.width()) / 2.0
             && (((ab.left - bb.left).abs() <= size * ALIGNED && ab.right >= bb.right - size * ALIGNED)
-                || (ab.center_x() - bb.center_x()).abs() <= size * CENTRED)
+                || (ab.center_x() - bb.center_x()).abs() <= size * CENTRED
+                || hangs(a, b))
+    }
+}
+
+/// Whether row `b` is the wrapped rest of list item `a`, starting under the text after its mark
+/// (a hanging indent, as wide as the mark: ②'s, (1)'s), within [HANGING] of the item's characters
+fn hangs(a: &Line, b: &Line) -> bool {
+    match (a.item, b.first_left) {
+        (Some(text), Some(left)) => (left - text).abs() <= a.size * HANGING && b.r#box.right <= a.r#box.right + a.size * ALIGNED,
+        _ => false,
     }
 }
 
@@ -316,6 +393,11 @@ const LINE_GAP: f32 = 1.2;
 const ROW_PITCH: f32 = 2.2;
 /// How far, in characters, two lines of one block may start from each other
 const ALIGNED: f32 = 1.5;
+/// How far, in characters, a list item's wrapped row may start from where the text after its mark does
+const HANGING: f32 = 0.5;
+/// How far, in characters, two items' marks of one list may be from lined up, and how far apart they may be
+const ITEM_ALIGNED: f32 = 0.75;
+const ITEM_REACH: f32 = 12.0;
 /// How far, in characters, the middles of two centred lines of one block may be from each other
 const CENTRED: f32 = 0.75;
 

@@ -161,19 +161,30 @@ fn ends_sentence(line: &str) -> bool {
 
 /// A list's item: a bullet (・, ※), a circled number, or a number and a full stop or bracket (1., 2）, (3))
 pub(crate) fn is_item(line: &str) -> bool {
+    item_mark(line).is_some()
+}
+
+/// A list item's mark at the start of `line` ([is_item]): how many characters it takes, with the
+/// space before it, and its kind (the bullet, ① for a circled number, 1 for a number); None if
+/// `line` isn't an item
+pub(crate) fn item_mark(line: &str) -> Option<(usize, char)> {
+    let indent = line.chars().take_while(|c| c.is_whitespace()).count();
     let text: Vec<char> = line.trim_start().chars().collect();
-    let Some(&first) = text.first() else { return false };
-    if BULLETS.contains(first) || matches!(first, '①'..='⑳' | '⑴'..='⒇' | '❶'..='❿') {
-        return text.len() > 1;
+    let &first = text.first()?;
+    if BULLETS.contains(first) {
+        return (text.len() > 1).then_some((indent + 1, first));
+    }
+    if matches!(first, '①'..='⑳' | '⑴'..='⒇' | '❶'..='❿') {
+        return (text.len() > 1).then_some((indent + 1, '①'));
     }
     if "-*+".contains(first) {
-        return text.len() > 2 && text[1] == ' ';
+        return (text.len() > 2 && text[1] == ' ').then_some((indent + 1, first));
     }
     let joined: String = text.iter().collect();
-    let Some(number) = NUMBERED.find(&joined) else { return false };
+    let number = NUMBERED.find(&joined)?;
     // 1.5倍 is a number, not an item
     let after = number.as_str().chars().count();
-    after < text.len() && !is_digit(text[after])
+    (after < text.len() && !is_digit(text[after])).then_some((indent + after, '1'))
 }
 
 /// The box around `characters`; None if there are none

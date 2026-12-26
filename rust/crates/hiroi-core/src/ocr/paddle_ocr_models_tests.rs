@@ -5,7 +5,9 @@
 //! says each has it reads. The pages are ocr/p1.html to p7.html as Android's WebView shows them:
 //! small text and rare kanji, vertical text with furigana, lone kanji, subtitles on busy
 //! backgrounds, speech bubbles, vertical text with ー, small kana and ……, a big lone kanji as a
-//! reel's title. Run by tract (the default engine), its lines read in parallel.
+//! reel's title; p10 to p12 (lists, notes with ※, rows starting with 米, bubbles) as headless
+//! Chrome renders them at the emulator's size. Run by tract (the default engine), its lines read in
+//! parallel.
 
 use std::collections::HashMap;
 use std::io::{BufReader, Cursor};
@@ -314,6 +316,61 @@ fn columns_whose_glyphs_are_partly_pale_are_read_whole() {
     let expected = truth("p9");
     let hits = found(&expected, &lines);
     assert!(hits as f64 >= expected.len() as f64 * 0.95, "{hits} of {}: {}", expected.len(), texts(&lines).join(" | "));
+}
+
+/// The blocks of a page read alone, as the desktop and a picture opened put them together
+fn picture_blocks(ocr: &PaddleOcr, name: &str) -> Vec<String> {
+    ocr_blocks::of_picture(&ocr.read(&picture(name).unwrap()).unwrap()).into_iter().map(|b| b.text).collect()
+}
+
+#[test]
+fn a_lists_items_are_each_a_block_and_marks_read_from_their_glyphs() {
+    let Some(ocr) = ocr() else { return };
+    // p10: lists with ・ ● ■ ① 1. (1) ○ ◆, wrapped items with hanging indents, and a lone ・ row
+    // in a paragraph. The recognizer has no ○ or ◆: they were read as 〇, ●, ` or nothing, and
+    // the heading, the items and the paragraphs around them ran together (14 blocks for 22)
+    let p10 = picture_blocks(ocr, "p10");
+    for block in [
+        "遠足の持ち物",
+        "・お弁当と水筒",
+        "・雨具（折りたたみ傘やレインコートなど、軽くて小さく畳めるもの)",
+        "・帽子とタオル",
+        "当日は午前八時に校門の前に集まってください。",
+        "●集合場所は正門です",
+        "■申し込みの締め切りは来週の金曜日です",
+        "■参加費は当日集めます",
+        "①受付で名前を伝える",
+        "②番号札を受け取って、呼ばれるまで待合室の椅子に座ってお待ちください",
+        "③診察室に入る",
+        "2.鍋に湯を沸かし、塩をひとつまみ入れてから麺を袋の表示通りに茹でる",
+        "3.皿に盛り付ける",
+        "(1) 本人確認書類（運転免許証、マイナンバーカードなど顔写真付きのもの)",
+        "持ち物には全部名前を書いてください。特に、・印のものは必ず持ってきてください。",
+        "○晴れの日は外で遊ぶ",
+        "○雨の日は図書室で本を読む",
+        "◆駅から徒歩五分",
+        "◆駐車場はありません",
+    ] {
+        assert!(p10.iter().any(|b| b == block), "{block}: {p10:#?}");
+    }
+    // p11: notes (※ under a price, ※1, ※ご注意), rows starting with 米, footnotes' marks inside rows.
+    // The recognizer read every ※ as nothing
+    let p11 = picture_blocks(ocr, "p11");
+    for block in [
+        "※価格は税込みです。",
+        "※１土日祝日は除きます。",
+        "※ご注意：数量限定のため、売り切れの際はご容赦ください。お一人様二点までとさせていただきます。",
+        "今年の新米は甘くて美味しい。",
+        "米を研いでから三十分ほど水に浸す。米国でも日本の米が人気だという。",
+        "この制度は昨年始まった※1が、利用者はまだ少ない。詳しくは別紙*1を参照し、前述の注1の通りに手続きを進めてください。",
+        "※2申請書は窓口でも受け取れます。",
+        "米粉のパンは小麦のパンより重い。",
+        "※３アレルギーのある方は店員にお申し出ください。",
+    ] {
+        assert!(p11.iter().any(|b| b == block), "{block}: {p11:#?}");
+    }
+    // p12: speech bubbles' columns stay one block each, a column's ※ read too
+    assert_eq!(vec!["米を炊いて待ってるから早く帰ってきてね", "明日は晴れるかな", "※冗談だよ本気にしないで"], picture_blocks(ocr, "p12"));
 }
 
 #[test]

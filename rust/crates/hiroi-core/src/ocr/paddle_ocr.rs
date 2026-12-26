@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use indexmap::IndexMap;
 
 use crate::dictionary::translator::java_hash::{self, JavaHash};
-use crate::ocr::text_looks;
+use crate::ocr::{symbols, text_looks};
 use crate::screen_source::{Box, BoxF};
 use crate::screen_text::{TextLook, is_blank};
 use crate::text_index::utf16_len;
@@ -931,20 +931,47 @@ impl PaddleOcr {
         }
         // Each character's ink, not a neighbouring line's strokes reaching into the box from above or below
         ink.drop_touching_top_and_bottom();
-        let mut text = String::new();
-        let mut characters = Vec::new();
-        let mut cells = Vec::new();
-        let mut alternatives = Vec::new();
-        for (i, character) in read.iter().enumerate() {
-            text.push_str(&character.text);
-            let position = (!is_blank(&character.text)).then(|| frame.bounds(edges[i], 0.0, edges[i + 1], ch as f32));
-            let cell = position.map(|_| [edges[i] as i32, edges[i + 1].ceil() as i32, 0, ch]);
-            for _ in character.text.chars() {
-                characters.push(position);
-                cells.push(cell);
-                alternatives.push(character.alternatives.clone());
+        let mask = symbols::Mask { ink: &ink.mask, width: cw };
+        // Marks the recognizer read nothing at (※, ○, ◆; [symbols]), before, between or after the characters it read
+        let kept: Vec<i32> = (0..cw).map(|x| (0..ch).filter(|&y| ink.mask[(y * cw + x) as usize]).count() as i32).collect();
+        let inked_rows: Vec<i32> = (0..ch).filter(|&y| (0..cw).any(|x| ink.mask[(y * cw + x) as usize])).collect();
+        let size = match (inked_rows.first(), inked_rows.last()) {
+            (Some(&top), Some(&bottom)) => (bottom + 1 - top) as f32,
+            _ => ch as f32,
+        };
+        let mut lefts: Vec<f32> = edges[..read.len()].to_vec();
+        let mut rights: Vec<f32> = edges[1..].to_vec();
+        let mut marks: Vec<(usize, char, i32, i32)> = Vec::new();
+        for (from, to) in symbols::unread(&kept, &centres, size) {
+            let Some(mark) = symbols::mark(&mask, [from, to, 0, ch]) else { continue };
+            let at = centres.iter().filter(|&&c| c < (from + to) as f32 / 2.0).count();
+            if at > 0 {
+                rights[at - 1] = rights[at - 1].min(from as f32);
             }
+            if at < read.len() {
+                lefts[at] = lefts[at].max(to as f32);
+            }
+            marks.push((at, mark, from, to));
         }
+        let mut glyphs: Vec<Glyph> = read
+            .iter()
+            .enumerate()
+            .map(|(i, character)| {
+                let position = (!is_blank(&character.text)).then(|| frame.bounds(lefts[i], 0.0, rights[i], ch as f32));
+                let cell = position.map(|_| [lefts[i] as i32, rights[i].ceil() as i32, 0, ch]);
+                // A mark misread as a character like it (※ as 米)
+                let text = match cell.and_then(|cell| symbols::misread(&character.text, &mask, cell)) {
+                    Some(mark) => mark.to_string(),
+                    None => character.text.clone(),
+                };
+                Glyph { text, position, cell, alternatives: character.alternatives.clone() }
+            })
+            .collect();
+        for &(at, mark, from, to) in marks.iter().rev() {
+            let position = Some(frame.bounds(from as f32, 0.0, to as f32, ch as f32));
+            glyphs.insert(at, Glyph { text: mark.to_string(), position, cell: Some([from, to, 0, ch]), alternatives: Vec::new() });
+        }
+        let (text, characters, cells, alternatives) = spelled(glyphs);
         let look = looks(&ink, &cells, false, frame.inset).map(|look| TextLook {
             glyphs: look.glyphs.iter().map(|g| g.as_ref().map(|g| frame.upright(g))).collect(),
             angle: frame.angle.to_degrees() as f32,
@@ -1083,25 +1110,38 @@ impl PaddleOcr {
         if read.is_empty() {
             return Ok(None);
         }
-        let mut text = String::new();
-        let mut characters = Vec::new();
-        let mut glyph_cells = Vec::new();
-        let mut alternatives = Vec::new();
+        let mask = symbols::Mask { ink: mask, width: w };
+        let span = |k: usize| (cells[k][0].0, cells[k][cells[k].len() - 1].1 + 1);
+        let mut glyphs: Vec<(usize, Glyph)> = Vec::new();
         for character in &read {
             let x = (character.first + character.last + 1) as f32 / 2.0 * width as f32 / steps as f32;
             let k = (((x - pad as f32) / (glyph + gap) as f32) as i32).clamp(0, count - 1) as usize;
             let value = vertical_form(&character.text).unwrap_or(&character.text);
-            text.push_str(value);
-            let (cell_top, cell_bottom) = (cells[k][0].0, cells[k][cells[k].len() - 1].1 + 1);
+            let (cell_top, cell_bottom) = span(k);
             let position = (!is_blank(value)).then(|| frame.bounds(x0 as f32, cell_top as f32, x1 as f32, cell_bottom as f32));
             let cell = position.map(|_| [x0, x1, cell_top, cell_bottom]);
-            let others: Vec<String> = character.alternatives.iter().map(|a| vertical_form(a).unwrap_or(a).to_string()).collect();
-            for _ in value.chars() {
-                characters.push(position);
-                glyph_cells.push(cell);
-                alternatives.push(others.clone());
+            // A mark misread as a character like it (※ as 米)
+            let text = match cell.and_then(|cell| symbols::misread(value, &mask, cell)) {
+                Some(mark) => mark.to_string(),
+                None => value.to_string(),
+            };
+            let alternatives = character.alternatives.iter().map(|a| vertical_form(a).unwrap_or(a).to_string()).collect();
+            glyphs.push((k, Glyph { text, position, cell, alternatives }));
+        }
+        // Marks the recognizer read nothing at (※, ○, ◆; [symbols]): glyphs no character was read at
+        for k in 0..cells.len() {
+            if glyphs.iter().any(|(at, _)| *at == k) {
+                continue;
+            }
+            let (cell_top, cell_bottom) = span(k);
+            if let Some(mark) = symbols::mark(&mask, [x0, x1, cell_top, cell_bottom]) {
+                let position = Some(frame.bounds(x0 as f32, cell_top as f32, x1 as f32, cell_bottom as f32));
+                let at = glyphs.iter().position(|(other, _)| *other > k).unwrap_or(glyphs.len());
+                let cell = Some([x0, x1, cell_top, cell_bottom]);
+                glyphs.insert(at, (k, Glyph { text: mark.to_string(), position, cell, alternatives: Vec::new() }));
             }
         }
+        let (text, characters, glyph_cells, alternatives) = spelled(glyphs.into_iter().map(|(_, g)| g).collect());
         let look = looks(ink, &glyph_cells, true, frame.inset).map(|look| TextLook {
             glyphs: look.glyphs.iter().map(|g| g.as_ref().map(|g| frame.upright(g))).collect(),
             angle: frame.angle.to_degrees() as f32,
@@ -1195,6 +1235,41 @@ impl PaddleOcr {
         }
         read
     }
+}
+
+/// What a line reads at one glyph: its `text` (a character, rarely more), where it is in the
+/// picture, its `cell` in the line's cut-out picture (for its looks) and what else it may be
+struct Glyph {
+    text: String,
+    position: Option<BoxF>,
+    cell: Option<[i32; 4]>,
+    alternatives: Vec<String>,
+}
+
+/// A line's `glyphs` as its text and, character by character, their positions, cells and
+/// alternatives; a ring read as 〇 at its start as ○ ([symbols::ring_at_start])
+#[allow(clippy::type_complexity)]
+fn spelled(mut glyphs: Vec<Glyph>) -> (String, Vec<Option<BoxF>>, Vec<Option<[i32; 4]>>, Vec<Vec<String>>) {
+    let shown: Vec<usize> = (0..glyphs.len()).filter(|&i| !is_blank(&glyphs[i].text)).collect();
+    if let Some(&first) = shown.first() {
+        let next = shown.get(1).and_then(|&i| glyphs[i].text.chars().next());
+        if symbols::ring_at_start(&glyphs[first].text, next) {
+            glyphs[first].text = "○".to_string();
+        }
+    }
+    let mut text = String::new();
+    let mut characters = Vec::new();
+    let mut cells = Vec::new();
+    let mut alternatives = Vec::new();
+    for glyph in glyphs {
+        text.push_str(&glyph.text);
+        for _ in glyph.text.chars() {
+            characters.push(glyph.position);
+            cells.push(glyph.cell);
+            alternatives.push(glyph.alternatives.clone());
+        }
+    }
+    (text, characters, cells, alternatives)
 }
 
 /// The average of the characters' probabilities (Kotlin's `average()`: summed as doubles)
