@@ -107,3 +107,11 @@ fn models_from_bytes_read_as_from_files() {
 fn from_bytes_threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4)
 }
+
+#[test]
+fn handwriting_is_split_into_its_strokes() {
+    let strokes = handwritten(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 1]).unwrap();
+    assert_eq!(vec![vec![(1.0, 2.0), (3.0, 4.0)], vec![(5.0, 6.0)]], strokes);
+    assert!(handwritten(&[1.0, 2.0, 3.0], &[2]).is_err());
+    assert_eq!(Vec::<Vec<handwriting::Point>>::new(), handwritten(&[], &[]).unwrap());
+}

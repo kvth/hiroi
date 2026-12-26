@@ -145,6 +145,48 @@ object RustSetup {
     /** The kanji handwriting's [candidates] are, in their order */
     fun writtenKanji(candidates: List<String>): List<String> = strings(JSONArray(run("writtenKanji", JSONObject().put("candidates", JSONArray(candidates)))))
 
+    /** Gets the kanji handwriting by strokes ready (KanjiVG's strokes read once); blocks for a moment the first time */
+    fun handwritingPrepare() {
+        run("handwritingPrepare")
+    }
+
+    /** The [kanji] found for strokes written by hand, and those of them they were [wrong] for: written out of order or a stroke the other way round */
+    class HandwritingKanji(val kanji: List<String>, val wrong: Set<String>)
+
+    /**
+     * The [count] kanji [strokes] (each one's x, y, x, y…) written in a box [width] × [height] are
+     * likeliest to be, by their strokes (the core's handwriting.rs), the likeliest first; if [strict],
+     * those written in their stroke order, each stroke the right way round, first, but the one they
+     * look most like second at the latest
+     */
+    fun handwritingKanji(strokes: List<FloatArray>, width: Float, height: Float, strict: Boolean, count: Int): HandwritingKanji {
+        val o = JSONObject(run("handwritingKanji", handwritingArgs(strokes, width, height).put("strict", strict).put("count", count)))
+        return HandwritingKanji(strings(o.getJSONArray("kanji")), strings(o.getJSONArray("wrong")).toSet())
+    }
+
+    /** A stroke written wrongly ([kind]: "order", "direction", "extra" or "missing"): the [written]th stroke and the kanji's [stroke]th, from 0, -1 where there's none */
+    class StrokeMistake(val kind: String, val written: Int, val stroke: Int)
+
+    /** How strokes written differ from a kanji's: the [mistakes], and the kanji's [strokes] (x, y, x, y…) in order where they'd be written */
+    class StrokeCheck(val mistakes: List<StrokeMistake>, val strokes: List<FloatArray>)
+
+    /** How [strokes] written in a box [width] × [height] differ from [kanji] written as it's meant to be; null if its strokes aren't known */
+    fun handwritingCheck(strokes: List<FloatArray>, width: Float, height: Float, kanji: String): StrokeCheck? {
+        val o = JSONArray("[" + run("handwritingCheck", handwritingArgs(strokes, width, height).put("kanji", kanji)) + "]").optJSONObject(0) ?: return null
+        val mistakes = o.getJSONArray("mistakes").let { a ->
+            List(a.length()) { a.getJSONObject(it) }.map { StrokeMistake(it.getString("kind"), it.optInt("written", -1), it.optInt("stroke", -1)) }
+        }
+        val lines = o.getJSONArray("strokes").let { a ->
+            List(a.length()) { a.getJSONArray(it) }.map { line -> FloatArray(line.length()) { line.getDouble(it).toFloat() } }
+        }
+        return StrokeCheck(mistakes, lines)
+    }
+
+    private fun handwritingArgs(strokes: List<FloatArray>, width: Float, height: Float) = JSONObject()
+        .put("strokes", JSONArray(strokes.map { stroke -> JSONArray().apply { stroke.forEach { put(it.toDouble()) } } }))
+        .put("width", width.toDouble())
+        .put("height", height.toDouble())
+
     /** Where a dictionary's updates come from, by its stored index.json ([summary]): its index's address; null if it has none */
     fun updateIndexUrl(summary: String?): String? =
         JSONArray("[" + run("updateSource", JSONObject().put("summary", summary ?: JSONObject.NULL)) + "]").optJSONObject(0)?.getString("indexUrl")

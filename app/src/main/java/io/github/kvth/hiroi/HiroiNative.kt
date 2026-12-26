@@ -50,6 +50,13 @@ internal object HiroiNative {
     /** The lines in that area of the picture, read from it alone, as [ocrRead]'s, drawn [scale] times as big at [dx], [dy] */
     @JvmStatic external fun ocrReadArea(handle: Long, pixels: IntArray, width: Int, height: Int, left: Int, top: Int, right: Int, bottom: Int, scale: Float, dx: Float, dy: Float): Array<Any>
 
+    /**
+     * What's written by hand ([points]: each stroke's x, y, x, y… one after another, [counts] the
+     * points of each, in a box [width] × [height]) read by the recognizer as a picture of one
+     * character: its likeliest characters, one a line
+     */
+    @JvmStatic external fun ocrReadCharacter(handle: Long, points: FloatArray, counts: IntArray, width: Float, height: Float): String
+
     /** The parts the sessions share (dictionaries, history, comments…) over the app's [files] folder, [app] answering what they ask of the app ([RustCore]); once */
     @JvmStatic external fun init(app: Bridge, files: String)
 

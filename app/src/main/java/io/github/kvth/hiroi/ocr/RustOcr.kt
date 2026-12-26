@@ -24,6 +24,18 @@ class RustOcr(detector: ByteArray, recognizer: ByteArray, characters: String) {
      */
     fun warmUp(width: Int, height: Int) = HiroiNative.ocrWarmUp(handle, width, height)
 
+    /** What [strokes] (each one's x, y, x, y…) written by hand in a box [width] × [height] may be, as one character: the likeliest first */
+    fun readCharacter(strokes: List<FloatArray>, width: Float, height: Float): List<String> {
+        val points = FloatArray(strokes.sumOf { it.size })
+        var i = 0
+        for (stroke in strokes) {
+            stroke.copyInto(points, i)
+            i += stroke.size
+        }
+        val counts = IntArray(strokes.size) { strokes[it].size / 2 }
+        return HiroiNative.ocrReadCharacter(handle, points, counts, width, height).split('\n').filter { it.isNotEmpty() }
+    }
+
     /** The lines in [pixels] (ARGB, [width] × [height]); [onFound], where they are, as soon as they're found */
     fun read(pixels: IntArray, width: Int, height: Int, onFound: (List<Rect>) -> Unit = {}): List<TextBlock> {
         val found = HiroiNative.OcrFound { boxes -> onFound(List(boxes.size / 4) { Rect(boxes[4 * it], boxes[4 * it + 1], boxes[4 * it + 2], boxes[4 * it + 3]) }) }

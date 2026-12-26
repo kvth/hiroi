@@ -295,6 +295,47 @@ fn reads_the_pages_and_saved_screens() {
     assert!(hits_all as f64 >= total as f64 * 0.96, "{hits_all} of {total}\n{report}");
 }
 
+/// `kanji` as KanjiVG writes it in a pad 900 px wide, each stroke moved and its points wobbling by
+/// up to `shake` of the pad (a little random generator, the same each time)
+fn handwritten(kanji: &str, shake: f32, seed: u64) -> Vec<Vec<(f32, f32)>> {
+    let mut state = seed;
+    let mut next = move || {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((state >> 33) as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
+    };
+    let a = shake * 900.0;
+    crate::japanese::handwriting::kanjivg_strokes(kanji)
+        .unwrap()
+        .into_iter()
+        .map(|s| {
+            let (dx, dy) = (next() * a, next() * a);
+            s.into_iter().map(|(x, y)| (x * 6.5 + 60.0 + dx + next() * a * 0.3, y * 6.5 + 110.0 + dy + next() * a * 0.3)).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn reads_a_kanji_written_by_hand() {
+    use crate::japanese::handwriting::picture;
+    let Some(ocr) = ocr() else { return };
+    let kanji = ["日", "本", "語", "字", "書", "右", "左", "雨", "電", "話", "東", "京", "駅", "食", "飲", "見", "聞", "読", "強", "勉"];
+    let (mut first, mut five) = (0, 0);
+    let started = Instant::now();
+    for (i, k) in kanji.iter().enumerate() {
+        let read = ocr.read_character(&picture(&handwritten(k, 0.015, i as u64 + 1), 900.0, 900.0, 48), 10).unwrap();
+        match read.iter().position(|r| r == k) {
+            Some(0) => first += 1,
+            Some(r) if r < 5 => five += 1,
+            other => println!("{k}: {other:?} {read:?}"),
+        }
+    }
+    println!("first {first}, in the first five {} of {} ({:?} each)", first + five, kanji.len(), started.elapsed() / kanji.len() as u32);
+    assert!(first >= 15 && first + five >= 18, "first {first}, five {five}");
+    // Nothing written: nothing likely, or nothing at all that's a kanji
+    let read = ocr.read_character(&picture(&[], 900.0, 900.0, 48), 10).unwrap();
+    assert!(read.len() <= 10);
+}
+
 #[test]
 fn reads_a_lone_kanji() {
     let Some(ocr) = ocr() else { return };
@@ -999,4 +1040,76 @@ fn dump_and_timings() {
     std::fs::write(file, serde_json::to_string_pretty(&Value::Object(all)).unwrap()).unwrap();
     let sum = page.pixels.iter().fold(0i64, |a, &p| a.wrapping_mul(31).wrapping_add(p as i64));
     println!("snow page checksum {sum}");
+}
+
+/// Handwriting's recognizers side by side (run with --ignored --nocapture): the strokes
+/// (japanese::handwriting, lenient and strict) and the OCR's recognizer, on kanji from the JLPT
+/// levels written as KanjiVG has them, shaky, very shaky, out of order, and with two strokes joined
+/// into one as a hurried hand writes them: how often each finds the kanji first and in the first five
+#[test]
+#[ignore]
+fn compares_the_handwriting_recognizers() {
+    use crate::japanese::handwriting::{Templates, picture};
+    use crate::japanese::kanji_lists::kanji_levels;
+    let Some(ocr) = ocr() else { return };
+    let templates = Templates::app();
+    let kanji: Vec<String> = kanji_levels::all()
+        .values()
+        .filter(|l| l.jlpt.is_some())
+        .map(|l| l.kanji.clone())
+        .step_by(5)
+        .filter(|k| templates.check(&[], 900.0, 900.0, k).is_some())
+        .take(200)
+        .collect();
+    type Writing = fn(&str, u64) -> Vec<Vec<(f32, f32)>>;
+    let ways: [(&str, Writing); 5] = [
+        ("as KanjiVG has it", |k, _| handwritten(k, 0.0, 1)),
+        ("shaky (1.5%)", |k, s| handwritten(k, 0.015, s)),
+        ("very shaky (3%)", |k, s| handwritten(k, 0.03, s)),
+        ("first two strokes swapped", |k, s| {
+            let mut w = handwritten(k, 0.015, s);
+            if w.len() > 1 {
+                w.swap(0, 1);
+            }
+            w
+        }),
+        ("first two strokes joined", |k, s| {
+            let mut w = handwritten(k, 0.015, s);
+            if w.len() > 1 {
+                let second = w.remove(1);
+                w[0].extend(second);
+            }
+            w
+        }),
+    ];
+    println!("{} kanji", kanji.len());
+    println!("{:<28} {:>16} {:>16} {:>16}", "", "strokes", "strokes strict", "OCR");
+    for (name, write) in ways {
+        let mut counts = [[0usize; 2]; 3];
+        let mut times = [std::time::Duration::ZERO; 3];
+        for (i, k) in kanji.iter().enumerate() {
+            let strokes = write(k, i as u64 + 1);
+            let mut tally = |n: usize, found: Vec<String>, started: Instant| {
+                times[n] += started.elapsed();
+                let found = crate::japanese::written_kanji::of_all(&found);
+                match found.iter().position(|f| f == k) {
+                    Some(0) => {
+                        counts[n][0] += 1;
+                        counts[n][1] += 1
+                    }
+                    Some(r) if r < 5 => counts[n][1] += 1,
+                    _ => {}
+                }
+            };
+            let started = Instant::now();
+            tally(0, templates.recognize(&strokes, 900.0, 900.0, false, 10), started);
+            let started = Instant::now();
+            tally(1, templates.recognize(&strokes, 900.0, 900.0, true, 10), started);
+            let started = Instant::now();
+            tally(2, ocr.read_character(&picture(&strokes, 900.0, 900.0, 48), 40).unwrap(), started);
+        }
+        let cell = |n: usize| format!("{:>3}% / {:>3}%", 100 * counts[n][0] / kanji.len(), 100 * counts[n][1] / kanji.len());
+        println!("{name:<28} {:>16} {:>16} {:>16}", cell(0), cell(1), cell(2));
+        println!("{:<28} {:>16?} {:>16?} {:>16?}", "  (each)", times[0] / kanji.len() as u32, times[1] / kanji.len() as u32, times[2] / kanji.len() as u32);
+    }
 }

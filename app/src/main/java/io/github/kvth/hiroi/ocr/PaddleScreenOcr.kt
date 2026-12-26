@@ -45,6 +45,24 @@ object PaddleScreenOcr {
         return lines
     }
 
+    /** Loads the models, if they aren't yet. Blocks for a moment the first time, so call it off the main thread. */
+    fun loadModels(context: Context) {
+        load(context)
+    }
+
+    /**
+     * What [strokes] (each one's x, y, x, y…) written by hand in a box [width] × [height] may be,
+     * read as a picture of one character ([RustOcr.readCharacter]): the likeliest first. Blocks, so
+     * call it off the main thread.
+     */
+    fun readCharacter(context: Context, strokes: List<FloatArray>, width: Float, height: Float): List<String> {
+        val ocr = load(context)
+        val started = SystemClock.elapsedRealtime()
+        return ocr.readCharacter(strokes, width, height).also {
+            Log.d(TAG, "Handwriting (${strokes.size} strokes) read in ${SystemClock.elapsedRealtime() - started} ms")
+        }
+    }
+
     /** [bitmap]'s pixels; a screenshot from Android is a hardware bitmap, whose pixels can't be read */
     private fun pixels(bitmap: Bitmap): Triple<IntArray, Int, Int> {
         val readable = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap

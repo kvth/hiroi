@@ -9,10 +9,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use hiroi_core::japanese::handwriting;
 use hiroi_core::ocr::engines;
 use hiroi_core::ocr::paddle_ocr::{OcrLine, PaddleOcr, Picture};
 use hiroi_core::screen_source::{Box as Area, BoxF};
-use jni::objects::{JByteArray, JClass, JIntArray, JObject, JObjectArray, JString};
+use jni::objects::{JByteArray, JClass, JFloatArray, JIntArray, JObject, JObjectArray, JString};
 use jni::sys::{jfloat, jint, jlong};
 use jni::{Env, EnvUnowned, JValue, jni_sig, jni_str};
 
@@ -173,6 +174,57 @@ pub extern "system" fn Java_io_github_kvth_hiroi_HiroiNative_ocrReadArea<'local>
         lines_object(env, &lines)
     })
     .resolve::<Thrown>()
+}
+
+/// How high handwriting is drawn for the recognizer: its own height for a line, so it isn't scaled
+const HANDWRITING_SIDE: i32 = 48;
+
+/// How many of the recognizer's likeliest characters handwriting gets, kana and the like among them
+const HANDWRITING_CANDIDATES: usize = 40;
+
+/// `HiroiNative.ocrReadCharacter(handle, points, counts, width, height)`: what's written by hand
+/// (`points`: each stroke's x, y… one after another, `counts` the points of each, in a pad `width` ×
+/// `height`) drawn as a picture (handwriting::picture) and read as one character
+/// (PaddleOcr::read_character): its likeliest characters, one a line
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_kvth_hiroi_HiroiNative_ocrReadCharacter<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    points: JFloatArray<'local>,
+    counts: JIntArray<'local>,
+    width: jfloat,
+    height: jfloat,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<JString<'local>, Error> {
+        let ocr = engine(handle)?;
+        let mut xy = vec![0f32; points.len(env)?];
+        points.get_region(env, 0, &mut xy)?;
+        let mut sizes = vec![0; counts.len(env)?];
+        counts.get_region(env, 0, &mut sizes)?;
+        let strokes = handwritten(&xy, &sizes)?;
+        let picture = handwriting::picture(&strokes, width, height, HANDWRITING_SIDE);
+        let read = ocr.read_character(&picture, HANDWRITING_CANDIDATES).map_err(|e| Error::Failed(e.to_string()))?;
+        Ok(JString::from_str(env, read.join("\n"))?)
+    })
+    .resolve::<Thrown>()
+}
+
+/// The strokes in `xy` (x, y, x, y…), `counts` points each
+fn handwritten(xy: &[f32], counts: &[jint]) -> Result<Vec<Vec<handwriting::Point>>, Error> {
+    let total: usize = counts.iter().map(|&n| n.max(0) as usize).sum();
+    if total * 2 != xy.len() {
+        return Err(Error::Failed(format!("{} numbers for {total} points", xy.len())));
+    }
+    let mut strokes = Vec::with_capacity(counts.len());
+    let mut i = 0;
+    for &n in counts {
+        let n = n.max(0) as usize;
+        strokes.push(xy[i..i + 2 * n].as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect());
+        i += 2 * n;
+    }
+    Ok(strokes)
 }
 
 fn picture(env: &Env, pixels: &JIntArray, width: jint, height: jint) -> Result<Picture, Error> {

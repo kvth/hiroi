@@ -126,6 +126,45 @@ fn plans_the_search_pages_search() {
     );
 }
 
+/// 右's strokes as KanjiVG has them, as the app sends strokes written in a pad of 900: x, y, x, y…
+fn written_migi() -> Vec<Vec<f32>> {
+    hiroi_core::japanese::handwriting::kanjivg_strokes("右")
+        .unwrap()
+        .iter()
+        .map(|s| s.iter().flat_map(|&(x, y)| [x * 8.0, y * 8.0]).collect())
+        .collect()
+}
+
+#[test]
+fn finds_kanji_written_by_hand_and_says_which_strokes_were_wrong() {
+    assert!(ran("handwritingPrepare", json!({})).as_u64().unwrap() > 6000);
+    let strokes = written_migi();
+    let found = ran("handwritingKanji", json!({"strokes": strokes, "width": 900.0, "height": 900.0, "strict": true, "count": 5}));
+    assert_eq!(Some("右"), found["kanji"][0].as_str());
+    assert_eq!(5, found["kanji"].as_array().unwrap().len());
+    assert!(!found["wrong"].as_array().unwrap().contains(&json!("右")));
+    assert_eq!(json!({"kanji": [], "wrong": []}), ran("handwritingKanji", json!({"strokes": [], "width": 900.0, "height": 900.0})));
+    // Strictly, 右 written in 左's order is second, and written wrongly
+    let mut swapped = strokes.clone();
+    swapped.swap(0, 1);
+    let found = ran("handwritingKanji", json!({"strokes": swapped, "width": 900.0, "height": 900.0, "strict": true, "count": 5}));
+    assert_eq!(Some("右"), found["kanji"][1].as_str());
+    assert!(found["wrong"].as_array().unwrap().contains(&json!("右")));
+    // Written in order: no mistakes, and its strokes to show
+    let checked = ran("handwritingCheck", json!({"strokes": strokes, "width": 900.0, "height": 900.0, "kanji": "右"}));
+    assert_eq!(json!([]), checked["mistakes"]);
+    assert_eq!(5, checked["strokes"].as_array().unwrap().len());
+    // The first two the other way round, and one left out
+    let mut wrong = strokes.clone();
+    wrong.swap(0, 1);
+    wrong.pop();
+    let checked = ran("handwritingCheck", json!({"strokes": wrong, "width": 900.0, "height": 900.0, "kanji": "右"}));
+    let kinds: Vec<&str> = checked["mistakes"].as_array().unwrap().iter().map(|m| m["kind"].as_str().unwrap()).collect();
+    assert_eq!(vec!["order", "missing"], kinds, "{checked}");
+    assert_eq!(json!({"kind": "missing", "stroke": 4}), checked["mistakes"][1]);
+    assert_eq!(Value::Null, ran("handwritingCheck", json!({"strokes": strokes, "width": 900.0, "height": 900.0, "kanji": "あ"})));
+}
+
 #[test]
 fn reads_files_and_sources() {
     assert!(ran("writtenKanji", json!({"candidates": ["日", "x"]})).is_array());

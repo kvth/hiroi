@@ -1,7 +1,8 @@
 //! What the app's pages and settings ask of the Rust core besides lookups: the Anki page's markers
 //! and their catalog, conjugation rows, example sources, a Yomitan settings export's card formats,
 //! the note type's stylesheets and the deck's duplicates; What's new; the search page's plan for a
-//! query; result tabs' flags; handwriting's kanji; a dictionary's update source and the update
+//! query; result tabs' flags; handwriting's kanji, and kanji written by hand found by their strokes;
+//! a dictionary's update source and the update
 //! check; whether a file is a collection; Tatoeba's sentences made into the phone's file. Kotlin's
 //! side is RustSetup.kt.
 
@@ -26,6 +27,7 @@ use hiroi_core::dictionary::dictionary_updates;
 use hiroi_core::dictionary::result_tabs;
 use hiroi_core::dictionary::translator::Wildcard;
 use hiroi_core::dictionary::{hiroi_collection, meanings};
+use hiroi_core::japanese::handwriting::{Mistake, Point, Templates};
 use hiroi_core::japanese::{japanese, romaji, text_variants, written_kanji};
 use hiroi_core::share::zip_start;
 use hiroi_core::text_index::{Utf16Indices, utf16_len};
@@ -51,6 +53,25 @@ fn strings(v: &Value) -> Vec<String> {
     v.as_array()
         .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
         .unwrap_or_default()
+}
+
+/// Strokes written by hand as the app sends them: each one's x, y, x, y…
+fn strokes(v: &Value) -> Vec<Vec<Point>> {
+    v.as_array()
+        .map(|strokes| {
+            strokes
+                .iter()
+                .map(|s| {
+                    let numbers: Vec<f32> = s.as_array().map(|a| a.iter().filter_map(|n| n.as_f64().map(|n| n as f32)).collect()).unwrap_or_default();
+                    numbers.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect()
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn number(args: &Value, key: &str) -> f32 {
+    args.get(key).and_then(Value::as_f64).unwrap_or_default() as f32
 }
 
 /// Markers in order, each once
@@ -99,6 +120,13 @@ fn group_index(group: Group) -> usize {
 ///   to search by meaning, and where a lookup starts (the Latin letters before its first Japanese one)
 /// - "tabFlags" `{tabs}`: `{flags: {tab: emoji}, japanese}`
 /// - "writtenKanji" `{candidates}`: the kanji handwriting's candidates are, in order
+/// - "handwritingPrepare": gets the kanji by their strokes ready (handwriting's Templates); how many
+/// - "handwritingKanji" `{strokes: [[x, y, x, y…]…], width, height, strict, count}`: `{kanji, wrong}`,
+///   the kanji the strokes written in a pad width × height are likeliest to be, by their strokes,
+///   and those of them written out of order or a stroke the other way round
+/// - "handwritingCheck" `{strokes, width, height, kanji}`: `{mistakes: [{kind, written, stroke}],
+///   strokes: [[x, y…]…]}` (kind "order", "direction", "extra" or "missing"), or null if the kanji's
+///   strokes aren't known
 /// - "updateSource" `{summary}`: `{indexUrl, downloadUrl, revision}` or null
 /// - "isCollection" `{head: [byte…]}`: whether a file starting so is a collection
 /// - "examplesCount" `{file}`: the sentences in the phone's file, or null if it can't be opened
@@ -220,6 +248,37 @@ pub(crate) fn run(db: Option<&DictionaryDb>, styles: Option<&NoteTypeStyles>, ki
             json!({ "flags": flags, "japanese": result_tabs::JAPANESE })
         }
         "writtenKanji" => json!(written_kanji::of_all(&strings(&args["candidates"]))),
+        "handwritingPrepare" => json!(Templates::app().len()),
+        "handwritingKanji" => {
+            let found = Templates::app().candidates(
+                &strokes(&args["strokes"]),
+                number(args, "width"),
+                number(args, "height"),
+                args["strict"].as_bool().unwrap_or(false),
+                args["count"].as_u64().unwrap_or(10) as usize,
+            );
+            let wrong: Vec<&str> = found.iter().filter(|c| c.mistakes > 0).map(|c| c.kanji.as_str()).collect();
+            json!({"kanji": found.iter().map(|c| c.kanji.as_str()).collect::<Vec<_>>(), "wrong": wrong})
+        }
+        "handwritingCheck" => {
+            match Templates::app().check(&strokes(&args["strokes"]), number(args, "width"), number(args, "height"), text(args, "kanji")) {
+                None => Value::Null,
+                Some(checked) => {
+                    let mistakes: Vec<Value> = checked
+                        .mistakes
+                        .iter()
+                        .map(|m| match *m {
+                            Mistake::Order { written, stroke } => json!({"kind": "order", "written": written, "stroke": stroke}),
+                            Mistake::Direction { written, stroke } => json!({"kind": "direction", "written": written, "stroke": stroke}),
+                            Mistake::Extra { written } => json!({"kind": "extra", "written": written}),
+                            Mistake::Missing { stroke } => json!({"kind": "missing", "stroke": stroke}),
+                        })
+                        .collect();
+                    let lines: Vec<Vec<f32>> = checked.strokes.iter().map(|s| s.iter().flat_map(|&(x, y)| [x, y]).collect()).collect();
+                    json!({"mistakes": mistakes, "strokes": lines})
+                }
+            }
+        }
         "updateSource" => dictionary_updates::source(args.get("summary").and_then(Value::as_str)).map_or(
             Value::Null,
             |s| json!({ "indexUrl": s.index_url, "downloadUrl": s.download_url, "revision": s.revision }),

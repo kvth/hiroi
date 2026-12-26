@@ -3,6 +3,7 @@
 pub mod conjugator;
 pub mod deinflector;
 pub mod fuseji;
+pub mod handwriting;
 pub mod japanese;
 pub mod kanji_lists;
 pub mod kanji_parts;

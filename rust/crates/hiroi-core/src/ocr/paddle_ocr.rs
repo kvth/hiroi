@@ -1151,8 +1151,29 @@ impl PaddleOcr {
         Ok(Some(OcrLine { text, bounds: bounds(picture, frame), characters, vertical: true, confidence: average(&read), look }))
     }
 
+    /// What `picture` of one character (handwriting's, `japanese::handwriting::picture`) may be:
+    /// the `count` characters the recognizer finds likeliest anywhere along it, the likeliest first,
+    /// of those it may read
+    pub fn read_character(&self, picture: &Picture, count: usize) -> Result<Vec<String>, OcrError> {
+        let (values, steps, classes) = self.recognizer_output(picture)?;
+        let class_count = classes.min(self.classes.len());
+        let mut best: Vec<(f32, usize)> = (1..class_count.saturating_sub(1))
+            .filter(|&k| self.allowed[k])
+            .map(|k| ((0..steps).map(|t| values[t * classes + k]).fold(0.0, f32::max), k))
+            .filter(|&(p, _)| p > 0.0)
+            .collect();
+        best.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        Ok(best.into_iter().take(count).map(|(_, k)| self.classes[k].clone()).collect())
+    }
+
     /// The characters read in `line`, and how many steps the recognizer took along it
     fn recognize(&self, line: &Picture) -> Result<(Vec<Read>, i32), OcrError> {
+        let (values, steps, count) = self.recognizer_output(line)?;
+        Ok((self.decode(&values, steps, count), steps as i32))
+    }
+
+    /// The recognizer's output for `line`: each step's likelihood of each class, how many steps, how many classes
+    fn recognizer_output(&self, line: &Picture) -> Result<(Vec<f32>, usize, usize), OcrError> {
         let w = 16.max((REC_HEIGHT as f64 * line.width as f64 / line.height as f64).ceil() as i32);
         let scaled = line.scaled(w, REC_HEIGHT);
         let n = (w * REC_HEIGHT) as usize;
@@ -1170,7 +1191,7 @@ impl PaddleOcr {
         if output.values.len() < steps * count {
             return Err(OcrError(format!("the recognizer gave {} values for its shape {:?}", output.values.len(), output.shape)));
         }
-        Ok((self.decode(&output.values, steps, count), steps as i32))
+        Ok((output.values, steps, count))
     }
 
     /// CTC: at each step the likeliest class it may read; repeats are one character, blanks none.

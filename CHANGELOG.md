@@ -13,6 +13,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 
 - **A list read with OCR is a box per item**: a list in a picture or an app's image (・, ●, ■, ①, 1., (1)…) was one box with the heading over it, or with the paragraph under it, so a card's sentence ran from one item into the next. Now each item is a box of its own, with its wrapped lines, as an app's lists already were; a lone ・ in a paragraph doesn't split it, and speech bubbles are put together as before.
 - **※ is read, and a note is a box of its own**: OCR's recognizer doesn't know ※ and left it out (※1 read as 1), and a note under a price ran into the text around it. Hiroi now tells ※ from its shape (an X with four dots, not 米, so 米国 stays 米国), keeps it, and makes a line starting with it a box of its own; a ※1 inside a sentence stays in it. ○ and ◆ at the start of a list's items are read too, instead of 〇, ● or nothing.
+- **Kanji written by hand can be found two more ways**: ⋮ beside the Write tab's box chooses Google ML Kit (as before), *Strokes (KanjiVG)*, which compares your strokes with each kanji's stroke order in Hiroi itself, or *OCR model (PaddleOCR)*, which reads what you wrote as a picture, as the screen is read. Neither needs a download. With the strokes, *Strict stroke order* puts kanji written in their order first, marks those written wrongly in red, and tapping one says which of your strokes were out of order, the other way round, too many or missing, showing them in red and the kanji's strokes dashed.
 
 ## 6.8.0
 

@@ -77,6 +77,11 @@ impl KanjiStrokes {
         &APP
     }
 
+    /// The kanji whose strokes are known, in no order
+    pub fn kanji(&self) -> impl Iterator<Item = &str> {
+        self.starts.keys().map(|k| &**k)
+    }
+
     /// Whether `kanji`'s strokes are known
     pub fn has(&self, kanji: &str) -> bool {
         self.starts.contains_key(kanji)
