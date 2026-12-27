@@ -16,34 +16,19 @@
             android:orientation="vertical"
             android:padding="24dp">
 
-            <TextView
-                style="@android:style/TextAppearance.DeviceDefault.Large"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/app_name" />
-
-            <TextView
+            <!-- What's wrong or missing in the setup, updates and news; gone without any -->
+            <io.github.kvth.hiroi.NoticeSlider
+                android:id="@+id/home_notices"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/setup_intro" />
+                android:layout_marginBottom="16dp" />
 
             <!-- What Hiroi is used for: search, the lookups, the saved screens -->
             <LinearLayout
                 android:id="@+id/home_main"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
                 android:orientation="vertical" />
-
-            <!-- A warning about duplicate notes in the cards' deck, when it has some -->
-            <LinearLayout
-                android:id="@+id/home_duplicates"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="vertical"
-                android:visibility="gone" />
 
             <!-- The setup steps, until the accessibility service is on -->
             <LinearLayout

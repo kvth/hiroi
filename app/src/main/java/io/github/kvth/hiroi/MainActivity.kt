@@ -90,7 +90,9 @@ import io.github.kvth.hiroi.audio.LocalRecording
 import io.github.kvth.hiroi.dictionary.RustDictionaries
 import io.github.kvth.hiroi.dictionary.DictionaryFacts
 import io.github.kvth.hiroi.dictionary.DictionaryProblem
+import io.github.kvth.hiroi.dictionary.DictionaryImports
 import io.github.kvth.hiroi.dictionary.DictionaryInfo
+import io.github.kvth.hiroi.dictionary.ImportList
 import io.github.kvth.hiroi.dictionary.DictionaryKind
 import io.github.kvth.hiroi.dictionary.DictionarySettings
 import io.github.kvth.hiroi.dictionary.DictionaryDownload
@@ -121,7 +123,6 @@ import io.github.kvth.hiroi.translation.TargetLanguage
 import io.github.kvth.hiroi.translation.TranslationServices
 import io.github.kvth.hiroi.translation.TranslationSettings
 import java.io.File
-import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.Executors
 
@@ -166,7 +167,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.import_dictionary).setOnClickListener {
             // Of any type: apps disagree on the zip one, so the import checks it.
             @Suppress("DEPRECATION")
-            startActivityForResult(FileTransfer.openIntent(), REQUEST_IMPORT)
+            startActivityForResult(FileTransfer.openIntent(multiple = true), REQUEST_IMPORT)
         }
         findViewById<Button>(R.id.cards_import).setOnClickListener {
             @Suppress("DEPRECATION")
@@ -285,8 +286,11 @@ class MainActivity : Activity() {
         }
         findViewById<ImageView>(R.id.example_image).setImageBitmap(exampleImage())
         setUpAnki()
+        DictionaryImports.onChange = onImports
+        DictionaryImports.onProgress = findViewById<ImportList>(R.id.import_list)::showProgress
         val restored = savedInstanceState?.getString(KEY_PAGE)?.let(Page::valueOf)
         if (restored != null) showPage(restored, back = savedInstanceState.getString(KEY_BACK)?.let(Page::valueOf)) else showPage(pageFrom(intent))
+        showImports()
         if (savedInstanceState == null) importFrom(intent)
     }
 
@@ -590,6 +594,11 @@ class MainActivity : Activity() {
      */
     private fun showPage(shown: Page?, back: Page? = Page.SETTINGS.takeIf { shown != null && shown != Page.SETTINGS }) {
         if (shown != page) this.back = back
+        // How imports went is said until the page is left
+        if (page == Page.DICTIONARIES && shown != page) {
+            if (!DictionaryImports.running && DictionaryImports.asking.isEmpty()) DictionaryImports.clearFinished()
+            if (findViewById<View>(R.id.check_updates).isEnabled) findViewById<View>(R.id.update_check).visibility = View.GONE
+        }
         page = shown
         findViewById<View>(R.id.home).visibility = if (shown == null) View.VISIBLE else View.GONE
         for (p in Page.entries) findViewById<View>(p.view).visibility = if (p == shown) View.VISIBLE else View.GONE
@@ -618,12 +627,13 @@ class MainActivity : Activity() {
     }
 
     /**
-     * The home screen: what Hiroi is used for, in cards (search, translate, the camera, the
-     * lookups, the saved screens), What's new after an update, and Settings. Until the
+     * The home screen: what needs a look ([showNotices]), what Hiroi is used for, in cards (search,
+     * translate, the camera, the lookups, the saved screens), and Settings. Until the
      * accessibility service is on, the setup steps come before Settings, with the pages that are
-     * steps too (dictionaries, Anki, trying it) and their numbers.
+     * steps too (dictionaries, Anki, trying it) and their numbers. Without [check], after one, it
+     * doesn't look for dictionary updates and duplicates again.
      */
-    private fun showHome() {
+    private fun showHome(check: Boolean = true) {
         val ready = accessibilityServiceEnabled()
         placeSetupSteps(onHome = !ready)
         val main = findViewById<LinearLayout>(R.id.home_main)
@@ -659,11 +669,7 @@ class MainActivity : Activity() {
 
         val list = findViewById<LinearLayout>(R.id.home_pages)
         list.removeAllViews()
-        fun row(page: Page, summary: String, title: String = getString(page.title)) = list.addView(pageRow(title, summary) { showPage(page, back = null) })
-        val seen = seenVersion()
-        if (seen.updated) row(Page.CHANGELOG, getString(R.string.page_changelog_updated, seen.seen, BuildConfig.VERSION_NAME))
-        // With the service on, a phone that may stop Hiroi would switch it off again
-        if (ready && !runsInBackground()) row(Page.SETUP, getString(R.string.home_background_summary), getString(R.string.home_background))
+        fun row(page: Page, summary: String, title: String) = list.addView(pageRow(title, summary) { showPage(page, back = null) })
         if (!ready) {
             row(Page.DICTIONARIES, dictionariesSummary(), getString(R.string.step_dictionaries))
             row(Page.ANKI, getString(R.string.page_anki_summary), getString(R.string.step_anki))
@@ -676,8 +682,88 @@ class MainActivity : Activity() {
         val settingsSummary = if (updateCount == 0) getString(R.string.settings_summary)
         else resources.getQuantityString(R.plurals.settings_summary_updates, updateCount, getString(R.string.settings_summary), updateCount)
         list.addView(pageRow(getString(R.string.settings_title), settingsSummary, R.drawable.ic_settings) { showPage(Page.SETTINGS) })
-        showDuplicates()
+        showNotices()
+        if (!check) return
         checkDuplicates()
+        checkForUpdatesWeekly()
+    }
+
+    /**
+     * What's wrong or missing in the setup, then news, at the top of the home screen: the service
+     * off, dictionaries missing, off, damaged or with updates, Anki's settings, duplicates in the
+     * cards' deck, and What's new after an update.
+     */
+    private fun showNotices() {
+        val notices = ArrayList<Notice>()
+        fun notice(title: String, summary: String, problem: Boolean = true, icon: Int = R.drawable.ic_warning, open: () -> Unit) {
+            notices += Notice(icon, title, summary, problem, open)
+        }
+        fun toPage(page: Page): () -> Unit = { showPage(page, back = null) }
+        if (!accessibilityServiceEnabled()) {
+            notice(getString(R.string.notice_service_off), getString(if (serviceWasOn()) R.string.notice_service_stopped_summary else R.string.notice_service_off_summary)) {
+                open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        } else if (!runsInBackground()) {
+            // With the service on, a phone that may stop Hiroi would switch it off again
+            notice(getString(R.string.home_background), getString(R.string.home_background_summary), open = toPage(Page.SETUP))
+        }
+
+        val asking = DictionaryImports.asking
+        if (asking.isNotEmpty()) {
+            notice(getString(R.string.notice_import_asking), asking.joinToString("\n") { it.text }, open = toPage(Page.DICTIONARIES))
+        }
+        val failed = DictionaryImports.items.filter { it.state == DictionaryImports.State.FAILED }
+        if (failed.isNotEmpty()) {
+            notice(getString(R.string.notice_import_failed), failed.joinToString("\n") { "${it.name}: ${it.text}" }, open = toPage(Page.DICTIONARIES))
+        }
+        val installed = dictionaries.dictionaries()
+        val names = DictionarySettings(this)
+        if (installed.isEmpty()) {
+            // Unless the first ones are on their way
+            if (!DictionaryImports.running) notice(getString(R.string.notice_no_dictionaries), getString(R.string.page_dictionaries_none), open = toPage(Page.DICTIONARIES))
+        } else if (installed.none { it.enabled }) {
+            notice(getString(R.string.notice_dictionaries_off), getString(R.string.notice_dictionaries_off_summary), open = toPage(Page.DICTIONARIES))
+        }
+        val broken = installed.filter { it.id in dictionaryProblems }
+        if (broken.isNotEmpty()) {
+            notice(
+                resources.getQuantityString(R.plurals.notice_dictionaries_damaged, broken.size, broken.size),
+                getString(R.string.notice_dictionaries_damaged_summary, broken.joinToString(", ") { names.name(it.title) }),
+                open = toPage(Page.DICTIONARIES),
+            )
+        }
+
+        val format = anki.cardFormat
+        if (anki.ankiDroid && (anki.enabled || format.complete) && !AnkiDroidApi.hasPermission(this)) {
+            notice(
+                getString(R.string.notice_anki), getString(if (AnkiDroidApi.installed(this)) R.string.ankidroid_permission_missing else R.string.ankidroid_missing),
+                open = toPage(Page.ANKI),
+            )
+        }
+        if (!format.complete && (format.deck.isNotEmpty() || format.model.isNotEmpty())) {
+            notice(getString(R.string.notice_cards), getString(R.string.notice_cards_summary), open = toPage(Page.ANKI))
+        }
+        duplicatesNotice()?.let { notices += it }
+
+        val pending = foundUpdates.pending(installed)
+        val updates = installed.filter { it.id in pending && it.id !in DictionaryImports.updating }
+        if (updates.isNotEmpty()) {
+            notice(
+                resources.getQuantityString(R.plurals.notice_updates, updates.size, updates.size), updates.joinToString(", ") { names.name(it.title) },
+                problem = false, icon = R.drawable.ic_download,
+            ) {
+                showPage(Page.DICTIONARIES, back = null)
+                confirmUpdate(updates)
+            }
+        }
+        val seen = seenVersion()
+        if (seen.updated) {
+            notice(
+                getString(R.string.changelog_title), getString(R.string.page_changelog_updated, seen.seen, BuildConfig.VERSION_NAME),
+                problem = false, icon = R.drawable.ic_new, open = toPage(Page.CHANGELOG),
+            )
+        }
+        findViewById<NoticeSlider>(R.id.home_notices).show(notices)
     }
 
     /** The cards' deck's duplicates as last found ([checkDuplicates]), with the card format they were found for */
@@ -700,32 +786,25 @@ class MainActivity : Activity() {
                 checkingDuplicates = false
                 if (isDestroyed) return@runOnUiThread
                 found.fold({ duplicates = format to it }, { Log.i(TAG, "No duplicate check: ${it.message}") })
-                showDuplicates()
+                if (page == null) showNotices()
             }
         }
     }
 
     /**
      * The home screen's warning: the words with more than one note in the cards' deck, as last
-     * found for the card format as it is, a tap listing them; none while all of them were hidden.
+     * found for the card format as it is, a tap listing them; null while all of them are hidden.
      */
-    private fun showDuplicates() {
-        val box = findViewById<LinearLayout>(R.id.home_duplicates)
-        box.removeAllViews()
-        val (format, all) = duplicates?.takeIf { it.first == anki.cardFormat } ?: run {
-            box.visibility = View.GONE
-            return
-        }
+    private fun duplicatesNotice(): Notice? {
+        val (format, all) = duplicates?.takeIf { it.first == anki.cardFormat } ?: return null
         // Unless all of them were hidden: the warning comes back with another duplicate, or note of one
         val hidden = hiddenDuplicates()
-        box.visibility = if (all.all { hidden.containsAll(it.ids) }) View.GONE else View.VISIBLE
-        if (box.visibility == View.GONE) return
+        if (all.all { hidden.containsAll(it.ids) }) return null
         val words = all.take(DUPLICATES_NAMED).joinToString("、", transform = ::duplicateLabel) + if (all.size > DUPLICATES_NAMED) "…" else ""
-        box.addView(pageRow(
-            getString(R.string.home_duplicates, format.deck),
+        return Notice(
+            R.drawable.ic_warning, getString(R.string.home_duplicates, format.deck),
             resources.getQuantityString(R.plurals.home_duplicates_summary, all.size, all.size, words),
-            R.drawable.ic_warning,
-        ) { listDuplicates(format.deck, all) })
+        ) { listDuplicates(format.deck, all) }
     }
 
     /** A duplicate's word, with its context if it has one */
@@ -744,7 +823,7 @@ class MainActivity : Activity() {
             .setNeutralButton(R.string.duplicates_browse_all) { _, _ -> browseNotes(all.flatMap { it.ids }) }
             .setNegativeButton(R.string.duplicates_hide) { _, _ ->
                 duplicatesPrefs().edit().putStringSet(hiddenKey(), all.flatMap { it.ids }.mapTo(HashSet(), Long::toString)).apply()
-                showDuplicates()
+                showNotices()
                 Toast.makeText(this, R.string.duplicates_hidden, Toast.LENGTH_LONG).show()
             }
             .setPositiveButton(R.string.duplicates_close, null)
@@ -975,6 +1054,11 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         profile.release()
         OfflineExamples.removeListener(showOfflineExamples)
+        // A new one may be there already
+        if (DictionaryImports.onChange === onImports) {
+            DictionaryImports.onChange = null
+            DictionaryImports.onProgress = null
+        }
         super.onDestroy()
     }
 
@@ -1896,7 +1980,7 @@ class MainActivity : Activity() {
         importFrom(intent)
     }
 
-    /** "Open with" / "Share" a dictionary zip, e.g. right after downloading it in a browser, or a settings export. */
+    /** "Open with" / "Share" a dictionary zip, or several, e.g. right after downloading it in a browser, or a settings export. */
     private fun importFrom(intent: Intent) {
         val uri = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
@@ -1905,6 +1989,20 @@ class MainActivity : Activity() {
             } else {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
+                val dictionaries = uris.orEmpty().filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+                if (dictionaries.isNotEmpty()) {
+                    showPage(Page.DICTIONARIES)
+                    importDictionaries(dictionaries)
+                }
+                return
             }
             else -> null
         } ?: return
@@ -1920,7 +2018,7 @@ class MainActivity : Activity() {
                     importSettings(uri)
                 } else {
                     showPage(Page.DICTIONARIES)
-                    importDictionary(sizeOf(uri)) { contentResolver.openInputStream(uri)!! }
+                    importDictionaries(listOf(uri))
                 }
             } else {
                 showPage(Page.ANKI)
@@ -1934,8 +2032,10 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
-        if (requestCode == REQUEST_IMPORT && resultCode == RESULT_OK && uri != null) {
-            importDictionary(sizeOf(uri)) { contentResolver.openInputStream(uri)!! }
+        if (requestCode == REQUEST_IMPORT && resultCode == RESULT_OK && data != null) {
+            // Several come as clip data
+            val clip = data.clipData
+            importDictionaries(if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri } else listOfNotNull(uri))
         }
         if (requestCode == REQUEST_YOMITAN_SETTINGS && resultCode == RESULT_OK && uri != null) importYomitanSettings(uri)
         if (requestCode == REQUEST_EXPORT_COLLECTION && resultCode == RESULT_OK && uri != null) exportCollection({ contentResolver.openOutputStream(uri, "wt")!! })
@@ -2154,11 +2254,11 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Runs [work] in the background with its progress in the import status line and bar, keeping the screen on. */
+    /** Runs [work] in the background with its progress in the status line and bar under the collections' buttons, keeping the screen on. */
     private fun dictionaryWork(start: Int, work: ((RustDictionaries.Progress) -> Unit) -> String) {
-        val buttons = listOf(R.id.import_dictionary, R.id.check_updates, R.id.update_banner_button, R.id.export_collection, R.id.import_collection).map { findViewById<Button>(it) }
+        val buttons = listOf(R.id.export_collection, R.id.import_collection).map { findViewById<Button>(it) }
         buttons.forEach { it.isEnabled = false }
-        val progress = startProgress(start)
+        val progress = startProgress(start, R.id.collection_status, R.id.collection_progress)
         background.execute {
             val message = try {
                 work(progress)
@@ -2169,25 +2269,26 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 buttons.forEach { it.isEnabled = true }
-                endProgress(message)
+                endProgress(message, R.id.collection_status, R.id.collection_progress)
                 showDictionaries()
             }
         }
     }
 
     /**
-     * Shows [start] in the import status line, with the bar going, and keeps the screen on; what
+     * Shows [start] in the status line [statusView], with the bar going, and keeps the screen on; what
      * it returns, called from any thread, shows how far the work is: a few times a second at most,
      * as some work tells it after each 64 kB.
      */
-    private fun startProgress(start: Int, statusView: Int = R.id.import_status, barView: Int = R.id.import_progress): (RustDictionaries.Progress) -> Unit {
+    private fun startProgress(start: Int, statusView: Int, barView: Int): (RustDictionaries.Progress) -> Unit {
         val status = findViewById<TextView>(statusView)
         val bar = findViewById<ProgressBar>(barView)
         status.visibility = View.VISIBLE
         status.setText(start)
         bar.visibility = View.VISIBLE
         bar.isIndeterminate = true
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        working++
+        keepScreenOn()
         var shown = 0L
         var known = false
         return { progress ->
@@ -2213,9 +2314,10 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Shows [message] in the import status line, in place of the progress, and lets the screen turn off. */
-    private fun endProgress(message: String, statusView: Int = R.id.import_status, barView: Int = R.id.import_progress) {
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    /** Shows [message] in the status line, in place of the progress, and lets the screen turn off. */
+    private fun endProgress(message: String, statusView: Int, barView: Int) {
+        working--
+        keepScreenOn()
         findViewById<ProgressBar>(barView).visibility = View.GONE
         findViewById<TextView>(statusView).text = message
     }
@@ -2225,6 +2327,12 @@ class MainActivity : Activity() {
         if (uri.scheme == ContentResolver.SCHEME_FILE) File(uri.path!!).length()
         else contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
     }.getOrNull() ?: 0L
+
+    /** The name of the file at [uri], or its address's end if its app doesn't say */
+    private fun nameOf(uri: Uri): String = runCatching {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) null
+        else contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull() ?: uri.lastPathSegment.orEmpty().substringAfterLast('/')
 
     private fun fileSize(bytes: Long): String = android.text.format.Formatter.formatShortFileSize(this, bytes)
 
@@ -2242,23 +2350,7 @@ class MainActivity : Activity() {
 
     /** Dictionaries from a collection Hiroi exported, added after the ones here. */
     private fun importCollection(uri: Uri) = dictionaryWork(R.string.collection_importing) { progress ->
-        contentResolver.openInputStream(uri)!!.use { input -> importCollection(input, sizeOf(uri), progress) }
-    }
-
-    /** Imports the collection in [input], of [size] bytes (0 if unknown); returns what to show. */
-    private fun importCollection(input: InputStream, size: Long, progress: (RustDictionaries.Progress) -> Unit): String {
-        val started = SystemClock.elapsedRealtime()
-        val result = dictionaries.importCollection(input) { read ->
-            progress(
-                if (size > 0) RustDictionaries.Progress(getString(R.string.collection_import_progress_of, fileSize(read), fileSize(size)), read, size)
-                else RustDictionaries.Progress(getString(R.string.collection_import_progress, fileSize(read))),
-            )
-        }
-        Log.i(TAG, "Imported a collection of ${result.added.size} dictionaries in ${SystemClock.elapsedRealtime() - started} ms")
-        return listOfNotNull(
-            getString(R.string.collection_imported, result.added.size, result.added.joinToString(", ")),
-            result.skipped.takeIf { it.isNotEmpty() }?.let { getString(R.string.collection_skipped, it.joinToString(", ")) },
-        ).joinToString("\n")
+        contentResolver.openInputStream(uri)!!.use { input -> DictionaryImports.importCollection(this, input, sizeOf(uri), progress) }
     }
 
     override fun onResume() {
@@ -2267,8 +2359,7 @@ class MainActivity : Activity() {
         OfflineExamples.start(this)
         val ready = accessibilityServiceEnabled()
         setStatus(R.id.accessibility_status, ready)
-        val wasOn = getSharedPreferences(HiroiAccessibilityService.PREFS, MODE_PRIVATE).getBoolean(HiroiAccessibilityService.KEY_WAS_ON, false)
-        findViewById<View>(R.id.accessibility_switched_off).visibility = if (!ready && wasOn) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.accessibility_switched_off).visibility = if (!ready && serviceWasOn()) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.background_status).setText(if (runsInBackground()) R.string.background_status_on else R.string.background_status_off)
         setStatus(R.id.assistant_status, getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT))
         showAnkiBackend()
@@ -2277,66 +2368,37 @@ class MainActivity : Activity() {
         if (page == null) showHome()
     }
 
-    /** Whether [input] (marked and reset: what's read stays to read) is a collection of dictionaries, by its first zip entry */
-    private fun isCollection(input: java.io.InputStream): Boolean {
-        input.mark(COLLECTION_HEAD)
-        val head = ByteArray(COLLECTION_HEAD)
-        var n = 0
-        while (n < head.size) {
-            val read = input.read(head, n, head.size - n)
-            if (read < 0) break
-            n += read
-        }
-        input.reset()
-        return RustSetup.isCollection(head.copyOf(n))
+    /**
+     * Imports the dictionaries (or collections) in [uris], one after another: [DictionaryImports]
+     * shows how far each is under the import button, and asks about those already here.
+     */
+    private fun importDictionaries(uris: List<Uri>) {
+        for (uri in uris) DictionaryImports.add(this, nameOf(uri), sizeOf(uri)) { contentResolver.openInputStream(uri)!! }
+        // The page scrolled down, where the last import's results aren't in sight
+        findViewById<ScrollView>(Page.DICTIONARIES.view).smoothScrollTo(0, 0)
     }
 
-    /** Imports the dictionary, or collection, that [open] reads, of [size] bytes (0 if unknown). */
-    private fun importDictionary(size: Long = 0, open: () -> InputStream) {
-        val button = findViewById<Button>(R.id.import_dictionary)
-        button.isEnabled = false
-        val progress = startProgress(R.string.import_copying)
-        background.execute {
-            val message = try {
-                open().buffered(1 shl 16).use { input ->
-                    if (isCollection(input)) {
-                        // Read as it comes: a collection can be gigabytes, too much to copy first
-                        importCollection(input, size, progress)
-                    } else {
-                        // ZipFile needs random access, so copy the picked dictionary first.
-                        val zip = File(cacheDir, "import.zip")
-                        try {
-                            zip.outputStream().use { out ->
-                                val buffer = ByteArray(1 shl 16)
-                                var copied = 0L
-                                while (true) {
-                                    val n = input.read(buffer)
-                                    if (n < 0) break
-                                    out.write(buffer, 0, n)
-                                    copied += n
-                                    progress(RustDictionaries.Progress(getString(R.string.import_copying), copied, size))
-                                }
-                            }
-                            val started = SystemClock.elapsedRealtime()
-                            val info = dictionaries.import(zip, progress)
-                            Log.i(TAG, "Imported ${info.title} in ${SystemClock.elapsedRealtime() - started} ms: ${info.terms} terms, ${info.meta} meta, ${info.kanji} kanji")
-                            getString(R.string.import_done, info.title)
-                        } finally {
-                            zip.delete()
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Import failed: ${e.message}", e)
-                getString(R.string.import_failed, e.message ?: e.javaClass.simpleName)
-            }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                button.isEnabled = true
-                endProgress(message)
-                showDictionaries()
-            }
-        }
+    private val onImports: () -> Unit = ::showImports
+
+    /** How many of [DictionaryImports] were finished when the dictionaries were last listed */
+    private var importsListed = 0
+
+    /** The imports and updates under their buttons, with the dictionaries they added in the list */
+    private fun showImports() {
+        findViewById<ImportList>(R.id.import_list).show()
+        keepScreenOn()
+        val finished = DictionaryImports.items.count { it.finished }
+        if (finished > importsListed) showDictionaries() else if (page == null) showNotices()
+        importsListed = finished
+    }
+
+    /** The dictionary works going on ([startProgress]) */
+    private var working = 0
+
+    /** Keeps the screen on while dictionaries are imported or worked on */
+    private fun keepScreenOn() {
+        if (working > 0 || DictionaryImports.running) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     /** The dictionaries that can't be used, as last found ([checkDictionaryProblems]) */
@@ -2363,6 +2425,7 @@ class MainActivity : Activity() {
 
     private fun showDictionaries(check: Boolean = true) {
         if (check) checkDictionaryProblems()
+        if (page == null) showNotices()
         val list = findViewById<LinearLayout>(R.id.dictionary_list)
         list.removeAllViews()
         val installed = dictionaries.dictionaries()
@@ -2372,7 +2435,7 @@ class MainActivity : Activity() {
         showSorting()
         showGrouping()
         val pending = foundUpdates.pending(installed)
-        showUpdateBanner(installed.filter { it.id in pending })
+        showUpdateBanner(installed.filter { it.id in pending && it.id !in DictionaryImports.updating })
         val density = resources.displayMetrics.density
         val kinds = DictionarySettings(this).kinds(dictionaries, enabledOnly = false)
         for ((index, info) in installed.withIndex()) {
@@ -3123,8 +3186,8 @@ class MainActivity : Activity() {
     }
 
     /**
-     * The weekly check, when the dictionaries page opens, if it's on and a week has passed since the
-     * last one. It shows nothing unless it finds updates, and then only on the page.
+     * The weekly check, when the home screen or the dictionaries page opens, if it's on and a week
+     * has passed since the last one. It shows nothing unless it finds updates, and then only there.
      */
     private fun checkForUpdatesWeekly() {
         if (!DictionarySettings(this).weeklyUpdateCheck || !foundUpdates.due(System.currentTimeMillis())) return
@@ -3137,12 +3200,21 @@ class MainActivity : Activity() {
      * home screen.
      */
     private fun checkForUpdates(only: DictionaryInfo? = null, quiet: Boolean = false) {
-        val status = findViewById<TextView>(R.id.import_status)
+        val status = findViewById<TextView>(R.id.update_status)
+        val error = findViewById<TextView>(R.id.update_error)
+        val bar = findViewById<View>(R.id.update_progress)
         val button = findViewById<Button>(R.id.check_updates)
         if (!quiet) {
-            status.visibility = View.VISIBLE
+            DictionaryImports.clearFinished()
+            findViewById<View>(R.id.update_check).visibility = View.VISIBLE
+            findViewById<TextView>(R.id.update_check_title).text = only?.let { DictionarySettings(this).name(it.title) } ?: getString(R.string.updates_check)
             status.setText(R.string.updates_checking)
+            status.visibility = View.VISIBLE
+            error.visibility = View.GONE
+            bar.visibility = View.VISIBLE
             button.isEnabled = false
+            // Asked for in a dictionary's settings, further down
+            findViewById<ScrollView>(Page.DICTIONARIES.view).smoothScrollTo(0, 0)
         }
         updateChecks.execute {
             // One queued behind another (the page opened again meanwhile) finds it done
@@ -3164,21 +3236,19 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 if (!quiet) {
-                    // Unless dictionary work started meanwhile (it turns the buttons back on when done)
-                    button.isEnabled = findViewById<Button>(R.id.import_dictionary).isEnabled
-                    status.text = when {
-                        result.updatable == 0 -> getString(R.string.updates_none_updatable)
-                        else -> listOfNotNull(
-                            checked.found.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_available, it.entries.joinToString(", ") { (i, u) -> "${i.title} → ${u.revision}" }) },
-                            checked.current.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_up_to_date, it.joinToString(", ") { i -> i.title }) },
-                            checked.failed.takeIf { it.isNotEmpty() }?.let {
-                                getString(R.string.updates_failed, it.entries.joinToString(", ") { (i, e) -> "${i.title} ($e)" })
-                            },
-                        ).joinToString("\n")
-                    }
+                    button.isEnabled = true
+                    bar.visibility = View.GONE
+                    val names = DictionarySettings(this)
+                    status.text = if (result.updatable == 0) getString(R.string.updates_none_updatable) else listOfNotNull(
+                        checked.found.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_available, it.entries.joinToString(", ") { (i, u) -> "${names.name(i.title)} → ${u.revision}" }) },
+                        checked.current.takeIf { it.isNotEmpty() }?.let { getString(R.string.updates_up_to_date, it.joinToString(", ") { i -> names.name(i.title) }) },
+                    ).joinToString("\n")
+                    status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
+                    error.text = checked.failed.entries.joinToString("\n") { (i, e) -> getString(R.string.updates_failed, "${names.name(i.title)}: $e") }
+                    error.visibility = if (checked.failed.isEmpty()) View.GONE else View.VISIBLE
                 }
                 showDictionaries()
-                if (page == null) showHome()
+                if (page == null) showHome(check = false)
                 if (!quiet && checked.found.isNotEmpty()) confirmUpdate(checked.found.keys.toList())
             }
         }
@@ -3190,7 +3260,7 @@ class MainActivity : Activity() {
      */
     private fun confirmUpdate(list: List<DictionaryInfo>) {
         val pending = foundUpdates.pending(list)
-        val offered = list.filter { it.id in pending }
+        val offered = list.filter { it.id in pending && it.id !in DictionaryImports.updating }
         if (offered.isEmpty()) return
         val settings = DictionarySettings(this)
         val metered = getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
@@ -3230,32 +3300,39 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Downloads each new version and imports it in place of the old one; settings that name the
-     * old one by its title (an update can change it: Jitendex and JMdict have their date in it)
-     * then name the new one.
+     * Downloads each new version and imports it in place of the old one, among the imports
+     * ([DictionaryImports]), which show how far each is; one that fails doesn't stop the others.
+     * Settings that name the old one by its title (an update can change it: Jitendex and JMdict
+     * have their date in it) then name the new one.
      */
-    private fun updateDictionaries(list: List<DictionaryInfo>) = dictionaryWork(R.string.updates_updating) { progress ->
-        val done = mutableListOf<String>()
+    private fun updateDictionaries(list: List<DictionaryInfo>) {
         val pending = foundUpdates.pending(list)
+        val names = DictionarySettings(this)
+        // What the check said is no longer so
+        findViewById<View>(R.id.update_check).visibility = View.GONE
         for (old in list) {
             val update = pending[old.id] ?: continue
-            val zip = File(cacheDir, "update.zip")
-            try {
-                DictionaryDownload.download(update.downloadUrl, zip) { bytes, total ->
-                    progress(
-                        if (total > 0) RustDictionaries.Progress(getString(R.string.updates_downloading_of, old.title, fileSize(bytes), fileSize(total)), bytes, total)
-                        else RustDictionaries.Progress(getString(R.string.updates_downloading, old.title, fileSize(bytes))),
-                    )
+            DictionaryImports.update(this, names.name(old.title), old.id) { progress ->
+                val zip = File(cacheDir, "update.zip")
+                try {
+                    DictionaryDownload.download(update.downloadUrl, zip) { bytes, total ->
+                        progress(
+                            if (total > 0) RustDictionaries.Progress(getString(R.string.updates_downloading_of, fileSize(bytes), fileSize(total)), bytes, total)
+                            else RustDictionaries.Progress(getString(R.string.updates_downloading, fileSize(bytes))),
+                        )
+                    }
+                    dictionaries.replace(old.id, zip, progress).also {
+                        renameDictionary(old.title, it.title)
+                        foundUpdates.remove(old.id)
+                    }
+                } finally {
+                    zip.delete()
                 }
-                val info = dictionaries.replace(old.id, zip, progress)
-                renameDictionary(old.title, info.title)
-                foundUpdates.remove(old.id)
-                done += info.title
-            } finally {
-                zip.delete()
             }
         }
-        getString(R.string.updates_done, done.joinToString(", "))
+        // Without those being updated in the banner
+        showDictionaries()
+        findViewById<ScrollView>(Page.DICTIONARIES.view).smoothScrollTo(0, 0)
     }
 
     /**
@@ -3445,6 +3522,9 @@ class MainActivity : Activity() {
         val component = ComponentName(this, HiroiAccessibilityService::class.java)
         return enabled.split(':').any { ComponentName.unflattenFromString(it) == component }
     }
+
+    /** Whether the service was on before: it's off now though it wasn't, if the phone stopped Hiroi */
+    private fun serviceWasOn() = getSharedPreferences(HiroiAccessibilityService.PREFS, MODE_PRIVATE).getBoolean(HiroiAccessibilityService.KEY_WAS_ON, false)
 
     /**
      * Whether Android lets Hiroi run in the background: no battery optimisation for it, and not
@@ -3642,8 +3722,8 @@ class MainActivity : Activity() {
         const val CHANGELOG_PREFS = "changelog"
         const val KEY_SEEN_VERSION = "seen"
 
-        /** Imports and deletes run one at a time, and outlive the activity if the user leaves. */
-        val background = Executors.newSingleThreadExecutor()
+        /** Everything done to the dictionaries, one at a time, imports too */
+        val background = DictionaryImports.worker
 
         /** Update checks, apart from [background], so waiting on the network doesn't hold up the rest */
         val updateChecks = Executors.newSingleThreadExecutor()
@@ -3656,9 +3736,6 @@ class MainActivity : Activity() {
 
         /** The duplicates the home screen's warning names; the list has all of them */
         const val DUPLICATES_NAMED = 5
-
-        /** How much of a file is read to tell a collection by its first zip entry's name */
-        const val COLLECTION_HEAD = 512
 
         const val DUPLICATES_PREFS = "deck_duplicates"
         const val KEY_HIDDEN_DUPLICATES = "hidden_"

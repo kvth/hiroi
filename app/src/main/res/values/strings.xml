@@ -4,7 +4,6 @@
     <string name="accessibility_label">Hiroi 拾い screen text</string>
     <string name="accessibility_description">Reads the text currently on screen when you press the accessibility button or invoke Hiroi as assistant, so you can copy it or look it up, and scrolls the app when you drag with two fingers over Hiroi\'s overlay. Nothing is stored or sent anywhere.</string>
 
-    <string name="setup_intro">Hiroi grabs the text on your screen so you can copy it or send it to your dictionary app, even where an app doesn\'t let you select text.</string>
     <string name="step_accessibility">1. Turn on the accessibility service</string>
     <string name="step_accessibility_hint">Sideloaded app? If the switch is greyed out, open App info, tap ⋮ and choose \"Allow restricted settings\" first.</string>
     <string name="accessibility_switched_off">It was on and is off now. If you didn\'t turn it off, the phone stopped Hiroi in the background and Android switched it off with it: turn it on again, and let Hiroi run in the background (below).</string>
@@ -14,12 +13,32 @@
     <string name="allow_background">Run in the background</string>
     <string name="home_background">Hiroi may be stopped</string>
     <string name="home_background_summary">The phone may stop Hiroi in the background, which switches its accessibility service off: see Setup</string>
+    <string name="notice_service_off">Hiroi is off</string>
+    <string name="notice_service_off_summary">Turn on Hiroi screen text in the accessibility settings to read other apps\' screens; the steps are below</string>
+    <string name="notice_service_stopped_summary">Its accessibility service was on and is off now: turn it on again</string>
+    <string name="notice_import_asking">Replace or skip?</string>
+    <string name="notice_import_failed">Import or update failed</string>
+    <string name="notice_no_dictionaries">No dictionaries</string>
+    <string name="notice_dictionaries_off">All dictionaries are off</string>
+    <string name="notice_dictionaries_off_summary">Lookups find nothing: turn one on</string>
+    <plurals name="notice_dictionaries_damaged">
+        <item quantity="one">%d dictionary is damaged</item>
+        <item quantity="other">%d dictionaries are damaged</item>
+    </plurals>
+    <string name="notice_dictionaries_damaged_summary">%s: delete and import again</string>
+    <plurals name="notice_updates">
+        <item quantity="one">%d dictionary has an update</item>
+        <item quantity="other">%d dictionaries have updates</item>
+    </plurals>
+    <string name="notice_anki">Anki can\'t be reached</string>
+    <string name="notice_cards">Anki cards aren\'t set up</string>
+    <string name="notice_cards_summary">The card format lacks its deck, its note type or its fields: choose them, or import it from Yomitan</string>
     <string name="step_assistant">2. Optional: make Hiroi your digital assistant app</string>
     <string name="step_assistant_hint">Then long-pressing the power button (or swiping up from a bottom corner) opens Hiroi. Enable \"Use text from screen\" in the same settings page. If long-pressing power still opens the power menu (or another assistant), set it to the digital assistant in the power button\'s settings: on Pixel System → Gestures → Press &amp; hold power button, on Samsung Advanced features → Side button, on realme, OPPO and OnePlus Additional settings → Power button.</string>
     <string name="step_usage">How to use</string>
     <string name="step_dictionaries">3. Dictionaries</string>
     <string name="step_dictionaries_hint">Import Yomitan dictionaries (.zip), the same files desktop Yomitan uses: e.g. Jitendex or JMdict for definitions, JPDB for frequency, Kanjium for pitch accent, KANJIDIC for kanji. Dictionaries higher up in the list are shown first; ▲▼ change the order. Untick a dictionary to turn it off without removing it.</string>
-    <string name="import_dictionary">Import dictionary (.zip)</string>
+    <string name="import_dictionary">Import dictionaries</string>
     <string name="export_collection">Export collection</string>
     <string name="file_save">Save to a file…</string>
     <string name="file_send">Send to an app…</string>
@@ -41,6 +60,15 @@
     <string name="import_copying">Reading file…</string>
     <string name="import_done">Imported %s</string>
     <string name="import_failed">Import failed: %s</string>
+    <string name="import_replaced">Replaced %s</string>
+    <string name="import_waiting">Waiting…</string>
+    <string name="import_exists">%1$s is already here, revision %2$s. This file has revision %3$s.</string>
+    <string name="import_exists_same">%1$s is already here, with the same revision (%2$s).</string>
+    <string name="import_replace">Replace</string>
+    <string name="import_skip">Skip</string>
+    <string name="import_replace_all">Replace all</string>
+    <string name="import_skip_all">Skip all</string>
+    <string name="import_skipped">Skipped: the one that\'s here stays as it was.</string>
     <string name="progress_percent">%1$s (%2$d%%)</string>
     <string name="no_dictionaries_installed">No dictionaries yet.</string>
     <string name="dictionary_more">More for %s</string>
@@ -343,13 +371,14 @@
     <string name="updates_metered">You\'re on mobile data: Jitendex and JMdict are big downloads.</string>
     <string name="updates_update">Update</string>
     <string name="updates_later">Later</string>
-    <string name="updates_downloading">Downloading %1$s: %2$s</string>
-    <string name="updates_downloading_of">Downloading %1$s: %2$s of %3$s</string>
-    <string name="updates_done">Updated: %1$s</string>
+    <string name="updates_downloading">Downloading: %1$s</string>
+    <string name="updates_downloading_of">Downloading: %1$s of %2$s</string>
+    <string name="updates_done">Updated to revision %1$s</string>
+    <string name="updates_update_failed">Update failed: %1$s</string>
     <string name="updates_banner">Updates available: %1$s</string>
     <string name="updates_choose">Update…</string>
     <string name="updates_weekly">Check for updates once a week</string>
-    <string name="updates_weekly_hint">When this page opens, a week after the last check. It only asks each dictionary\'s update link for its latest revision (a small file); new versions are only downloaded when you choose them.</string>
+    <string name="updates_weekly_hint">When Hiroi or this page opens, a week after the last check. It only asks each dictionary\'s update link for its latest revision (a small file); new versions are only downloaded when you choose them.</string>
     <string name="update_available_line">↑ Update available: %1$s (tap for details)</string>
     <string name="dictionary_unopenable">⚠ Can\'t be opened (%1$s), so lookups leave it out. Delete it and import it again.</string>
     <string name="dictionary_damaged">⚠ Damaged (%1$s): lookups leave out what can\'t be read from it. Delete it and import it again.</string>

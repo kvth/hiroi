@@ -9,6 +9,14 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.15.0
+
+- **Import several dictionaries at once**: pick as many zips as you like, or share them to Hiroi together. Each has its own line right under the import button, with how far it is, or why it failed.
+- **A dictionary that's already here** no longer fails: its line shows both revisions and has *Replace*, which keeps its place and switch, and *Skip*. With several, *Replace all* and *Skip all*.
+- **Updates show how far they are at the top too**: a line for each dictionary, and what a check found in a card under *Check for updates*, errors in red. One that fails no longer stops the others.
+- **The home screen starts with what needs a look**, instead of its title and introduction: the service off, dictionaries missing, off or damaged, updates to them, failed imports, Anki that can't be reached, an unfinished card format, duplicates in the deck, what's new. Several take turns; swipe to go through them, tap one to deal with it.
+- The weekly check for dictionary updates also runs when the home screen opens, not only the dictionaries page.
+
 ## 6.14.0
 
 - **Pause videos while Hiroi is open is on by default**: the video playing below pauses when the overlay opens and plays on when it closes, without turning it on first. Music pauses too; turn it off in the setup screen of a profile you use while listening. Profiles where you set it yourself keep what you chose.

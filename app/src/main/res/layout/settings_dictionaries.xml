@@ -22,7 +22,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="#22888888"
+            android:background="@drawable/status_card"
             android:gravity="center_vertical"
             android:paddingStart="12dp"
             android:visibility="gone">
@@ -41,24 +41,81 @@
                 android:text="@string/updates_choose" />
         </LinearLayout>
 
+        <!-- Above the list, so what they say is at the top of the page however long the list is -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp">
+
+            <Button
+                android:id="@+id/import_dictionary"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="@string/import_dictionary" />
+
+            <Button
+                android:id="@+id/check_updates"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="@string/updates_check" />
+        </LinearLayout>
+
+        <!-- The check for updates, and what it found -->
+        <LinearLayout
+            android:id="@+id/update_check"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/status_card"
+            android:orientation="vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/update_check_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/updates_check"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/update_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite" />
+
+            <TextView
+                android:id="@+id/update_error"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="?android:attr/colorError" />
+
+            <ProgressBar
+                android:id="@+id/update_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:indeterminate="true" />
+        </LinearLayout>
+
+        <!-- The files being imported and the dictionaries being updated, and how each went -->
+        <io.github.kvth.hiroi.dictionary.ImportList
+            android:id="@+id/import_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/dictionary_list"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:orientation="vertical" />
-
-        <Button
-            android:id="@+id/import_dictionary"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/import_dictionary" />
-
-        <Button
-            android:id="@+id/check_updates"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/updates_check" />
 
         <CheckBox
             android:id="@+id/weekly_update_check"
@@ -70,7 +127,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/updates_weekly_hint" />
-
 
         <TextView
             style="@android:style/TextAppearance.DeviceDefault.Small"
@@ -100,23 +156,23 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/collection_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/collection_hint" />
-
-
-        <TextView
-            android:id="@+id/import_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
             android:visibility="gone" />
 
         <ProgressBar
-            android:id="@+id/import_progress"
+            android:id="@+id/collection_progress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:max="1000"
             android:visibility="gone" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/collection_hint" />
     </LinearLayout>
 </ScrollView>

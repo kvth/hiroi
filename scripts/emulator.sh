@@ -353,7 +353,7 @@ cmd_import() {
   echo "==> Importing $(basename "$zip") (big dictionaries take a few minutes)"
   local line=""
   for _ in $(seq 1 900); do
-    line="$(adb logcat -d -s HiroiImport:I | grep -E 'Imported|Import failed' | tail -1 || true)"
+    line="$(adb logcat -d -s HiroiImport:I | grep -E 'Imported|Import failed|Not imported yet' | tail -1 || true)"
     [ -n "$line" ] && break
     sleep 1
   done
