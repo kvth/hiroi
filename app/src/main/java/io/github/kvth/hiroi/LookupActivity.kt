@@ -808,6 +808,11 @@ class LookupActivity : Activity() {
             }
             visibility = View.GONE
             setOnClickListener { if (previewAnkiOpens) lookup.openNote(0) else lookup.addCard(0) }
+            // As the results' card buttons: what the card gets, chosen by hand
+            setOnLongClickListener {
+                lookup.editCard(0)
+                true
+            }
         }
         brief = TextView(this).apply {
             textSize = 16f

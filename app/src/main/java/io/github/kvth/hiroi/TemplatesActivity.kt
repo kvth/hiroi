@@ -1,6 +1,5 @@
 package io.github.kvth.hiroi
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.os.Bundle
@@ -26,7 +25,7 @@ import java.util.concurrent.Executors
  * Yomitan's "Anki card templates" page: the Handlebars templates that fill the card fields, to
  * edit, reset to Yomitan's default, and try out on a word, plus the glossary and tag layout.
  */
-class TemplatesActivity : Activity() {
+class TemplatesActivity : SubpageActivity() {
 
     private val anki by lazy { AnkiSettings(this) }
     private val background = Executors.newSingleThreadExecutor()

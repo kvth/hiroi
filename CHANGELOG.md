@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.12.0
+
+- **A back arrow on every page**: the search page, Translate, the kanji page, *Lookups*, *Saved screens*, *Mark words from Anki* and *Anki card templates* have ← in their title bar, as the settings pages do. It leaves the page at once, where Back on the search page first goes back through your searches and the words looked up in definitions.
+- **Long-press Anki's icon in the word in short** for the card dialog (the sentence, the picture, tags, deck…), as long-pressing ＋ Anki or Open in Anki in the full results does.
+
 ## 6.11.0
 
 - **A picture's description no longer takes the place of the text in it**: some apps describe a picture for screen readers with the text it has (Instagram's posts), which gave one box over the whole picture and none for each text. Now OCR's boxes are all there, on top, and the description keeps a box of its own around the picture, dotted in orange with *ALT* in its corner: tap it where there's no other box to read it. Its translation shows in the panel, not over the picture.

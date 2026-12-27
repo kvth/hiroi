@@ -1,7 +1,6 @@
 package io.github.kvth.hiroi
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -36,7 +35,7 @@ import java.util.concurrent.Executors
  * it, with your words with it ("In your deck"), each looked up with a tap. The pages are the Rust
  * core's ([page]: rust/crates/hiroi-android/src/marks.rs's kanji_page).
  */
-class KanjiActivity : Activity() {
+class KanjiActivity : SubpageActivity() {
 
     private lateinit var lookup: DictionaryLookup
     private lateinit var settings: KanjiPageSettings

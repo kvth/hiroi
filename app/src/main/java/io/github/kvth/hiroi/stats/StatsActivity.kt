@@ -1,6 +1,5 @@
 package io.github.kvth.hiroi.stats
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
@@ -19,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.github.kvth.hiroi.R
 import io.github.kvth.hiroi.SearchActivity
+import io.github.kvth.hiroi.SubpageActivity
 import io.github.kvth.hiroi.marks.KnownWords
 import io.github.kvth.hiroi.settings.Profiles
 import java.util.concurrent.Executors
@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
  * last 7 and 30 days and in all; then the words, most looked up (or last looked up) first, with
  * whether they're in Anki, optionally only those that aren't. Tapping one searches it.
  */
-class StatsActivity : Activity() {
+class StatsActivity : SubpageActivity() {
 
     private val worker = Executors.newSingleThreadExecutor()
     private val dp by lazy { resources.displayMetrics.density }

@@ -267,6 +267,9 @@ class DictionaryLookup(
     /** Adds a card for the shown results' result [index], as its card button does (cancels one being added) */
     fun addCard(index: Int) = handle(JSONObject().put("type", "addCard").put("index", index).put("marks", JSONArray()))
 
+    /** Opens the card dialog for the shown results' result [index], as its card button long-pressed does */
+    fun editCard(index: Int) = handle(JSONObject().put("type", "editCard").put("index", index).put("marks", JSONArray()))
+
     private fun handle(message: JSONObject) {
         if (refusedLocked(message)) return
         run("handle", message.toString())

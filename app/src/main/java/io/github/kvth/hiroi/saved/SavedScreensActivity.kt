@@ -1,6 +1,5 @@
 package io.github.kvth.hiroi.saved
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
@@ -24,6 +23,7 @@ import io.github.kvth.hiroi.CaptureStore
 import io.github.kvth.hiroi.LookupActivity
 import io.github.kvth.hiroi.Pictures
 import io.github.kvth.hiroi.R
+import io.github.kvth.hiroi.SubpageActivity
 import io.github.kvth.hiroi.share.FileTransfer
 import java.io.File
 import java.util.concurrent.Executors
@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
  * again; ticked ones can be shared or deleted. Import adds saved screens (.hiroi.webp) and any
  * other picture, read with OCR; so do files opened with Hiroi ([EXTRA_IMPORT]).
  */
-class SavedScreensActivity : Activity() {
+class SavedScreensActivity : SubpageActivity() {
 
     private val saved by lazy { SavedScreens(this) }
     private val recent by lazy { SavedScreens(this, recent = true) }

@@ -1,7 +1,6 @@
 package io.github.kvth.hiroi
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -57,7 +56,7 @@ import java.util.concurrent.Executors
  * tile's word is searched when it's tapped, and Back goes back through the searches made
  * ([SearchSteps]) before it leaves the page.
  */
-class SearchActivity : Activity() {
+class SearchActivity : SubpageActivity() {
 
     private lateinit var lookup: DictionaryLookup
     private lateinit var input: EditText

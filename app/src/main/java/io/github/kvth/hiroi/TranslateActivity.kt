@@ -1,6 +1,5 @@
 package io.github.kvth.hiroi
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -51,7 +50,7 @@ import java.util.concurrent.Executors
  * and translated over each box as the screen is. What was translated is kept to go back to
  * ([TranslationHistory]).
  */
-class TranslateActivity : Activity() {
+class TranslateActivity : SubpageActivity() {
     private lateinit var input: EditText
     private lateinit var direction: Button
     private lateinit var swap: Button

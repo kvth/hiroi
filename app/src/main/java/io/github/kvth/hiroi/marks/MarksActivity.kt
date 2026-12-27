@@ -1,6 +1,5 @@
 package io.github.kvth.hiroi.marks
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -23,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import io.github.kvth.hiroi.R
+import io.github.kvth.hiroi.SubpageActivity
 import io.github.kvth.hiroi.anki.AnkiBackend
 import io.github.kvth.hiroi.anki.AnkiSettings
 import io.github.kvth.hiroi.settings.ActiveProfile
@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
  * Settings for marking the words you have in Anki: rules, base filter, fields and field script,
  * display, the apps it's off for and syncing.
  */
-class MarksActivity : Activity() {
+class MarksActivity : SubpageActivity() {
 
     private val settings by lazy { MarkSettings(this) }
     private val anki by lazy { AnkiSettings(this) }
