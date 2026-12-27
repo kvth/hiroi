@@ -209,7 +209,7 @@ class MainActivity : Activity() {
         }
         findViewById<CheckBox>(R.id.pause_media).apply {
             val prefs = profilePreferences(LookupActivity.PREFS)
-            isChecked = prefs.getBoolean(LookupActivity.KEY_PAUSE_MEDIA, false)
+            isChecked = prefs.getBoolean(LookupActivity.KEY_PAUSE_MEDIA, true)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(LookupActivity.KEY_PAUSE_MEDIA, checked).apply() }
         }
         findViewById<CheckBox>(R.id.kana_ranks_in_word_lists).apply {

@@ -471,7 +471,7 @@ class LookupActivity : Activity() {
         profile.resume()
         lockChanged()
         // Not over a saved screen: the video playing then isn't the one it's from
-        if (!CaptureStore.notLive && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, false)) MediaPause.hold(this) else MediaPause.release(this)
+        if (!CaptureStore.notLive && profilePreferences(PREFS).getBoolean(KEY_PAUSE_MEDIA, true)) MediaPause.hold(this) else MediaPause.release(this)
     }
 
     override fun onPause() {

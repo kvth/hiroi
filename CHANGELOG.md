@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.14.0
+
+- **Pause videos while Hiroi is open is on by default**: the video playing below pauses when the overlay opens and plays on when it closes, without turning it on first. Music pauses too; turn it off in the setup screen of a profile you use while listening. Profiles where you set it yourself keep what you chose.
+
 ## 6.13.1
 
 - **The average rank always has the one in kana beside it**: with *Average frequencies* on, a word's rank tag showed the average of its ranks in kana (㋕) only where that was lower than its spelling's, so 微笑ましい had none though its lists' own tags did. Now it's 6723 · 38107㋕, whenever a list ranks the word in kana.
