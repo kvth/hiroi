@@ -3576,6 +3576,7 @@ class MainActivity : Activity() {
                 HelpPicture(R.raw.help_area, R.string.help_picture_area, after = 3),
             )),
             HelpSection(R.string.help_round, R.string.help_round_text, listOf(HelpPicture(R.raw.help_round, R.string.help_picture_round))),
+            HelpSection(R.string.help_kept, R.string.help_kept_text),
             HelpSection(R.string.help_panel, R.string.help_panel_text, listOf(HelpPicture(R.raw.help_panel, R.string.help_picture_panel))),
             HelpSection(R.string.help_saved, R.string.help_saved_text),
             HelpSection(R.string.page_try, content = helpTry),

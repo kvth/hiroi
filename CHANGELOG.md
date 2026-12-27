@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.16.0
+
+- **The round button can stay on the screen**: hold it, and the overlay closes but the button stays, over every app. Tap it to open the overlay on the screen as it is now, tap again to close it, so reading manga page by page no longer needs the power or accessibility button each time. Hold it, with the overlay open or closed, to remove it. It needs the accessibility service. Help has a section on it.
+- **Tapping the round button closes the overlay.** Every box's text, which a tap showed before, is now **All text** among its icons (scroll the row).
+
 ## 6.15.0
 
 - **Import several dictionaries at once**: pick as many zips as you like, or share them to Hiroi together. Each has its own line right under the import button, with how far it is, or why it failed.

@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTE
 import android.view.accessibility.AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX
 import android.view.accessibility.AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY
 import android.view.accessibility.AccessibilityWindowInfo
+import io.github.kvth.hiroi.HiroiAccessibilityService.Companion.isKeptButton
 import io.github.kvth.hiroi.japanese.Japanese
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,7 +41,7 @@ class Capture(
 /**
  * Captures every window's views ([snapshot]) and reads their text (the Rust core: [RustScreen.read]). Hiroi's
  * own windows count too (its example section), except while the overlay is showing, so the
- * overlay never reads itself.
+ * overlay never reads itself, and the round button kept on the screen ([KeptButton]).
  */
 object AccessibilityCapture {
     /**
@@ -78,6 +79,7 @@ object AccessibilityCapture {
         val walking = SystemClock.uptimeMillis()
         visited = 0
         for (window in service.windows) {
+            if (window.isKeptButton(service)) continue
             val root = window.root ?: continue
             if (root.packageName == service.packageName && LookupActivity.showing) continue
             windows += window to walk(root)

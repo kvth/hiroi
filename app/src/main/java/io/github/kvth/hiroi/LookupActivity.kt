@@ -166,6 +166,7 @@ class LookupActivity : Activity() {
     private lateinit var ocrOnlyButton: ImageButton
     private lateinit var compareButton: ImageButton
     private lateinit var profileButton: ImageButton
+    private lateinit var allButton: ImageButton
     private lateinit var statsButton: ImageButton
 
     // Save: the file the screen was saved to (by Save, not kept as recent), until a tap on Save again or Undo removes it
@@ -463,6 +464,7 @@ class LookupActivity : Activity() {
     override fun onStart() {
         super.onStart()
         showing = true
+        setOpen(true)
     }
 
     override fun onResume() {
@@ -476,6 +478,8 @@ class LookupActivity : Activity() {
 
     override fun onPause() {
         if (inFront?.get() === this) inFront = null
+        // Its onStop can be a while coming
+        if (isFinishing) setOpen(false)
         super.onPause()
     }
 
@@ -485,6 +489,8 @@ class LookupActivity : Activity() {
         // Opening again with another profile's settings decides in onResume
         if (!isChangingConfigurations) MediaPause.release(this)
         showing = false
+        // Opened again right away, turned
+        if (!isChangingConfigurations) setOpen(false)
         // The keyboard Hiroi hid for the capture may show again, for the app it belongs to.
         HiroiAccessibilityService.instance?.restoreKeyboard()
         super.onStop()
@@ -675,6 +681,10 @@ class LookupActivity : Activity() {
         }
         compareButton = icon(R.drawable.ic_compare, R.string.compare) { toggleCompare() }
         profileButton = icon(R.drawable.ic_profile, R.string.profile_button) { showProfileMenu() }
+        // Every box's text; with none, the stats, which say why
+        allButton = icon(R.drawable.ic_all_text, R.string.all_button) {
+            if (overlay.blocks.isEmpty()) toggleStats() else showAll()
+        }
         statsButton = icon(R.drawable.ic_stats, R.string.stats_button) { toggleStats() }
         tray = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -700,7 +710,7 @@ class LookupActivity : Activity() {
         ).apply {
             elevation = 0f
             setOnClickListener { showHint() }
-            setOnLongClickListener { finish(); true }
+            setOnLongClickListener { holdRoundButton(); true }
         }
         val strip = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         // The results' tabs in short, instead of a line of them over the results
@@ -874,12 +884,9 @@ class LookupActivity : Activity() {
             themeColor(android.R.attr.textColorSecondary),
             themeColor(android.R.attr.colorAccent),
         ).apply {
-            // Every box's text; with none, the stats, which say why
-            setOnClickListener {
-                if (this@LookupActivity.overlay.blocks.isEmpty()) toggleStats() else showAll()
-            }
-            // Held, it closes Hiroi; dragged, it stays against the edge it's let go nearest, for the app
-            setOnLongClickListener { finish(); true }
+            // Closes Hiroi; dragged, it stays against the edge it's let go nearest, for the app
+            setOnClickListener { finish() }
+            setOnLongClickListener { holdRoundButton(); true }
             var startX = 0f
             var startY = 0f
             draggable(
@@ -1671,6 +1678,7 @@ class LookupActivity : Activity() {
             add(wordsButton)
             if (marksAvailable) add(marksButton)
             add(furiganaButton)
+            add(allButton)
             if (screenshot) add(readAreaButton)
             // Not on the lock screen ([locked]), nor Profile
             if (CaptureStore.replay == null && !locked()) add(saveButton)
@@ -1901,7 +1909,8 @@ class LookupActivity : Activity() {
             ocrOnly = ocrOnly(),
         )
         val text = badgeText(count)
-        badge.contentDescription = getString(R.string.badge_actions, text)
+        val kept = KeptButton.kept(this)
+        badge.contentDescription = getString(if (kept) R.string.badge_actions_kept else R.string.badge_actions, text)
         rowBadge.show(
             percent = stats?.let { percent(it.rules.sumOf { rule -> rule.chars }, it.total) },
             boxes = count,
@@ -1909,7 +1918,7 @@ class LookupActivity : Activity() {
             scanning = scanning || translatingTexts.isNotEmpty(),
             ocrOnly = ocrOnly(),
         )
-        rowBadge.contentDescription = getString(R.string.row_badge, text)
+        rowBadge.contentDescription = getString(if (kept) R.string.row_badge_kept else R.string.row_badge, text)
         showTranslateIcon()
     }
 
@@ -2528,7 +2537,7 @@ class LookupActivity : Activity() {
         return true
     }
 
-    /** The round button tapped: all boxes' text in the sheet, pulled up, one after the other, each box's end marked */
+    /** All, among the round button's icons: all boxes' text in the sheet, pulled up, one after the other, each box's end marked */
     private fun showAll() {
         setJoining(false)
         overlay.selected = null
@@ -2980,7 +2989,7 @@ class LookupActivity : Activity() {
     /**
      * Outside every box: remembered while images are still being scanned, else back to the
      * overview, or the stats and the round button's icons closed. It doesn't close the overlay,
-     * which was too easily done by mistake: Back from the overview does, or holding the round button.
+     * which was too easily done by mistake: Back from the overview does, or the round button.
      */
     private fun onEmptyTap(x: Int, y: Int) {
         when {
@@ -2991,6 +3000,30 @@ class LookupActivity : Activity() {
             hasText -> showHint()
             statsShown -> closeStats()
         }
+    }
+
+    /**
+     * The round button held, in the corner or in a box's row: the overlay closes, and the round
+     * button stays on the screen to open it again with a tap ([KeptButton]); or, if it was staying,
+     * it no longer does. Only the accessibility service can show it.
+     */
+    private fun holdRoundButton() {
+        val keep = !KeptButton.kept(this)
+        if (keep && HiroiAccessibilityService.instance == null) {
+            Toast.makeText(this, R.string.kept_button_needs_service, Toast.LENGTH_LONG).show()
+        } else {
+            KeptButton.keep(this, keep)
+        }
+        finish()
+    }
+
+    /** This overlay on the screen or not ([open]), told to the round button kept there while it's closed */
+    private fun setOpen(on: Boolean) {
+        if (on) opened = WeakReference(this)
+        // Another one opened meanwhile, before this one was gone
+        else if (opened?.get() !== this) return
+        else opened = null
+        HiroiAccessibilityService.instance?.overlayChanged()
     }
 
     /** Whether the app below can be read again: not a saved screen's or a picture's, and only with the accessibility service */
@@ -3845,7 +3878,7 @@ class LookupActivity : Activity() {
         private var inFront: WeakReference<LookupActivity>? = null
 
         /**
-         * Closes the overlay if it's in front, as holding the round button does: the power button
+         * Closes the overlay if it's in front, as tapping the round button does: the power button
          * held again leaves Hiroi.
          */
         fun closeInFront(): Boolean {
@@ -3853,6 +3886,12 @@ class LookupActivity : Activity() {
             shown.finish()
             return true
         }
+
+        /** The overlay on the screen, until it starts closing */
+        private var opened: WeakReference<LookupActivity>? = null
+
+        /** Whether the overlay is on the screen and not closing, unlike [showing], which goes on until it's gone */
+        val open get() = opened?.get() != null
 
         /** True while the overlay is on screen; captures then skip Hiroi's own windows. */
         @Volatile

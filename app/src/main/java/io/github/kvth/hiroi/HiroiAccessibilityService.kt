@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.util.Log
 import android.os.Handler
@@ -30,11 +31,17 @@ class HiroiAccessibilityService : AccessibilityService() {
     /** While the overlay is closed to open again ([showAgain]): the keyboard isn't given back meanwhile. */
     private var reopening = false
 
+    /** The round button on the screen while the overlay is closed, if it's kept there; null while the service is off */
+    private var keptButton: KeptButton? = null
+
     /** When the last screenshot was taken: Android allows one a second. */
     private var lastScreenshotAt = 0L
 
     /** When the app the screen is from last scrolled or changed what it shows, for [scrollAndShow] */
     private var lastChangeAt = 0L
+
+    /** When the overlay last closed */
+    private var overlayClosedAt = 0L
 
     override fun onServiceConnected() {
         instance = this
@@ -44,22 +51,38 @@ class HiroiAccessibilityService : AccessibilityService() {
         WakeGuard.watch(this)
         // In case Hiroi stopped while it had the keyboard hidden
         softKeyboardController.setShowMode(SHOW_MODE_AUTO)
+        keptButton?.stop()
+        keptButton = KeptButton(this, ::openFromKeptButton).apply { start() }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         accessibilityButtonController.unregisterAccessibilityButtonCallback(buttonCallback)
         restoreKeyboard()
+        stopKeptButton()
         instance = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        stopKeptButton()
         instance = null
         super.onDestroy()
     }
 
+    private fun stopKeptButton() {
+        keptButton?.stop()
+        keptButton = null
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        keptButton?.onConfigurationChanged()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType and (AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) == 0) return
+        if (event == null) return
+        keptButton?.onEvent(event)
+        if (event.eventType and (AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) == 0) return
         val app = event.packageName?.toString() ?: return
         if (app != packageName && (CaptureStore.sourcePackage == null || app == CaptureStore.sourcePackage)) lastChangeAt = SystemClock.uptimeMillis()
     }
@@ -75,6 +98,27 @@ class HiroiAccessibilityService : AccessibilityService() {
             CaptureStore.onClosed = null
             startActivity(LookupActivity.intent(this))
         }
+    }
+
+    /**
+     * The kept round button tapped: the overlay opened on the screen as it is now. It may have
+     * closed only just before (a page turned in a reader), so its window is waited for, and the
+     * screenshot until Android allows another, as without one OCR has nothing to read.
+     */
+    private fun openFromKeptButton() {
+        if (!WakeGuard.allowsOpening(this)) return
+        keptButton?.hideForCapture()
+        CaptureStore.assistUrl = null
+        PaddleScreenOcr.prepareInBackground(this)
+        val show = showAgain()
+        afterOverlayGone(overlayClosedAt) { afterScreenshotAllowed { captureFresh(show) } }
+    }
+
+    /** The overlay opened, or is closing ([LookupActivity.open]): the kept round button goes, or is back */
+    fun overlayChanged() {
+        if (!LookupActivity.open) overlayClosedAt = SystemClock.uptimeMillis()
+        // Closed to open again: not back meanwhile
+        if (reopening) keptButton?.hideForCapture() else keptButton?.overlayChanged()
     }
 
     /**
@@ -158,7 +202,7 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     /** Calls [then] once the overlay has closed and its window is off the screen, or after [OVERLAY_GONE_TIMEOUT_MS] */
     private fun afterOverlayGone(since: Long, then: () -> Unit) {
-        val gone = !LookupActivity.showing && windows.none { it.root?.packageName == packageName }
+        val gone = !LookupActivity.showing && windows.none { !it.isKeptButton(this) && it.root?.packageName == packageName }
         if (gone || SystemClock.uptimeMillis() - since > OVERLAY_GONE_TIMEOUT_MS) {
             if (!gone) Log.w(TAG, "The overlay is still on screen")
             then()
@@ -190,6 +234,7 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     /** [capture] without keeping a frozen screen */
     private fun captureFresh(then: () -> Unit) {
+        keptButton?.hideForCapture()
         if (keyboardShowing() && softKeyboardController.setShowMode(SHOW_MODE_HIDDEN)) {
             keyboardHidden = true
             afterKeyboardGone(SystemClock.uptimeMillis()) { captureNow(then) }
@@ -300,6 +345,11 @@ class HiroiAccessibilityService : AccessibilityService() {
         CaptureStore.source = capture.source
         CaptureStore.sourcePackage = rootInActiveWindow?.packageName?.toString()
         CaptureStore.screenshot = null
+        val button = keptButton ?: return screenshot(then)
+        button.afterGone { screenshot(then) }
+    }
+
+    private fun screenshot(then: () -> Unit) {
         lastScreenshotAt = SystemClock.uptimeMillis()
         takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
@@ -357,6 +407,10 @@ class HiroiAccessibilityService : AccessibilityService() {
             private set
 
         const val PREFS = "accessibility_service"
+
+        /** Whether this window is the round button Hiroi keeps on the screen ([KeptButton]), which isn't the screen's */
+        fun AccessibilityWindowInfo.isKeptButton(service: AccessibilityService) =
+            type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && root?.packageName == service.packageName
 
         /** Whether the service has been on since Hiroi was installed */
         const val KEY_WAS_ON = "was_on"
