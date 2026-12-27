@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.11.0
+
+- **A picture's description no longer takes the place of the text in it**: some apps describe a picture for screen readers with the text it has (Instagram's posts), which gave one box over the whole picture and none for each text. Now OCR's boxes are all there, on top, and the description keeps a box of its own around the picture, dotted in orange with *ALT* in its corner: tap it where there's no other box to read it. Its translation shows in the panel, not over the picture.
+
 ## 6.10.0
 
 - **OCR leaves Hiroi using less memory, and imports and lookups are quicker**: after reading a screen Hiroi kept about 260 MB for OCR until it was closed; now it keeps about half, as fast as before. Importing a dictionary takes about half the time it did on a computer (Jitendex 4 s instead of 7 s, a dictionary in one big file such as Wadoku half) and two thirds on the phone, and a lookup on the phone about 0.85.

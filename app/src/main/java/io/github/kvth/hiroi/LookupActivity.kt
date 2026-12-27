@@ -2634,13 +2634,15 @@ class LookupActivity : Activity() {
      * A box held: its translation drawn over it, or its text again ([TranslatedBoxes]), the other
      * way from the rest of the screen; translated by LFM2 where it can, else by the services.
      * Translated, the panel shows its translation too, if it's the panel's box. Tried again if no
-     * service could translate it before.
+     * service could translate it before. A picture's description opens in the panel for it.
      */
     private fun holdBlock(block: TextBlock) {
         translatedBoxes.hold(block.text)
         untranslated -= block.text
         screenTranslationTold = false
         refreshScreenTranslation()
+        // A picture's description has its translation only there
+        if (block.description && block !== shownBlock && translatedBoxes.shows(block.text)) showBlock(block, null)
         if (block === shownBlock) showBoxTranslation()
         updateBadge()
     }
@@ -3042,10 +3044,10 @@ class LookupActivity : Activity() {
         val onFound = { lines: List<Rect> ->
             runOnUiThread {
                 if (generation == captureGeneration && !isDestroyed && scanning) {
-                    // Not the app's own text, which has its boxes already
+                    // Not the app's own text, which has its boxes already; its description of a picture isn't the text in it
                     overlay.found = lines.filter { line ->
                         ignored.none { it.contains(line.centerX(), line.centerY()) } &&
-                            appText.none { !it.ocr && it.bounds.contains(line.centerX(), line.centerY()) }
+                            appText.none { !it.ocr && !it.description && it.bounds.contains(line.centerX(), line.centerY()) }
                     }
                 }
             }
@@ -3426,7 +3428,8 @@ class LookupActivity : Activity() {
         // Into the first language as it's set now (the overlay may stay open while it's changed)
         val feed = backgroundFeed?.takeIf { it.target == settings.target } ?: backgroundFeedInto(settings.target)
         // Sentences, not labels: LFM2 translates a button's word worse than Firefox's models (保存: "Preservation")
-        val texts = overlay.blocks.sortedWith(compareBy({ it.bounds.top }, { it.bounds.left })).map { ScreenTranslation.source(it.text) }
+        // Pictures' descriptions after the text on the screen
+        val texts = overlay.blocks.sortedWith(compareBy({ it.description }, { it.bounds.top }, { it.bounds.left })).map { ScreenTranslation.source(it.text) }
             .filter { text -> text.any(Japanese::isJapanese) && (text.length >= BACKGROUND_MIN_LENGTH || text.any { it in SENTENCE_MARKS }) }.distinct()
         val waiting: Boolean
         synchronized(backgroundQueue) {

@@ -132,6 +132,10 @@ fn blocks_and_where_theyre_from_come_back_as_they_were() {
             removed: true,
             ..ScreenBlock::new("ロ", Box::new(300, 300, 320, 320))
         },
+        ScreenBlock {
+            description: true,
+            ..ScreenBlock::new("写真の説明", Box::new(0, 500, 1080, 1500))
+        },
     ];
     assert_eq!(blocks, blocks_from_json(&parse(&blocks_to_json(&blocks).to_string())).unwrap());
     let source = ScreenSource {

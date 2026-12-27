@@ -125,6 +125,64 @@ fn keeps_what_ocr_mostly_read_but_without_its_characters() {
     );
 }
 
+fn description(text: &str, b: Box) -> ScreenBlock {
+    ScreenBlock {
+        description: true,
+        ..ScreenBlock::new(text, b)
+    }
+}
+
+/// A picture of a poster, as an app describes it: a title, and two notes further down
+fn poster() -> (ScreenBlock, Vec<ScreenBlock>) {
+    let text = "写真の説明：秋の読書週間、図書館は夜九時まで、本は十冊まで";
+    let lines = vec![
+        line_sized("秋の読書週間", 200, 300, 90),
+        line("図書館は夜九時まで", 100, 700),
+        line("本は十冊まで", 600, 1000),
+    ];
+    (description(text, Box::new(0, 200, 1080, 1280)), lines)
+}
+
+#[test]
+fn a_pictures_description_stays_where_it_is_and_ocrs_lines_their_own() {
+    let (poster, lines) = poster();
+    let result = check(std::slice::from_ref(&poster), &lines);
+    assert_eq!(vec![Some(poster.clone())], result.boxes);
+    assert!(result.used.is_empty());
+    // Also one that says much more than what's in the picture
+    let long = description(&format!("{}。{}", poster.text, "図書館の入口に貼られた紙の写真です".repeat(5)), poster.bounds);
+    let result = check(std::slice::from_ref(&long), &lines);
+    assert_eq!(vec![Some(long)], result.boxes);
+    assert!(result.used.is_empty());
+    // Or a little more, around one text
+    let title = description("写真の説明：秋の読書週間", poster.bounds);
+    let result = check(std::slice::from_ref(&title), &lines[..1]);
+    assert_eq!(vec![Some(title)], result.boxes);
+    assert!(result.used.is_empty());
+    // One OCR read none of isn't kept
+    let other = description("友だちと海で遊んでいるところ", poster.bounds);
+    assert_eq!(vec![None], check(&[other], &lines).boxes);
+}
+
+#[test]
+fn a_description_thats_a_label_or_a_paragraph_is_text() {
+    let result = check(
+        &[description("表示を増やす", Box::new(48, 2071, 924, 2142))],
+        &[line("表示を増やす", 48, 2085)],
+    );
+    assert!(!result.boxes[0].as_ref().unwrap().description);
+    assert_eq!(set(&[0]), result.used);
+    // Two rows of one paragraph
+    let result = check(
+        &[description("図書館は秋の間だけ夜九時まで開いています", Box::new(40, 480, 700, 620))],
+        &[line("図書館は秋の間だけ夜", 48, 500), line("九時まで開いています", 48, 550)],
+    );
+    let placed = result.boxes[0].as_ref().unwrap();
+    assert!(!placed.description);
+    assert_eq!(Box::new(48, 500, 448, 590), placed.bounds);
+    assert_eq!(set(&[0, 1]), result.used);
+}
+
 #[test]
 fn drops_what_ocr_didnt_read_there() {
     // Instagram: what its heart and the count under it say, and its whole reel

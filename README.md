@@ -45,6 +45,8 @@ Views without text can still have a description, which is what a screen reader s
 
 Other text only for screen readers, such as Instagram's 「いいね！」の数は1621件です under the 1,621 it shows, goes once OCR has read the screen ([OCR](#ocr)).
 
+A picture's description that has the text in the picture (Instagram's of a post) doesn't say where in it that text is. Its box stays around the whole picture, marked so it isn't taken for text drawn there: dotted, in orange, with **ALT** in its corner. The boxes of the text OCR reads in the picture are on top of it, and a tap on one is for that text; a tap anywhere else in the picture opens the description. Its translation shows in the panel only, not over the picture. Until OCR is done, every description looks so; one that turns out to be text drawn there (表示を増やす) then gets an ordinary box. Some apps put all of a card's texts into one description: that's shown the same way, with OCR's boxes over it.
+
 ## The app
 
 Hiroi's home screen leads to what you use it for: **Search dictionaries** ([Search](#search)), **Translate** ([Translate page](#translate-page)), **Lookups**, the words you looked up and the cards you added ([Lookups](#lookups)), and **Saved screens** ([Saved screens](#saved-screens)). Everything else is under **Settings**: setup, dictionaries, profiles, results, audio, translation, Anki, marks, sharing, the settings backup, *Help*, *What's new* and *About*. Until the accessibility service is on, the home screen also has the setup steps below.

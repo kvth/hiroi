@@ -212,6 +212,7 @@ object BlockJson {
             .apply { if (block.links.isNotEmpty()) put("links", JSONArray(block.links.map { JSONArray().put(it.start).put(it.end).put(it.url) })) }
             .putOpt("anchor", block.anchor)
             .apply { block.area?.let { put("area", box(it)) } }
+            .apply { if (block.description) put("description", true) }
             .apply { if (includeLook) block.look?.let { put("look", look(it)) } }
     }
 
@@ -230,6 +231,7 @@ object BlockJson {
             anchor = o.string("anchor"),
             area = o.optJSONArray("area")?.let(::rect),
             look = o.optJSONObject("look")?.let(::look),
+            description = o.optBoolean("description"),
         )
         return o.string("edited")?.let(block::editedTo) ?: block
     }

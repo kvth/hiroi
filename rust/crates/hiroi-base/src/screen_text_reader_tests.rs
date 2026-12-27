@@ -871,6 +871,7 @@ fn leaves_out_what_instagram_says_to_screen_readers() {
     ]);
     let screen = read(vec![reel, status]);
     assert_eq!(vec!["表示を増やす"], texts(&screen.blocks));
+    assert!(screen.blocks[0].description);
     assert_eq!(vec![Box::new(0, 0, 1080, 120)], screen.ignored);
 }
 

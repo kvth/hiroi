@@ -19,6 +19,8 @@ import io.github.kvth.hiroi.saved.Snapshot
  * was read over it alike. [original]: the box as it was before its text was corrected by hand
  * ([editedTo]); null if it wasn't. [area]: the area (in screen coordinates) OCR read it from by
  * hand, which it takes the place of the boxes in ([BoxFixes]); null for a box read with the screen.
+ * [description]: what the app says of a view for screen readers (a picture's description), not text
+ * it draws there: OCR's boxes of what's in the picture go over it.
  */
 data class TextBlock(
     val text: String,
@@ -35,6 +37,7 @@ data class TextBlock(
     val anchor: String? = null,
     val original: TextBlock? = null,
     val area: Rect? = null,
+    val description: Boolean = false,
 )
 
 /** The boxes as captured that this one is: its [TextBlock.parts], or itself */
@@ -90,6 +93,7 @@ fun TextBlock.editedTo(newText: String): TextBlock {
         links = links.indices.mapNotNull { i -> edit.spans[i]?.let { links[i].copy(start = it.first, end = it.last + 1) } },
         anchor = anchor,
         original = first,
+        description = description,
     )
 }
 

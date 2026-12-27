@@ -160,6 +160,9 @@ fn block_to_json(block: &ScreenBlock) -> Value {
     if block.removed {
         o.insert("removed".into(), true.into());
     }
+    if block.description {
+        o.insert("description".into(), true.into());
+    }
     Value::Object(o)
 }
 
@@ -206,6 +209,7 @@ fn block_from_json(o: &Map<String, Value>) -> Result<ScreenBlock> {
         edited: string(o, "edited")?,
         area: o.get("area").filter(|a| a.is_array()).map(box_from_json).transpose()?,
         removed: coerce_bool(o.get("removed"), false),
+        description: coerce_bool(o.get("description"), false),
         look: None,
     })
 }

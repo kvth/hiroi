@@ -16,6 +16,7 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -72,11 +73,17 @@ class OverlayView(
     var blocks: List<TextBlock> = blocks
         set(value) {
             field = value
+            drawn = drawOrder(value)
             recognized.clear()
             translated.clear()
             lineShapes.clear()
             selected = null
         }
+
+    /** [blocks] in the order they're drawn: the app's descriptions of pictures under the text in them */
+    private var drawn = drawOrder(blocks)
+
+    private fun drawOrder(blocks: List<TextBlock>) = blocks.sortedBy { !it.description }
 
     /**
      * Shows [all] boxes (the app's OCR checked, OCR's added) without losing the selection, if it's
@@ -421,6 +428,20 @@ class OverlayView(
     private val editedOcrOutline = Paint(ocrOutline).apply { color = EDITED }
     // A box read from an area marked by hand
     private val areaOutline = Paint(ocrOutline).apply { color = AREA }
+    // What the app says of a picture ([TextBlock.description]), not text drawn there: dotted, with a badge ([drawDescriptionBadge])
+    private val descriptionOutline = Paint(outline).apply {
+        strokeWidth = 2 * dp
+        strokeCap = Paint.Cap.ROUND
+        color = DESCRIPTION
+        pathEffect = DashPathEffect(floatArrayOf(0.1f, 6 * dp), 0f)
+    }
+    private val descriptionBadge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DESCRIPTION }
+    private val descriptionBadgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = 10 * dp
+        typeface = Typeface.DEFAULT_BOLD
+    }
     // The area being marked
     private val markFill = Paint().apply { color = AREA and 0x00FFFFFF or 0x22000000 }
     private val markOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -554,11 +575,11 @@ class OverlayView(
         if (zoomScale > 1f) canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
         val radius = 4 * dp
         // OCR's text taken out of the picture first, so no box's covers another's text drawn over it; not under a translation, which has its own
-        for (block in blocks) {
+        for (block in drawn) {
             if (translationOf(block) != null || !showsText(block)) continue
             for (part in block.parts.ifEmpty { listOf(block) }) if (part.ocr) drawRecognizedText(canvas, part, background = true)
         }
-        for (block in blocks) {
+        for (block in drawn) {
             if (block.parts.isNotEmpty()) {
                 drawJoined(canvas, block, radius)
                 continue
@@ -573,13 +594,14 @@ class OverlayView(
             // Text OCR read at a slant: its box turned as it is; else around its lines, where it says where they are
             val turned = if (translation == null) turnedBox(block) else null
             val lines = if (translation == null && turned == null) linesShape(block) else null
-            drawBox(block, outlineOf(block.ocr, block.original != null, block.fromArea())) { paint ->
+            drawBox(block, if (block.description) descriptionOutline else outlineOf(block.ocr, block.original != null, block.fromArea())) { paint ->
                 when {
                     turned != null -> drawTurned(canvas, turned, radius, paint)
                     lines != null -> canvas.drawPath(lines, paint)
                     else -> canvas.drawRoundRect(rect, radius, radius, paint)
                 }
             }
+            if (block.description) drawDescriptionBadge(canvas, block, rect)
             drawJoinable(canvas, block, rect)
         }
         // Peeking, the screen as it is
@@ -675,6 +697,21 @@ class OverlayView(
         drawJoinable(canvas, block, boxes.last())
     }
 
+    /** ALT in the top left corner of [box] (in the view), [block]'s, as much as its box shows: the app's description of a picture */
+    private fun drawDescriptionBadge(canvas: Canvas, block: TextBlock, box: RectF) {
+        val shown = boxShown(block)
+        if (shown <= 0f) return
+        val left = box.left + 4 * dp
+        val top = box.top + 4 * dp
+        val right = left + descriptionBadgeText.measureText(DESCRIPTION_BADGE) + 8 * dp
+        val bottom = top + 16 * dp
+        descriptionBadge.alpha = (Color.alpha(DESCRIPTION) * shown).toInt()
+        descriptionBadgeText.alpha = (255 * shown).toInt()
+        canvas.drawRoundRect(left, top, right, bottom, 4 * dp, 4 * dp, descriptionBadge)
+        val middle = (top + bottom - descriptionBadgeText.ascent() - descriptionBadgeText.descent()) / 2
+        canvas.drawText(DESCRIPTION_BADGE, (left + right) / 2, middle, descriptionBadgeText)
+    }
+
     /** While [joining]: a + at the top right of [box] (in the view), [block]'s, if a tap would join it */
     private fun drawJoinable(canvas: Canvas, block: TextBlock, box: RectF) {
         if (!joining || block === selected) return
@@ -688,8 +725,8 @@ class OverlayView(
         canvas.drawLine(x, y - arm, x, y + arm, joinablePlus)
     }
 
-    /** Whether [block] was held for its translation and it isn't back yet */
-    private fun isPending(block: TextBlock) = !peeking && block.text in pending
+    /** Whether [block] was held for its translation and it isn't back yet; a picture's description covers nothing of it */
+    private fun isPending(block: TextBlock) = !peeking && !block.description && block.text in pending
 
     /** [box] (in the view) blanked as a translation's background is, with three dots while its translation comes */
     private fun drawPending(canvas: Canvas, box: RectF) {
@@ -720,7 +757,7 @@ class OverlayView(
 
     /**
      * [block]'s box drawn by [shape]: filled (the one tapped, else as [boxStyle] says) and outlined
-     * with [outline], as much as it shows. The one tapped under its translation is outlined
+     * with [outline], as much as it shows; a picture's description isn't filled. The one tapped under its translation is outlined
      * thicker instead of filled; while [joining], the others are outlined solid.
      */
     private fun drawBox(block: TextBlock, outline: Paint, shape: (Paint) -> Unit) {
@@ -729,7 +766,7 @@ class OverlayView(
         if (block === selected && translationOf(block) != null) return shape(translatedOutline)
         if (joining && block !== selected) return shape(joinableOutline)
         if (block === selected) return shape(selectedOutline)
-        if (boxStyle == BoxStyle.FILLED) shape(fill)
+        if (boxStyle == BoxStyle.FILLED && !block.description) shape(fill)
         val alpha = outline.alpha
         outline.alpha = (alpha * shown).toInt()
         shape(outline)
@@ -749,13 +786,14 @@ class OverlayView(
 
     /**
      * [block]'s translation laid out over its text, if it has one and shows it: not while a
-     * finger peeks at the picture. Boxes joined by hand that are one shape
+     * finger peeks at the picture, nor a picture's description, which would cover the picture and
+     * the text in it (the panel has it). Boxes joined by hand that are one shape
      * get it all, over them; those apart (speech bubbles) a piece each, as much as their text is
      * of the whole ([ScreenTranslation.split]). Laid out away from the other boxes' text where
      * there's room for it, and from a speech bubble's other bubbles.
      */
     private fun translationOf(block: TextBlock): List<TranslatedText>? {
-        if (peeking) return null
+        if (peeking || block.description) return null
         val text = translations?.get(block.text)?.takeIf { it.isNotBlank() } ?: return null
         translated[block]?.let { return it }
         val room = RectF(context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds)
@@ -764,7 +802,7 @@ class OverlayView(
         val shapeOf = shapes(parts.map { RectF(it.bounds) }, JOIN_GAP * dp)
         val groups = parts.indices.groupBy { shapeOf[it] }.values.map { group -> group.map(parts::get) }
         val pieces = ScreenTranslation.split(text, groups.map { group -> group.sumOf { it.text.length } })
-        val everything = blocks.flatMap { it.captured() }
+        val everything = blocks.flatMap { it.captured() }.filter { !it.description }
         return groups.zip(pieces).filter { (_, piece) -> piece.isNotEmpty() }
             .map { (group, piece) ->
                 val others = everything.filter { other -> group.none { it === other } }.map(TranslatedText::textArea)
@@ -790,7 +828,7 @@ class OverlayView(
         val x = line.centerX().toInt()
         val y = line.centerY().toInt()
         return blocks.any { block ->
-            shown.containsKey(block.text) &&
+            !block.description && shown.containsKey(block.text) &&
                 (block.captured().any { it.bounds.contains(x, y) } || translationOf(block)?.any { it.area.contains(x.toFloat(), y.toFloat()) } == true)
         }
     }
@@ -1582,7 +1620,8 @@ class OverlayView(
      * The box at screen point ([x], [y]); containers and their children overlap, so the smallest,
      * and of boxes as small (a link around its text), one that knows where its characters are.
      * The app's text comes before OCR's reading of it where the app says where its characters
-     * are (OCR's box hugs the letters, so it's often the smaller); a picture's description doesn't.
+     * are (OCR's box hugs the letters, so it's often the smaller); a picture's description doesn't,
+     * and comes after any text in the picture.
      * A box joined by hand is where its parts are, each as its own box. A box is also where its
      * translation took more room than it.
      */
@@ -1596,10 +1635,11 @@ class OverlayView(
                 else shownAt(block, part).takeIf { it.contains(x.toFloat(), y.toFloat()) }?.let { Hit(block, part, it.width() * it.height()) }
             }
         }
-        val appCharacters = hits.any { !it.part.ocr && it.part.characters != null }
+        val appCharacters = hits.any { !it.part.ocr && !it.part.description && it.part.characters != null }
         return hits.minWithOrNull(
             // Read from an area by hand: what was meant to be read there
             compareBy<Hit> { !it.part.fromArea() }
+                .thenBy { it.part.description }
                 .thenBy { it.part.ocr && appCharacters }
                 .thenBy { it.area }
                 .thenBy { it.part.characters == null },
@@ -1619,6 +1659,10 @@ class OverlayView(
 
         /** Boxes joined by hand at most this far apart (dp) are drawn as one shape */
         const val JOIN_GAP = 16f
+
+        /** A picture's description's outline and badge, and what the badge says */
+        const val DESCRIPTION = 0xE6EF6C00.toInt()
+        const val DESCRIPTION_BADGE = "ALT"
 
         /** Furigana's and words' brackets' ink, and the outline around them so they read over anything */
         const val INK = 0xFF1A1A1A.toInt()

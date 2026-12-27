@@ -25,6 +25,8 @@ use crate::screen_source::{Box, BoxF, ScreenSource, ScreenSourceCollector, Sourc
 /// by hand, if it was (the overlay's Edit); `text` is as it was read. `area`: the area OCR read it
 /// from by hand (the overlay's Read area, or Read again), if it was. `removed`: a box marked by
 /// hand as not text (the overlay's Not text), which a saved screen keeps to leave it out again.
+/// `description`: `text` is what the app says of a view for screen readers, not text it says it
+/// draws; where OCR reads it as text on screen, the box placed there no longer has it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScreenBlock {
     pub text: String,
@@ -41,6 +43,7 @@ pub struct ScreenBlock {
     pub edited: Option<String>,
     pub area: Option<Box>,
     pub removed: bool,
+    pub description: bool,
 }
 
 impl ScreenBlock {
@@ -367,6 +370,7 @@ pub mod screen_text_reader {
                     ScreenBlock {
                         links: f.link.as_ref().map(|l| PageLink::new(0, len, l.clone())).into_iter().collect(),
                         anchor: f.anchor.clone(),
+                        description: true,
                         ..ScreenBlock::new(description, f.r#box)
                     }
                 }

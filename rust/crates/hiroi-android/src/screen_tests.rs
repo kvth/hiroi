@@ -133,6 +133,18 @@ fn with_the_check_an_app_box_ocr_didnt_read_goes() {
 }
 
 #[test]
+fn ocr_adds_the_text_in_a_picture_the_app_describes() {
+    let app = vec![ScreenBlock {
+        description: true,
+        ..ScreenBlock::new("写真の説明：秋の読書週間、図書館は夜九時まで", b(0, 0, 1080, 1080))
+    }];
+    let lines = vec![line("秋の読書週間", 100, 100, true), line("図書館は夜九時まで", 400, 800, true)];
+    let (kept, added) = scan(&app, &lines, &[], true);
+    assert_eq!(vec![Kept::Same], kept);
+    assert_eq!(lines, added);
+}
+
+#[test]
 fn compares_saved_boxes_with_now_by_index() {
     let saved = vec![
         line("同じ", 0, 0, false),

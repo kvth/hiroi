@@ -6,12 +6,16 @@
 //! the whole reel. A box OCR read the same text in (most of it: OCR misreads some characters) is
 //! kept, where OCR read it, and with OCR's characters if it read exactly the box's text; one it
 //! didn't isn't on screen. A field scrolled through text longer than it shows (a note in GitJournal,
-//! a Flutter app) keeps the part OCR read ([shown_part]).
+//! a Flutter app) keeps the part OCR read ([shown_part]). A description of a picture (an Instagram
+//! post's) has the text OCR reads in several places of it, but not where: it stays where it is,
+//! marked as a description, and OCR's lines are boxes of their own over it ([describes]).
 
 use indexmap::IndexSet;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::japanese::japanese;
+use crate::ocr_blocks;
+use crate::paragraphs;
 use crate::screen_source::BoxF;
 use crate::screen_text::{ScreenBlock, char_len, is_letter_or_digit};
 
@@ -60,11 +64,20 @@ pub fn check(app: &[ScreenBlock], lines: &[ScreenBlock]) -> CheckResult {
                 })
                 .collect();
             let read = letters(&inside.iter().map(|&i| lines[i].text.as_str()).collect::<String>());
-            if differ(common_length(&text, &read), text.len(), read.len()) {
+            let common = common_length(&text, &read);
+            if differ(common, text.len(), read.len()) {
                 let inside_lines: Vec<ScreenBlock> = inside.iter().map(|&i| lines[i].clone()).collect();
                 let (shown, placed) = shown_part(b, &inside_lines)?;
+                if describes(b, &inside, lines, paragraphs::split(&shown).len()) {
+                    return Some(b.clone());
+                }
                 used.extend(placed.iter().map(|&p| inside[p]));
                 return Some(shown);
+            }
+            // One that says more than what's drawn there (写真の説明：…), though that's one text
+            let says_more = b.description && text.len() - common > 2 && (common as f64) < SPELLED * text.len() as f64;
+            if says_more || describes(b, &inside, lines, 1) {
+                return Some(b.clone());
             }
             used.extend(inside.iter().copied());
             let line = if inside.len() == 1 { Some(&lines[inside[0]]) } else { None };
@@ -95,6 +108,21 @@ pub fn check(app: &[ScreenBlock], lines: &[ScreenBlock]) -> CheckResult {
         })
         .collect();
     CheckResult { boxes, used }
+}
+
+/// Whether `b` is a description of what's in it rather than text drawn there: it's one the app
+/// gives for screen readers, and OCR's lines `inside` it (of `lines`), their furigana aside, are
+/// in more blocks than the `paragraphs` its text has. A label's (表示を増やす) are in one.
+fn describes(b: &ScreenBlock, inside: &[usize], lines: &[ScreenBlock], paragraphs: usize) -> bool {
+    b.description && {
+        let read: Vec<ScreenBlock> = inside
+            .iter()
+            .map(|&i| &lines[i])
+            .filter(|line| !is_furigana(line, lines))
+            .cloned()
+            .collect();
+        ocr_blocks::group(&read).len() > paragraphs
+    }
 }
 
 /// The part of `b`'s text OCR read on screen, in `lines` (those whose middle is in it), if the

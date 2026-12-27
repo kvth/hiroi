@@ -304,7 +304,8 @@ fn center(b: &Box) -> (i32, i32) {
 /// if OCR read their text there ([ocr_check::check]), one OCR placed the characters of a box per
 /// paragraph ([paragraphs::split]). The lines added are Japanese, not text the app has
 /// ([duplicates], [ocr_check::spelled_out]), not furigana ([ocr_check::is_furigana]) nor a symbol
-/// read as kana ([ocr_check::is_misread_symbol]); put together into blocks ([ocr_blocks::group]).
+/// read as kana ([ocr_check::is_misread_symbol]); a picture's description doesn't have the text in
+/// it (`ScreenBlock::description`), as it doesn't say where that is. Put together into blocks ([ocr_blocks::group]).
 /// What became of each of the app's boxes, and the blocks added.
 pub(crate) fn scan(app: &[ScreenBlock], lines: &[ScreenBlock], ignored: &[Box], check: bool) -> (Vec<Kept>, Vec<ScreenBlock>) {
     let lines: Vec<ScreenBlock> = lines
@@ -340,6 +341,8 @@ pub(crate) fn scan(app: &[ScreenBlock], lines: &[ScreenBlock], ignored: &[Box], 
             Kept::Split(blocks) => blocks.clone(),
         })
         .collect();
+    // What's in a picture is OCR's to say where, whatever its description says
+    let app: Vec<ScreenBlock> = app.into_iter().filter(|b| !b.description).collect();
     let mut others = app.clone();
     others.extend(lines.iter().cloned());
     let added: Vec<ScreenBlock> = lines
