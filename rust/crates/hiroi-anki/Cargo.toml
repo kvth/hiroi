@@ -1,0 +1,39 @@
+[package]
+name = "hiroi-anki"
+description = "Hiroi's core, Anki and marks: cards, AnkiConnect, example sentences, word audio, marks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["net"]
+# The network: AnkiConnect and word audio over HTTP, as hiroi-core's `net`
+net = ["hiroi-base/net", "dep:reqwest"]
+# test_support, for hiroi-session's tests
+test-support = []
+
+[dependencies]
+hiroi-base.workspace = true
+hiroi-dictionary.workspace = true
+flate2.workspace = true
+indexmap.workspace = true
+memmap2.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+# StyleDedup's sheet keys (SHA-1 of a stylesheet, as anki-yomitan-css-dedup)
+sha1.workspace = true
+# The no-audio clip's check (WordAudio)
+sha2.workspace = true
+reqwest = { workspace = true, optional = true }
+# AnkiConnect's one request at a time (tokio::sync::Mutex); ExampleSentences' waits before asking a busy
+# server again (time)
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+hiroi-base = { workspace = true, features = ["test-support"] }
+# Async tests, and a tiny local server for AnkiConnect's HTTP
+tokio = { workspace = true, features = ["rt", "macros", "net", "io-util", "sync"] }

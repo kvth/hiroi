@@ -197,8 +197,8 @@ val hiroiNdkVersion = "28.0.13004108"
  * each ABI in [abis], built by cargo with the NDK's clang as the linker (and as the C compiler of
  * crates with C or assembly in them: tract's kernels, when it's built with tract). No tools besides rustup's: the toolchain
  * is rust/rust-toolchain.toml's, with the Android targets added (Containerfile.android). Both the
- * debug and the release APK get the release profile's library (optimized, as the C++), which cargo
- * builds once into its target directory: CARGO_TARGET_DIR (podman-build-apk.sh keeps it in a cache
+ * debug and the release APK get the `dist` profile's library (rust/Cargo.toml: fat LTO, stripped),
+ * which cargo builds once into its target directory: CARGO_TARGET_DIR (podman-build-apk.sh keeps it in a cache
  * mount between builds) or else rust/target-android. Cargo decides what's to be built, so the
  * task always runs; when nothing changed it takes a second.
  */
@@ -243,7 +243,7 @@ abstract class CargoBuild : DefaultTask() {
         exec.exec {
             workingDir = workspace.get().asFile
             val features = features.get().takeIf { it.isNotEmpty() }?.let { listOf("--no-default-features", "--features", it.joinToString(",")) }.orEmpty()
-            commandLine(listOf(cargo.absolutePath, "build", "--locked", "--release", "-p", "hiroi-android") + features + abis.get().values.flatMap { listOf("--target", it) })
+            commandLine(listOf(cargo.absolutePath, "build", "--locked", "--profile", "dist", "-p", "hiroi-android") + features + abis.get().values.flatMap { listOf("--target", it) })
             environment("CARGO_TARGET_DIR", targetDir.get().asFile.absolutePath)
             for (target in abis.get().values) {
                 val clang = File(bin, "$target${minSdk.get()}-clang").absolutePath
@@ -257,7 +257,7 @@ abstract class CargoBuild : DefaultTask() {
         }
         for ((abi, target) in abis.get()) {
             files.copy {
-                from(targetDir.get().file("$target/release/libhiroi_android.so"))
+                from(targetDir.get().file("$target/dist/libhiroi_android.so"))
                 into(output.get().dir(abi))
             }
         }

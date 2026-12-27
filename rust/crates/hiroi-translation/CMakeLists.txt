@@ -40,7 +40,8 @@ endif()
 
 if(HIROI_LFM2)
   # For the CPU only. GGML_NATIVE off: the program runs on other computers than the one it's built
-  # on. Either for x86-64 with AVX and F16C (2011's Sandy Bridge and Bulldozer on), or, with
+  # on. Either for x86-64 with AVX and F16C (2011's Sandy Bridge and Bulldozer on; with
+  # HIROI_GGML_V3, build.rs adds ggml's CPU backend for x86-64-v3, chosen as it runs), or, with
   # HIROI_GGML_VARIANTS, ggml's CPU backend once per processor family, the best one chosen as it
   # runs (libraries of their own, so llama.cpp is shared libraries then too).
   foreach(option LLAMA_BUILD_COMMON LLAMA_BUILD_TESTS LLAMA_BUILD_TOOLS LLAMA_BUILD_EXAMPLES LLAMA_BUILD_SERVER LLAMA_BUILD_APP LLAMA_OPENSSL LLAMA_CURL GGML_NATIVE GGML_OPENMP GGML_CPU_KLEIDIAI)
@@ -61,6 +62,10 @@ if(HIROI_LFM2)
   endif()
   add_subdirectory(${LLAMA_SOURCE_DIR} llama EXCLUDE_FROM_ALL)
   target_sources(hiroi_translation_c PRIVATE ${HIROI_SHIMS_DIR}/llm_c.cpp)
+  if(HIROI_GGML_V3)
+    # ggml's CPU backend is linked twice, for AVX and F16C and for x86-64-v3 (build.rs): this chooses one
+    target_sources(hiroi_translation_c PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ggml_cpu_choice.c)
+  endif()
   # (with HIROI_GGML_VARIANTS, ggml depends on every variant, so they're all built with it)
   target_link_libraries(hiroi_translation_c PRIVATE llama)
 endif()

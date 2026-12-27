@@ -72,6 +72,10 @@ const USAGE: &str = "Usage: hiroi [--capture | --open FILE… | --search TEXT | 
                   and an overlay on PICTURE (core's OCR page p1), reads it, looks a word up,
                   saves snapshots in DIR, prints timings and memory, and quits";
 
+/// Rust's allocations go to mimalloc instead of glibc's malloc (GTK's, WebKit's and the C++'s stay there)
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     self_test::STARTED.get_or_init(Instant::now);
     logging::init();

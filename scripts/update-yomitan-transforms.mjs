@@ -17,7 +17,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const TAG = process.argv[2] ?? '26.11.2.0';
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const RULES_OUT = join(REPO_ROOT, 'rust/crates/hiroi-core/data/japanese/japanese-transforms.json');
+const RULES_OUT = join(REPO_ROOT, 'rust/crates/hiroi-base/data/japanese/japanese-transforms.json');
 const SAMPLES_OUT = join(REPO_ROOT, 'testdata/japanese/yomitan-samples.json');
 const FILES = [
     'ext/js/language/language-transforms.js',

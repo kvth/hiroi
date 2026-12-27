@@ -22,7 +22,6 @@ tract = ["hiroi-core/tract"]
 [dependencies]
 hiroi-core = { path = "../hiroi-core", default-features = false }
 jni = { version = "0.22.5", default-features = false }
-thiserror = "2.0.21"
 # The sessions' workers (core's LookupSession takes a runtime's handle), HTTP through Kotlin on its blocking threads
 tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-thread", "sync", "time"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
@@ -31,9 +30,12 @@ indexmap = "2.15.0"
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 # OCR's text compared with the app's (ScreenOcr.duplicates)
 unicode-normalization = "0.1.26"
+# The library's global allocator (lib.rs), its C compiled by the NDK's clang (app/build.gradle.kts's CC_<target>);
+# without its secure mode (guard pages, encoded free lists), which costs speed
+mimalloc = { version = "3.7.3", default-features = false }
+# Its mi_collect (lib.rs release_memory)
+libmimalloc-sys = { version = "3.7.3", default-features = false }
 
 [dev-dependencies]
 # The test reading a page with the models
 png = "0.18.1"
-# Small dictionaries written by the tests
-zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }

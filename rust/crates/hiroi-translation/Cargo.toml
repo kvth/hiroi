@@ -20,7 +20,7 @@ lfm2 = []
 # Builds the C++ (CMakeLists.txt): slimt and llama.cpp from their sources at pinned commits
 cmake = "0.1.54"
 # The sources' archives checked against their SHA-256
-sha2 = { version = "0.10", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 
 # Times the translation (a development aid)
 [[example]]

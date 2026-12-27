@@ -9,7 +9,7 @@
 # The checkout comes in without its build directories, so what keeps builds from
 # starting over are the caches mounted into the build: Gradle's (downloads, and
 # its build cache of compiled Kotlin, dexed classes and tests run), ccache's
-# (the C++) and cargo's (the crates downloaded, and its target directory).
+# (the C++) and cargo's (the crates downloaded, and its target directories).
 # The emulator stage is only built by scripts/emulator.sh.
 #
 # Versions match app/build.gradle.kts (compileSdk 35, ndkVersion, CMake) and
@@ -92,6 +92,8 @@ ARG OCR=onnxruntime
 ARG BENCHMARK=false
 # Only the debug APK, no tests, release or test APK (podman-build-apk.sh --quick)
 ARG QUICK=false
+# The checkout's own cargo target directory in the cache mount (podman-build-apk.sh: a hash of its path)
+ARG CARGO_TARGET_ID=default
 
 # Cache mounts survive across builds but aren't part of any layer:
 #   /root/.gradle   Gradle distribution, dependency downloads and build cache
@@ -100,9 +102,14 @@ ARG QUICK=false
 #   /root/.ccache   the compiled C++: CCACHE_BASEDIR and CCACHE_NOHASHDIR let
 #                   the release build's directories use the debug build's
 #   /opt/rust/cargo/registry  the crates cargo downloads
-#   /root/cargo-target        cargo's target directory (CARGO_TARGET_DIR): the
-#                   Rust it compiled, so it builds only what changed; cargo
-#                   locks it while it builds
+#   /root/cargo-target        cargo's target directories, one per checkout
+#                   (CARGO_TARGET_ID): the Rust it compiled, so it builds only
+#                   what changed; cargo locks it while it builds. One per
+#                   checkout because every checkout's sources are at /app here,
+#                   and cargo tells changed files by their times: in a shared
+#                   one, a checkout whose files are older than what another
+#                   compiled there would get the other's code. One not used for
+#                   30 days is removed
 # All are safe for builds running at the same time. The build directories
 # are removed at the end, so the image this stage leaves behind stays small.
 RUN --mount=type=cache,target=/root/.gradle \
@@ -112,7 +119,9 @@ RUN --mount=type=cache,target=/root/.gradle \
     --mount=type=cache,target=/root/cargo-target \
     set -eux; \
     export CCACHE_DIR=/root/.ccache CCACHE_BASEDIR=/app CCACHE_NOHASHDIR=true CCACHE_MAXSIZE=5G; \
-    export CARGO_TARGET_DIR=/root/cargo-target; \
+    mkdir -p "/root/cargo-target/${CARGO_TARGET_ID}" && touch "/root/cargo-target/${CARGO_TARGET_ID}/.used"; \
+    export CARGO_TARGET_DIR="/root/cargo-target/${CARGO_TARGET_ID}"; \
+    find /root/cargo-target -mindepth 2 -maxdepth 2 -name .used -mtime +30 -printf '%h\n' | xargs -r rm -rf; \
     ccache --zero-stats > /dev/null; \
     if [ "${QUICK}" = true ]; then \
         tasks=":app:assembleDebug"; \

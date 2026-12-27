@@ -136,6 +136,8 @@ pub extern "system" fn Java_io_github_kvth_hiroi_HiroiNative_ocrRead<'local>(
                 told = tell_found(env, &on_found, found);
             }
         });
+        drop(picture);
+        crate::release_memory();
         // Its exception is thrown on in Java, and no other JNI call may be made meanwhile
         told?;
         let lines = lines.map_err(|e| Error::Failed(e.to_string()))?;
@@ -167,7 +169,10 @@ pub extern "system" fn Java_io_github_kvth_hiroi_HiroiNative_ocrReadArea<'local>
     env.with_env(|env| -> Result<JObject<'local>, Error> {
         let ocr = engine(handle)?;
         let picture = picture(env, &pixels, width, height)?;
-        let mut lines = ocr.read_area(&picture, &Area::new(left, top, right, bottom)).map_err(|e| Error::Failed(e.to_string()))?;
+        let lines = ocr.read_area(&picture, &Area::new(left, top, right, bottom));
+        drop(picture);
+        crate::release_memory();
+        let mut lines = lines.map_err(|e| Error::Failed(e.to_string()))?;
         if scale != 1.0 || dx != 0.0 || dy != 0.0 {
             lines = lines.iter().map(|line| line.mapped(scale, dx, dy)).collect();
         }

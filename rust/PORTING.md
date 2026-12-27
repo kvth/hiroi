@@ -1,10 +1,10 @@
 # Porting Hiroi to Rust
 
 Hiroi's Kotlin `core` (dictionaries, lookups, Japanese, the results' HTML, Anki cards, marks, OCR)
-is ported to the `hiroi-core` crate; the Linux desktop app becomes `hiroi-desktop` (GTK4 +
-WebKitGTK 6.0, tokio); the Android app keeps its Kotlin UI and calls `hiroi-core` over JNI
-(`hiroi-android`). Goals: speed, small binaries, few dependencies, and a build that still works in
-years (pinned toolchain, `Cargo.lock`, vendored sources).
+is ported to the `hiroi-core` crate (a facade over five crates, see "Layout"); the Linux desktop
+app becomes `hiroi-desktop` (GTK4 + WebKitGTK 6.0, tokio); the Android app keeps its Kotlin UI and
+calls `hiroi-core` over JNI (`hiroi-android`). Goals: speed, small binaries, few dependencies,
+and a build that still works in years (pinned toolchain, `Cargo.lock`, vendored sources).
 
 The Kotlin code was the reference while it was ported: a port did what the Kotlin did, including
 its quirks, and its tests are the Kotlin tests ported. The port is complete: the Kotlin `core` and
@@ -13,19 +13,50 @@ Kotlin. Main's Kotlin keeps getting features; read those commits there and port 
 
 ## Layout
 
-- `rust/crates/hiroi-core/src/` mirrors the Kotlin core's `core/src/main/kotlin/io/github/kvth/hiroi/`
+- The core is six crates. `hiroi-core` is a facade: it has no code, re-exports the five crates
+  under it at the module paths the core always had (`hiroi_core::dictionary::translator`,
+  `hiroi_core::ocr::paddle_ocr`, …), and its features (`net`, `tract`, `ort`) turn on theirs. The
+  apps depend on it alone. The five, in layers, so cargo builds side by side what doesn't depend on
+  each other and a change rebuilds only the crates over it:
+
+  | crate | what's in it | over |
+  |---|---|---|
+  | `hiroi-base` | text (`text_index`, `org_json`, `ruby`, `page_markup`, `paragraphs`, `screen_*`, `text_*`, `reading_order`, …), `japanese` (all but handwriting), `settings`, `share`, `stats`, `translation`, `saved`, `changelog`, `dictionary::{zip_archive, zip_stream, hiroi_collection}`, `marks::word_matcher`; the data (`data/`) | |
+  | `hiroi-ocr` | `ocr`, `ocr_blocks`, `ocr_check`, `japanese::handwriting` (features `tract`, `ort`) | base |
+  | `hiroi-dictionary` | the rest of `dictionary`, `anki::{furigana, pronunciations}`, `result_brief`, `kanji_cards` | base |
+  | `hiroi-anki` | the rest of `anki` and `marks`, `audio`, `conjugation_table`, `kanji_drawings`, `screen_words` | base, dictionary |
+  | `hiroi-session` | `results_html`, `lookup_session`, `kanji_page` | base, dictionary, anki |
+
+  Each crate keeps the core's paths inside it too: its `lib.rs` brings the lower crates' modules it
+  uses in under their names (`use hiroi_base::{japanese, org_json, …};`), so `crate::japanese::…`
+  reads the same in every crate. A package split between crates is whole in the crate over both:
+  hiroi-dictionary's `dictionary/mod.rs` re-exports hiroi-base's zips, hiroi-anki's `anki/mod.rs`
+  hiroi-dictionary's furigana and pitch accents and its `marks/mod.rs` the word matcher,
+  hiroi-ocr's `japanese` is hiroi-base's (`pub use hiroi_base::japanese::*`) plus handwriting.
+  A module goes in the lowest crate that has everything it uses; a lower crate never uses a higher
+  one (`ocr` and `dictionary` don't use each other, so they build at the same time). What a
+  higher crate uses of a lower one is `pub` (`#[doc(hidden)] pub` where it's only plumbing, as
+  `hiroi_base::java_hash`), not `pub(crate)`. An inherent `impl` goes in its type's crate
+  (`LookupResult::by_furigana`, Ruby.kt's, is hiroi-dictionary's `by_furigana.rs`); a test that
+  needs a higher crate lives there (headword_mark's tests are hiroi-anki's
+  `headword_mark_tests.rs`). Test helpers several crates share are in `test_support` (hiroi-base's
+  `TempDir`, hiroi-anki's `FnHttp`), compiled for the crate's own tests and, through the feature
+  `test-support` its dependents' dev-dependencies turn on, for theirs.
+- Within a crate, `src/` mirrors the Kotlin core's `core/src/main/kotlin/io/github/kvth/hiroi/`
   (on main, and in this branch's history): one module per Kotlin file, the file name in snake_case (`dictionary/DictionaryFile.kt` →
-  `dictionary/dictionary_file.rs`, `japanese/Japanese.kt` → `japanese/japanese.rs`). Every module
-  already exists (empty) and is declared in `lib.rs`/`mod.rs`, so ports never edit those.
+  `hiroi-dictionary/src/dictionary/dictionary_file.rs`, `japanese/Japanese.kt` →
+  `hiroi-base/src/japanese/japanese.rs`), declared in its crate's `lib.rs`/`mod.rs`; a new module is
+  also re-exported by hiroi-core's `lib.rs` if it's a new top-level one.
 - A type goes in the module of the Kotlin file that declares it. If you need a type from a file
   that isn't ported yet, port that type (only the type and what it needs) into its own module and
   say so in `PROGRESS.md`.
-- Tests: each Kotlin test file `core/src/test/kotlin/.../FooTest.kt` (on main) becomes
+- Tests: each Kotlin test file `core/src/test/kotlin/.../FooTest.kt` (on main) became
   `foo_tests.rs` next to `foo.rs`, included at the end of `foo.rs` with
   `#[cfg(test)] #[path = "foo_tests.rs"] mod tests;`. Port every test, with the same names in
   snake_case and the same assertions. Test resources are read from where they are
-  (`testdata`), through `env!("CARGO_MANIFEST_DIR")`.
-- Resources (main's `core/src/main/resources/...`) are in `rust/crates/hiroi-core/data/`, embedded
+  (`testdata`), through `env!("CARGO_MANIFEST_DIR")` (`/../../../testdata`: every crate is at the
+  same depth).
+- Resources (main's `core/src/main/resources/...`) are in `rust/crates/hiroi-base/data/`, embedded
   with `include_str!`/`include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/..."))`. Parse them
   once, lazily (`std::sync::LazyLock`). A change to one on main is copied there.
 
@@ -38,7 +69,8 @@ Kotlin. Main's Kotlin keeps getting features; read those commits there and port 
   `Default` where they fit); default arguments → a `new` with the required fields plus
   `Default`/builder-style methods, or `..Default::default()`.
 - `sealed class`/`sealed interface` → `enum`. Nullable → `Option`. Exceptions → `Result<T, Error>`
-  with a `thiserror` enum per module where callers handle them; `require`/`check` that guard
+  with an error enum per module where callers handle them (`Display`, `std::error::Error` and the
+  `From` conversions written by hand: no thiserror, so core has no proc-macros); `require`/`check` that guard
   programming errors may `panic!`/`assert!` as Kotlin throws.
 - Interfaces the platform implements (`KeyValueStore`, `DictionaryStore`, `LookupHost`,
   `AnkiBackend`, `Http`, `OcrModel`, `LocalAudioStore`, `Screenshot`, `NoteRenderer`) → traits.
@@ -83,7 +115,8 @@ Kotlin. Main's Kotlin keeps getting features; read those commits there and port 
   order → `IndexMap`/`IndexSet`. Only an explicit `HashMap()`/`HashSet()` is unordered.
   `sortedBy`/`sortedWith` are stable → `sort_by`/`sort_by_key` (stable), never `sort_unstable*`.
 - `org.json` → `serde_json::Value` (with `preserve_order`, so keys stay in insertion order, as
-  Android's org.json keeps them). Use typed `serde` structs where the Kotlin parses a fixed shape.
+  Android's org.json keeps them). A fixed shape is read from the `Value` into a struct by hand
+  (no serde derive in core; `japanese::language_transformer`'s descriptor is an example).
   Mind `opt*` defaults (`optString` gives `""`, `optInt` gives `0`, and they coerce types:
   `optInt` reads `"3"` and `3.7`); write small helpers rather than repeat that logic.
 
@@ -92,10 +125,10 @@ Kotlin. Main's Kotlin keeps getting features; read those commits there and port 
 Only these, already in the workspace or approved for when they're needed — ask before adding any
 other crate:
 
-- core: `serde`, `serde_json` (`preserve_order`), `indexmap`, `regex`, `thiserror`,
+- core: `serde` (no `derive`), `serde_json` (`preserve_order`), `indexmap`, `regex`,
   `unicode-normalization`, `memmap2` (the only `unsafe`, allowed locally with
   `#[allow(unsafe_code)]`), `flate2` (`zlib-rs` backend: deflate with preset dictionaries),
-  `zip` (deflate only), `image-webp`, `png` (saved screens, pictures), `sha1`/`sha2`/`md-5` if
+  `image-webp`, `png` (saved screens, pictures), `sha1`/`sha2`/`md-5` if
   hashes are needed, `tract-onnx` for OCR (default; `ort` as an optional cargo feature `ort` — see spikes/ocr-bench/RESULTS.md: same text on every test line, tract ~1.5–2x slower per line, so lines are read in parallel sharing one symbolic-width recognizer plan, and detector plans are cached per input size).
 - network and async (core's AnkiConnect/translation/audio behind the `net` feature, the apps):
   `tokio` (selected features, never `full`), `reqwest` (`rustls` with `ring`, no default features).
@@ -108,15 +141,21 @@ other crate:
   the Android build's pins (GitHub archives at fixed commits, SHA-256 checked), downloaded once
   into `~/.cache/hiroi/native-sources` (`$HIROI_NATIVE_SOURCES`).
 
-`Bzip2InputStream.kt` is ported, not replaced by a crate.
+`Bzip2InputStream.kt` is ported, not replaced by a crate; zips are read and written by core's own
+`dictionary::zip_archive` (and read as they come by `dictionary::zip_stream`), not the zip crate.
+No proc-macro crate in core's own dependencies (no thiserror, no serde derive): core without tract
+(`--no-default-features --features ort`, as Android builds it) compiles no syn; hiroi-android still
+does, for jni's own macros.
 
 ## Running
 
 ```
 cd rust
-cargo build
-cargo test -p hiroi-core japanese::        # a module's tests
-cargo clippy -p hiroi-core --all-targets
+cargo build                                 # the core's six crates (the workspace's default members)
+cargo test                                  # all of the core's tests
+cargo test -p hiroi-base japanese::         # a module's tests, in the crate that has it
+cargo clippy --all-targets
+cargo build -p hiroi-core --no-default-features --features ort  # the core as Android builds it
 ```
 
 hiroi-android is built for the APK by app/build.gradle.kts's `cargoBuild` (in the build container,
@@ -127,9 +166,9 @@ waits on "Blocking waiting for file lock", that's them; just wait. Don't run `ca
 `cargo update`. The Kotlin reference tests are main's (`./gradlew :core:test` in a checkout of
 main, never in the main checkout other sessions use).
 
-## Keeping the shared crate building
+## Keeping the shared crates building
 
-Other agents build the same crate all the time, so it must compile at every moment:
+Other agents build the same crates all the time, so they must compile at every moment:
 - Create a test file (even empty) *before* adding its `#[cfg(test)] #[path = …] mod tests;` line.
 - Write a module in one go or behind compiling stubs; never leave a half-written file while you
   read the next Kotlin file. If you need long, work in a scratch copy and move it in when it compiles.

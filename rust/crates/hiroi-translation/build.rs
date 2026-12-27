@@ -9,9 +9,11 @@
 //! its git submodules would be.
 //!
 //! What CMake makes is static libraries, put together into one (`ar`'s MRI script), which Rust
-//! links with the C++ library. With `HIROI_GGML_VARIANTS=1` llama.cpp is shared libraries instead,
-//! with ggml's CPU backend once per processor family beside them (`DEP_HIROI_TRANSLATION_LIB`
-//! tells the app's build where they are).
+//! links with the C++ library. On x86_64 ggml's CPU backend is in it twice ([x86_64_v3]): for
+//! x86-64 with AVX and F16C, and for x86-64-v3, the one the processor runs chosen as LFM2 starts
+//! (`HIROI_GGML_V3=0` builds the first alone). With `HIROI_GGML_VARIANTS=1` llama.cpp is shared
+//! libraries instead, with ggml's CPU backend once per processor family beside them
+//! (`DEP_HIROI_TRANSLATION_LIB` tells the app's build where they are).
 
 use std::fs;
 use std::io::Read;
@@ -70,10 +72,16 @@ fn main() {
     }
     println!("cargo:rerun-if-env-changed=HIROI_NATIVE_SOURCES");
     println!("cargo:rerun-if-env-changed=HIROI_GGML_VARIANTS");
+    println!("cargo:rerun-if-env-changed=HIROI_GGML_V3");
+    println!("cargo::rustc-check-cfg=cfg(hiroi_ggml_v3, hiroi_ggml_variants)");
     if !slimt && !lfm2 {
         return;
     }
     let variants = lfm2 && std::env::var("HIROI_GGML_VARIANTS").is_ok_and(|it| it == "1");
+    let v3 = lfm2
+        && !variants
+        && std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|it| it == "x86_64")
+        && !std::env::var("HIROI_GGML_V3").is_ok_and(|it| it == "0");
 
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let sources = out.join("sources");
@@ -99,6 +107,7 @@ fn main() {
         .define("HIROI_SLIMT", on(slimt))
         .define("HIROI_LFM2", on(lfm2))
         .define("HIROI_GGML_VARIANTS", on(variants))
+        .define("HIROI_GGML_V3", on(v3))
         .build_target("hiroi_translation_c")
         .build();
     let build = built.join("build");
@@ -113,11 +122,30 @@ fn main() {
     libraries.sort();
     let lib = out.join("lib");
     fs::create_dir_all(&lib).unwrap();
+    // ggml's CPU backend as it was built, and again for x86-64-v3, each as one object of its own
+    let mut objects = Vec::new();
+    if v3 {
+        let cpu = |libraries: &[PathBuf]| {
+            libraries
+                .iter()
+                .find(|it| it.ends_with("libggml-cpu.a"))
+                .cloned()
+                .expect("libggml-cpu.a")
+        };
+        let base = cpu(&libraries);
+        libraries.retain(|it| *it != base);
+        objects.push(cpu_object(&base, "base", &lib));
+        objects.push(cpu_object(&x86_64_v3(&sources.join("llama.cpp"), &out), "v3", &lib));
+        println!("cargo:rustc-cfg=hiroi_ggml_v3");
+    }
     let merged = lib.join("libhiroi_translation_native.a");
     let _ = fs::remove_file(&merged);
     let mut script = format!("create {}\n", merged.display());
     for library in &libraries {
         script += &format!("addlib {}\n", library.display());
+    }
+    for object in &objects {
+        script += &format!("addmod {}\n", object.display());
     }
     script += "save\nend\n";
     let mut ar = Command::new(std::env::var("AR").unwrap_or_else(|_| "ar".into()))
@@ -139,8 +167,120 @@ fn main() {
             println!("cargo:rustc-link-lib=dylib={name}");
         }
         println!("cargo:lib={}", bin.display());
+        println!("cargo:rustc-cfg=hiroi_ggml_variants");
     }
     println!("cargo:rustc-link-lib=dylib=stdc++");
+}
+
+/// ggml's CPU backend (libggml-cpu.a) built again, for x86-64-v3: AVX2, FMA, F16C and BMI2, as
+/// ggml's own `haswell` variant (its other options as CMakeLists.txt sets them)
+fn x86_64_v3(llama: &Path, out: &Path) -> PathBuf {
+    let mut config = cmake::Config::new(llama);
+    config.profile("Release").out_dir(out.join("ggml-cpu-v3"));
+    for option in [
+        "LLAMA_BUILD_COMMON",
+        "LLAMA_BUILD_TESTS",
+        "LLAMA_BUILD_TOOLS",
+        "LLAMA_BUILD_EXAMPLES",
+        "LLAMA_BUILD_SERVER",
+        "LLAMA_BUILD_APP",
+        "LLAMA_OPENSSL",
+        "LLAMA_CURL",
+        "GGML_NATIVE",
+        "GGML_OPENMP",
+        "GGML_CPU_KLEIDIAI",
+        "BUILD_SHARED_LIBS",
+        "GGML_AVX512",
+        "GGML_AVX_VNNI",
+    ] {
+        config.define(option, "OFF");
+    }
+    for option in [
+        "GGML_AVX",
+        "GGML_AVX2",
+        "GGML_FMA",
+        "GGML_F16C",
+        "GGML_BMI2",
+        "CMAKE_POSITION_INDEPENDENT_CODE",
+    ] {
+        config.define(option, "ON");
+    }
+    let flags = "-ffunction-sections -fdata-sections -fvisibility=hidden";
+    config.cflag(flags).cxxflag(format!("{flags} -fvisibility-inlines-hidden"));
+    let built = config.build_target("ggml-cpu").build();
+    let mut found = None;
+    find(&built.join("build"), &mut |path| {
+        if path.ends_with("libggml-cpu.a") {
+            found = Some(path.to_path_buf());
+        }
+    });
+    found.expect("the x86-64-v3 build's libggml-cpu.a")
+}
+
+/// `archive` (a libggml-cpu.a) as one object in `dir` whose symbols are all local but
+/// ggml_backend_cpu_reg, renamed hiroi_ggml_backend_cpu_reg_`name` (ggml_cpu_choice.c calls it), so
+/// two of them link into one program. Its section groups (C++'s inline functions and templates)
+/// are made plain sections first: else the linker would keep one copy of each for both, maybe the
+/// one built for a processor this one isn't.
+fn cpu_object(archive: &Path, name: &str, dir: &Path) -> PathBuf {
+    let object = dir.join(format!("ggml-cpu-{name}.o"));
+    let run = |command: &mut Command| {
+        let status = command.status().unwrap_or_else(|e| panic!("{command:?}: {e}"));
+        assert!(status.success(), "{command:?} failed");
+    };
+    run(Command::new("ld")
+        .args(["-r", "--force-group-allocation", "-o"])
+        .arg(&object)
+        .arg("--whole-archive")
+        .arg(archive));
+    run(Command::new("objcopy")
+        .arg("--keep-global-symbol=ggml_backend_cpu_reg")
+        .arg(&object));
+    run(Command::new("objcopy")
+        .arg(format!("--redefine-sym=ggml_backend_cpu_reg=hiroi_ggml_backend_cpu_reg_{name}"))
+        .arg(&object));
+    // Unique objects (an inline function's static constants, the same in every copy) can't be made
+    // local: weak then, so the linker takes one of the copies
+    let globals = || -> Vec<(String, String)> {
+        let symbols = Command::new("nm").args(["-g", "--defined-only"]).arg(&object).output().expect("nm");
+        String::from_utf8_lossy(&symbols.stdout)
+            .lines()
+            .filter_map(|line| match line.split(' ').collect::<Vec<_>>()[..] {
+                [_, kind, name] => Some((kind.to_owned(), name.to_owned())),
+                _ => None,
+            })
+            .collect()
+    };
+    let unique: Vec<String> = globals()
+        .into_iter()
+        .filter(|(kind, _)| kind == "u")
+        .map(|(_, name)| name)
+        .collect();
+    if !unique.is_empty() {
+        run(Command::new("objcopy")
+            .args(unique.iter().map(|it| format!("--weaken-symbol={it}")))
+            .arg(&object));
+    }
+    // Nothing else of it may be seen from outside, nor run before main (code for another processor)
+    let seen: Vec<String> = globals()
+        .into_iter()
+        .filter(|(_, name)| !unique.contains(name))
+        .map(|(_, name)| name)
+        .collect();
+    assert_eq!(
+        seen,
+        [format!("hiroi_ggml_backend_cpu_reg_{name}")],
+        "{} has other global symbols",
+        object.display()
+    );
+    let sections = Command::new("readelf").args(["-SW"]).arg(&object).output().expect("readelf");
+    let sections = String::from_utf8_lossy(&sections.stdout);
+    assert!(
+        !sections.contains(".init_array") && !sections.contains(".ctors"),
+        "{} has static initializers",
+        object.display()
+    );
+    object
 }
 
 /// Where `source`'s archive is, downloaded first if it isn't there as it should be

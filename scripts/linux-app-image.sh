@@ -4,14 +4,17 @@
 # distributions since), with translation on the computer: LFM2 with its model (230 MB, downloaded
 # from Hugging Face once, checked against its SHA-256 and kept in ~/.cache/hiroi/lfm2), and Firefox's
 # models, which Hiroi downloads when they're wanted; the OCR models are the root build's (Gradle's
-# :ocrModels, which downloads them once, checked against their SHA-256).
+# :ocrModels, which downloads them once, checked against their SHA-256), run by ONNX Runtime's
+# library (scripts/onnxruntime-linux.sh: Microsoft's release, kept in ~/.cache/hiroi/onnxruntime).
+# The binary is the `dist` profile's (fat LTO, stripped).
 # Needs podman; a JDK 21 (JAVA_HOME, or /usr/lib/jvm/java-21-openjdk-amd64) only the first time,
 # for the OCR models.
 
 HIROI_VERSION="$(grep -m1 '^## ' "$REPO_ROOT/CHANGELOG.md" | cut -c4- | tr -d '[:space:]')"
 HIROI_FEATURES=offline-translation,lfm2
-HIROI_BIN="$REPO_ROOT/rust/target-desktop/release/hiroi"
+HIROI_BIN="$REPO_ROOT/rust/target-desktop/dist/hiroi"
 OCR_MODELS="$REPO_ROOT/build/ocr-models/ocr"
+ONNXRUNTIME="$REPO_ROOT/build/onnxruntime"
 ICON_SVG="$REPO_ROOT/rust/crates/hiroi-desktop/linux/io.github.kvth.hiroi.svg"
 MENU_ENTRY="$REPO_ROOT/rust/crates/hiroi-desktop/linux/io.github.kvth.hiroi.desktop"
 DESCRIPTION="Reads Japanese on the screen with OCR and looks its words up, with Anki"
@@ -40,13 +43,14 @@ fetch() {
   mv "$3.part" "$3"
 }
 
-# build_hiroi: the release binary ($HIROI_BIN; cargo builds what changed), the OCR models and LFM2's
+# build_hiroi: the binary ($HIROI_BIN; cargo builds what changed), the OCR models, ONNX Runtime and LFM2's
 build_hiroi() {
   command -v podman >/dev/null || { echo "error: podman is needed to build Hiroi (rust/containers)" >&2; exit 1; }
   if ! podman image exists hiroi-desktop-build; then
     podman build -t hiroi-desktop-build -f "$REPO_ROOT/rust/containers/Containerfile.desktop" "$REPO_ROOT/rust/containers"
   fi
-  "$REPO_ROOT/rust/containers/desktop.sh" cargo build --release --locked -p hiroi-desktop --features "$HIROI_FEATURES"
+  "$REPO_ROOT/rust/containers/desktop.sh" cargo build --profile dist --locked -p hiroi-desktop --features "$HIROI_FEATURES"
+  "$REPO_ROOT/scripts/onnxruntime-linux.sh" "$ONNXRUNTIME"
   if [[ ! -f "$OCR_MODELS/det.onnx" || ! -f "$OCR_MODELS/rec.onnx" || ! -f "$OCR_MODELS/characters.txt" ]]; then
     if [[ -z "${JAVA_HOME:-}" && -d /usr/lib/jvm/java-21-openjdk-amd64 ]]; then
       export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
@@ -72,8 +76,9 @@ icon_png() {
 
 # install_tree ROOT PREFIX [LAUNCHER]: Hiroi as installed under PREFIX, written into ROOT/PREFIX:
 # bin/hiroi, share/hiroi/ocr (where the program finds its OCR models: ../share/hiroi/ocr from its
-# folder), share/hiroi/lfm2 (LFM2's model and its license, found alike), the menu entry for LAUNCHER
-# (PREFIX/bin/hiroi by default), the icons, the license
+# folder), lib/hiroi/libonnxruntime.so (ONNX Runtime, found alike) with its license and notices in
+# share/hiroi/onnxruntime, share/hiroi/lfm2 (LFM2's model and its license), the menu entry for
+# LAUNCHER (PREFIX/bin/hiroi by default), the icons, the license
 install_tree() {
   local root="$1" prefix="$2" launcher="${3:-$2/bin/hiroi}"
   local dir="$root$prefix"
@@ -82,6 +87,8 @@ install_tree() {
     "$dir/share/icons/hicolor/256x256/apps"
   install -m644 "$OCR_MODELS/det.onnx" "$OCR_MODELS/rec.onnx" "$OCR_MODELS/characters.txt" "$dir/share/hiroi/ocr/"
   install -m644 "$LFM2_CACHE/$LFM2_NAME" "$LFM2_CACHE/LICENSE" "$dir/share/hiroi/lfm2/"
+  install -Dm644 "$ONNXRUNTIME/libonnxruntime.so" "$dir/lib/hiroi/libonnxruntime.so"
+  install -Dm644 -t "$dir/share/hiroi/onnxruntime" "$ONNXRUNTIME/LICENSE" "$ONNXRUNTIME/ThirdPartyNotices.txt"
   menu_entry "$launcher" io.github.kvth.hiroi > "$dir/share/applications/io.github.kvth.hiroi.desktop"
   install -m644 "$ICON_SVG" "$dir/share/icons/hicolor/scalable/apps/io.github.kvth.hiroi.svg"
   icon_png 256 "$dir/share/icons/hicolor/256x256/apps/io.github.kvth.hiroi.png"

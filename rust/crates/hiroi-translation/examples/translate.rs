@@ -2,6 +2,7 @@
 //!   translate slimt MODEL_DIR [PIVOT_DIR] -- TEXT…   Firefox's models (a folder with model, lex,
 //!                                                   vocab or srcvocab and trgvocab), all texts in one go
 //!   translate lfm2 MODEL.gguf [THREADS] -- TEXT…     LFM2 into English, one text after another
+//!                                                   (HIROI_GGML_CPU=base: without x86-64-v3's code)
 use std::path::Path;
 use std::time::Instant;
 
@@ -58,7 +59,11 @@ fn lfm2(path: &Path, threads: usize, texts: &[&str]) {
     llm::init(std::env::var_os("HIROI_GGML_BACKENDS").as_deref().map(Path::new));
     let started = Instant::now();
     let mut model = Llm::load(path, threads).unwrap();
-    println!("loaded in {} ms ({threads} threads)", started.elapsed().as_millis());
+    println!(
+        "loaded in {} ms ({threads} threads, CPU code {:?})",
+        started.elapsed().as_millis(),
+        llm::cpu_code()
+    );
     let mut total = 0;
     for (i, text) in texts.iter().enumerate() {
         let started = Instant::now();

@@ -988,7 +988,7 @@ impl MainWindow {
             }
             Ask::About => reply.ok(format!(
                 "Hiroi {} for Linux\nSettings in {}, dictionaries, lookups and comments in {}.\n\
-                 OCR: PaddleOCR's PP-OCRv5 models (Apache-2.0) with tract. Card templates: Yomitan's (GPL-3.0).",
+                 OCR: PaddleOCR's PP-OCRv5 models (Apache-2.0) with ONNX Runtime (MIT). Card templates: Yomitan's (GPL-3.0).",
                 desktop::version(),
                 paths::config().display(),
                 paths::data().display()

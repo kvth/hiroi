@@ -13,8 +13,13 @@ This file is for a Claude session picking up the Rust port of Hiroi. Read it fir
   left is the Android app (`app`), on the Rust core. Later main commits: see "What's left".
 - Rust code lives in `rust/` (a Cargo workspace):
   - `crates/hiroi-core`: all of the Kotlin `core` module (now removed), every file ported with
-    its tests (766 tests with the cleanup's, clippy clean); its data in `crates/hiroi-core/data`, the files its tests
-    read in the repository's `testdata`. It was verified against the Kotlin with golden
+    its tests (813 now, clippy clean); its data in `crates/hiroi-base/data`, the files its tests
+    read in the repository's `testdata`. It's a facade over five crates, so they build in
+    parallel and a change rebuilds only what's over it (PORTING.md, "Layout"): `hiroi-base`
+    (text, Japanese, the screen's text, settings, translation, history, zips), `hiroi-ocr` and
+    `hiroi-dictionary` over it, `hiroi-anki` (cards, marks, audio) over the dictionaries,
+    `hiroi-session` (results page, lookup session, kanji page) at the top; hiroi-core re-exports
+    them at the old module paths, so the apps see one crate. It was verified against the Kotlin with golden
     comparisons before the Kotlin went: lookups 299/299 identical on real Jitendex, results pages
     1270 parts identical (only JVM org.json key order differs), dictionary files read/written both
     ways, OCR lines identical on 20 pictures. `examples/import_dictionaries.rs` imports
@@ -62,7 +67,9 @@ This file is for a Claude session picking up the Rust port of Hiroi. Read it fir
   Kotlin build, tract took 1.76x on whole pages and 1.21x on an area (x86 emulator, which lacks
   AVX2/FMA), so the user decided: **the Android app runs ONNX Runtime** (done: core's `ort`
   feature, `OrtModel` over onnxruntime-android 1.32.0's libonnxruntime.so, loaded at run time;
-  MEASUREMENTS.md, "OCR back on ONNX Runtime"), **the Linux app stays on tract**. tract stays a
+  MEASUREMENTS.md, "OCR back on ONNX Runtime"); the Linux app stayed on tract at first, and later
+  the user had it run ONNX Runtime too (Microsoft's Linux library in the packages; MEASUREMENTS.md,
+  "Desktop: ONNX Runtime, mimalloc, LFM2 for x86-64-v3, the dist profile"). tract stays a
   build option on Android (`./podman-build-apk.sh --tract`, `-Phiroi.ocr=tract`, hiroi-android's
   `tract` feature), so the two can still be compared on the user's phone (arm64) once they give
   USB debugging access.
@@ -133,7 +140,8 @@ This file is for a Claude session picking up the Rust port of Hiroi. Read it fir
   `rust/containers/desktop.sh` and `rust/containers/desktop-self-test.sh` (Debian 12 image
   `hiroi-desktop-build`, built from `rust/containers/Containerfile.desktop`). Don't open
   windows on the user's desktop.
-- Core tests on the host: `cd rust && ~/.cargo/bin/cargo test -p hiroi-core -p hiroi-android`
+- Core tests on the host: `cd rust && ~/.cargo/bin/cargo test` (the core's six crates, the
+  workspace's default members) and `~/.cargo/bin/cargo test -p hiroi-android`
   (hiroi-android's OCR test needs `ORT_DYLIB_PATH`: the onnxruntime 1.32.0 jar's
   `ai/onnxruntime/native/linux-x64/libonnxruntime.so`, from Gradle's cache; skipped without;
   `--no-default-features --features tract` for the tract build).

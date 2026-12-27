@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Runs `hiroi --self-test` headless (weston's headless backend) in the desktop container. Its data
 # stays in $HIROI_SELF_TEST_DIR between runs; $HIROI_SELF_TEST_DICTIONARY (a Yomitan zip) is
-# mounted read-only and imported on the first run. Extra arguments go to podman run (e.g.
-# -e PROFILE=debug).
+# mounted read-only and imported on the first run. ONNX Runtime, for OCR, is fetched into the
+# repository's build/onnxruntime first (scripts/onnxruntime-linux.sh). Extra arguments go to podman
+# run (e.g. -e PROFILE=debug, or dist: the packages' build).
 #   HIROI_SELF_TEST_DICTIONARY=~/jitendex.zip rust/containers/desktop-self-test.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+"$ROOT/scripts/onnxruntime-linux.sh"
 # The C++ sources of the on-device translation (crates/hiroi-translation), kept between builds
 SOURCES="${HIROI_NATIVE_SOURCES:-${XDG_CACHE_HOME:-$HOME/.cache}/hiroi/native-sources}"
 mkdir -p "$SOURCES"

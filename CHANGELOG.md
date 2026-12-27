@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.10.0
+
+- **OCR leaves Hiroi using less memory, and imports and lookups are quicker**: after reading a screen Hiroi kept about 260 MB for OCR until it was closed; now it keeps about half, as fast as before. Importing a dictionary takes about half the time it did on a computer (Jitendex 4 s instead of 7 s, a dictionary in one big file such as Wadoku half) and two thirds on the phone, and a lookup on the phone about 0.85.
+- **Hiroi for Linux reads the screen faster**: its OCR runs on ONNX Runtime, as the phone's does, reading a screen in about 0.6 of the time; the program is a third smaller (ONNX Runtime comes with it in the packages).
+- **LFM2 translates a little faster on newer computers**: on a processor with AVX2 (most from the last ten years) Hiroi for Linux uses llama.cpp built for it, about 7% faster a sentence; older ones keep the version they had.
+
 ## 6.9.0
 
 - **LFM2 translates faster, with the same translations**: it now translates up to four sentences at once, so the screen's sentences in the background are there sooner (on a computer about a third less time for 38 sentences), and reads the start of its prompt only once. A sentence you ask for (the panel, a box long-pressed or right clicked) joins those being translated right away instead of waiting for them, and the box you tap is translated next in the background, the others from the top of the screen down. Each sentence's translation is exactly what it was, and LFM2's is shown even where Firefox's models had translated the sentence first (in the panel, say), which kept LFM2's from showing. On the phone LFM2 uses only the fast cores (the slow, frugal ones held the others up), and phones from about 2022 on use their processor's faster matrix instructions (i8mm). It takes about 80 MB more memory while it's loaded.

@@ -94,6 +94,9 @@ Recommends: bubblewrap
 %global debug_package %{nil}
 %global __strip /bin/true
 %global _build_id_links none
+# ONNX Runtime's library is Hiroi's own (loaded by its path), not one for other packages
+%global __provides_exclude_from ^/usr/lib/hiroi/.*$
+%global __requires_exclude_from ^/usr/lib/hiroi/.*$
 
 %description
 $LONG_DESCRIPTION
@@ -104,6 +107,7 @@ cp -a "$tree/." %{buildroot}/
 %files
 %license /usr/share/licenses/hiroi/LICENSE
 /usr/bin/hiroi
+/usr/lib/hiroi
 /usr/share/hiroi
 /usr/share/applications/io.github.kvth.hiroi.desktop
 /usr/share/icons/hicolor/scalable/apps/io.github.kvth.hiroi.svg

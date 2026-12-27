@@ -634,7 +634,7 @@ mod lfm2_worker {
     use std::sync::{Arc, LazyLock};
 
     use hiroi_core::translation::lfm2_model;
-    use hiroi_translation::llm::Llm;
+    use hiroi_translation::llm::{self, Llm};
     use tokio::sync::{mpsc, oneshot};
 
     struct Generate {
@@ -741,6 +741,9 @@ mod lfm2_worker {
     }
 
     fn run(mut jobs: mpsc::UnboundedReceiver<Job>) {
+        // ggml's CPU code chosen (x86-64-v3's where the processor runs it) before llama.cpp starts
+        llm::init(None);
+        log::info!("LFM2 runs ggml's {:?} CPU code", llm::cpu_code());
         let mut loaded: Option<(PathBuf, Llm)> = None;
         let mut waiting = Waiting::default();
         loop {

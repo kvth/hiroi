@@ -1,0 +1,32 @@
+[package]
+name = "hiroi-ocr"
+description = "Hiroi's core, OCR: PaddleOCR's pipeline on tract or ONNX Runtime, OCR's blocks, handwriting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["tract"]
+# OCR's models run by tract (pure Rust): ocr::engines::TractModel
+tract = ["dep:tract-onnx"]
+# OCR's models run by ONNX Runtime: ocr::engines::OrtModel (hiroi-core's `ort` says where its library comes from)
+ort = ["dep:ort"]
+
+[dependencies]
+hiroi-base.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+unicode-normalization.workspace = true
+tract-onnx = { workspace = true, optional = true }
+ort = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The OCR tests' pictures
+png.workspace = true
+# Saved screens' pictures
+image-webp.workspace = true
+serde_json.workspace = true

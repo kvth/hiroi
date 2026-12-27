@@ -4,6 +4,31 @@ What the Android app's speed tests found, in one place, and how to run them agai
 The details behind every number (setup, each round, RAM, APK contents) are in `MEASUREMENTS.md`:
 "The Rust port against main's Kotlin build" and "OCR back on ONNX Runtime".
 
+## 6.10.0 against 6.9.0
+
+The performance batch of 6.10.0 (mimalloc, ONNX Runtime's memory options, the parallel import,
+the desktop's OCR on ONNX Runtime, the `dist` profile, the core in crates) against main's 6.9.0,
+both `--benchmark` APKs on the emulator and the AppImages' self-test, three rounds each in turns
+(`MEASUREMENTS.md`, "6.10.0 against 6.9.0"):
+
+| | 6.9.0 | 6.10.0 | 6.10.0 / 6.9.0 |
+|---|---|---|---|
+| phone: memory after OCR (test process, TOTAL PSS) | 489 MB | 218 MB | 0.45 |
+| phone: OCR, 8 test pages | 3814 ms | 3820 ms | 1.00 |
+| phone: import Jitendex | 13.3 s | 8.9 s | 0.67 |
+| phone: 28 lookups warm (lookUp → outcome) | 118 ms | 101 ms | 0.86 |
+| phone: first lookup in a new process | 78 ms | 58 ms | 0.74 |
+| phone: whole results page painted | 1246 ms | 1256 ms | 1.01 |
+| Linux: import Jitendex | 6.8 s | 3.8 s | 0.56 |
+| Linux: p1 read / the example sentences read | 949 / 775 ms | 614 / 402 ms | 0.65 / 0.52 |
+| Linux: Hiroi's PSS after the overlay | 718 MB | 888 MB | 1.24 |
+| release APK / AppImage | 321.5 / 343.0 MB | 322.1 / 348.3 MB | +0.2% / +1.6% |
+| Linux app built from clean / Android library after an edit | 11.1 min / 183 s | 6.0 min / 128 s | 0.53 / 0.70 |
+
+Profile-guided optimisation was tried and left out: 9–12% on the core's lookups, pages and
+import on the computer, but a profile made on x86_64 can't be used for the arm64 library
+(`MEASUREMENTS.md`, "Profile-guided optimisation tried, and left out").
+
 ## The builds
 
 All 6.5.0 with LFM2, release APKs signed with the same debug key, installed over each other.
@@ -32,6 +57,13 @@ Each test page read 5 times, the median taken; three rounds per build, the media
 | p9 (pale vertical columns) | 1014 ms | 841 ms | 1557 ms | 0.83 | 1.85 |
 | an area (3 zooms) | 500 ms | 439 ms | 605 ms | 0.88 | 1.38 |
 | native heap after the reads | 414 MB | 412 MB | 145 MB | 1.00 | 0.35 |
+
+Since then ONNX Runtime runs without memory patterns and gives the detector's memory back after
+each page, and the Rust allocates through mimalloc (`MEASUREMENTS.md`, "mimalloc and ONNX Runtime's
+memory on Android"): after the test pages the test process keeps 163 MB of native heap instead of
+436 MB (TOTAL PSS 217 MB instead of 489 MB) at the same speed (8 pages 0.96–1.01×), and in the
+overlay after OCR the app's PSS is 0.69 of what it was. Jitendex imports in 0.70 of the time,
+lookups (lookUp → outcome) take 0.80.
 
 All three read the same 87 lines, character for character. With the same ONNX Runtime the Rust is
 faster than the Kotlin: the models take the same time, and the rest (pixels into tensors, the
@@ -73,6 +105,22 @@ On an arm64 phone the first reason goes away: tract has hand-written NEON kernel
 kernels tuned for the Cortex-A53/A55. The others stay, and weigh more on a phone's slower cores.
 So tract is expected to be slower there too, but by less than on the emulator; only a measurement
 says how much.
+
+## The Linux app
+
+Since its OCR runs on ONNX Runtime too (Microsoft's 1.32.0 library, in the packages), with mimalloc
+and LFM2 for x86-64-v3, its self-test on a Ryzen 7 1700 (`MEASUREMENTS.md`, "Desktop: ONNX Runtime,
+mimalloc, LFM2 for x86-64-v3, the dist profile"), before → after:
+
+| | tract, glibc | ONNX Runtime, mimalloc | after / before |
+|---|---|---|---|
+| OCR models loaded | 430 ms | 210 ms | 0.49 |
+| p1 read | 978 ms | 628 ms | 0.64 |
+| the example sentences read | 782 ms | 440 ms | 0.56 |
+| an area read again and looked up | 583 ms | 412 ms | 0.71 |
+| import Jitendex | 6.7 s | 6.4 s | 0.96 |
+| LFM2 a sentence (8 threads) | 255 ms | 237 ms | 0.93 |
+| Hiroi's PSS after the overlay | 781 MB | 868 MB | 1.11 |
 
 ## Running the tests on a phone
 

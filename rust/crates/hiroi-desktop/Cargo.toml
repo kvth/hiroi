@@ -24,9 +24,17 @@ gtk = { package = "gtk4", version = "0.10.3", features = ["v4_6"] }
 webkit6 = "0.5.0"
 # Async I/O off the GTK thread: the single-instance socket, files, HTTP and AnkiConnect (through core)
 tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-thread", "net", "fs", "io-util", "time", "sync", "process"] }
-# Everything that isn't GTK: dictionaries, lookups, the results page, OCR (tract), Anki, marks,
-# translation and word audio over HTTP (its default features `net` and `tract`)
-hiroi-core = { path = "../hiroi-core" }
+# Everything that isn't GTK: dictionaries, lookups, the results page, OCR, Anki, marks,
+# translation and word audio over HTTP (`net`). OCR's models run by ONNX Runtime (`ort`), whose
+# library comes with the packages (scripts/onnxruntime-linux.sh): about twice as fast here as
+# tract, which isn't built
+hiroi-core = { path = "../hiroi-core", default-features = false, features = ["net", "ort"] }
+# The global allocator (main.rs), instead of glibc's malloc; C code built by its build script,
+# without its secure mode (guard pages, encoded free lists), which costs speed. The version the
+# Android library has (one `links = "mimalloc"` per Cargo.lock)
+mimalloc = { version = "3.7.3", default-features = false }
+# Its mi_collect (desktop.rs release_memory)
+libmimalloc-sys = { version = "3.7.3", default-features = false }
 # The messages between the pages and Rust are JSON
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -56,7 +64,7 @@ reqwest = { version = "0.12.28", default-features = false, features = ["rustls-t
 # Tatoeba's examples.utf.gz (core's own flate2)
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 # The translation models downloaded are checked against their SHA-256 (as the phone's ModelDownload)
-sha2 = { version = "0.10", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 # Translation on this computer, as the phone has it (features below): Firefox's models run by
 # slimt and LFM2 run by llama.cpp, C++ built from pinned sources by its build script
 hiroi-translation = { path = "../hiroi-translation", optional = true }

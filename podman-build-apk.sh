@@ -61,6 +61,8 @@ if [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
   GIT_COMMIT="$GIT_COMMIT-dirty"
 fi
 GIT_DATE="$(git -C "$REPO_ROOT" log -1 --format=%cs 2>/dev/null || true)"
+# This checkout's cargo target directory in the build's cache, apart from other checkouts' (Containerfile.android)
+CARGO_TARGET_ID="$(printf '%s' "$REPO_ROOT" | sha256sum | cut -c1-16)"
 
 # The version, as the app's build reads it: CHANGELOG.md's newest "## X.Y.Z"
 VERSION="$(sed -n 's/^## \([0-9]*\.[0-9]*\.[0-9]*\)[[:space:]]*$/\1/p' "$REPO_ROOT/CHANGELOG.md" | head -1)"
@@ -86,6 +88,7 @@ podman build \
   --build-arg QUICK="$QUICK" \
   --build-arg OCR="$OCR" \
   --build-arg BENCHMARK="$BENCHMARK" \
+  --build-arg CARGO_TARGET_ID="$CARGO_TARGET_ID" \
   -o type=local,dest="$EXPORT_DIR" \
   .
 

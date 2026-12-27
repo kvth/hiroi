@@ -191,8 +191,9 @@ dictionary_list() {
 dictionaries_key() {
   {
     while IFS= read -r zip; do stat -c '%n %s %Y' "$zip"; done < "$1"
-    find "$REPO_ROOT"/rust/crates/hiroi-core/src/dictionary "$REPO_ROOT"/rust/crates/hiroi-core/src/japanese \
-      "$REPO_ROOT"/rust/crates/hiroi-core/examples/import_dictionaries.rs -name '*.rs' | LC_ALL=C sort | xargs cat
+    find "$REPO_ROOT"/rust/crates/hiroi-dictionary/src/dictionary "$REPO_ROOT"/rust/crates/hiroi-base/src/dictionary \
+      "$REPO_ROOT"/rust/crates/hiroi-base/src/japanese "$REPO_ROOT"/rust/crates/hiroi-core/examples/import_dictionaries.rs \
+      -name '*.rs' | LC_ALL=C sort | xargs cat
   } | sha256sum | cut -c1-16
 }
 

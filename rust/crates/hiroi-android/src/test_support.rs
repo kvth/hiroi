@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hiroi_core::dictionary::dictionary_db::DictionaryDb;
+use hiroi_core::dictionary::zip_archive::{FileOptions, ZipWriter};
 
 /// A folder of its own for a test, removed after it
 pub(crate) struct TempDir(pub PathBuf);
@@ -39,12 +40,12 @@ impl TempDir {
             .map(|(e, d)| format!("[\"{e}\",\"\",\"\",\"\",0,[\"{d}\"],0,\"\"]"))
             .collect();
         let path = self.0.join(format!("{title}.zip"));
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let mut zip = ZipWriter::new(std::fs::File::create(&path).unwrap());
         for (name, text) in [
             ("index.json", format!(r#"{{"title":"{title}","revision":"1","format":3}}"#)),
             ("term_bank_1.json", format!("[{}]", bank.join(","))),
         ] {
-            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file(name, FileOptions::default()).unwrap();
             zip.write_all(text.as_bytes()).unwrap();
         }
         zip.finish().unwrap();

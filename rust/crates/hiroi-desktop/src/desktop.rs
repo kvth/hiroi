@@ -114,9 +114,25 @@ pub fn version() -> String {
     format!("{version} (Rust)")
 }
 
+/// Gives the memory mimalloc keeps free back to the system, after a job that allocated a lot (a
+/// dictionary's import, OCR): mimalloc would keep it for the thread otherwise
+pub fn release_memory() {
+    // SAFETY: mi_collect only gives back memory mimalloc holds unused
+    #[allow(unsafe_code)]
+    unsafe {
+        libmimalloc_sys::mi_collect(true)
+    }
+}
+
 /// Imports `file`, a Yomitan dictionary or Hiroi's collection (told by its first entry), as the
 /// Dictionaries page does (DictionaryImport.kt); what was done, to show
 pub fn import_dictionary(file: &Path, on_progress: &mut dyn FnMut(Progress)) -> Result<String, String> {
+    let done = import(file, on_progress);
+    release_memory();
+    done
+}
+
+fn import(file: &Path, on_progress: &mut dyn FnMut(Progress)) -> Result<String, String> {
     let name = file.file_name().map(|it| it.to_string_lossy().into_owned()).unwrap_or_default();
     let first = std::fs::File::open(file)
         .map_err(|it| it.to_string())

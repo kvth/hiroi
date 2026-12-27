@@ -1,0 +1,25 @@
+[package]
+name = "hiroi-session"
+description = "Hiroi's core, the top: the results page, the lookup session, the kanji page"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hiroi-base.workspace = true
+hiroi-dictionary.workspace = true
+hiroi-anki.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+# LookupSession's workers (rt: tasks on the app's runtime, spawn_blocking; sync: their queues)
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+hiroi-base = { workspace = true, features = ["test-support"] }
+hiroi-anki = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync"] }

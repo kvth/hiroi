@@ -573,3 +573,471 @@ APK sizes (`unzip -lv`, release):
 So tract in the library is 17.3 MB on arm64 against ONNX Runtime's 36.3 MB; the phone's install
 (arm64 only) grows by 19.0 MB against the tract build and by 14.5 MB against main's Kotlin build
 (libhiroi_android.so holds the whole core, which the Kotlin build had in its dex and resources).
+
+## mimalloc and ONNX Runtime's memory on Android
+
+After OCR the app kept ~410 MB of native heap: ONNX Runtime's CPU memory arena, which grows to the
+largest run's needs and keeps it, and its memory patterns (a block planned per input size, kept in
+the arena). And the Rust allocated through Android's own allocator (scudo). Now:
+
+- **ONNX Runtime** (`ocr/engines.rs`, `OrtModel`): memory patterns off for both models, and the
+  detector's runs end with `memory.enable_memory_arena_shrinkage` = `cpu:0` (`OrtModel::shrinking_after_runs`),
+  which gives the arena's free parts back after each page. The arena itself stays on.
+- **mimalloc** 3.7.3 (the `mimalloc` crate, its C built by the NDK's clang through cc, secure mode off)
+  is libhiroi_android.so's global allocator, and `mi_collect(true)` runs after a dictionary's import
+  and after each OCR read (`release_memory` in hiroi-android's lib.rs): without it mimalloc kept the
+  memory those jobs freed for their thread (80 MB after importing Jitendex). ONNX Runtime and the
+  C++ libraries keep the system's allocator. libhiroi_android.so grows by 548 KB (arm64).
+
+**Builds** (all `./podman-build-apk.sh --benchmark`, LFM2, 6.9.0 on main at b65450a plus this work):
+**A** = before (main's code, with a switch for the ONNX Runtime settings below read from the test's
+arguments), **B** = A plus mimalloc (without `mi_collect`), **C** = the ONNX Runtime settings chosen
+plus mimalloc, **D** = C plus `mi_collect` (with a switch to leave it out), the code as it is now.
+Each APK contains its own checkout's Rust: A and B's switches only exist in this code, B has
+mimalloc's symbols and A none, C and D compiled hiroi-core and hiroi-android themselves.
+Emulator as before (`build/emulator-rust.sh`, 4 cores, `-memory 2048`, Jitendex imported), the host
+loaded by other sessions' builds (load 5–20, swap full): rounds take turns between the builds, and
+rounds the host disturbed (a load spike, one build 30–80% slower in that round only) are left out
+of the medians where noted. The 141 lines read (p1–p12 and the area) were the same in every run,
+character for character (md5 of the logged lines).
+
+### ONNX Runtime's settings (OcrBenchmarkTest, build A)
+
+Each page read 5 times, its median; per setting the median of three rounds (ms; memory of the test
+process after all reads, `dumpsys meminfo`, KB). p1–p8 is the old 8-page sum (the test now reads
+p1–p12).
+
+| setting | p1–p8 | p9 | area | first read, cold | TOTAL PSS | Native Heap |
+|---|---|---|---|---|---|---|
+| default (arena, memory patterns) | 3901 (3901, 3860, 4030) | 842 | 449 | 1155 | 488186 | 436284 |
+| memory patterns off | 3848 (3842, 3898, 3848) | 838 | 441 | 1106 | 345538 | 293557 |
+| arena off | 4116 (4116, 5611, 4053) | 899 | 455 | 1932 | 180033 | 129029 |
+| arena and memory patterns off | 5903 (5920, 5903, 5716) | 1115 | 714 | 1919 | 188291 | 136433 |
+| arena shrunk after every run | 4028 (4102, 4006, 4028) | 886 | 457 | 1139 | 192251 | 140961 |
+| patterns off, shrunk after every run | 4046 (4047, 4045, 4046) | 888 | 457 | 1151 | 204063 | 151761 |
+
+A second set, the same rounds taking turns:
+
+| setting | p1–p8 | p9 | area | first read, cold | TOTAL PSS | Native Heap |
+|---|---|---|---|---|---|---|
+| default | 3844 (3893, 3844, 3795) | 845 | 437 | 1086 | 487387 | 436269 |
+| shrunk after the detector's runs | 3947 (3947, 3927, 3951) | 858 | 451 | 1114 | 235479 | 183929 |
+| **patterns off, shrunk after the detector's runs** | **3896 (3887, 3896, 3955)** | **863** | **453** | **1109** | **217648** | **166293** |
+| shrunk after every run | 4018 (4054, 4018, 4007) | 874 | 460 | 1141 | 192320 | 140749 |
+
+So memory patterns cost ~140 MB and gain nothing here (the recognizer's input changes width with
+every line, so its patterns are rarely reused). Without the arena the cold first read takes 1.7× as
+long and pages 5% more (with patterns off too, 1.5×: every tensor a malloc). Shrinking after every
+run gives back the most but costs 3–5% (a shrink after each line); after the detector's runs only,
+with patterns off, it keeps 166 MB of native heap instead of 436 MB (0.38) at +1.4% on the pages,
++2% on p9 and +4% on the area: the setting chosen. (On the computer, glibc, the same order: RSS after the
+8 pages 465 MB default, 321 MB patterns off, 182 MB shrunk after every run.)
+
+### mimalloc: imports and lookups (A against B, three rounds taking turns)
+
+ImportBenchmarkTest (example dictionary and Jitendex, 3 imports each, medians) and LookupBenchmarkTest
+(`-e runs 5`, the 28 queries' medians summed), as in "The Rust port against main's Kotlin build":
+
+| | A (scudo) | B (mimalloc) | B / A |
+|---|---|---|---|
+| import Jitendex | 13231 (13231, 13511, 13147) | 9310 (9282, 9394, 9310) | 0.70 |
+| import the example dictionary | 21 (21, 14, 32) | 12 (12, 13, 12) | 0.57 |
+| 28 lookups warm, lookUp → outcome | 126 (171, 126, 120) | 101 (101, 101, 96) | 0.80 |
+| → first part shown | 382 | 346 | 0.91 |
+| → whole page painted | 1298 | 1291 | 0.99 |
+| → rest shown / painted | 732 / 1537 | 678 / 1451 | 0.93 / 0.94 |
+| first lookup in a new process (lookUp → outcome) | 64 (64, 64, 86) | 53 (46, 53, 64) | 0.83 |
+| import test's process after: TOTAL PSS | 48229 KB (Native Heap 24517) | 127159 KB (Native Heap 2599) | 2.64 |
+| lookup test's process after: TOTAL PSS | 141501 KB (Native Heap 37453) | 162622 KB (Native Heap 15732) | 1.15 |
+
+mimalloc's memory isn't "Native Heap" in `dumpsys meminfo` but "Unknown" (its own mappings). What
+B kept after the imports was memory freed but held by the importing thread: mimalloc's options
+didn't give it back (`MIMALLOC_PURGE_DELAY=0`: 121 MB; `ARENA_EAGER_COMMIT=0`: 115 MB; either with
+`PURGE_DELAY=0` or `PAGE_FULL_RETAIN=0` too: 106–107 MB and imports 2.5× slower), `mi_collect(true)` at the end of the import did (build D,
+alternating with the switch off, two rounds each):
+
+| | D, mi_collect after the import | D without it (as B) | A |
+|---|---|---|---|
+| import Jitendex | 9238, 9152 | 9153, 9137 | 13231 |
+| import test's process after: TOTAL PSS | 34889, 35027 KB | 119479, 137150 KB | 48229 KB |
+
+The lookups' +21 MB stays (lookups run on the runtime's threads and are many and small; not
+collected after each).
+
+### The result for OCR (OcrBenchmarkTest)
+
+A (before) against C (the settings chosen and mimalloc), three rounds taking turns; then D's
+`mi_collect` after each read against D without it (= C), rounds taking turns, the three the host
+didn't disturb:
+
+| | A | C | C / A | D, mi_collect | D without | collect / without |
+|---|---|---|---|---|---|---|
+| models loaded | 307 (909, 307, 299) | 312 | 1.02 | 343 | 313, 334 | |
+| first page read, cold | 1127 (2899, 1127, 1061) | 1074 | 0.95 | 1120 | 1108, 1126 | |
+| **p1–p8, medians summed** | **3855 (4999, 3855, 3781)** | **3710 (3770, 3710, 3673)** | **0.96** | **3885 (3867, 3918, 3885)** | **3985, 3919** | **0.99** |
+| p9 | 824 | 802 | 0.97 | 849 | 821, 824 | 1.03 |
+| area of p1 (3 zooms) | 439 | 435 | 0.99 | 446 | 436, 437 | 1.02 |
+| test process after the reads: TOTAL PSS | 489290 KB | 256366 KB | 0.52 | 217106 KB | 256587, 255804 KB | 0.85 |
+| Native Heap | 436226 KB | 162827 KB | 0.37 | 162809 KB | 162890 KB | |
+
+So OCR keeps 0.44 of the memory it did (TOTAL PSS 489 → 217 MB, the 8 decoded test pages, ~60 MB,
+included) at the same speed: mimalloc's few percent gained on the pages make up for the shrinking.
+
+### In the app: Open a picture
+
+As in stage 1's "OCR in the app": Hiroi force-stopped, `am start -a io.github.kvth.hiroi.action.PICK_PICTURE
+--ez translate false -n io.github.kvth.hiroi/.CameraActivity`, p1.png picked, `dumpsys meminfo
+io.github.kvth.hiroi` 5 s after the overlay's "OCR took"; then twice more without force-stopping.
+Release APKs A and D, four rounds each taking turns.
+
+| | A | D | D / A |
+|---|---|---|---|
+| TOTAL PSS after the first (cold) | 299532, 275061, 298972, 298817 KB | 240940, 239474, 241120, 242189 KB | 0.81 |
+| TOTAL PSS after the 2nd and 3rd | 367642–370882 KB | 253766–255684 KB | 0.69 |
+| Native Heap after the 2nd and 3rd | 258898–261863 KB | 127676–128126 KB | 0.49 |
+| Unknown (mimalloc's) after the 2nd and 3rd | ~5200 KB | ~22600 KB | |
+| OCR took (in the app, all 12) | median 4016 ms (3304–4730) | median 4498 ms (3094–6012) | 1.12 |
+
+In the app OCR competes with the UI's software rendering for the 4 cores, and the times scatter
+widely (the same build 3.1–6.0 s); the test without UI above is the one to go by for speed.
+
+### The APK build: a target directory per checkout, and sccache tried
+
+Every checkout's build had the same cargo target directory (the cache mount `/root/cargo-target`),
+with its sources at the same path (`/app`). Cargo tells changed files by their times, so a checkout
+whose files were older than what another had compiled there took the other's hiroi-core. Now each
+checkout has its own directory in the mount (`CARGO_TARGET_ID`, a hash of its path, from
+podman-build-apk.sh), and one not used for 30 days is removed. (The builds measured above are each from this checkout's code: A and B's switches exist
+only here, B has mimalloc's symbols and A none, C and D compiled hiroi-core and hiroi-android
+themselves.)
+
+sccache 0.23.0 was tried (pinned by its SHA-256, kept in a cache mount): `--quick` builds with
+LFM2, one at a time, the host otherwise quiet (load 0.3–9), seconds for the whole script, cargo's
+own time from the log:
+
+| | whole build | cargo |
+|---|---|---|
+| without sccache, new target directory | 572 s | 3 min 35 s |
+| without sccache, nothing changed | 352 s | 0.3 s |
+| without sccache, one line changed in hiroi-core | 560 s | 3 min 21 s (hiroi-core, hiroi-android) |
+| sccache, new target directory, its cache empty for these paths | 579 s, 605 s | 3 min 37 s, 3 min 38 s |
+| sccache, new target directory, the cache filled by the build before | 570 s, 608 s, 644 s | 3 min 38 s, 3 min 44 s, 3 min 45 s |
+
+sccache ran without an error in every build (8 with it), and turning it on or off didn't make cargo
+compile anything again. But with the cache filled by the same crates it found none of the 117 Rust
+crates again (0% hits, the C of mimalloc's crate 2 of 2): first because each target directory's
+path differs (also with `SCCACHE_BASEDIRS` set to it), and still with the same `/root/target` for
+all (through a link), for a reason not found. Where it could help at most, a one-line change costs the same with
+or without it: hiroi-core and the fat-LTO link of libhiroi_android.so, which sccache can't cache
+(cdylib). So it was taken out again.
+
+## Desktop: ONNX Runtime, mimalloc, LFM2 for x86-64-v3, the dist profile
+
+What changed in hiroi-desktop (PROGRESS.md's Apps row): OCR's models run by ONNX Runtime 1.32.0
+(Microsoft's Linux library, in the packages) instead of tract; mimalloc 3.7.3 as the global
+allocator, with `mi_collect` after imports and OCR; llama.cpp's ggml CPU backend for x86-64 with
+AVX and F16C and again for x86-64-v3, chosen as LFM2 starts; the packages built with the new
+`dist` profile (fat LTO, one codegen unit, stripped, the old `release`), `release` now thin LTO
+with 16 codegen units.
+
+Setup: Ryzen 7 1700 (8 cores, 16 threads, AVX2/FMA), the desktop container (Debian 12, Weston
+headless, `GSK_RENDERER=cairo WEBKIT_DISABLE_DMABUF_RENDERER=1`, Mesa llvmpipe), host load 2–5
+(other sessions idle, swap full), Jitendex imported by each run into an empty data folder, LFM2's
+model beside the binary (so LFM2 translates the overlay's blocks in the background, as in the
+packages). Builds compared run in turns, 3 runs each, medians. *Before* is main at d9c7fd1 (tract,
+glibc's malloc, fat LTO), *after* this change's `dist` build.
+
+### Self-test (`desktop-self-test.sh`)
+
+| | before | after | after / before |
+|---|---|---|---|
+| import Jitendex | 6.7 s | 6.4 s | 0.96 |
+| OCR models loaded | 430 ms | 210 ms | 0.49 |
+| p1 read (1080×2010, the first read at that size) | 978 ms | 628 ms | 0.64 |
+| the example sentences read (1600×1000) | 782 ms | 440 ms | 0.56 |
+| drag around p1's title → read again and looked up | 583 ms | 412 ms | 0.71 |
+| search 食べた → results painted | 227 ms | 194 ms | 0.85 |
+| click on 喫 → results painted | 179 ms | 174 ms | 0.97 |
+| the run's 35 lookups, their own times summed | 156 ms | 130 ms | 0.83 |
+| window's page loaded / exec → main | 272 / 73 ms | 273 / 74 ms | 1.00 |
+| Hiroi's PSS / RSS after the overlay | 781 / 880 MB | 868 / 966 MB | 1.11 |
+| PSS of all 13 processes | 1340 MB | 1426 MB | 1.06 |
+| binary | 53.9 MB | 33.7 MB | 0.63 |
+
+The memory added is ONNX Runtime's (its arena and per-shape buffers; tract's plans were smaller,
+as on the phone: MEASUREMENTS.md's "OCR back on ONNX Runtime", native heap 412 against 145 MB).
+The Android track's OrtModel options (memory patterns off, the arena shrunk after the detector's
+runs) apply to the desktop as well once merged.
+
+OCR alone on the host (core's models through `OrtModel` and `TractModel`, p1..p8 read 3 times after
+a first round, the middle sum; a throwaway example, thin-LTO release, load ~8): tract with 4
+workers 8.1 s, ONNX Runtime one session of 4 threads 3.5–3.9 s, 2 sessions × 2 threads with 2
+workers 2.9–3.8 s, 8 threads 4.0 s, 4 sessions × 1 thread 3.8 s: within the noise of each other,
+so the desktop keeps the phone's setting (one session, the cores up to 4).
+
+### The allocator alone (thin-LTO release builds with ONNX Runtime, otherwise the same)
+
+| | glibc's malloc | mimalloc | mimalloc + `mi_collect` |
+|---|---|---|---|
+| import Jitendex | 7.0 s | 6.6 s | 6.5 s |
+| p1 read | 658 ms | 695 ms | 685 ms |
+| the example sentences read | 444 ms | 443 ms | 423 ms |
+| search → painted / click → painted | 199 / 170 ms | 190 / 163 ms | 198 / 181 ms |
+| Hiroi's PSS after the overlay | 906 MB | 899 MB | 859 MB |
+
+mimalloc's gain is the import's (~6%); the rest is within the noise. Without `mi_collect` it keeps
+what the import and OCR freed for their threads, as on the phone; with it Hiroi's PSS is 40 MB
+lower, for no time measured.
+
+### LFM2 (crates/hiroi-translation's `translate` example, dist builds, 11 sentences, after the first)
+
+| | AVX + F16C (before) | x86-64-v3 | v3 / before |
+|---|---|---|---|
+| a sentence, 8 threads (the app's here) | 255 ms | 237 ms | 0.93 |
+| a sentence, 4 threads | 325 ms | 296 ms | 0.91 |
+| loaded | 0.21 s | 0.37 s | 1.8 (ggml repacks the weights for AVX2) |
+| the example's binary | 7.0 MB | 8.3 MB | +1.2 MB |
+
+Three rounds each, in turns with the same binary run with `HIROI_GGML_CPU=base` (as fast as the
+build without the second copy: 254–265 ms). The translations are the same but for one word in one
+sentence; `lfm2_translates_several_at_once_as_alone` passes with either copy.
+
+### Build times, from clean (host load 2–7)
+
+| | release (thin LTO, 16 units) | dist (fat LTO, 1 unit) | before (fat LTO, tract) |
+|---|---|---|---|
+| hiroi-core (the library, host) | 95 s | 207 s | |
+| hiroi-android (host target, `--target x86_64-unknown-linux-gnu`) | 53 s, 22.0 MB | 193 s, 16.0 MB | |
+| hiroi-desktop with the translation (container, C++ included) | 194 s, 47.3 MB | 360 s, 33.7 MB | ~673 s, 53.9 MB |
+
+`dist` runs as fast as `release` here (p1 628 against 661 ms, the example sentences 440 against
+449 ms, PSS the same): `release` is for working, `dist` for what's shipped. The *before* build
+was measured in two parts (the dependencies 267 s, then the desktop crate's fat LTO over tract
+406 s). Dependencies: `cargo tree -p hiroi-desktop -e normal --prefix none | sort -u | wc -l`
+373 → 298.
+
+### Packages (`scripts/package-linux.sh`)
+
+| | 6.7.0 (tract) | now (ONNX Runtime) |
+|---|---|---|
+| deb | 247.5 MB | 252.7 MB |
+| rpm | 249.1 MB | 254.7 MB |
+| AppImage | 342.8 MB | 348.3 MB |
+| deb's Installed-Size | | 312,332 KiB |
+
+ONNX Runtime's library is 34.8 MB (13.4 MB as Microsoft's archive), the binary 20 MB smaller.
+`scripts/smoke-test-linux.sh` and `HIROI_SMOKE_INSTALL=1 scripts/smoke-test-linux.sh` pass on
+Fedora 45 (GTK 4.24, WebKitGTK 2.54), Ubuntu 26.04 (4.22, 2.52) and Debian 12 (4.8, 2.50), OCR
+from the bundled library (p1 in 0.59–0.63 s), in 65–91 s each.
+
+## hiroi-core split into crates
+
+What changed (PORTING.md, "Layout"): hiroi-core's ~110 modules are five crates in layers,
+`hiroi-base` → `hiroi-ocr` ∥ `hiroi-dictionary` → `hiroi-anki` → `hiroi-session`, with hiroi-core
+a facade re-exporting them at the old paths. Same code, same 813 tests; the Android library's
+`dist` build (fat LTO over all of them) is the size the section above gives (16,701,480 bytes for
+x86_64).
+
+Setup: Ryzen 7 1700 (8 cores, 16 threads), host load 2–5, one run each in a target directory of
+its own (`CARGO_TARGET_DIR`), the debug profile as it is (line tables, dependencies at opt-level 2).
+*Before* is the single crate (main at d9c7fd1 plus the other changes of this batch), *after* the
+split. "Core only" removes just the core's crates (`cargo clean -p` each) and builds them again
+over the dependencies built. An edit is a comment line put at the top of the file (so the file's
+spans all move, as with a real edit), then: `cargo build -p hiroi-core` (core's library),
+`cargo build -p hiroi-android` (core with `ort` and the JNI library over it, linked), and the
+core's test build (`cargo test --no-run` of the core's crates: libraries and test binaries).
+
+### From clean
+
+| | before | after | after / before |
+|---|---|---|---|
+| test build, everything, -j16 | 195 s | 169 s | 0.87 |
+| test build, everything, -j4 | 310 s | 298 s | 0.96 |
+| test build, core only, -j16 | 35.3 s | 21.4 s | 0.61 |
+| test build, core only, -j4 | 36.1 s | 29.2 s | 0.81 |
+| release library, everything, -j16 | 95.6 s | 85.4 s | 0.89 |
+| release library, core only, -j16 | 21.4 s | 17.1 s | 0.80 |
+| release library, core only, -j4 | 26.4 s | 19.4 s | 0.73 |
+
+### After an edit (-j16; at -j4 the same within about 1.5 s)
+
+| file edited (crate after the split) | core library | Android library | core test build |
+|---|---|---|---|
+| dictionary/dictionary_db.rs (dictionary) | 3.6 → 3.1 s | 5.3 → 4.4 s | 6.4 → 4.5 s |
+| ocr/paddle_ocr.rs (ocr) | 3.6 → 1.1 s | 5.3 → 2.6 s | 6.6 → 2.5 s |
+| results_html.rs (session) | 3.7 → 1.2 s | 5.6 → 2.4 s | 7.1 → 2.8 s |
+| lookup_session.rs (session) | 5.7 → 2.0 s | 8.3 → 3.9 s | 9.8 → 3.0 s |
+| anki/card_creator.rs (anki), after only | 3.0 s | 5.5 s | 5.7 s |
+| screen_text.rs (base: everything over it again), after only | 3.3 s | 3.8 s | 5.0 s |
+
+Before the split, an edit anywhere took about the same (the one crate's incremental rebuild, then
+its test binary of all 813 tests: 6.4–9.8 s, at -j4 6.7–10.4 s). After it, an edit costs what's
+over the crate edited: OCR and the results page about a third of before, the dictionaries and
+Anki, which most crates are over, about two thirds; base, under everything, still less than
+before. From clean the gain is the crates' test binaries built side by side (one of ~24,000 test
+lines before) and hiroi-ocr beside hiroi-dictionary; the dependencies (tract, reqwest…) are most of
+a build from nothing and don't change.
+
+## Profile-guided optimisation tried, and left out
+
+PGO with rustc's own instrumentation (`-Cprofile-generate`, training runs, `llvm-profdata merge`
+from rustup's `llvm-tools` for the pinned 1.100.1, then `-Cprofile-use`), measured on the core's
+env-gated benchmarks: the `dist` test binaries of hiroi-dictionary, hiroi-session and hiroi-ocr
+(`ort`) built three times in target directories of their own, plain, instrumented and with the
+profile; the instrumented ones run once on the training (Jitendex imported and looked up,
+results pages over it, the OCR test pages and p1's area read; 4 minutes, the instrumented import
+alone 194 s, its threads' counters on shared cache lines), then plain and PGO in turns, three
+rounds each, medians (Ryzen 7 1700, load 1–4):
+
+| | dist | dist + PGO | PGO / dist |
+|---|---|---|---|
+| import Jitendex (`benchmark_jitendex`) | 4172 ms (4098, 4172, 4193) | 3777 ms (3777, 3842, 3758) | 0.91 |
+| a lookup (5 words × 20 rounds) | 0.186 ms | 0.170 ms (0.168, 0.170, 0.184) | 0.91 |
+| a results page and its parts (`benchmark_results_pages`) | 5.81 ms | 5.13 ms | 0.88 |
+| OCR, 10 pictures, 4 workers (`dump_and_timings`, ONNX Runtime) | 4773 ms | 4710 ms | 0.99 |
+| the same, 1 worker | 4146 ms | 4027 ms | 0.97 |
+| of it the Rust's (total − detector − recognizer, 1 worker) | 546 ms | 525 ms | 0.96 |
+| p1's area, reads 2–5 | 237 ms | 234 ms | 0.99 |
+| test binaries' size | 6.7 / 32.4 / 14.6 MB | 5.9 / 27.3 / 13.6 MB | 0.88 / 0.84 / 0.93 |
+
+So 9–12% on the dictionaries' and the results page's code, little on OCR (the models' time is
+ONNX Runtime's, which PGO doesn't touch). It isn't used, because a profile only fits the very
+build it was made with: the crate hash in every Rust symbol (v0 mangling, `Cs…_10hiroi_base`)
+depends on the target, the profile and the features, though not on RUSTFLAGS (checked with
+`llvm-nm` on hiroi-base's rlib: host and `--target x86_64-unknown-linux-gnu`, `dev` and `dist`,
+with and without `test-support` each gave another hash; with `-Cprofile-generate` the same), and
+LLVM finds a function's counts by that name. So:
+
+- **Android**: a profile made on x86_64 (the computer or the emulator) matches nothing in the
+  arm64 `libhiroi_android.so` (another target triple, another hash in every name); making it on
+  arm64 needs an instrumented library run on a phone. Not possible in the build.
+- **Linux app**: possible: an instrumented `dist` hiroi-desktop run through the self-test, then
+  built again with its profile; but that's two fat-LTO builds instead of one (about 6 minutes each
+  in the container), a training that needs Jitendex (not in the repository) and a display, a
+  profile to make again for every change and toolchain, and a mismatch (a feature changed) only
+  loses the gain without any error. For about 10% on work that takes milliseconds there (a lookup
+  ~4 ms, a page painted ~170–190 ms, most of it WebKit's) and ~9% on an import of 6.4 s.
+
+Profiles made from the tests don't help the apps either (other features, `test-support`).
+
+## 6.10.0 against 6.9.0
+
+The whole of this batch (6.10.0: the core without serde_derive/thiserror/zip, the parallel
+import, ONNX Runtime's memory options, mimalloc with `mi_collect`, the desktop's OCR on ONNX
+Runtime, LFM2 for x86-64-v3, the `dist` profile, the core split into crates) against main at
+d9c7fd1 (6.9.0), each built from its own checkout. The APKs: `./podman-build-apk.sh --benchmark`
+(LFM2, all code, both ABIs); main's in a throwaway worktree with its Rust files touched first (its
+Containerfile still has the shared cargo target directory), and its libhiroi_android.so has no
+mimalloc in it (6.10.0's has), so each has its own code. The Linux app: `scripts/package-linux.sh`
+in each checkout, the AppImages' `--self-test`. Ryzen 7 1700 (8 cores, 16 threads), host load
+1–6 (other sessions' work), swap full throughout; builds compared run in turns, three runs each,
+medians.
+
+### Android (x86_64 emulator, 4 cores, `-memory 2048`, Jitendex imported)
+
+OcrBenchmarkTest, LookupBenchmarkTest (`-e runs 5`), ImportBenchmarkTest (example dictionary and
+Jitendex, 3 imports each), each after `am force-stop`; memory is the test process's `dumpsys
+meminfo` at the end of the test. The 141 lines OCR read were the same in every run, character for
+character.
+
+| | 6.9.0 | 6.10.0 | 6.10.0 / 6.9.0 |
+|---|---|---|---|
+| OCR models loaded | 322 ms (333, 312, 322) | 316 ms (316, 334, 303) | 0.98 |
+| first page read, cold | 1108 ms | 1073 ms | 0.97 |
+| p1–p8, medians summed | 3814 ms (3803, 3814, 3839) | 3820 ms (3821, 3773, 3820) | 1.00 |
+| p1–p12 | 7524 ms | 7507 ms | 1.00 |
+| p9 / the area (3 zooms) | 839 / 440 ms | 828 / 443 ms | 0.99 / 1.01 |
+| **after OCR: TOTAL PSS** | **489147 KB** | **217696 KB** | **0.45** |
+| after OCR: Native Heap | 436221 KB | 162809 KB | 0.37 |
+| **import Jitendex** | **13251 ms (13251, 13051, 14103)** | **8942 ms (8899, 8942, 9005)** | **0.67** |
+| import the example dictionary | 35 ms | 37 ms | |
+| after the imports: TOTAL PSS | 49873 KB | 35074 KB | 0.70 |
+| **28 lookups warm, lookUp → outcome** | **118 ms (125, 118, 115)** | **101 ms (101, 107, 101)** | **0.86** |
+| → first part shown / whole page painted | 363 / 1246 ms | 349 / 1256 ms | 0.96 / 1.01 |
+| → rest shown / rest painted | 709 / 1494 ms | 669 / 1465 ms | 0.94 / 0.98 |
+| first lookup in a new process | 78 ms (57, 78, 80) | 58 ms (58, 55, 63) | 0.74 |
+| after the lookups: TOTAL PSS | 143349 KB | 165408 KB | 1.15 |
+| after the lookups: Native Heap | 37400 KB | 15700 KB | |
+
+OCR's time is the models' (ONNX Runtime, the same library in both): the same. The memory after OCR
+is less than half. The lookups' +22 MB is mimalloc's memory for the runtime's threads
+("Unknown" in `dumpsys`, not collected after each lookup), as "mimalloc and ONNX Runtime's memory
+on Android" found.
+
+### Linux (the AppImages' `--self-test` in the desktop container, Jitendex imported each run)
+
+As "Desktop: ONNX Runtime, mimalloc, LFM2 for x86-64-v3, the dist profile", but the packaged
+AppImages (LFM2's model in them, so it translates the overlay's blocks in the background), each
+extracted and run with an empty data folder.
+
+| | 6.9.0 (tract, glibc) | 6.10.0 (ONNX Runtime, mimalloc) | 6.10.0 / 6.9.0 |
+|---|---|---|---|
+| **import Jitendex** | **6.8 s (6.9, 6.8, 6.8)** | **3.8 s (3.9, 3.8, 3.8)** | **0.56** |
+| OCR models loaded | 440 ms | 205 ms | 0.47 |
+| **p1 read (1080×2010)** | **949 ms (952, 949, 946)** | **614 ms (598, 624, 614)** | **0.65** |
+| the example sentences read (1600×1000) | 775 ms | 402 ms | 0.52 |
+| drag around p1's title → read again and looked up | 564 ms | 422 ms | 0.75 |
+| search 食べた → results painted | 225 ms | 210 ms | 0.94 |
+| click on 喫 → results painted | 191 ms | 164 ms | 0.86 |
+| the run's 34 lookups, their own times summed | 159 ms | 124 ms | 0.78 |
+| LFM2 loaded | 203 ms | 383 ms | 1.89 (ggml repacks for AVX2) |
+| Shift+T, a block translated by LFM2 | 3406 ms | 3706 ms | (the test polls in 0.3 s steps) |
+| window's page loaded / exec → main | 273 / 84 ms | 273 / 83 ms | 1.00 |
+| Hiroi's PSS after the overlay | 718 MB (708, 718, 779) | 888 MB (898, 888, 885) | 1.24 |
+| PSS of all 13 processes | 1279 MB | 1455 MB | 1.14 |
+
+The memory added is ONNX Runtime's (its library, 35 MB, and its buffers), which tract didn't
+have; its options (memory patterns off, the arena shrunk after the detector) are on here too.
+
+### The core on the computer (env-gated benchmarks, test binaries in the shipped profile)
+
+6.9.0's hiroi-core test binary (`--release`, then fat LTO; `benchmark_results_pages` copied into
+the throwaway worktree, which doesn't have it) against 6.10.0's crates' (`--profile dist`), both
+on glibc's malloc (the tests don't use mimalloc), OCR on ONNX Runtime 1.32:
+
+| | 6.9.0 | 6.10.0 | 6.10.0 / 6.9.0 |
+|---|---|---|---|
+| import Jitendex | 6914 ms (6896, 6914, 6932) | 4121 ms (4081, 4121, 4133) | 0.60 |
+| a lookup (5 words × 20 rounds) | 0.195 ms | 0.186 ms | 0.95 |
+| a results page and its parts | 6.01 ms | 5.87 ms | 0.98 |
+| OCR, 10 pictures, 4 workers | 4784 ms | 4864 ms | 1.02 (noise: the models' time) |
+
+### Sizes
+
+| | 6.9.0 | 6.10.0 | |
+|---|---|---|---|
+| release APK (arm64, R8) | ~321.5 MB (6.10.0's less its libhiroi_android.so's growth) | 322.1 MB | +0.2% |
+| benchmark APK (both ABIs) | 408.8 MB | 410.2 MB | |
+| libhiroi_android.so arm64 / x86_64 | 14.70 / 16.05 MB | 15.35 / 16.81 MB | +0.65 / +0.76 MB (mimalloc, the parallel import) |
+| deb / rpm / AppImage | 247.5 / 249.1 / 343.0 MB | 252.7 / 254.7 / 348.3 MB | +5.1–5.5 MB (ONNX Runtime's library) |
+| deb's Installed-Size | 297,664 KiB | 312,432 KiB | |
+| the Linux binary | 53.9 MB | 33.9 MB | 0.63 |
+
+Both release APKs have LFM2's two arm64 CPU backends (`libggml-cpu-android_armv8.2_2.so`,
+`libggml-cpu-android_armv8.6_1.so`, which `llm_c.cpp` loads by name, the better first), libllama,
+libggml, libonnxruntime.so and libhiroi_android.so.
+
+### Build times (host, -j16, a new target directory each, load 1–9)
+
+| | 6.9.0 | 6.10.0 | 6.10.0 / 6.9.0 |
+|---|---|---|---|
+| Android library from clean, shipped profile (`--target x86_64-unknown-linux-gnu`) | 192 s (`release`, fat LTO) | 149 s (`dist`) | 0.78 |
+| the same after an edit to results_html.rs | 183 s | 128 s | 0.70 |
+| the same in `release` (thin LTO, for working) | | 49 s; after the edit 28 s | |
+| core's test build from clean (dev) | 197 s | 168 s | 0.85 |
+| the same after an edit to results_html.rs | 6.4 s | 2.1 s | 0.33 |
+| Linux app from clean in the container (`package-linux.sh`'s cargo step) | 11 min 8 s | 5 min 57 s | 0.53 |
+| `package-linux.sh`, all three packages, from clean | 831 s | 530 s | 0.64 |
+
+The APK builds can't be compared from clean here (the shared caches); their cargo step: 6.9.0
+with hiroi-core and hiroi-android compiled again (both ABIs, fat LTO) 3 min 20 s, 6.10.0 from a
+new target directory (every crate, both ABIs) 2 min 50 s.
+
+### Dependencies
+
+| | 6.9.0 | 6.10.0 |
+|---|---|---|
+| hiroi-desktop (`cargo tree -e normal`, distinct crates besides Hiroi's) | 279 | 215 |
+| hiroi-android (aarch64-linux-android) | 58 | 52 |
+| hiroi-core as the app has it (`ort`, no `net`) | 50 | 35 |
+| Cargo.lock, crates besides Hiroi's | 389 | 384 |

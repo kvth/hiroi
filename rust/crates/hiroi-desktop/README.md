@@ -8,7 +8,7 @@ lookups, comments and marks in `~/.local/share/hiroi`, the socket in `$XDG_RUNTI
 
 Ported so far (part 1): the command line and one Hiroi at a time; screenshots (KWin, the portal,
 Spectacle, grim, GNOME Screenshot, X11 tools) on the screen KWin has in front; OCR (core's
-PaddleOCR on tract) loaded in the background; the overlay with the blocks read, a click looking
+PaddleOCR on ONNX Runtime) loaded in the background; the overlay with the blocks read, a click looking
 the word up through core's `LookupSession` with the real results page beside the block, a drag
 reading an area again, ← → stepping, 文A translating the block online, Esc/right click closing,
 furigana, brackets and marks over the screen (あ [ ] ●, F B M); cards to Anki through AnkiConnect
@@ -42,7 +42,7 @@ mark of the word's own rule, as its Anki tag has it, not of a part of it).
 | `kwin_screenshot.rs` | org.kde.KWin.ScreenShot2 through a pipe, QImage's pixel formats | KWinScreenshot.kt |
 | `portal.rs` | xdg-desktop-portal's Screenshot and Settings (zbus) | Portal.kt, Theme.kt |
 | `active_screen.rs` | KWin's active output among GDK's monitors (kscreen-doctor) | ActiveScreen.kt |
-| `ocr.rs` | the models found and loaded once, in the background; a picture or an area read in blocks | Ocr.kt |
+| `ocr.rs` | the models and ONNX Runtime's library found, the models loaded once, in the background; a picture or an area read in blocks | Ocr.kt |
 | `hiroi_app.rs` | the GTK application: commands, capture, open, the window, the overlays, the tray | HiroiApp.kt |
 | `main_window.rs` | the window: its page, the web views over its slots, Search (SearchSteps, Back), the answers to its pages' questions | MainWindow.kt, Dialogs.kt (the window's) |
 | `main_messages.rs` | the messages between the window's page and Rust, as serde enums (listed in its doc comment) | |
@@ -140,8 +140,8 @@ so the binary runs on current distributions):
 ```
 podman build -t hiroi-desktop-build -f rust/containers/Containerfile.desktop rust/containers   # once
 rust/containers/desktop.sh cargo build -p hiroi-desktop            # rust/target-desktop/debug/hiroi
-rust/containers/desktop.sh cargo build --release -p hiroi-desktop  # ~7–9 min (fat LTO), 46 MB
-rust/containers/desktop.sh cargo build --release -p hiroi-desktop --features offline-translation,lfm2   # as packaged, 54 MB
+rust/containers/desktop.sh cargo build --release -p hiroi-desktop  # thin LTO: ~3 min from clean with the translation
+rust/containers/desktop.sh cargo build --profile dist -p hiroi-desktop --features offline-translation,lfm2   # as packaged (target-desktop/dist/hiroi, fat LTO, stripped): ~6 min, 33.7 MB
 rust/containers/desktop.sh cargo test -p hiroi-desktop [--features offline-translation,lfm2]
 rust/containers/desktop.sh cargo clippy -p hiroi-desktop --all-targets [--features offline-translation,lfm2]
 ```
@@ -167,6 +167,30 @@ and exits. The protocol and the socket are the Kotlin app's, so don't run both a
 
 The OCR models are found in `$HIROI_OCR_MODELS`, `<the program's folder>/../share/hiroi/ocr`
 (installed) or the repository's `build/ocr-models/ocr` (development), the first with `det.onnx`.
+
+**OCR's engine** is ONNX Runtime (core's `ort` feature, `OrtModel`), as on the phone: Microsoft's
+build of 1.32.0 for x86_64 Linux (`onnxruntime-linux-x64-1.32.0.tgz` from its GitHub release, the
+version of the app's onnxruntime-android), which `scripts/onnxruntime-linux.sh` downloads once,
+checks against its SHA-256, keeps in `~/.cache/hiroi/onnxruntime` and unpacks into the repository's
+`build/onnxruntime` (`libonnxruntime.so`, its MIT `LICENSE` and `ThirdPartyNotices.txt`;
+`desktop-self-test.sh` and the packaging scripts run it). It's loaded by its path when the models
+first are (ort's load-dynamic, nothing linked at build time): `$ORT_DYLIB_PATH`, else
+`<the program's folder>/../lib/hiroi/libonnxruntime.so` (installed), else `build/onnxruntime`
+(development; `ocr::onnxruntime_library`). Without it, OCR says ONNX Runtime isn't installed and
+the rest of Hiroi works. It needs glibc 2.28 and GLIBCXX 3.4.22, older than Debian 12's. The lines
+are read one after another, each on up to 4 of its threads (the phone's setting; 2 sessions × 2
+threads or 8 threads weren't faster here). On this computer it reads twice as fast as tract did
+(p1 0.63 s against 0.98 s in the self-test, the example sentences 0.44 s against 0.78 s, the models
+loaded in 0.2 s against 0.44 s), and leaves tract's 80 crates out of the build (373 → 298 crates);
+the library is 34.8 MB beside the program, which is 20 MB smaller without tract. tract stays core's
+default and the Android app's `--tract` option, not the desktop's.
+
+**The allocator** is mimalloc (`mimalloc` 3.7.3 as the global allocator, its C built by the crate,
+without its secure mode), as the Android library's; GTK, WebKit and the C++ keep glibc's malloc.
+After a dictionary's import and each OCR read `desktop::release_memory` gives back what mimalloc
+keeps free (`mi_collect`): Hiroi's PSS after the self-test's overlay is 40 MB lower with it.
+Against glibc's malloc (same build otherwise, self-test medians): Jitendex's import 6.6 s against
+7.0 s, the rest within the noise, PSS the same.
 
 Versions: `gtk4` 0.10 and `webkit6` 0.5 (gtk-rs 0.21), not gtk4 0.11/webkit6 0.6: gtk4 0.11 puts
 `gtk::Accessible` behind its `v4_10` feature and webkit6 0.6 uses it, so that pair needs GTK 4.10,
@@ -250,7 +274,18 @@ the binary (+7.6 MB). The APK keeps its own JNI glue (slimt_jni.cpp, llm_jni.cpp
   best chosen at run time; llama.cpp shared too, +20 MB of .so files) 0.30 s a sentence (the
   haswell one here: the prompt ~0.15 s), load 0.33 s. 9% faster wasn't worth shipping 17 libraries
   beside the binary; `HIROI_GGML_VARIANTS=1` still builds that way to measure (the example's
-  `HIROI_GGML_BACKENDS`). A processor without AVX and F16C doesn't get LFM2 offered
+  `HIROI_GGML_BACKENDS`). Instead ggml's CPU backend is in the binary twice (chosen): for x86-64
+  with AVX and F16C as before, and for x86-64-v3 (AVX2, FMA, F16C, BMI2: ggml's `haswell` flags),
+  built by build.rs in a second CMake build of `ggml-cpu` alone. Each copy is put into one object
+  (`ld -r --force-group-allocation`, so C++'s inline functions and templates stay each copy's own,
+  never the other processor's code) whose symbols `objcopy` makes local, all but
+  `ggml_backend_cpu_reg`, renamed per copy (`ggml_cpu_choice.c` is ggml's `ggml_backend_cpu_reg`
+  and calls the one chosen); build.rs checks nothing else is global and neither has static
+  initializers. `llm::init` chooses by `is_x86_feature_detected!` before llama.cpp starts
+  (`llm::cpu_code`; `HIROI_GGML_CPU=base` forces the other, to compare; `HIROI_GGML_V3=0` builds
+  without). +1.2 MB. LFM2 a sentence with 8 threads 0.237 s against 0.255 s (−7%), with 4 threads
+  0.296 s against 0.325 s (−9%), the same translations; loading takes 0.37 s instead of 0.21 s
+  (ggml repacks the weights for AVX2). A processor without AVX and F16C doesn't get LFM2 offered
   (`offline_translation::lfm2_unavailable`), as llama.cpp would crash there; ggml's CPU code has no
   static initializers, so the rest of Hiroi runs there. Threads: half the logical processors, 2–8
   (8 threads 0.25 s a sentence here).
@@ -348,8 +383,7 @@ X11 works too: `Xvfb :9 -screen 0 1920x1080x24 & DISPLAY=:9 GDK_BACKEND=x11 hiro
 
 What to expect in the container: bubblewrap can't sandbox inside it, so WebKit says it runs the
 web processes without the sandbox; headless Weston has no seat, so GDK logs a
-`gdk_seat_get_keyboard` critical (harmless); tract warns that the detector's ONNX opset is 7
-(it reads it right). There's no GPU, so GTK and WebKit render with Mesa's llvmpipe, which costs
+`gdk_seat_get_keyboard` critical (harmless). There's no GPU, so GTK and WebKit render with Mesa's llvmpipe, which costs
 much memory; `GSK_RENDERER=cairo WEBKIT_DISABLE_DMABUF_RENDERER=1` roughly halves it (PSS) and
 is faster there. The container has no emoji font, so the results' 🔊 buttons show as boxes.
 Numbers from the container aren't a desktop's.
@@ -357,14 +391,19 @@ Numbers from the container aren't a desktop's.
 ## Packages
 
 `scripts/package-linux.sh [deb] [rpm] [appimage]` (the JavaFX/jpackage scripts' names and usage)
-builds the release binary in the container with `offline-translation,lfm2`, takes the OCR models
-from Gradle's `:ocrModels` (`build/ocr-models/ocr`; a JDK 21 only the first time) and LFM2's model with its license (`~/.cache/hiroi/lfm2`) and writes
+builds the `dist` binary (`target-desktop/dist/hiroi`: fat LTO, one codegen unit, stripped) in the
+container with `offline-translation,lfm2`, takes the OCR models from Gradle's `:ocrModels`
+(`build/ocr-models/ocr`; a JDK 21 only the first time), ONNX Runtime (`build/onnxruntime`, from
+`scripts/onnxruntime-linux.sh`) and LFM2's model with its license (`~/.cache/hiroi/lfm2`) and writes
 `build/linux/`; `scripts/install-linux.sh [--uninstall]` installs the same under `~/.local`
-(`lib/hiroi/{bin/hiroi,share/hiroi/{ocr,lfm2}}`, a `bin/hiroi` link, the menu entry and icons). Tools: podman,
+(`lib/hiroi/{bin/hiroi,lib/hiroi/libonnxruntime.so,share/hiroi/{ocr,lfm2,onnxruntime}}`, a `bin/hiroi`
+link, the menu entry and icons). Tools: podman,
 `dpkg-deb`, `rpmbuild`, `mksquashfs` (as before; no fakeroot: `dpkg-deb --root-owner-group`).
 
 - **deb / rpm**: `/usr/bin/hiroi`, `/usr/share/hiroi/ocr` and `/usr/share/hiroi/lfm2` (found as `../share/hiroi/…` from the
-  program), `/usr/share/applications/io.github.kvth.hiroi.desktop` (`linux/`: the app id
+  program), `/usr/lib/hiroi/libonnxruntime.so` (found as `../lib/hiroi/…`; the rpm neither offers it
+  to other packages nor asks for what it links: `__provides_exclude_from`), its license and
+  third-party notices in `/usr/share/hiroi/onnxruntime`, `/usr/share/applications/io.github.kvth.hiroi.desktop` (`linux/`: the app id
   `io.github.kvth.hiroi`, Read the screen, and `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2`,
   which KWin checks against the program that asks: so KWin's own screenshots for the deb's, the
   rpm's and install-linux.sh's), hicolor icons (SVG, 256 px PNG). The deb depends on `libgtk-4-1
@@ -396,7 +435,9 @@ from Gradle's `:ocrModels` (`build/ocr-models/ocr`; a JDK 21 only the first time
   quarter as big (`innerWidth` 7256 for 1920 pixels), with the AppImage's GTK 4.8 without the
   interface schema and with Fedora's and Ubuntu's GTK 4.2x always. Hiroi now sets `gtk-xft-dpi` to
   96 where the desktop leaves it unset (`hiroi_app::font_dpi`), as GTK's own text.
-- **Sizes** (6.7.0, with LFM2's model, 229 MB): binary 53.7 MB (46 MB without the translation); deb
+- **Sizes** (6.9.0, with LFM2's model, 229 MB, and ONNX Runtime, 34.8 MB): binary 33.7 MB; deb
+  252.7 MB, rpm 254.7 MB, installed 305 MB; AppImage 348.3 MB. With tract instead (6.7.0): binary
+  53.7 MB (46 MB without the translation); deb
   247.5 MB, rpm 249.1 MB, installed 297 MB (with the OCR models, 21 MB); AppImage 342.8 MB. Without
   the model (6.4.0): deb 32.9 MB, rpm 34.3 MB, installed 72 MB, AppImage 125.6 MB. The JavaFX ones
   were: deb 119 MB, rpm 119 MB (installed 210 MB), AppImage 130 MB.
@@ -412,4 +453,7 @@ distribution's own GTK and WebKitGTK, and runs `/usr/bin/hiroi`'s: Fedora 45 (GT
 Ubuntu 26.04 (4.22, 2.52) and Debian 12 (4.8, 2.50) pass, in about 75–100 s each. `HIROI_SELF_TEST_*`
 variables go on to the self-test: with `HIROI_SELF_TEST_TRANSLATION=firefox,lfm2`, both ways pass on
 the three, LFM2 translating with the package's model ("comes with Hiroi", nothing downloaded, left
-there by Delete) and Firefox's models downloaded.
+there by Delete) and Firefox's models downloaded. With ONNX Runtime bundled (6.9.0), both ways pass
+on the three again, OCR from the package's library (`usr/lib/hiroi/libonnxruntime.so`, p1 read in
+0.59–0.63 s); the AppImage's library is ONNX Runtime's alone (its own needs are glibc's and
+libstdc++'s, which the AppImage leaves to the system).

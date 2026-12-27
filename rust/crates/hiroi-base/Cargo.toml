@@ -1,0 +1,32 @@
+[package]
+name = "hiroi-base"
+description = "Hiroi's core, its base: text, Japanese, the screen's text, settings, translation, history, zips"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["net"]
+# The network: online translation and word audio over HTTP (reqwest, rustls with ring), as hiroi-core's `net`
+net = ["dep:reqwest"]
+# test_support, for the tests of the crates over it (their dev-dependencies turn it on)
+test-support = []
+
+[dependencies]
+flate2.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
+reqwest = { workspace = true, optional = true }
+
+[dev-dependencies]
+# HiroiWebpTest checks that saved screens are still pictures other readers decode
+image-webp.workspace = true
+# Async tests
+tokio = { workspace = true, features = ["rt", "macros"] }

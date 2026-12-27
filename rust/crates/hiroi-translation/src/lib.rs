@@ -240,12 +240,54 @@ pub mod llm {
         }
     }
 
+    #[cfg(hiroi_ggml_v3)]
+    unsafe extern "C" {
+        fn hiroi_llm_use_x86_64_v3(on: c_int);
+    }
+
     /// llama.cpp's backends, once, before the first [Llm::load]: `backends` is the folder of ggml's
     /// CPU backends where they're libraries of their own (a build with HIROI_GGML_VARIANTS), else None
     pub fn init(backends: Option<&Path>) {
+        // SAFETY: a plain setter, read when llama.cpp starts below
+        #[cfg(hiroi_ggml_v3)]
+        unsafe {
+            hiroi_llm_use_x86_64_v3(c_int::from(cpu_code() == CpuCode::X86_64V3))
+        }
         let backends = backends.and_then(|it| c_path(it).ok());
         // SAFETY: a NUL-terminated path or NULL; the shim does it once
         unsafe { hiroi_llm_init(backends.as_ref().map_or(std::ptr::null(), |it| it.as_ptr())) }
+    }
+
+    /// Which of ggml's CPU code runs LFM2
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum CpuCode {
+        /// x86-64 with AVX and F16C (or the platform's own)
+        Base,
+        /// x86-64-v3: AVX2, FMA, F16C, BMI2, where the processor has them (a build with both)
+        X86_64V3,
+        /// ggml's CPU backends as libraries, the best one chosen by ggml (HIROI_GGML_VARIANTS)
+        Variants,
+    }
+
+    /// The CPU code [init] chooses: x86-64-v3's where the build has it and the processor runs it,
+    /// unless `HIROI_GGML_CPU=base` (to compare the two)
+    pub fn cpu_code() -> CpuCode {
+        #[cfg(hiroi_ggml_v3)]
+        {
+            let v3 = std::arch::is_x86_feature_detected!("avx2")
+                && std::arch::is_x86_feature_detected!("fma")
+                && std::arch::is_x86_feature_detected!("f16c")
+                && std::arch::is_x86_feature_detected!("bmi1")
+                && std::arch::is_x86_feature_detected!("bmi2");
+            if v3 && std::env::var("HIROI_GGML_CPU").as_deref() != Ok("base") {
+                return CpuCode::X86_64V3;
+            }
+        }
+        if cfg!(hiroi_ggml_variants) {
+            CpuCode::Variants
+        } else {
+            CpuCode::Base
+        }
     }
 
     /// A model loaded, with its context
@@ -457,6 +499,7 @@ mod tests {
         let Some(path) = std::env::var_os("HIROI_LFM2_MODEL").map(std::path::PathBuf::from) else {
             return;
         };
+        crate::llm::init(None);
         let mut llm = Llm::load(&path, 4).unwrap();
         let mut grown = Vec::new();
         let out = llm
@@ -494,6 +537,8 @@ mod tests {
             "設定を保存しますか？",
             "彼は何も言わずに部屋を出ていった。",
         ];
+        // As the app: x86-64-v3's code where the processor runs it (HIROI_GGML_CPU=base: the other)
+        crate::llm::init(None);
         let mut llm = Llm::load(&path, 4).unwrap();
         let alone: Vec<String> = texts
             .iter()

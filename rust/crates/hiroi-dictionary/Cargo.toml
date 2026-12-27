@@ -1,0 +1,20 @@
+[package]
+name = "hiroi-dictionary"
+description = "Hiroi's core, the dictionaries: their files, lookups, settings, furigana, pitch accents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hiroi-base.workspace = true
+flate2.workspace = true
+indexmap.workspace = true
+memmap2.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true

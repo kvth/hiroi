@@ -105,6 +105,8 @@ pub async fn run(window: &MainWindow, events: &mut Events, report: &mut String) 
     .unwrap();
 
     if lfm2 {
+        #[cfg(feature = "lfm2")]
+        writeln!(report, "  LFM2 runs ggml's {:?} CPU code", hiroi_translation::llm::cpu_code()).unwrap();
         // A sentence for a card or the panel: LFM2 first
         for round in ["first, with loading", "again"] {
             let started = Instant::now();

@@ -150,7 +150,9 @@ pub extern "system" fn Java_io_github_kvth_hiroi_HiroiNative_dictionaryImport<'l
         let info = app()?
             .db
             .import(&zip, &mut |p| tell(progress.as_deref(), &p))
-            .map_err(|e| Error::Failed(e.to_string()))?;
+            .map_err(|e| Error::Failed(e.to_string()));
+        crate::release_memory();
+        let info = info?;
         Ok(JString::from_str(env, dictionary_info_json(&info).to_string())?)
     })
     .resolve::<Thrown>()
@@ -173,7 +175,9 @@ pub extern "system" fn Java_io_github_kvth_hiroi_HiroiNative_dictionaryReplace<'
         let info = app()?
             .db
             .replace(id, &zip, &mut |p| tell(progress.as_deref(), &p))
-            .map_err(|e| Error::Failed(e.to_string()))?;
+            .map_err(|e| Error::Failed(e.to_string()));
+        crate::release_memory();
+        let info = info?;
         Ok(JString::from_str(env, dictionary_info_json(&info).to_string())?)
     })
     .resolve::<Thrown>()

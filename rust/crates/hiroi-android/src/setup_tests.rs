@@ -6,6 +6,7 @@ use hiroi_core::translation::online_translation::HttpResponse;
 use super::*;
 use crate::bridge::FakeBridge;
 use crate::test_support::{TempDir, example_db};
+use hiroi_core::dictionary::zip_archive::{FileOptions, ZipWriter};
 
 fn ran(kind: &str, args: Value) -> Value {
     run(None, None, kind, &args).unwrap()
@@ -171,11 +172,10 @@ fn reads_files_and_sources() {
     let summary = r#"{"title":"J","revision":"1","isUpdatable":true,"indexUrl":"https://x/i.json","downloadUrl":"https://x/d.zip"}"#;
     assert_eq!("https://x/i.json", ran("updateSource", json!({ "summary": summary }))["indexUrl"]);
     assert_eq!(Value::Null, ran("updateSource", json!({"summary": null})));
-    let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
-    zip.start_file(hiroi_collection::MANIFEST, zip::write::SimpleFileOptions::default())
-        .unwrap();
+    let mut zip = ZipWriter::new(Vec::new());
+    zip.start_file(hiroi_collection::MANIFEST, FileOptions::default()).unwrap();
     zip.write_all(b"{}").unwrap();
-    let bytes = zip.finish().unwrap().into_inner();
+    let bytes = zip.finish().unwrap();
     assert_eq!(json!(true), ran("isCollection", json!({ "head": bytes[..60].to_vec() })));
     assert_eq!(json!(false), ran("isCollection", json!({ "head": b"PK\x03\x04nothing".to_vec() })));
     assert_eq!(Value::Null, ran("examplesCount", json!({"file": "/nonexistent"})));

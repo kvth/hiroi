@@ -230,6 +230,8 @@ async fn run(hiroi: &Rc<HiroiApp>, dir: &Path, picture: Option<PathBuf>, events:
 
     let ocr = models.await?.map_err(|it| format!("no OCR: {it}"))?;
     writeln!(report, "OCR models loaded              {:8.1} ms", ms(loading.elapsed())).unwrap();
+    let library = crate::ocr::onnxruntime_library().map(|it| it.canonicalize().unwrap_or(it));
+    writeln!(report, "  run by ONNX Runtime: {}", library.map_or("?".into(), |it| it.display().to_string())).unwrap();
     drop(ocr);
 
     // The overlay, full screen on the first monitor, as for a screenshot, read with OCR

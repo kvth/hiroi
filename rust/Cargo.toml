@@ -1,15 +1,60 @@
 [workspace]
 resolver = "3"
-members = ["crates/hiroi-core", "crates/hiroi-desktop", "crates/hiroi-android", "crates/hiroi-translation"]
+# hiroi-core is a facade over the five crates under it (PORTING.md, "Layout"): base, then ocr and
+# dictionary side by side, anki over dictionary, session at the top
+members = [
+    "crates/hiroi-core",
+    "crates/hiroi-base",
+    "crates/hiroi-ocr",
+    "crates/hiroi-dictionary",
+    "crates/hiroi-anki",
+    "crates/hiroi-session",
+    "crates/hiroi-desktop",
+    "crates/hiroi-android",
+    "crates/hiroi-translation",
+]
 # hiroi-desktop needs GTK4 and WebKitGTK 6.0's development files, which the host doesn't have:
 # it's built in the container (containers/desktop.sh), so a plain `cargo build` skips it
-default-members = ["crates/hiroi-core"]
+default-members = [
+    "crates/hiroi-core",
+    "crates/hiroi-base",
+    "crates/hiroi-ocr",
+    "crates/hiroi-dictionary",
+    "crates/hiroi-anki",
+    "crates/hiroi-session",
+]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
+
+# The core crates' dependencies, one version for all of them
+[workspace.dependencies]
+hiroi-base = { path = "crates/hiroi-base", default-features = false }
+hiroi-ocr = { path = "crates/hiroi-ocr", default-features = false }
+hiroi-dictionary = { path = "crates/hiroi-dictionary", default-features = false }
+hiroi-anki = { path = "crates/hiroi-anki", default-features = false }
+hiroi-session = { path = "crates/hiroi-session", default-features = false }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+indexmap = "2.15.0"
+memmap2 = "0.9.12"
+regex = "1.13.2"
+serde = { version = "1.0.230", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha1 = { version = "0.11", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+unicode-normalization = "0.1.26"
+# 0.12: its rustls-tls is rustls with ring and webpki-roots (0.13's rustls brings aws-lc)
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1.55.0", default-features = false }
+# OCR's models (spikes/ocr-bench/RESULTS.md): without tract-onnx's default `transformers` (LLM operators)
+tract-onnx = { version = "0.23.12", default-features = false }
+# rc.15 asks for ONNX Runtime's C API 17 (its default features off), which 1.32 (the app's) serves
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
+png = "0.18.1"
+image-webp = "0.2.5"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -27,9 +72,18 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
+# Optimized, for working and measuring: thin LTO and parallel code generation, which build in
+# about half `dist`'s time and run as fast (MEASUREMENTS.md, "Desktop: ONNX Runtime, mimalloc…").
+# Not panic = "abort": the apps catch a panic around each lookup (a corrupt dictionary must fail
+# one lookup, not crash the app), and a panic must never cross the JNI boundary.
 [profile.release]
+lto = "thin"
+codegen-units = 16
+
+# What's shipped (the Linux packages, the APK's libhiroi_android.so): fat LTO, one codegen unit,
+# stripped, for the smallest binary
+[profile.dist]
+inherits = "release"
 lto = "fat"
 codegen-units = 1
 strip = true
-# Not "abort": the apps catch a panic around each lookup (a corrupt dictionary must fail one
-# lookup, not crash the app), and a panic must never cross the JNI boundary.
