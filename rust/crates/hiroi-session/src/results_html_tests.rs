@@ -1580,11 +1580,12 @@ fn frequency_tags(average: bool, occurrence_based: &[&str]) -> Vec<String> {
     );
     // The tags hidden until the rank tag is tapped in brackets
     let hidden = before(after_or_empty(&html, "<span class=\"more-tags\" hidden>"), "</span></span></span>").to_string() + "</span>";
-    let tag = Regex::new(r#"<span class="tag frequency[^"]*"[^>]*><span class="label"(?: role="img" aria-label="([^"]*)">.*?|>([^<]*))</span><span class="value">([^<]*)</span>"#).unwrap();
+    let tag = Regex::new(r#"<span class="tag frequency[^"]*"[^>]*><span class="label"(?: role="img" aria-label="([^"]*)">.*?|>([^<]*))</span><span class="value">([^<]*)(?:<span class="kana-rank">([^<]*)<span[^>]*>㋕</span></span>)?</span>"#).unwrap();
     tag.captures_iter(&html)
         .map(|m| {
             let g = |i: usize| m.get(i).map_or("", |g| g.as_str());
-            let t = format!("{}{}: {}", g(1), g(2), g(3));
+            let kana = if g(4).is_empty() { String::new() } else { format!("{}㋕", g(4)) };
+            let t = format!("{}{}: {}{kana}", g(1), g(2), g(3));
             if !hidden.is_empty() && hidden.contains(m.get(0).unwrap().as_str()) { format!("({t})") } else { t }
         })
         .collect()
@@ -1595,14 +1596,14 @@ fn groups_frequencies_by_dictionary_or_averages_them() {
     assert_eq!(strings(&["JPDB: 120, 200㋕", "BCCWJ: 480", "Counts: 30000"]), frequency_tags(false, &[]));
     // Harmonic mean of each list's lowest value: 3 / (1/120 + 1/480 + 1/30000)
     // Each list's tag after it, shown when it's tapped
-    assert_eq!(strings(&["Rank: 287", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"]), frequency_tags(true, &[]));
-    assert_eq!(strings(&["Rank: 192", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"]), frequency_tags(true, &["Counts"]));
+    assert_eq!(strings(&["Rank: 287 · 200㋕", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"]), frequency_tags(true, &[]));
+    assert_eq!(strings(&["Rank: 192 · 200㋕", "(JPDB: 120, 200㋕)", "(BCCWJ: 480)", "(Counts: 30000)"]), frequency_tags(true, &["Counts"]));
     // One list of ranks left: no mean of one, each list's tag
     assert_eq!(strings(&["JPDB: 120, 200㋕", "BCCWJ: 480", "Counts: 30000"]), frequency_tags(true, &["BCCWJ", "Counts"]));
 }
 
 #[test]
-fn the_average_frequency_tag_shows_the_rank_in_kana_beside_if_its_lower() {
+fn the_average_frequency_tag_shows_the_rank_in_kana_beside() {
     let kana = |value: i32| format!(r#"[{{"reading":"とどく","frequency":{{"value":{value},"displayValue":"{value}㋕"}}}}]"#);
     let value = |metas: Vec<TermMeta>, expression: &str| {
         let t = TermGroup {
@@ -1626,7 +1627,7 @@ fn the_average_frequency_tag_shows_the_rank_in_kana_beside_if_its_lower() {
         );
         before(after(&page, "<span class=\"value\">"), "</span><span class=\"more\">").to_string()
     };
-    // Mostly written in kana: the spelling's mean, then that in kana, compared in the lists that rank it in kana (740 and 400 against 3000 and 3200)
+    // Mostly written in kana: the spelling's mean, then that in kana, of the lists that rank it in kana
     assert_eq!(
         "2285<span class=\"kana-rank\"> · 519<span role=\"img\" aria-label=\" in kana\">㋕</span></span>",
         value(
@@ -1640,9 +1641,9 @@ fn the_average_frequency_tag_shows_the_rank_in_kana_beside_if_its_lower() {
             "届く"
         )
     );
-    // Lower than the mean of all lists but not than its spelling's in JPDB: not shown
+    // Mostly written with kanji: the same
     assert_eq!(
-        "287",
+        "287<span class=\"kana-rank\"> · 200<span role=\"img\" aria-label=\" in kana\">㋕</span></span>",
         value(
             vec![meta("", "freq", "[120]", "JPDB", 3), meta("", "freq", &kana(200), "JPDB", 3), meta("", "freq", "[480]", "BCCWJ", 5), meta("", "freq", "[30000]", "Counts", 6)],
             "届く"

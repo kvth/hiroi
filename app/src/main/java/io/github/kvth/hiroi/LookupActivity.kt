@@ -1132,7 +1132,7 @@ class LookupActivity : Activity() {
     /**
      * The word looked up in short, in the sheet ([preview]): a line with its headword, its reading
      * and a dot in the colour of its mark with its rule's name, if it has one ([markOf]), and its
-     * frequency rank, those two where they fit ([fitPreviewHead]); how it's conjugated, if
+     * frequency rank (and that in kana), those two where they fit ([fitPreviewHead]); how it's conjugated, if
      * it is (食べさせられた « causative « passive « past); its first meanings, a line for each
      * language (English without a flag, German with 🇩🇪: [ResultBrief.meaningsOf]). 🔊 and Anki's
      * icon are its results' first one's.
@@ -1143,7 +1143,7 @@ class LookupActivity : Activity() {
         val term = found.term
         val mark = markOf(found)
         val kanjiColor = themeColor(android.R.attr.colorAccent) and 0x00FFFFFF or 0x99000000.toInt()
-        fun head(named: Boolean, ranked: Boolean) = SpannableStringBuilder().apply {
+        fun head(named: Boolean, rank: Int?, kanaRank: Int?) = SpannableStringBuilder().apply {
             append(result.headword, RelativeSizeSpan(1.6f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             // Its kanji with a card underlined, as the results' headword has them; tapped, the card opens
             if (term != null) result.headword.forEachIndexed { i, c ->
@@ -1154,15 +1154,16 @@ class LookupActivity : Activity() {
                 append("  ").append("●", ForegroundColorSpan(color or 0xFF000000.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 if (named) markName?.let { name -> append(" ").append(name, ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             }
-            if (ranked) result.rank?.let { rank ->
+            if (rank != null || kanaRank != null) {
                 val start = length
-                append("  ").append(shortRank(rank))
+                append("  ").append(shortRanks(rank, kanaRank))
                 setSpan(ForegroundColorSpan(themeColor(android.R.attr.textColorSecondary)), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(RelativeSizeSpan(0.85f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        // The rule's name goes first, the dot saying the mark; then the rank
-        previewHeads = listOf(head(named = true, ranked = true), head(named = false, ranked = true), head(named = false, ranked = false))
+        // The rule's name goes first, the dot saying the mark; then the rank in kana, then the rank
+        val (rank, kanaRank) = result.rank to result.kanaRank
+        previewHeads = listOf(head(true, rank, kanaRank), head(false, rank, kanaRank), head(false, rank, null), head(false, null, null))
         fitPreviewHead()
         // The conjugation, and a line or two of each language's meanings
         brief.maxLines = 1 + 2 * result.meanings.size.coerceAtLeast(1)
@@ -1238,7 +1239,7 @@ class LookupActivity : Activity() {
 
     /**
      * The preview's line with as much as fits on it beside 🔊 and Anki's icon ([previewHeads]: the
-     * mark's rule's name and the rank, then the rank, then neither), rather than the line cut
+     * mark's rule's name and the ranks, then the ranks, then the spelling's only, then none), rather than the line cut
      * short; all of it until it's laid out.
      */
     private fun fitPreviewHead() {
@@ -1246,8 +1247,12 @@ class LookupActivity : Activity() {
         previewHead.text = previewHeads.firstOrNull { room <= 0 || android.text.Layout.getDesiredWidth(it, previewHead.paint) <= room } ?: previewHeads.lastOrNull() ?: ""
     }
 
-    /** A frequency rank in short: ▮480, ▮4.8k, ▮12k */
-    private fun shortRank(rank: Int): String = "▮" + when {
+    /** A word's frequency rank in short and that in kana, as the results' rank tag has them: ▮480, ▮4.8k · 740㋕, ▮740㋕ */
+    private fun shortRanks(rank: Int?, kanaRank: Int?): String =
+        "▮" + listOfNotNull(rank?.let(::shortRank), kanaRank?.let { shortRank(it) + "㋕" }).joinToString(" · ")
+
+    /** A frequency rank in short: 480, 4.8k, 12k */
+    private fun shortRank(rank: Int): String = when {
         rank < 1000 -> rank.toString()
         rank < 10_000 -> String.format(java.util.Locale.ROOT, "%.1fk", rank / 1000.0).replace(".0k", "k")
         else -> "${rank / 1000}k"

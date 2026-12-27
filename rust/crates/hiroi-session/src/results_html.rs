@@ -1590,8 +1590,8 @@ impl<'p> Page<'p> {
     /// [Frequencies::average] and more than one list of ranks, one rank tag ([RANK_ICON] and the
     /// harmonic mean of each list's lowest value), which tapped shows the lists' own tags after it
     /// (moreTags()), and a − while they show. A word with kanji has the mean of its spelling's
-    /// ranks, and beside it that of its ranks in kana if that's lower than its spelling's in the
-    /// same lists (上手い "1739 · 535㋕": it's mostly written うまい).
+    /// ranks, and beside it that of its ranks in kana, if a list has them (上手い "1739 · 535㋕": it's
+    /// mostly written うまい; [yomitan::average_ranks]).
     fn frequency_tags(&self, out: &mut String, list: &[ListFrequency], kanji: bool) {
         let mut by_dictionary: IndexMap<&str, Vec<&ListFrequency>> = IndexMap::new();
         for f in list {
@@ -1607,15 +1607,9 @@ impl<'p> Page<'p> {
         if frequencies.average {
             let lists: Vec<&Vec<&ListFrequency>> = by_dictionary.iter().filter(|(d, _)| !frequencies.occurrence_based.contains(**d)).map(|(_, v)| v).collect();
             let lowest = |values: &[&ListFrequency], in_kana: bool| values.iter().filter(|v| v.in_kana == in_kana).filter_map(|v| v.frequency.value.filter(|&v| v > 0)).min();
-            let mean = |ranks: &[i32]| (!ranks.is_empty()).then(|| yomitan::harmonic_mean(ranks));
             // A mean of one rank would only be that list's
             if lists.iter().filter(|values| values.iter().any(|v| v.frequency.value.unwrap_or(0) > 0)).count() > 1 {
-                let written = mean(&lists.iter().filter_map(|l| lowest(l, false)).collect::<Vec<_>>());
-                // Lower than the spelling's in the same lists (only some rank words in kana), it's mostly written in kana
-                let kana_lists: Vec<&&Vec<&ListFrequency>> = lists.iter().filter(|l| lowest(l, true).is_some()).collect();
-                let in_kana = mean(&kana_lists.iter().filter_map(|l| lowest(l, true)).collect::<Vec<_>>()).filter(|&kana| {
-                    mean(&kana_lists.iter().filter_map(|l| lowest(l, false)).collect::<Vec<_>>()).is_none_or(|spelling| kana < spelling)
-                });
+                let (written, in_kana) = yomitan::average_ranks(&lists.iter().map(|l| (lowest(l, false), lowest(l, true))).collect::<Vec<_>>());
                 out.push_str("<span class=\"tag frequency average\" role=\"button\" tabindex=\"0\" aria-expanded=\"false\" onclick=\"moreTags(this)\">");
                 out.push_str("<span class=\"label\" role=\"img\" aria-label=\"Rank\">");
                 out.push_str(RANK_ICON);

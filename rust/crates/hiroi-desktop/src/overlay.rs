@@ -1986,7 +1986,7 @@ impl Overlay {
     }
 
     /// The word in short: its headword, its reading, a dot in its mark's colour and its rule's
-    /// name if it has one ([Self::mark_of]), its frequency rank in short (▮480, ▮12k), how it's conjugated, and
+    /// name if it has one ([Self::mark_of]), its frequency rank in short (▮480, ▮4.8k · 740㋕), how it's conjugated, and
     /// its first meanings, a line for each language (the others than English with their code,
     /// DE, as the Kotlin app's, whose JavaFX draws no flags); under the word's line, or over it
     /// where there's no room
@@ -2020,8 +2020,8 @@ impl Overlay {
                 head.push(piece(format!(" {name}"), "rule", None));
             }
         }
-        if let Some(rank) = brief.rank {
-            head.push(piece(format!("  {}", short_rank(rank)), "rank", None));
+        if brief.rank.is_some() || brief.kana_rank.is_some() {
+            head.push(piece(format!("  {}", short_ranks(brief.rank, brief.kana_rank)), "rank", None));
         }
         let mut lines = Vec::new();
         if let Some(term) = found.result.terms.first()
@@ -2395,9 +2395,15 @@ fn character_at(block: &ScreenBlock, x: f32, y: f32) -> Option<usize> {
     (offset < block.text.chars().count()).then_some(offset)
 }
 
-/// A frequency rank in short, as the phone's: ▮480, ▮4.8k, ▮12k
-pub fn short_rank(rank: i32) -> String {
-    let short = if rank < 1000 {
+/// A word's frequency rank in short and that in kana, as the phone's: ▮480, ▮4.8k · 740㋕, ▮740㋕
+pub fn short_ranks(rank: Option<i32>, kana_rank: Option<i32>) -> String {
+    let ranks: Vec<String> = rank.map(short_rank).into_iter().chain(kana_rank.map(|it| short_rank(it) + "㋕")).collect();
+    format!("▮{}", ranks.join(" · "))
+}
+
+/// A frequency rank in short: 480, 4.8k, 12k
+fn short_rank(rank: i32) -> String {
+    if rank < 1000 {
         rank.to_string()
     } else if rank < 10_000 {
         // Java's "%.1f" of rank / 1000.0: half up
@@ -2405,8 +2411,7 @@ pub fn short_rank(rank: i32) -> String {
         format!("{}.{}k", tenths / 10, tenths % 10).replace(".0k", "k")
     } else {
         format!("{}k", rank / 1000)
-    };
-    format!("▮{short}")
+    }
 }
 
 fn bounds(block: &ScreenBlock) -> [i32; 4] {
@@ -2468,11 +2473,14 @@ mod tests {
 
     #[test]
     fn ranks_in_short() {
-        assert_eq!("▮480", short_rank(480));
-        assert_eq!("▮4.8k", short_rank(4800));
-        assert_eq!("▮4.9k", short_rank(4850));
-        assert_eq!("▮5k", short_rank(4990));
-        assert_eq!("▮12k", short_rank(12_345));
+        assert_eq!("480", short_rank(480));
+        assert_eq!("4.8k", short_rank(4800));
+        assert_eq!("4.9k", short_rank(4850));
+        assert_eq!("5k", short_rank(4990));
+        assert_eq!("12k", short_rank(12_345));
+        assert_eq!("▮480", short_ranks(Some(480), None));
+        assert_eq!("▮4.8k · 740㋕", short_ranks(Some(4800), Some(740)));
+        assert_eq!("▮740㋕", short_ranks(None, Some(740)));
     }
 
     #[test]

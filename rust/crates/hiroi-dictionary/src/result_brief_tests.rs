@@ -142,14 +142,14 @@ fn the_words_rank_from_its_frequency_lists() {
             ..word(vec![entry("[\"new\"]")])
         };
         let occurrence_based: HashSet<String> = occurrence_based.iter().map(|s| s.to_string()).collect();
-        ResultBrief::of(&LookupResult::new(0, 3, vec![term], vec![]), &occurrence_based, &IndexMap::new()).and_then(|b| b.rank)
+        ResultBrief::of(&LookupResult::new(0, 3, vec![term], vec![]), &occurrence_based, &IndexMap::new()).map(|b| (b.rank, b.kana_rank)).unwrap()
     };
-    assert_eq!(None, brief_with(vec![], &[]));
+    assert_eq!((None, None), brief_with(vec![], &[]));
     // One list: its lowest rank for the word
-    assert_eq!(Some(480), brief_with(vec![freq("480", "JPDB"), freq("900", "JPDB")], &[]));
+    assert_eq!((Some(480), None), brief_with(vec![freq("480", "JPDB"), freq("900", "JPDB")], &[]));
     // Another reading's, another word's and a list of occurrences aren't
     assert_eq!(
-        Some(480),
+        (Some(480), None),
         brief_with(
             vec![
                 freq("480", "JPDB"),
@@ -161,15 +161,18 @@ fn the_words_rank_from_its_frequency_lists() {
         )
     );
     // Several: their harmonic mean
-    assert_eq!(Some(240), brief_with(vec![freq("160", "JPDB"), freq("480", "BCCWJ")], &[]));
-    // Found from text with kanji, the spelling's ranks; from text in kana, the better of those and those in kana (㋕)
-    let in_kana = freq(r#"{"value":90,"displayValue":"90㋕"}"#, "JPDB");
-    assert_eq!(Some(480), brief_with(vec![freq("480", "JPDB"), in_kana.clone()], &[]));
+    assert_eq!((Some(240), None), brief_with(vec![freq("160", "JPDB"), freq("480", "BCCWJ")], &[]));
+    // Its rank in kana (㋕) beside its spelling's, lower or not, from text in kana too
+    let in_kana = |value: i32, dictionary: &str| freq(&format!(r#"{{"value":{value},"displayValue":"{value}㋕"}}"#), dictionary);
+    assert_eq!((Some(480), Some(90)), brief_with(vec![freq("480", "JPDB"), in_kana(90, "JPDB")], &[]));
+    assert_eq!((Some(480), Some(900)), brief_with(vec![freq("480", "JPDB"), in_kana(900, "JPDB")], &[]));
+    assert_eq!((Some(240), Some(300)), brief_with(vec![freq("480", "JPDB"), in_kana(300, "JPDB"), freq("160", "BCCWJ")], &[]));
+    assert_eq!((None, Some(90)), brief_with(vec![in_kana(90, "JPDB")], &[]));
     let term = TermGroup {
         source: "あたらしい".into(),
-        meta: vec![freq("480", "JPDB"), in_kana],
+        meta: vec![freq("480", "JPDB"), in_kana(90, "JPDB")],
         ..word(vec![entry("[\"new\"]")])
     };
-    let from_kana = of(&LookupResult::new(0, 5, vec![term], vec![]));
-    assert_eq!(Some(90), from_kana.and_then(|b| b.rank));
+    let from_kana = of(&LookupResult::new(0, 5, vec![term], vec![])).unwrap();
+    assert_eq!((Some(480), Some(90)), (from_kana.rank, from_kana.kana_rank));
 }

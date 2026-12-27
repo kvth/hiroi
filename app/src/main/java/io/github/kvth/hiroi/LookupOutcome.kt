@@ -50,6 +50,7 @@ sealed interface LookupOutcome {
                     b.optString("reading"),
                     List(meanings.length()) { i -> meanings.getJSONArray(i).let { m -> ResultBrief.Meaning(m.optString(0), m.optString(1).takeIf { !m.isNull(1) }) } },
                     b.optInt("rank").takeIf { !b.isNull("rank") },
+                    b.optInt("kanaRank").takeIf { !b.isNull("kanaRank") },
                 )
             }
             return Found(o.getLong("handle"), o.optInt("start"), o.optInt("end"), term, o.optJSONArray("cardKanji").strings(), rule, brief)

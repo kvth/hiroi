@@ -806,6 +806,13 @@ pub fn harmonic_mean(values: &[i32]) -> i32 {
     (values.len() as f64 / values.iter().map(|&v| 1.0 / v as f64).sum::<f64>()) as i32
 }
 
+/// The averages of a word's ranks, `lists` being each list's lowest of its spelling and lowest in
+/// kana (㋕; only some lists rank words in kana): the harmonic mean of each (上手い 1739, 535㋕)
+pub fn average_ranks(lists: &[(Option<i32>, Option<i32>)]) -> (Option<i32>, Option<i32>) {
+    let mean = |ranks: Vec<i32>| (!ranks.is_empty()).then(|| harmonic_mean(&ranks));
+    (mean(lists.iter().filter_map(|l| l.0).collect()), mean(lists.iter().filter_map(|l| l.1).collect()))
+}
+
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?").unwrap());
 
 /// The first number in a text value ("1234", "~5000", "12㋕"), as Yomitan reads it; None if there's none.

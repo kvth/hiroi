@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.13.1
+
+- **The average rank always has the one in kana beside it**: with *Average frequencies* on, a word's rank tag showed the average of its ranks in kana (㋕) only where that was lower than its spelling's, so 微笑ましい had none though its lists' own tags did. Now it's 6723 · 38107㋕, whenever a list ranks the word in kana.
+- **The word in short has it too** (▮6.7k · 38k㋕), where only the spelling's rank was shown.
+
 ## 6.13.0
 
 - **🔊 says every word**: when no audio source has a recording of a word, the phone's Japanese voice reads it (its reading) instead of nothing being played, and 🔊 gets a small ⚠, in the results and in the word in short. The fallback sound (a click or a bloop) now plays only when there's no voice either. Cards' `{audio}` still takes recordings only.

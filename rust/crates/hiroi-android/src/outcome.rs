@@ -45,10 +45,10 @@ fn rule_json(rule: &WordRule) -> Value {
     json!({ "color": rule.color, "shortName": rule.short_name() })
 }
 
-/// Kotlin's `ResultBrief(headword, reading, meanings, rank)`, a meaning `[text, language]`
+/// Kotlin's `ResultBrief(headword, reading, meanings, rank, kanaRank)`, a meaning `[text, language]`
 fn brief_json(brief: &ResultBrief) -> Value {
     let meanings: Vec<Value> = brief.meanings.iter().map(|m| json!([m.text, m.language])).collect();
-    json!({ "headword": brief.headword, "reading": brief.reading, "meanings": meanings, "rank": brief.rank })
+    json!({ "headword": brief.headword, "reading": brief.reading, "meanings": meanings, "rank": brief.rank, "kanaRank": brief.kana_rank })
 }
 
 /// The occurrence-based frequency lists of `dictionaries`, which aren't ranks (ResultBrief's)
