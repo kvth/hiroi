@@ -66,6 +66,13 @@
         </intent>
     </queries>
 
+    <!-- The text-to-speech engines, which Android hides from apps that don't ask -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- Translation apps (Google Translate, DeepL, ...) -->
     <queries>
         <intent>

@@ -2501,8 +2501,9 @@ pub static SCRIPT: LazyLock<String> = LazyLock::new(|| {
     s.push_str("function morePronunciations(b) { var open = b.getAttribute('aria-expanded') !== 'true'; b.closest('.pronunciation-group-list').classList.toggle('all', open); b.setAttribute('aria-expanded', open); ");
     s.push_str("var m = b.querySelector('.more'); if (m) m.textContent = open ? '−' : m.dataset.more; }");
     s.push_str("function closeTag() { var n = document.getElementById('tag-notification'); if (n) n.remove(); }");
-    // The 🔊 button while its audio loads, and when there's none
-    s.push_str("function audioState(i, state) { var b = document.getElementById('audio' + i); if (b) b.className = 'audio ' + state; }");
+    // The 🔊 button while its audio loads, when text-to-speech says the word as no source has a
+    // recording (a small ⚠ on it), and when that can't either
+    s.push_str("function audioState(i, state) { var b = document.getElementById('audio' + i); if (!b) return; b.className = 'audio ' + state; b.title = state === 'speech' ? 'No recording: text-to-speech' : ''; }");
     // On a touch screen the button takes its touches itself: a tap plays, a long press opens the
     // audio menu, and the page doesn't start selecting the words next to it.
     s.push_str("document.addEventListener('touchstart', function (e) { var b = e.target.closest && e.target.closest('.audio'); if (!b) return; ");
@@ -3156,6 +3157,7 @@ const CSS_SOURCE: &str = r#"
         .comment[hidden] { display: none; }
         .audio.loading { opacity: 0.4; }
         .audio.none { opacity: 0.4; filter: grayscale(1); }
+        .audio.speech::after { content: '⚠\FE0E'; margin-left: -0.3em; color: #E09B00; font-size: 0.6em; vertical-align: super; }
         .card.duplicate { border-style: dashed; }
         .card.checking { visibility: hidden; }
         .inflections { color: ${colors.secondary}; font-size: 0.85em; font-style: italic; }

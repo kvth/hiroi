@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.13.0
+
+- **🔊 says every word**: when no audio source has a recording of a word, the phone's Japanese voice reads it (its reading) instead of nothing being played, and 🔊 gets a small ⚠, in the results and in the word in short. The fallback sound (a click or a bloop) now plays only when there's no voice either. Cards' `{audio}` still takes recordings only.
+- **Read aloud**: a box's icons have a speaker, which reads the whole box in the phone's Japanese voice, or only what you marked with the handles, *Select all* or in the sheet's text. Tap it again to stop; it also stops when you open another box or close the sheet.
+- **The phone's voice is found on newer Android**: Hiroi didn't ask Android to see the text-to-speech engines, which Android 11 and later can hide, so it could say there was no Japanese voice where there is one.
+
 ## 6.12.0
 
 - **A back arrow on every page**: the search page, Translate, the kanji page, *Lookups*, *Saved screens*, *Mark words from Anki* and *Anki card templates* have ← in their title bar, as the settings pages do. It leaves the page at once, where Back on the search page first goes back through your searches and the words looked up in definitions.

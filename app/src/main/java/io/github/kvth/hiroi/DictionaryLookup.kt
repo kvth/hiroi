@@ -34,6 +34,7 @@ import io.github.kvth.hiroi.anki.Furigana
 import io.github.kvth.hiroi.anki.OfflineExamples
 import io.github.kvth.hiroi.anki.ScreenshotBox
 import io.github.kvth.hiroi.audio.AudioPlayer
+import io.github.kvth.hiroi.audio.AudioSettings
 import io.github.kvth.hiroi.audio.AudioSource
 import io.github.kvth.hiroi.audio.AudioSources
 import io.github.kvth.hiroi.settings.KeyValueStore
@@ -320,6 +321,23 @@ class DictionaryLookup(
             listen("card", value?.let { f -> { a: JSONArray -> if (!ankiLocked()) f(a.getInt(0), a.getString(1), a.getBoolean(2), a.getString(3), a.getBoolean(4)) } })
         }
 
+    /** Told how the shown results' 🔊 are: "loading", "speech" (no recording, so text-to-speech says it), "none" or "" */
+    var onAudio: ((index: Int, state: String) -> Unit)? = null
+        set(value) {
+            field = value
+            listen("audio", value?.let { f -> { a: JSONArray -> f(a.getInt(0), a.getString(1)) } })
+        }
+
+    /** Says [text] with the phone's Japanese voice, instead of what plays; [onEnd] once it's over, stopped or not */
+    fun speak(text: String, onEnd: () -> Unit) {
+        if (closed) return
+        player.speak(text, AudioSettings(activity).volume, onEnd) { Toast.makeText(activity, R.string.audio_no_tts, Toast.LENGTH_LONG).show() }
+    }
+
+    fun stopAudio() {
+        if (!closed) player.stop()
+    }
+
     fun close() {
         if (closed) return
         closed = true
@@ -381,7 +399,7 @@ class DictionaryLookup(
             "speak" -> null.also {
                 val o = JSONObject(args)
                 val id = o.getLong("failure")
-                onUi { player.speak(o.getString("text"), o.getInt("volume")) { activity.runOnUiThread { HiroiNative.runMain(id, true) } } }
+                onUi { player.speak(o.getString("text"), o.getInt("volume")) { HiroiNative.runMain(id, true) } }
             }
             "playFallback" -> null.also { JSONObject(args).let { o -> onUi { player.playFallback(o.getString("sound"), o.getInt("volume")) } } }
             "audioSourceLabel" -> JSONObject(args).let { AudioSources.label(activity, AudioSource(it.getString("type"), it.optString("url"))) }

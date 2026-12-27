@@ -356,8 +356,8 @@ impl Session {
     }
 
     /// Tells `listener` (or no one, for None) of what `kind` is: "tileSearch" (`[expression,
-    /// reading]`: a tile tapped), "tabs" (`{tabs: [[name, count]…], selected}`) or "card"
-    /// (`[index, label, enabled, kind, inAnki]`), on the main thread
+    /// reading]`: a tile tapped), "tabs" (`{tabs: [[name, count]…], selected}`), "card"
+    /// (`[index, label, enabled, kind, inAnki]`) or "audio" (`[index, state]`), on the main thread
     pub(crate) fn listen(&self, kind: &str, listener: Option<Arc<dyn Bridge>>) -> Result<(), Error> {
         let session = &self.session;
         match kind {
@@ -374,6 +374,11 @@ impl Session {
             "card" => session.set_on_card(listener.map(|l| {
                 move |index: usize, label: &str, enabled: bool, kind: &str, in_anki: bool| {
                     ask(&*l, "card", &json!([index, label, enabled, kind, in_anki]).to_string());
+                }
+            })),
+            "audio" => session.set_on_audio(listener.map(|l| {
+                move |index: usize, state: &str| {
+                    ask(&*l, "audio", &json!([index, state]).to_string());
                 }
             })),
             _ => return Err(Error::Failed(format!("no such listener: {kind}"))),

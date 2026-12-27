@@ -180,6 +180,11 @@ struct Host {
     /// What the card's dialog was opened with, and what it gives back (None: cancelled)
     card_editing: Mutex<Option<CardEditing>>,
     card_edits: Mutex<Option<CardEdits>>,
+    /// What was said with text-to-speech, whether there's no voice for it, and the fallback sounds and toasts
+    spoken: Mutex<Vec<String>>,
+    voiceless: AtomicBool,
+    fallbacks: Mutex<Vec<String>>,
+    toasts: Mutex<Vec<String>>,
     /// The words from Anki with a mark rule
     word_rules: Mutex<HashMap<String, WordRule>>,
 }
@@ -243,7 +248,9 @@ impl LookupHost for Host {
             .join(" ")
     }
 
-    fn toast(&self, _: &str) {}
+    fn toast(&self, text: &str) {
+        self.toasts.lock().unwrap().push(text.to_string());
+    }
 
     fn message(&self, _: &str) {}
 
@@ -312,9 +319,16 @@ impl LookupHost for Host {
 
     fn play(&self, _: Vec<u8>, _: i32) {}
 
-    fn speak(&self, _: &str, _: i32, _: MainAction) {}
+    fn speak(&self, text: &str, _: i32, on_failure: MainAction) {
+        self.spoken.lock().unwrap().push(text.to_string());
+        if self.voiceless.load(Ordering::SeqCst) {
+            on_failure();
+        }
+    }
 
-    fn play_fallback(&self, _: &str, _: i32) {}
+    fn play_fallback(&self, sound: &str, _: i32) {
+        self.fallbacks.lock().unwrap().push(sound.to_string());
+    }
 
     fn audio_source_label(&self, source: &AudioSource) -> String {
         source.type_.clone()
@@ -374,6 +388,7 @@ struct Test {
     host: Arc<Host>,
     settings: Arc<MemoryStore>,
     anki: Arc<MemoryStore>,
+    audio: Arc<MemoryStore>,
     dictionaries: Arc<DictionaryDb>,
     history: Arc<LookupHistory>,
     comments: Arc<WordComments>,
@@ -388,6 +403,7 @@ impl Test {
         let host = Arc::new(Host::default());
         let settings = Arc::new(MemoryStore::new());
         let anki = Arc::new(MemoryStore::new());
+        let audio = Arc::new(MemoryStore::new());
         let dictionaries = Arc::new(DictionaryDb::new(
             temp.0.join("dictionaries"),
             temp.0.join("dictionaries.json"),
@@ -404,7 +420,7 @@ impl Test {
                 dictionaries.clone(),
                 settings.clone(),
                 anki.clone(),
-                Arc::new(MemoryStore::new()),
+                audio.clone(),
                 Arc::new(no_audio()),
                 Colors::new("#000", "#666", "#00f"),
             )
@@ -415,6 +431,7 @@ impl Test {
             host,
             settings,
             anki,
+            audio,
             dictionaries,
             history,
             comments,
@@ -840,6 +857,52 @@ fn card_buttons_wait_hidden_for_the_duplicate_check_asked_while_the_page_is_made
     assert!(!t.host.any(|s| s.starts_with("duplicate(")));
     // ＋ and Anki's card, to add it
     assert_eq!(vec!["0 ANKI_ADD true add false".to_string()], *told.lock().unwrap());
+}
+
+#[test]
+fn a_word_without_a_recording_is_said_with_text_to_speech_and_marked() {
+    let t = Test::new();
+    t.import("");
+    let told: Shared<Vec<String>> = shared();
+    let tell = told.clone();
+    t.session.set_on_audio(Some(move |index: usize, state: &str| {
+        tell.lock().unwrap().push(format!("{index} {state}"));
+    }));
+    t.session.show(&found(t.look_up("食べた")));
+    t.handle(r#"{"type": "playAudio", "index": 0}"#);
+    t.host.wait_for(|s| s == "audioState(0, 'speech')");
+    let until = Instant::now() + WAIT;
+    while t.host.spoken.lock().unwrap().is_empty() {
+        assert!(Instant::now() < until, "Not said");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Its reading, and the 🔊 elsewhere told as the page's is
+    assert_eq!(vec!["たべる".to_string()], *t.host.spoken.lock().unwrap());
+    assert_eq!(vec!["0 loading".to_string(), "0 speech".to_string()], *told.lock().unwrap());
+    assert!(t.host.fallbacks.lock().unwrap().is_empty() && t.host.toasts.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_word_with_neither_a_recording_nor_a_voice_has_the_fallback_sound() {
+    let t = Test::new();
+    t.import("");
+    t.host.voiceless.store(true, Ordering::SeqCst);
+    let fallbacks = |n: usize| {
+        let until = Instant::now() + WAIT;
+        while t.host.fallbacks.lock().unwrap().len() < n {
+            assert!(Instant::now() < until, "No fallback sound");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    // Played by itself, nothing says why it's silent; tapped, it does
+    AudioSettings::new(&*t.audio).set_auto_play(true);
+    t.session.show(&found(t.look_up("食べた")));
+    fallbacks(1);
+    assert_eq!("audioState(0, 'none')", t.host.last());
+    assert!(t.host.toasts.lock().unwrap().is_empty());
+    t.handle(r#"{"type": "playAudio", "index": 0}"#);
+    fallbacks(2);
+    assert_eq!(vec!["AUDIO_NO_TTS".to_string()], *t.host.toasts.lock().unwrap());
 }
 
 #[test]

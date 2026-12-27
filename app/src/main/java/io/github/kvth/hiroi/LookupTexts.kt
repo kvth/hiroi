@@ -76,3 +76,6 @@ const val CARD_TEXT = "text"
 
 /** The colour of Open in Anki's icon, a word already in Anki: green, apart from ＋'s accent (the results, the word in short) */
 const val IN_ANKI_COLOR = "#2E9D4F"
+
+/** The colour of the ⚠ on a 🔊 that's text-to-speech for want of a recording (the results' is in results_html.rs) */
+const val WARNING_COLOR = "#E09B00"

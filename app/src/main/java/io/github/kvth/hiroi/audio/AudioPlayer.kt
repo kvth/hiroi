@@ -3,7 +3,11 @@ package io.github.kvth.hiroi.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import java.io.File
 import java.util.Locale
@@ -18,8 +22,13 @@ class AudioPlayer(context: Context) {
     private var player: MediaPlayer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var pendingSpeech: Pair<String, Int>? = null
-    private var onSpeechFailed: (() -> Unit)? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /** What's being said, or will be once the engine has started */
+    private var speech: Speech? = null
+    private var speeches = 0
+
+    private class Speech(val number: Int, val text: String, val volume: Int, val onEnd: () -> Unit, val onFailed: () -> Unit)
 
     fun play(bytes: ByteArray, volume: Int) {
         stop()
@@ -36,38 +45,80 @@ class AudioPlayer(context: Context) {
     }
 
     /**
-     * Speaks [text] with the phone's Japanese voice; the engine starts on first use. [onFailed]
-     * runs if there's no text-to-speech engine or it has no Japanese voice.
+     * Speaks [text] with the phone's Japanese voice; the engine starts on first use. [onEnd] runs
+     * once it's over, whether all was said, something else plays or it failed; [onFailed] (after
+     * it) if there's no text-to-speech engine, it has no Japanese voice or it couldn't say it.
+     * Both on the main thread.
      */
-    fun speak(text: String, volume: Int, onFailed: () -> Unit = {}) {
+    fun speak(text: String, volume: Int, onEnd: () -> Unit = {}, onFailed: () -> Unit = {}) {
         stop()
-        onSpeechFailed = onFailed
+        val speech = Speech(++speeches, text, volume, onEnd, onFailed).also { this.speech = it }
+        if (ttsReady) say(speech) else if (tts == null) startEngine()
+    }
+
+    private fun startEngine() {
+        lateinit var engine: TextToSpeech
+        // Posted: without an engine, the constructor itself says so, before there's one to shut down
+        engine = TextToSpeech(context) { status -> main.post { if (tts === engine) engineStarted(engine, status) } }
+        tts = engine
+    }
+
+    private fun engineStarted(engine: TextToSpeech, status: Int) {
+        val language = if (status == TextToSpeech.SUCCESS) engine.setLanguage(Locale.JAPANESE) else null
+        ttsReady = language != null && language >= TextToSpeech.LANG_AVAILABLE
         if (ttsReady) {
-            say(text, volume)
-            return
-        }
-        pendingSpeech = text to volume
-        if (tts == null) {
-            tts = TextToSpeech(context) { status ->
-                val language = if (status == TextToSpeech.SUCCESS) tts?.setLanguage(Locale.JAPANESE) else null
-                ttsReady = language != null && language >= TextToSpeech.LANG_AVAILABLE
-                val pending = pendingSpeech
-                pendingSpeech = null
-                if (!ttsReady) {
-                    Log.w(TAG, "No Japanese text-to-speech (status $status, language $language)")
-                    tts?.shutdown()
-                    tts = null
-                    onSpeechFailed?.invoke()
-                } else if (pending != null) {
-                    say(pending.first, pending.second)
-                }
-            }
+            engine.setOnUtteranceProgressListener(progress)
+            speech?.let(::say)
+        } else {
+            Log.w(TAG, "No Japanese text-to-speech (status $status, language $language)")
+            engine.shutdown()
+            tts = null
+            speech?.let { speechOver(it.number, failed = true) }
         }
     }
 
-    private fun say(text: String, volume: Int) {
-        val params = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume / 100f) }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "hiroi")
+    /** Told on the engine's threads; only a speech's last part has its number, but any may fail */
+    private val progress = object : UtteranceProgressListener() {
+        override fun onStart(id: String) {}
+
+        override fun onDone(id: String) {
+            id.toIntOrNull()?.let { main.post { speechOver(it, failed = false) } }
+        }
+
+        override fun onStop(id: String, interrupted: Boolean) {
+            main.post { speechOver(numberOf(id), failed = false) }
+        }
+
+        @Deprecated("The engine's older way to say it failed")
+        override fun onError(id: String) = onError(id, TextToSpeech.ERROR)
+
+        override fun onError(id: String, errorCode: Int) {
+            Log.w(TAG, "Text-to-speech failed ($errorCode)")
+            main.post { speechOver(numberOf(id), failed = true) }
+        }
+
+        private fun numberOf(id: String) = id.substringBefore(':').toInt()
+    }
+
+    private fun say(speech: Speech) {
+        val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, speech.volume / 100f) }
+        val parts = SpeechParts.of(speech.text, TextToSpeech.getMaxSpeechInputLength())
+        if (parts.isEmpty()) return speechOver(speech.number, failed = false)
+        parts.forEachIndexed { i, part ->
+            val id = if (i == parts.lastIndex) "${speech.number}" else "${speech.number}:$i"
+            val queue = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            if (tts?.speak(part, queue, params, id) != TextToSpeech.SUCCESS) return speechOver(speech.number, failed = true)
+        }
+    }
+
+    /** Speech [number] is over, unless another took its place */
+    private fun speechOver(number: Int, failed: Boolean) {
+        val over = speech?.takeIf { it.number == number } ?: return
+        speech = null
+        // What's left of it, if a part of it failed
+        if (failed) tts?.stop()
+        over.onEnd()
+        if (failed) over.onFailed()
     }
 
     private fun start(volume: Int, source: MediaPlayer.() -> Unit) {
@@ -91,12 +142,14 @@ class AudioPlayer(context: Context) {
         player?.runCatching { stop(); release() }
         player = null
         tts?.stop()
+        speech?.let { speechOver(it.number, failed = false) }
     }
 
     fun release() {
         stop()
         tts?.shutdown()
         tts = null
+        ttsReady = false
     }
 
     private companion object {

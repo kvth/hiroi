@@ -900,6 +900,7 @@ type OnResult = Arc<dyn Fn(Lookup) + Send + Sync>;
 type OnTileSearch = Arc<dyn Fn(&str, &str) + Send + Sync>;
 type OnTabs = Arc<dyn Fn(&[(String, i32)], &str) + Send + Sync>;
 type OnCard = Arc<dyn Fn(usize, &str, bool, &str, bool) + Send + Sync>;
+type OnAudio = Arc<dyn Fn(usize, &str) + Send + Sync>;
 
 /// What a [LookupSession::look_up] is told besides its text and offset (Kotlin's default
 /// arguments): with a `screen` (any number that tells one screen from another) the word found
@@ -1011,6 +1012,7 @@ struct Inner {
     on_tile_search: RwLock<Option<OnTileSearch>>,
     on_tabs: RwLock<Option<OnTabs>>,
     on_card: RwLock<Option<OnCard>>,
+    on_audio: RwLock<Option<OnAudio>>,
     /// Counts the lookups that replace the results (not those from a definition): Anki isn't asked about words whose results were replaced
     lookup_number: AtomicU64,
     generation: AtomicU64,
@@ -1135,6 +1137,7 @@ impl LookupSession {
             on_tile_search: RwLock::new(None),
             on_tabs: RwLock::new(None),
             on_card: RwLock::new(None),
+            on_audio: RwLock::new(None),
             lookup_number: AtomicU64::new(0),
             generation: AtomicU64::new(0),
             main: Mutex::new(MainState::default()),
@@ -1203,6 +1206,12 @@ impl LookupSession {
     /// result's elsewhere, such as the panel's short preview.
     pub fn set_on_card(&self, on_card: Option<impl Fn(usize, &str, bool, &str, bool) + Send + Sync + 'static>) {
         write(&self.inner.on_card, on_card.map(|f| Arc::new(f) as OnCard));
+    }
+
+    /// Told how a result's 🔊 is, as the page's is: "loading", "speech" (no source has a recording,
+    /// so text-to-speech says it), "none" (nor could that) or "", for a 🔊 of the result's elsewhere.
+    pub fn set_on_audio(&self, on_audio: Option<impl Fn(usize, &str) + Send + Sync + 'static>) {
+        write(&self.inner.on_audio, on_audio.map(|f| Arc::new(f) as OnAudio));
     }
 
     /// Looks up the word at `offset` (a char index) in `text` and calls `on_result` on the main
@@ -1991,7 +2000,7 @@ impl Inner {
         }
         let audio = self.audio();
         if audio.enabled() && audio.auto_play() && !found.result.terms.is_empty() {
-            self.play_audio(0);
+            self.play_audio(0, false);
         }
     }
 
@@ -2019,7 +2028,7 @@ impl Inner {
             }
             "playAudio" => {
                 if let Some(i) = index() {
-                    self.play_audio(i);
+                    self.play_audio(i, true);
                 }
             }
             "audioMenu" => {
@@ -2120,6 +2129,15 @@ impl Inner {
 
     // ---- Audio ----------------------------------------------------------------------------------
 
+    /// Shows result `index`'s 🔊 as `state` says ([LookupSession::set_on_audio]), on the page and elsewhere
+    fn audio_state(&self, index: usize, state: &str) {
+        self.host.run_script(&format!("audioState({index}, '{state}')"));
+        let on_audio = read(&self.on_audio);
+        if let Some(on_audio) = on_audio {
+            on_audio(index, state);
+        }
+    }
+
     async fn download(&self, info: &AudioInfo) -> Option<Vec<u8>> {
         let url = info.url.as_ref()?;
         let kept = lock(&self.downloaded).get(url).cloned();
@@ -2132,14 +2150,17 @@ impl Inner {
     }
 
     /// Plays result `index`'s word: the recording chosen in its menu, else the first one the
-    /// sources have, in their order, as Yomitan's 🔊 button does; the fallback sound if none has one.
-    fn play_audio(self: &Arc<Self>, index: usize) {
+    /// sources have, in their order, as Yomitan's 🔊 button does. If none has one, text-to-speech
+    /// says its reading, the button marked for it (audio_state's "speech"), and if that can't, the
+    /// fallback sound plays. `asked`: the user tapped 🔊, so they're told of a missing voice, which
+    /// auto-play is quiet about.
+    fn play_audio(self: &Arc<Self>, index: usize, asked: bool) {
         let Some(found) = self.shown() else { return };
         let Some(term) = found.result.terms.get(index).cloned() else {
             return;
         };
         let chosen = found.state().audio.get(&index).cloned();
-        self.host.run_script(&format!("audioState({index}, 'loading')"));
+        self.audio_state(index, "loading");
         let inner = self.clone();
         self.audio_worker.execute(async move {
             let audio: Option<(AudioInfo, Option<Vec<u8>>)> = match chosen {
@@ -2159,15 +2180,28 @@ impl Inner {
                     None
                 }
             };
+            // No recording: its reading, which says a word with several as this result has it
+            let missing = audio.is_none();
+            let audio = match audio {
+                Some(audio) => Some(audio),
+                None => {
+                    let speech = AudioSource::new("text-to-speech-reading");
+                    let infos = inner.word_audio.infos(&speech, &term.expression, &term.reading).await;
+                    infos.into_iter().next().map(|info| (info, None))
+                }
+            };
             let main = inner.clone();
             inner.host.on_main(Box::new(move || {
                 let inner = main;
                 if !inner.is_shown(&found) {
                     return;
                 }
-                inner
-                    .host
-                    .run_script(&format!("audioState({index}, '{}')", if audio.is_none() { "none" } else { "" }));
+                let state = match &audio {
+                    None => "none",
+                    Some(_) if missing => "speech",
+                    Some(_) => "",
+                };
+                inner.audio_state(index, state);
                 let what = match &audio {
                     Some((info, bytes)) => format!(
                         "{} {} {} bytes",
@@ -2189,8 +2223,14 @@ impl Inner {
                             info.speak.as_deref().unwrap_or(""),
                             volume,
                             Box::new(move || {
-                                failed.host.run_script(&format!("audioState({index}, 'none')"));
-                                failed.host.toast(&failed.text(LookupText::AudioNoTts));
+                                // The results may be another word's by now
+                                if !failed.is_shown(&found) {
+                                    return;
+                                }
+                                failed.audio_state(index, "none");
+                                if asked || !missing {
+                                    failed.host.toast(&failed.text(LookupText::AudioNoTts));
+                                }
                                 failed.host.play_fallback(&fallback, volume);
                             }),
                         );
@@ -2208,7 +2248,7 @@ impl Inner {
             return;
         };
         let sources = self.audio().sources();
-        self.host.run_script(&format!("audioState({index}, 'loading')"));
+        self.audio_state(index, "loading");
         let inner = self.clone();
         self.audio_worker.execute(async move {
             let mut choices: Vec<(AudioSource, Option<AudioInfo>)> = Vec::new();
@@ -2229,7 +2269,7 @@ impl Inner {
                 if !inner.is_shown(&found) {
                     return;
                 }
-                inner.host.run_script(&format!("audioState({index}, '')"));
+                inner.audio_state(index, "");
                 let labels: Vec<String> = choices
                     .iter()
                     .map(|(source, info)| {
@@ -2255,7 +2295,7 @@ impl Inner {
                             return;
                         };
                         found.state().audio.insert(index, info);
-                        chooser.play_audio(index);
+                        chooser.play_audio(index, true);
                     }),
                 );
             }));

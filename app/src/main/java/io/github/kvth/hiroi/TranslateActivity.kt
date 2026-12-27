@@ -532,9 +532,7 @@ class TranslateActivity : SubpageActivity() {
 
     private fun speak(text: String) {
         if (text.isEmpty()) return
-        player.speak(text, AudioSettings(this).volume) {
-            runOnUiThread { Toast.makeText(this, R.string.audio_no_tts, Toast.LENGTH_LONG).show() }
-        }
+        player.speak(text, AudioSettings(this).volume) { Toast.makeText(this, R.string.audio_no_tts, Toast.LENGTH_LONG).show() }
     }
 
     private fun pickPicture() {

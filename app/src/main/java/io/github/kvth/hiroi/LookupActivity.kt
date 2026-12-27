@@ -33,6 +33,7 @@ import android.text.format.DateUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.ReplacementSpan
+import android.text.style.SuperscriptSpan
 import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
@@ -129,6 +130,9 @@ class LookupActivity : Activity() {
     private var resultTabs: List<Pair<String, Int>> = emptyList() // each tab and its results, All ("") first; empty with none to choose
     private var selectedTab = ""
     private lateinit var previewSpeaker: TextView
+    private var previewAudio: Pair<LookupOutcome.Found, String>? = null // how the results' first 🔊 is, shown again with the preview
+    private lateinit var speakButton: ImageButton
+    private var speaking: String? = null // the panel's text that's being read aloud ([toggleSpeech]), all of it or a part
     private lateinit var previewAnki: TextView
     private var liftAnimation: ValueAnimator? = null
     private var peekFade: Animator? = null // the sheet and the undo bar fading while a finger peeks at the screen
@@ -302,6 +306,13 @@ class LookupActivity : Activity() {
                 show()
             }
         }
+        // The preview's 🔊 as the first result's is
+        lookup.onAudio = { index, state ->
+            if (index == 0 && ::previewSpeaker.isInitialized) {
+                previewAudio = shownFound?.let { it to state }
+                showPreviewAudio(state)
+            }
+        }
         // The results' tabs, chosen with the sheet's icon rather than a line of them over the results
         lookup.onTabs = { tabs, selected ->
             resultTabs = tabs.takeIf { it.size > 1 }.orEmpty()
@@ -470,6 +481,7 @@ class LookupActivity : Activity() {
 
     override fun onStop() {
         profile.release()
+        if (speaking != null && !isChangingConfigurations) lookup.stopAudio()
         // Opening again with another profile's settings decides in onResume
         if (!isChangingConfigurations) MediaPause.release(this)
         showing = false
@@ -707,6 +719,7 @@ class LookupActivity : Activity() {
         val copy = rowIcon(icon(R.drawable.ic_copy, R.string.copy) { ShareMenu.copy(this, barText()) })
         val selectAll = rowIcon(icon(R.drawable.ic_select_all, R.string.select_all) { selectAll() })
         translateBoxButton = rowIcon(icon(R.drawable.ic_translate, R.string.translate_box) { translateShown() })
+        speakButton = rowIcon(icon(R.drawable.ic_speak, R.string.speak_box) { toggleSpeech() })
         val share = rowIcon(icon(R.drawable.ic_share, R.string.share) { showShareMenu() })
         val edit = rowIcon(icon(R.drawable.ic_edit, R.string.edit_text) { startEdit() })
         joinButton = rowIcon(icon(R.drawable.ic_join, R.string.join_boxes) { setJoining(!joining) })
@@ -726,7 +739,7 @@ class LookupActivity : Activity() {
             addView(rowBadge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins((4 * dp).toInt(), (2 * dp).toInt(), 0, (2 * dp).toInt()) })
         }
         // Hidden while boxes are joined, but for Done
-        boxActions = listOf(copy, selectAll, translateBoxButton, share, edit, readAgainButton, hideButton)
+        boxActions = listOf(copy, selectAll, translateBoxButton, speakButton, share, edit, readAgainButton, hideButton)
 
         // While the text is corrected: what a character may be instead, OCR thought; Done, which puts it in the box ([applyEdit])
         alternatives = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -788,9 +801,7 @@ class LookupActivity : Activity() {
             }
         }
         previewSpeaker = TextView(this).apply {
-            text = "🔊"
             textSize = 20f
-            contentDescription = getString(R.string.preview_audio)
             val pad = (8 * dp).toInt()
             setPadding(pad, pad, pad, pad)
             background = themeDrawable(android.R.attr.selectableItemBackgroundBorderless)
@@ -1169,6 +1180,7 @@ class LookupActivity : Activity() {
             }
         }
         previewSpeaker.visibility = if (term != null) View.VISIBLE else View.GONE
+        showPreviewAudio(previewAudio?.takeIf { it.first === found }?.second.orEmpty())
         // As Anki said, if it did for these results (the preview shown again, its marks found), else until it says
         previewAnki.visibility = View.GONE
         previewCard?.takeIf { it.first === found }?.second?.invoke()
@@ -1322,6 +1334,24 @@ class LookupActivity : Activity() {
             }
         }
         previewAnki.visibility = if (previewSpeaker.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+    }
+
+    /**
+     * The preview's 🔊 as the results' ([DictionaryLookup.onAudio]): fainter while its recording
+     * loads and when nothing can say the word, with a small ⚠ when it's text-to-speech for want of one
+     */
+    private fun showPreviewAudio(state: String) {
+        previewSpeaker.text = SpannableStringBuilder("🔊").apply {
+            if (state != "speech") return@apply
+            val start = length
+            append("⚠\uFE0E")
+            for (span in listOf(RelativeSizeSpan(0.5f), SuperscriptSpan(), ForegroundColorSpan(Color.parseColor(WARNING_COLOR)))) {
+                setSpan(span, start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        previewSpeaker.contentDescription = getString(if (state == "speech") R.string.preview_audio_speech else R.string.preview_audio)
+        previewSpeaker.tooltipText = previewSpeaker.contentDescription
+        previewSpeaker.alpha = if (state == "loading" || state == "none") 0.4f else 1f
     }
 
     /** The preview with [text] instead of a word: nothing found, or looking it up */
@@ -2534,6 +2564,25 @@ class LookupActivity : Activity() {
         return text.substring(start, end)
     }
 
+    /**
+     * Read aloud, in the bar: what's marked (the highlight's handles dragged, Select all, or
+     * selected in the panel) said with text-to-speech, else all of the box, not the word looked up
+     * as Copy takes; tapped while it's said, it stops.
+     */
+    private fun toggleSpeech() {
+        if (speaking != null) return lookup.stopAudio()
+        val text = textView.text.toString()
+        val marked = selectedText().ifEmpty { picked?.takeIf { it.second <= text.length }?.let { text.substring(it.first, it.second) }.orEmpty() }
+        val said = marked.ifBlank { text }
+        if (said.isBlank()) return
+        lookup.speak(said) {
+            speaking = null
+            showToggle(speakButton, false, R.string.speak_box, R.string.speak_stop)
+        }
+        speaking = text
+        showToggle(speakButton, true, R.string.speak_box, R.string.speak_stop)
+    }
+
     /** Select all, in the bar: all of the box's text selected, on the screen and in the panel, for Copy and Share; the results stay */
     private fun selectAll() {
         val text = textView.text.toString()
@@ -2884,6 +2933,8 @@ class LookupActivity : Activity() {
     /** [avoid]: the box the text is from, which the panel keeps off even when it was dragged somewhere for the app */
     private fun setPanelText(text: CharSequence, isText: Boolean) {
         if (editing) endEdit()
+        // Another box's, or the sheet closed; a word of the same box tapped leaves it to go on
+        if (speaking != null && speaking != text.toString()) lookup.stopAudio()
         hasText = isText
         lookup.cancel()
         shownBlock = null
