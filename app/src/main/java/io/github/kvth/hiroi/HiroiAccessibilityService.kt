@@ -7,11 +7,11 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.util.Log
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
-import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityEvent
@@ -37,7 +37,7 @@ class HiroiAccessibilityService : AccessibilityService() {
     /** When the last screenshot was taken: Android allows one a second. */
     private var lastScreenshotAt = 0L
 
-    /** When the app the screen is from last scrolled or changed what it shows, for [scrollAndShow] */
+    /** When the app the screen is from last scrolled or changed what it shows, for [moveAndShow] */
     private var lastChangeAt = 0L
 
     /** When the overlay last closed */
@@ -142,38 +142,69 @@ class HiroiAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Does [scroll] again with one finger on the app below once the overlay has closed, waits
-     * until the app has stopped moving, then opens the overlay again on the screen as it is then.
-     * The overlay has to close: from Android 15 on, touches don't go through an app's activity
-     * to another app's, even where its window doesn't take them. The keyboard stays as it was.
+     * Does [move] in the app below once the overlay has closed and the app has the focus back,
+     * which keys go to, waits until the app has answered it and is still, then opens the overlay
+     * again on the screen as it is then. The keyboard stays as it was.
      */
-    fun scrollAndShow(scroll: AppScroll) {
-        val strokes = scroll.strokes(ViewConfiguration.get(this).scaledMinimumFlingVelocity)
+    fun moveAndShow(move: AppMove) {
         val show = showAgain()
-        val settled = {
-            lastChangeAt = SystemClock.uptimeMillis()
-            afterSettled(SystemClock.uptimeMillis()) { captureFresh(show) }
-        }
-        fun dispatch(gesture: GestureDescription, next: () -> Unit) {
-            val sent = dispatchGesture(gesture, object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) = next()
-
-                // Something else touched the screen meanwhile: the app may have moved all the same
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    Log.w(TAG, "Scroll gesture cancelled")
-                    settled()
+        val closing = SystemClock.uptimeMillis()
+        afterOverlayGone(closing) {
+            afterAppFocused(closing) {
+                lastChangeAt = 0
+                perform(move) {
+                    afterAnswer(SystemClock.uptimeMillis()) { afterSettled(SystemClock.uptimeMillis()) { captureFresh(show) } }
                 }
-            }, handler)
-            if (!sent) {
-                Log.w(TAG, "Scroll gesture not dispatched")
-                settled()
             }
         }
-        afterOverlayGone(SystemClock.uptimeMillis()) {
-            Log.d(TAG, "Scrolling: ${strokes.drag.duration} ms${if (strokes.hold != null) ", then held" else ""}")
-            dispatch(strokes.dragGesture()) {
-                strokes.holdGesture()?.let { dispatch(it, settled) } ?: settled()
+    }
+
+    /** Does [move] in the app that has the focus, then calls [then], also if it couldn't be done */
+    private fun perform(move: AppMove, then: () -> Unit) {
+        if (!move.isArrow) {
+            val scroll = PageScroll.of(this, down = move == AppMove.PAGE_DOWN) ?: return then()
+            dispatch(scroll.drag, then) { dispatch(scroll.hold, then, then) }
+            return
+        }
+        val pressed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            performGlobalAction(if (move == AppMove.ARROW_LEFT) GLOBAL_ACTION_DPAD_LEFT else GLOBAL_ACTION_DPAD_RIGHT)
+        if (!pressed) Log.w(TAG, "$move not pressed")
+        then()
+    }
+
+    /** Touches the app as [gesture] says, then calls [then], or [failed] if something else touched the screen meanwhile */
+    private fun dispatch(gesture: GestureDescription, failed: () -> Unit, then: () -> Unit) {
+        val sent = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = then()
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                Log.w(TAG, "Scroll gesture cancelled")
+                failed()
             }
+        }, handler)
+        if (!sent) {
+            Log.w(TAG, "Scroll gesture not dispatched")
+            failed()
+        }
+    }
+
+    /** Calls [then] once another app's window has the focus, or after [OVERLAY_GONE_TIMEOUT_MS] */
+    private fun afterAppFocused(since: Long, then: () -> Unit) {
+        val focused = windows.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused && it.root?.packageName != packageName }
+        if (focused || SystemClock.uptimeMillis() - since > OVERLAY_GONE_TIMEOUT_MS) {
+            if (!focused) Log.w(TAG, "The app below has no focus")
+            then()
+        } else {
+            handler.postDelayed({ afterAppFocused(since, then) }, POLL_MS)
+        }
+    }
+
+    /** Calls [then] once the app has changed what it shows since [lastChangeAt] was cleared, or after [ANSWER_TIMEOUT_MS] from [since] for one that doesn't */
+    private fun afterAnswer(since: Long, then: () -> Unit) {
+        if (lastChangeAt > 0 || SystemClock.uptimeMillis() - since > ANSWER_TIMEOUT_MS) {
+            then()
+        } else {
+            handler.postDelayed({ afterAnswer(since, then) }, POLL_MS)
         }
     }
 
@@ -213,7 +244,7 @@ class HiroiAccessibilityService : AccessibilityService() {
 
     /**
      * Calls [then] once the app has gone [SETTLED_MS] without scrolling or changing what it shows
-     * (a fling can take a while), or after [SETTLE_TIMEOUT_MS] for one that never stops (a video),
+     * (a page turning can take a while), or after [SETTLE_TIMEOUT_MS] for one that never stops (a video),
      * and no sooner than Android allows another screenshot.
      */
     private fun afterSettled(since: Long, then: () -> Unit) {
@@ -380,10 +411,13 @@ class HiroiAccessibilityService : AccessibilityService() {
         /** How long the app below takes to get the focus back once the overlay has closed. */
         private const val REFOCUS_MS = 300L
 
-        /** How long the overlay may take to close before a scroll is handed to the app below anyway */
+        /** How long the overlay may take to close, and the app below to get the focus, before an arrow key is pressed anyway */
         private const val OVERLAY_GONE_TIMEOUT_MS = 1000L
 
-        /** How long an app has to stay still after a scroll before the screen is read again */
+        /** How long an app may take to start changing what it shows after an arrow key (a page's picture to load) */
+        private const val ANSWER_TIMEOUT_MS = 600L
+
+        /** How long an app has to stay still after an arrow key before the screen is read again */
         private const val SETTLED_MS = 200L
         private const val SETTLE_TIMEOUT_MS = 2000L
 

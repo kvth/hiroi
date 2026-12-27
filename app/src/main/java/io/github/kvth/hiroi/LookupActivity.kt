@@ -21,6 +21,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
@@ -531,7 +532,7 @@ class LookupActivity : Activity() {
         if (isFinishing) {
             CaptureStore.onClosed?.invoke()
             CaptureStore.onClosed = null
-            // ~10 MB; not a new capture's, which a scroll of the app below has taken by now (scrollApp)
+            // ~10 MB; not a new capture's, which turning or scrolling the page below has taken by now (moveApp)
             if (shownScreenshot == null || CaptureStore.screenshot === shownScreenshot) CaptureStore.releasePixels()
         }
         super.onDestroy()
@@ -541,7 +542,7 @@ class LookupActivity : Activity() {
         root = FrameLayout(this)
         // A double tap zooms: the tap outside the boxes before it isn't remembered for when images are read
         overlay = OverlayView(
-            this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::scrollApp, ::holdBlock,
+            this, CaptureStore.blocks, ::showBlock, ::onEmptyTap, ::moveApp, ::holdBlock,
             onArea = { readArea(it) },
             onDoubleTap = { pendingTap = null },
             onSlide = ::slideOver,
@@ -3045,29 +3046,28 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * Two fingers dragged over the screen: the overlay closes, the accessibility service scrolls
-     * the app below as one finger would, and opens the overlay again on the screen as it is then.
-     * A saved screen has no app below. False if the overlay stays.
+     * Two fingers swiped over the screen: the overlay closes, the accessibility service presses ←
+     * or → in the app below (a manga reader turns the page) or scrolls it a page, and opens the
+     * overlay again on the screen as it is then. A saved screen has no app below.
      */
-    private fun scrollApp(scroll: AppScroll): Boolean {
+    private fun moveApp(move: AppMove) {
         val service = HiroiAccessibilityService.instance
         when {
-            CaptureStore.replay != null -> Toast.makeText(this, R.string.scroll_saved_screen, Toast.LENGTH_SHORT).show()
-            CaptureStore.picture -> Toast.makeText(this, R.string.scroll_picture, Toast.LENGTH_SHORT).show()
-            service == null -> Toast.makeText(this, R.string.scroll_needs_service, Toast.LENGTH_LONG).show()
+            CaptureStore.replay != null -> Toast.makeText(this, R.string.move_saved_screen, Toast.LENGTH_SHORT).show()
+            CaptureStore.picture -> Toast.makeText(this, R.string.move_picture, Toast.LENGTH_SHORT).show()
+            move.isArrow && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> Toast.makeText(this, R.string.arrow_needs_android, Toast.LENGTH_LONG).show()
+            service == null -> Toast.makeText(this, R.string.move_needs_service, Toast.LENGTH_LONG).show()
             else -> {
-                // The screen scrolled to is translated too
+                // The screen it leads to is translated too
                 keepTranslating = screenTranslating
                 keepSlowly = screenSlowly
                 keepHeld = translatedBoxes.heldTexts.toSet()
-                service.scrollAndShow(scroll)
+                service.moveAndShow(move)
                 finish()
                 @Suppress("DEPRECATION")
                 overridePendingTransition(0, 0)
-                return true
             }
         }
-        return false
     }
 
     /**

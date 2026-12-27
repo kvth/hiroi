@@ -9,6 +9,15 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.18.0
+
+- **Swipe up or down with two fingers to scroll the app below by a page**: from the bottom to the top for a page down, from the top to the bottom for a page up, and Hiroi opens again on what's there. It pressed ↓ and ↑ before, which scrolled little or nothing. It works from Android 11, with the accessibility service. Swiping left and right still presses → and ←.
+
+## 6.17.0
+
+- **Swipe with two fingers to turn the page**: it presses an arrow key in the app below (→ for a swipe to the left, ← for one to the right, ↑ and ↓ too), and Hiroi opens again on the new page. In mokuro's reader ← and → turn the page. Before, Hiroi did the swipe again on the app, which mokuro often didn't take for one. Two fingers therefore no longer scroll other apps as a finger would. It needs the accessibility service and Android 13 or later.
+- Two fingers swiped with the distance between them changing a little are no longer taken for a pinch.
+
 ## 6.16.0
 
 - **The round button can stay on the screen**: hold it, and the overlay closes but the button stays, over every app. Tap it to open the overlay on the screen as it is now, tap again to close it, so reading manga page by page no longer needs the power or accessibility button each time. Hold it, with the overlay open or closed, to remove it. It needs the accessibility service. Help has a section on it.

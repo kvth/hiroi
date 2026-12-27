@@ -46,8 +46,8 @@ class OverlayView(
     private val onBlockTap: (TextBlock, Int, Int) -> Unit,
     /** A tap outside every box, with its screen coordinates */
     private val onEmptyTap: (Int, Int) -> Unit,
-    /** Two fingers dragged over the screen, to scroll the app below; false if it can't be */
-    private val onScroll: (AppScroll) -> Boolean = { false },
+    /** Two fingers swiped over the screen, to turn or scroll the page in the app below */
+    private val onSwipe: (AppMove) -> Unit = {},
     /**
      * A box held (a long press on it), for its translation over it, or its text again; again,
      * to let it go, when the finger goes on to mark an area
@@ -182,7 +182,7 @@ class OverlayView(
             invalidate()
         }
 
-    /** Called when what's drawn moves on the screen (zoomed, moved zoomed in, two fingers dragging), for what's placed over it */
+    /** Called when what's drawn moves on the screen (zoomed, moved zoomed in, two fingers swiping), for what's placed over it */
     var onMoved: () -> Unit = {}
 
     var selected: TextBlock? = null
@@ -558,7 +558,7 @@ class OverlayView(
 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(screenOffset)
-        canvas.translate(scrollShift.x, scrollShift.y)
+        canvas.translate(swipeShift.x, swipeShift.y)
         frozen?.let { picture ->
             canvas.save()
             canvas.clipRect(liveBars.left, liveBars.top, width - liveBars.right, height - liveBars.bottom)
@@ -1233,18 +1233,17 @@ class OverlayView(
     private var marking = false
     private val marked = RectF()
 
-    /** Where the point between the fingers went while two drag the app below, and when; null otherwise */
-    private var scrollPoints: MutableList<PointF>? = null
-    private val scrollTimes = mutableListOf<Long>()
-    private var scrollEnded = false // a finger was lifted: the rest of the gesture doesn't count
-    private val scrollShift = PointF() // how far the screen is drawn moved with the fingers
+    /** Where the point between two fingers was when the second came down; null without two */
+    private var swipeFrom: PointF? = null
+    private var swipeEnded = false // a finger was lifted: the rest of the gesture doesn't count
+    private val swipeShift = PointF() // how far the screen is drawn moved with the fingers
     private var twoFingers = TwoFingers.UNDECIDED
     private var startSpan = 0f // how far apart the fingers were when the second came down
     private val startFocus = PointF() // the point between them then, in the view
     private var startZoom = floatArrayOf(1f, 0f, 0f) // the zoom then: scale, x, y
 
-    /** What two fingers do: not known until they've moved; scroll the app below, zoom the frozen screen, or nothing */
-    private enum class TwoFingers { UNDECIDED, SCROLL, ZOOM, NONE }
+    /** What two fingers do: not known until they've moved; swipe to turn or scroll the page, zoom the frozen screen, or nothing */
+    private enum class TwoFingers { UNDECIDED, SWIPE, ZOOM, NONE }
 
     /**
      * A tap picks a box; a long press translates one at once, or shows its text again
@@ -1253,8 +1252,8 @@ class OverlayView(
      * a box slides over the text ([onSlide]), whose words are looked up as it goes; while the
      * frozen screen is zoomed in only from the box in the sheet ([selected]), and from anywhere
      * else it moves the screen about, gliding on if let go moving ([fling]). A drag
-     * with two fingers scrolls the app below:
-     * the screen follows the fingers, and the drag is handed on ([onScroll]) when they're lifted.
+     * with two fingers turns or scrolls the page in the app below:
+     * the screen follows the fingers, and the swipe is handed on ([onSwipe]) when they're lifted.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
      * in; a tap there is where it shows. Two taps outside the boxes zoom it in there, or back out.
      */
@@ -1273,7 +1272,7 @@ class OverlayView(
     }
 
     private fun touch(event: MotionEvent): Boolean {
-        if (scrollTouch(event)) {
+        if (twoFingerTouch(event)) {
             endHandle()
             return true
         }
@@ -1435,12 +1434,12 @@ class OverlayView(
 
     /**
      * Two fingers: once they've moved, either they pinch (or the frozen screen is zoomed in
-     * already), and zoom and move it, or they drag, and the screen follows them and the drag is
-     * handed on ([onScroll]). True while that's what the touch is.
+     * already), and zoom and move it, or they swipe, and the screen follows them and the swipe is
+     * handed on ([onSwipe]) if it went [SWIPE_DP] or more. True while that's what the touch is.
      */
-    private fun scrollTouch(event: MotionEvent): Boolean {
-        val points = scrollPoints
-        if (points == null) {
+    private fun twoFingerTouch(event: MotionEvent): Boolean {
+        val from = swipeFrom
+        if (from == null) {
             if (event.actionMasked != MotionEvent.ACTION_POINTER_DOWN) return false
             // The second finger: it's no long press, and the first's drag (or slide, or area) is over
             dragging = false
@@ -1451,10 +1450,9 @@ class OverlayView(
             if (marking) invalidate()
             marking = false
             pressedBlock = null
-            scrollPoints = mutableListOf(between(event))
-            scrollTimes.clear()
-            scrollTimes += event.eventTime
-            scrollEnded = false
+            swipeFrom = between(event)
+            swipeShift.set(0f, 0f)
+            swipeEnded = false
             startSpan = span(event)
             startFocus.set(focus(event))
             startZoom = floatArrayOf(zoomScale, zoomX, zoomY)
@@ -1462,39 +1460,39 @@ class OverlayView(
             return true
         }
         when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_UP -> if (!scrollEnded) {
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_UP -> if (!swipeEnded) {
                 val point = between(event)
-                points += point
-                scrollTimes += event.eventTime
                 val focus = focus(event)
+                val pinched = abs(span(event) - startSpan)
+                val moved = hypot(focus.x - startFocus.x, focus.y - startFocus.y)
                 if (twoFingers == TwoFingers.UNDECIDED) twoFingers = when {
+                    // Fingers swiping never stay quite as far apart: whichever they did more.
                     // Only Hiroi's own picture can be zoomed: the live screen is the app's
-                    abs(span(event) - startSpan) > dragSlop -> if (frozen != null) TwoFingers.ZOOM else TwoFingers.NONE
-                    hypot(focus.x - startFocus.x, focus.y - startFocus.y) > dragSlop -> TwoFingers.SCROLL
+                    pinched > dragSlop && pinched > moved -> if (frozen != null) TwoFingers.ZOOM else TwoFingers.NONE
+                    moved > dragSlop -> TwoFingers.SWIPE
                     else -> TwoFingers.UNDECIDED
                 }
                 when (twoFingers) {
-                    TwoFingers.SCROLL -> {
-                        scrollShift.set(point.x - points[0].x, point.y - points[0].y)
+                    TwoFingers.SWIPE -> {
+                        swipeShift.set(point.x - from.x, point.y - from.y)
                         onMoved()
                     }
                     TwoFingers.ZOOM -> pinch(startSpan.takeIf { it > 0f }?.let { span(event) / it } ?: 1f, focus)
                     else -> {}
                 }
                 invalidate()
-                scrollEnded = event.actionMasked == MotionEvent.ACTION_POINTER_UP
+                swipeEnded = event.actionMasked == MotionEvent.ACTION_POINTER_UP
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                scrollPoints = null
-                // Stays where the fingers left it while the overlay closes
-                val handedOn = twoFingers == TwoFingers.SCROLL && event.actionMasked == MotionEvent.ACTION_UP && onScroll(AppScroll(points, scrollTimes.toList()))
-                if (!handedOn) {
-                    scrollShift.set(0f, 0f)
-                    onMoved()
-                    // Pinched back almost all the way: as it was
-                    if (zoomScale < MIN_ZOOM) setZoom(1f, 0f, 0f)
-                    invalidate()
-                }
+                swipeFrom = null
+                val move = AppMove.ofSwipe(swipeShift.x, swipeShift.y, SWIPE_DP * resources.displayMetrics.density)
+                    .takeIf { twoFingers == TwoFingers.SWIPE && event.actionMasked == MotionEvent.ACTION_UP }
+                swipeShift.set(0f, 0f)
+                onMoved()
+                // Pinched back almost all the way: as it was
+                if (zoomScale < MIN_ZOOM) setZoom(1f, 0f, 0f)
+                invalidate()
+                move?.let(onSwipe)
             }
         }
         return true
@@ -1647,6 +1645,9 @@ class OverlayView(
     }
 
     companion object {
+        /** How far (dp) two fingers have to swipe to turn or scroll the page; less, and the screen goes back */
+        private const val SWIPE_DP = 48
+
         /** Furigana's size, of their characters' (as the panel's); squeezed at most to this much of their width */
         const val RUBY_SIZE = 0.45f
         const val MIN_RUBY_SCALE_X = 0.6f
