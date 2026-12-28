@@ -1649,6 +1649,11 @@ fn the_average_frequency_tag_shows_the_rank_in_kana_beside() {
             "届く"
         )
     );
+    // Hardly ever written in kana: only the spelling's
+    assert_eq!(
+        "192",
+        value(vec![meta("", "freq", "[120]", "JPDB", 3), meta("", "freq", &kana(1921), "JPDB", 3), meta("", "freq", "[480]", "BCCWJ", 5)], "届く")
+    );
     // A word written in kana has only ranks in kana, its spelling's
     assert_eq!("160", value(vec![meta("", "freq", &kana(120), "JPDB", 3), meta("", "freq", "[240]", "BCCWJ", 5)], "とどく"));
 }

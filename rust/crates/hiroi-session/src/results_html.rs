@@ -1590,8 +1590,8 @@ impl<'p> Page<'p> {
     /// [Frequencies::average] and more than one list of ranks, one rank tag ([RANK_ICON] and the
     /// harmonic mean of each list's lowest value), which tapped shows the lists' own tags after it
     /// (moreTags()), and a − while they show. A word with kanji has the mean of its spelling's
-    /// ranks, and beside it that of its ranks in kana, if a list has them (上手い "1739 · 535㋕": it's
-    /// mostly written うまい; [yomitan::average_ranks]).
+    /// ranks, and beside it that of its ranks in kana, if a list has them and it isn't much rarer so
+    /// (上手い "1739 · 535㋕": it's mostly written うまい; [yomitan::average_ranks]).
     fn frequency_tags(&self, out: &mut String, list: &[ListFrequency], kanji: bool) {
         let mut by_dictionary: IndexMap<&str, Vec<&ListFrequency>> = IndexMap::new();
         for f in list {

@@ -19,7 +19,8 @@ pub const GLOSSES: usize = 3;
 /// A lookup's first result in a line or two, for the panel while a finger slides over the text:
 /// its `headword`, its `reading` (empty when it's the headword's own, or none), and its first
 /// `meanings` in each language ([meanings_of]), or of its kanji when only kanji were found; its
-/// frequency `rank`, if a list ranks it, and its `kana_rank`, if one ranks it written in kana.
+/// frequency `rank`, if a list ranks it, and its `kana_rank`, if one ranks it written in kana
+/// and it isn't much rarer so ([yomitan::average_ranks]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResultBrief {
     pub headword: String,
@@ -144,7 +145,8 @@ pub fn meanings_of(term: &TermGroup, languages: &IndexMap<String, String>) -> Ve
 
 /// The word's rank and its rank in kana (㋕), as the results' average rank tag has them
 /// ([yomitan::average_ranks]): its lowest in each list of ranks, or with several lists their
-/// harmonic mean; None if no list ranks it so. A word written in kana has only the first.
+/// harmonic mean; None if no list ranks it so, or
+/// in kana if it's much rarer so. A word written in kana has only the first.
 fn ranks(term: &TermGroup, occurrence_based: &HashSet<String>) -> (Option<i32>, Option<i32>) {
     let kanji = term.expression.chars().any(japanese::is_kanji);
     let mut lists: IndexMap<&str, (Option<i32>, Option<i32>)> = IndexMap::new();

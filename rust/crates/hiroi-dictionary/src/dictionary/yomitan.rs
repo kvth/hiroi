@@ -806,11 +806,18 @@ pub fn harmonic_mean(values: &[i32]) -> i32 {
     (values.len() as f64 / values.iter().map(|&v| 1.0 / v as f64).sum::<f64>()) as i32
 }
 
+/// How many times its spelling's rank a word's rank in kana can be and still show beside it: a
+/// word's use goes down about as its rank goes up, so past this it's in kana one time in ten or less
+const KANA_RANK_LIMIT: i64 = 10;
+
 /// The averages of a word's ranks, `lists` being each list's lowest of its spelling and lowest in
-/// kana (㋕; only some lists rank words in kana): the harmonic mean of each (上手い 1739, 535㋕)
+/// kana (㋕; only some lists rank words in kana): the harmonic mean of each (上手い 1739, 535㋕).
+/// That in kana is None if it's over [KANA_RANK_LIMIT] times its spelling's (先生 485, 24387㋕).
 pub fn average_ranks(lists: &[(Option<i32>, Option<i32>)]) -> (Option<i32>, Option<i32>) {
     let mean = |ranks: Vec<i32>| (!ranks.is_empty()).then(|| harmonic_mean(&ranks));
-    (mean(lists.iter().filter_map(|l| l.0).collect()), mean(lists.iter().filter_map(|l| l.1).collect()))
+    let written = mean(lists.iter().filter_map(|l| l.0).collect());
+    let in_kana = mean(lists.iter().filter_map(|l| l.1).collect());
+    (written, in_kana.filter(|&k| written.is_none_or(|w| k as i64 <= w as i64 * KANA_RANK_LIMIT)))
 }
 
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?").unwrap());

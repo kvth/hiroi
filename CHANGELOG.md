@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.19.0
+
+- **The rank in kana shows only where it matters**: the average rank tag and the word in short leave it out when it's over ten times the spelling's, as the word is then hardly ever written in kana. 先生 is just 485, no longer 485 · 24387㋕; 微笑ましい stays 6723 · 38107㋕. Tap the tag for each list's ranks, those in kana among them.
+
 ## 6.18.1
 
 - **Reading the screen's text is faster**: about a quarter less time on a realme 11 Pro, for a page as for an area, and less work for the processor. Hiroi reads four lines at once instead of one after another. The text is the same.
