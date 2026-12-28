@@ -29,13 +29,13 @@ pub const ENGINE: &str = "ONNX Runtime";
 pub const ENGINE: &str = "tract";
 
 /// PaddleOcr with these models (det.onnx's and rec.onnx's bytes, characters.txt's text): on ONNX
-/// Runtime with the Kotlin app's settings, the cores (at most 4) for each model run, lines read
-/// one after another; on tract the detector on one thread, lines read by up to 4 at once
+/// Runtime the detector on the cores, at most 4, and on tract on one thread; on both as many lines
+/// read at once, each on one thread
 pub(crate) fn paddle_ocr(detector: &[u8], recognizer: &[u8], characters: &str) -> Result<PaddleOcr, engines::Error> {
     #[cfg(feature = "ort")]
     {
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4);
-        engines::ort_paddle_ocr_from_bytes(detector, recognizer, characters, threads)
+        engines::ort_paddle_ocr_from_bytes(detector, recognizer, characters, threads, threads)
     }
     #[cfg(all(feature = "tract", not(feature = "ort")))]
     {

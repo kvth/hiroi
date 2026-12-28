@@ -76,9 +76,10 @@ pub fn load() -> Result<Arc<PaddleOcr>, String> {
         let library = onnxruntime_library()
             .ok_or_else(|| "ONNX Runtime, which runs the OCR models, isn't installed (lib/hiroi/libonnxruntime.so)".to_owned())?;
         use_ort_library(library.clone());
-        // As the phone's: the lines one after another, each on the cores, at most 4 (more weren't faster here)
+        // The lines one after another, each on the cores, at most 4 (more weren't faster here). The
+        // phone reads 4 at once; here that's 3% faster on a page, for a slower first read and more memory
         let threads = std::thread::available_parallelism().map_or(1, |it| it.get()).min(4);
-        let ocr = std::panic::catch_unwind(|| ort_paddle_ocr(&dir, threads))
+        let ocr = std::panic::catch_unwind(|| ort_paddle_ocr(&dir, threads, 1))
             .map_err(|_| format!("ONNX Runtime ({}) failed while loading the OCR models", library.display()))?
             .map_err(|it| it.to_string())?;
         log::info!(

@@ -77,7 +77,7 @@ fn load_png(path: &Path) -> Picture {
 }
 
 /// The models loaded from their bytes (as from the APK's assets), by this build's engine, read a
-/// page as from their files. ONNX Runtime's needs its library: ORT_DYLIB_PATH (the onnxruntime
+/// page as from their files, there with the lines one after another. ONNX Runtime's needs its library: ORT_DYLIB_PATH (the onnxruntime
 /// jar's linux-x64 libonnxruntime.so on a computer), else the test is skipped
 #[test]
 fn models_from_bytes_read_as_from_files() {
@@ -94,7 +94,7 @@ fn models_from_bytes_read_as_from_files() {
     let characters = String::from_utf8(read("characters.txt")).unwrap();
     let from_bytes = paddle_ocr(&read("det.onnx"), &read("rec.onnx"), &characters).unwrap();
     #[cfg(feature = "ort")]
-    let from_files = engines::ort_paddle_ocr(&dir, from_bytes_threads()).unwrap();
+    let from_files = engines::ort_paddle_ocr(&dir, from_bytes_threads(), 1).unwrap();
     #[cfg(all(feature = "tract", not(feature = "ort")))]
     let from_files = engines::tract_paddle_ocr(&dir).unwrap();
     let page = load_png(&PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../testdata/ocr/p1.png")));

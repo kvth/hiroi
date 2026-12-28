@@ -306,12 +306,14 @@ pub use ort_engine::{ORT_LIBRARY, OrtModel, ort_paddle_ocr, ort_paddle_ocr_from_
 #[cfg(feature = "ort")]
 mod ort_engine {
     use super::*;
+    use ort::AsPointer;
     use ort::environment::Environment;
     use ort::logging::LogLevel;
     use ort::session::builder::SessionBuilder;
     use ort::session::{RunOptions, Session};
-    use ort::value::TensorRef;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use ort::value::{DynValue, TensorRef};
+    use std::ffi::CString;
+    use std::ptr::NonNull;
 
     /// The ONNX Runtime library loaded when the first model is (`ort`'s load-dynamic, so nothing is
     /// downloaded or linked at build time): this name, which the Android app's libonnxruntime.so
@@ -319,33 +321,46 @@ mod ort_engine {
     /// ORT_DYLIB_PATH names another (on a computer: the onnxruntime jar's linux-x64 library)
     pub const ORT_LIBRARY: &str = "libonnxruntime.so";
 
-    /// A model run by ONNX Runtime: `sessions` of it (a session runs one input at a time; threads
-    /// reading lines at once take a free one), each with `threads` of ONNX Runtime's own for an input
+    /// A model run by ONNX Runtime: one session, with `threads` of ONNX Runtime's own for an input.
+    /// It runs one input at a time, or with [OrtModel::at_once] as many as threads ask it to
     pub struct OrtModel {
-        sessions: Vec<Mutex<Session>>,
-        next: AtomicUsize,
+        session: Session,
+        /// Held by the thread running the model; None: any number run it at once
+        turn: Option<Mutex<()>>,
+        /// The names of the model's one input and its output
+        input: CString,
+        output: CString,
         /// The model's file, for errors
         path: PathBuf,
         /// Set by [OrtModel::shrinking_after_runs]
         run_options: Option<RunOptions>,
     }
 
-    /// PaddleOcr with the models in `dir` run by ONNX Runtime, as the Kotlin app did: one
-    /// session each with `threads` (the cores, at most 4, in its PaddleScreenOcr.kt), lines read one after another
-    pub fn ort_paddle_ocr(dir: &Path, threads: usize) -> Result<PaddleOcr, Error> {
+    /// PaddleOcr with the models in `dir` run by ONNX Runtime, the detector on `threads` (the apps:
+    /// the cores, at most 4) and `lines` read at once: 1, each on `threads` too, as the Kotlin app
+    /// did, or more, each on one. On a phone 4 lines at once take 0.77 of the time (rust/SPEED.md);
+    /// on a computer it's the same within a few percent, for more memory
+    pub fn ort_paddle_ocr(dir: &Path, threads: usize, lines: usize) -> Result<PaddleOcr, Error> {
         let files = ModelFiles::in_dir(dir);
         let characters = files.read_characters()?;
-        let detector = OrtModel::load(&files.detector, 1, threads)?.shrinking_after_runs()?;
-        let recognizer = OrtModel::load(&files.recognizer, 1, threads)?;
-        Ok(PaddleOcr::new(Arc::new(detector), Arc::new(recognizer), &characters).with_workers(1))
+        let detector = OrtModel::load(&files.detector, threads)?;
+        let recognizer = OrtModel::load(&files.recognizer, if lines > 1 { 1 } else { threads })?;
+        reading_lines_at_once(detector, recognizer, &characters, lines)
     }
 
     /// [ort_paddle_ocr] with the models given as their files' bytes (an Android app's assets,
     /// which have no path); `characters` is characters.txt's text
-    pub fn ort_paddle_ocr_from_bytes(detector: &[u8], recognizer: &[u8], characters: &str, threads: usize) -> Result<PaddleOcr, Error> {
-        let detector = OrtModel::from_bytes(Path::new("det.onnx"), detector, 1, threads)?.shrinking_after_runs()?;
-        let recognizer = OrtModel::from_bytes(Path::new("rec.onnx"), recognizer, 1, threads)?;
-        Ok(PaddleOcr::new(Arc::new(detector), Arc::new(recognizer), characters).with_workers(1))
+    pub fn ort_paddle_ocr_from_bytes(detector: &[u8], recognizer: &[u8], characters: &str, threads: usize, lines: usize) -> Result<PaddleOcr, Error> {
+        let detector = OrtModel::from_bytes(Path::new("det.onnx"), detector, threads)?;
+        let recognizer = OrtModel::from_bytes(Path::new("rec.onnx"), recognizer, if lines > 1 { 1 } else { threads })?;
+        reading_lines_at_once(detector, recognizer, characters, lines)
+    }
+
+    /// Lines read at once need as much of the recognizer's arena each, so it's shrunk then too
+    /// (on the phone 261 MB in all after the test pages instead of 292, in the same time)
+    fn reading_lines_at_once(detector: OrtModel, recognizer: OrtModel, characters: &str, lines: usize) -> Result<PaddleOcr, Error> {
+        let recognizer = if lines > 1 { recognizer.at_once().shrinking_after_runs()? } else { recognizer };
+        Ok(PaddleOcr::new(Arc::new(detector.shrinking_after_runs()?), Arc::new(recognizer), characters).with_workers(lines))
     }
 
     /// The library an app has of its own (the Linux app's, beside the program), see [use_ort_library]
@@ -376,13 +391,13 @@ mod ort_engine {
     }
 
     impl OrtModel {
-        pub fn load(path: &Path, sessions: usize, threads: usize) -> Result<OrtModel, Error> {
-            Self::made(path, sessions, threads, |builder| builder.commit_from_file(path))
+        pub fn load(path: &Path, threads: usize) -> Result<OrtModel, Error> {
+            Self::made(path, threads, |builder| builder.commit_from_file(path))
         }
 
         /// [OrtModel::load] from the model file's bytes; `name` names it in errors
-        pub fn from_bytes(name: &Path, bytes: &[u8], sessions: usize, threads: usize) -> Result<OrtModel, Error> {
-            Self::made(name, sessions, threads, |builder| builder.commit_from_memory(bytes))
+        pub fn from_bytes(name: &Path, bytes: &[u8], threads: usize) -> Result<OrtModel, Error> {
+            Self::made(name, threads, |builder| builder.commit_from_memory(bytes))
         }
 
         /// The Kotlin app's session options: `threads` within an operator, its warnings about the
@@ -390,28 +405,37 @@ mod ort_engine {
         /// sequential execution, the CPU memory arena) but memory patterns: they're planned per input
         /// size, and kept a block as big as the largest picture's in the arena for good, about 140 MB
         /// after the test pages, without making reads faster (rust/MEASUREMENTS.md)
-        fn made(path: &Path, sessions: usize, threads: usize, commit: impl Fn(&mut SessionBuilder) -> ort::Result<Session>) -> Result<OrtModel, Error> {
+        fn made(path: &Path, threads: usize, commit: impl FnOnce(&mut SessionBuilder) -> ort::Result<Session>) -> Result<OrtModel, Error> {
             let environment = environment()?;
             let error = |e: ort::Error| Error::Model(path.to_owned(), e.to_string());
-            let sessions = (0..sessions.max(1))
-                .map(|_| {
-                    let mut builder = Session::builder(&environment)
-                        .map_err(error)?
-                        .with_intra_threads(threads.max(1))
-                        .map_err(|e| error(e.into()))?
-                        .with_log_level(LogLevel::Error)
-                        .map_err(|e| error(e.into()))?
-                        .with_memory_pattern(false)
-                        .map_err(|e| error(e.into()))?;
-                    commit(&mut builder).map(Mutex::new).map_err(error)
-                })
-                .collect::<Result<Vec<_>, Error>>()?;
-            Ok(OrtModel { sessions, next: AtomicUsize::new(0), path: path.to_owned(), run_options: None })
+            let mut builder = Session::builder(&environment)
+                .map_err(error)?
+                .with_intra_threads(threads.max(1))
+                .map_err(|e| error(e.into()))?
+                .with_log_level(LogLevel::Error)
+                .map_err(|e| error(e.into()))?
+                .with_memory_pattern(false)
+                .map_err(|e| error(e.into()))?;
+            let session = commit(&mut builder).map_err(error)?;
+            let ([input], [output, ..]) = (session.inputs(), session.outputs()) else {
+                return Err(Error::Model(path.to_owned(), "not a model with one input and an output".to_owned()));
+            };
+            let name = |name: &str| CString::new(name).map_err(|e| Error::Model(path.to_owned(), e.to_string()));
+            let (input, output) = (name(input.name())?, name(output.name())?);
+            Ok(OrtModel { session, turn: Some(Mutex::new(())), input, output, path: path.to_owned(), run_options: None })
+        }
+
+        /// Run by as many threads at once as ask for it, the one session's weights shared by them:
+        /// for the recognizer, whose lines are too small to be split over ONNX Runtime's threads
+        pub fn at_once(mut self) -> OrtModel {
+            self.turn = None;
+            self
         }
 
         /// Gives the memory arena's free parts back after each run: for the detector, whose
         /// buffers for a whole screen the arena would otherwise keep (another ~130 MB after the
-        /// test pages). Costs about 1% of a page's time; after each line too it cost 3–4% more
+        /// test pages). Costs about 1% of a page's time; after each line too, read one after
+        /// another, it cost 3–4% more
         pub fn shrinking_after_runs(mut self) -> Result<OrtModel, Error> {
             let error = |e: ort::Error| Error::Model(self.path.clone(), e.to_string());
             let mut options = RunOptions::new().map_err(error)?;
@@ -421,22 +445,47 @@ mod ort_engine {
         }
     }
 
+    impl OrtModel {
+        /// The model's output for `input`. What `ort`'s `Session::run` does, which takes the session
+        /// as `&mut`, as some backends' sessions (CUDA's) can't be run by two threads at once. The
+        /// CPU's can, and it's the only one here.
+        #[allow(unsafe_code)]
+        fn output_of(&self, input: &TensorRef<'_, f32>) -> ort::Result<DynValue> {
+            let options = self.run_options.as_ref().map_or(std::ptr::null(), |options| options.ptr());
+            let mut output = std::ptr::null_mut();
+            // SAFETY: the session, the options, the names and the input are borrowed for the whole
+            // call, there's one of each as its lengths say, and `output` is null, so ONNX Runtime
+            // makes the tensor. Its Run may be called by several threads on one session
+            // (onnxruntime.ai/docs/reference/high-level-design.html): it changes nothing in the
+            // session or the options, and the memory arena they share has a lock of its own.
+            let status = unsafe {
+                (ort::api().Run)(
+                    self.session.ptr().cast_mut(),
+                    options,
+                    [self.input.as_ptr()].as_ptr(),
+                    [input.ptr()].as_ptr(),
+                    1,
+                    [self.output.as_ptr()].as_ptr(),
+                    1,
+                    &mut output,
+                )
+            };
+            // SAFETY: the status Run gave, used once
+            unsafe { ort::Error::result_from_status(status) }?;
+            let output = NonNull::new(output).ok_or_else(|| ort::Error::new("no output"))?;
+            // SAFETY: a value Run made, owned by nothing else, from the session's allocator
+            Ok(unsafe { DynValue::from_ptr(output, Some(self.session.allocator())) })
+        }
+    }
+
     impl OcrModel for OrtModel {
         fn run(&self, input: &[f32], shape: &[usize]) -> Result<Tensor, OcrError> {
-            let mut session = match self.sessions.iter().find_map(|s| s.try_lock().ok()) {
-                Some(free) => free,
-                None => locked(&self.sessions[self.next.fetch_add(1, Ordering::Relaxed) % self.sessions.len()]),
-            };
+            let _turn = self.turn.as_ref().map(locked);
             fn error(e: impl std::fmt::Display) -> OcrError {
                 OcrError(e.to_string())
             }
             let tensor = TensorRef::from_array_view((shape.to_vec(), input)).map_err(error)?;
-            let out = match &self.run_options {
-                Some(options) => session.run_with_options(ort::inputs![tensor], options),
-                None => session.run(ort::inputs![tensor]),
-            }
-            .map_err(error)?;
-            let (_, output) = out.iter().next().ok_or_else(|| error("no output"))?;
+            let output = self.output_of(&tensor).map_err(error)?;
             let (dims, values) = output.try_extract_tensor::<f32>().map_err(error)?;
             Ok(Tensor { values: values.to_vec(), shape: dims.iter().map(|&d| d as usize).collect() })
         }

@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.18.1
+
+- **Reading the screen's text is faster**: about a quarter less time on a realme 11 Pro, for a page as for an area, and less work for the processor. Hiroi reads four lines at once instead of one after another. The text is the same.
+
 ## 6.18.0
 
 - **Swipe up or down with two fingers to scroll the app below by a page**: from the bottom to the top for a page down, from the top to the bottom for a page up, and Hiroi opens again on what's there. It pressed ↓ and ↑ before, which scrolled little or nothing. It works from Android 11, with the accessibility service. Swiping left and right still presses → and ←.

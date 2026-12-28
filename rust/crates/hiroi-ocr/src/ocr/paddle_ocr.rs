@@ -751,8 +751,8 @@ impl PaddleOcr {
             chosen.push(1.0);
         }
         // The zooms read at once: an area has a line or two, too few to keep the workers busy
-        // reading lines at once, and the recognizer runs on one thread (the Kotlin's ONNX
-        // Runtime runs each line on several). The same readings as one after another.
+        // reading lines at once, and the recognizer runs each on one thread then (the Kotlin's
+        // ONNX Runtime ran them one after another, each on several). The same readings as one after another.
         let readings: Vec<Result<Vec<OcrLine>, OcrError>> = if self.workers > 1 && chosen.len() > 1 {
             std::thread::scope(|scope| {
                 let read = &read;

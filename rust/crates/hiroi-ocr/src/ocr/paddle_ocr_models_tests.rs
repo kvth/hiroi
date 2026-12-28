@@ -45,13 +45,15 @@ struct Models {
     characters: String,
 }
 
-/// tract's, or with the `ort` feature and HIROI_OCR_ENGINE=ort ONNX Runtime's (one session each,
-/// 4 threads, as the Kotlin app)
+/// tract's, or with the `ort` feature and HIROI_OCR_ENGINE=ort ONNX Runtime's (as the Android app:
+/// the detector on 4 threads, the recognizer for lines read at once)
 fn engines(files: &ModelFiles) -> (Arc<dyn OcrModel>, Arc<dyn OcrModel>) {
     #[cfg(feature = "ort")]
     if std::env::var("HIROI_OCR_ENGINE").as_deref() == Ok("ort") || cfg!(not(feature = "tract")) {
         use crate::ocr::engines::OrtModel;
-        return (Arc::new(OrtModel::load(&files.detector, 1, 4).unwrap()), Arc::new(OrtModel::load(&files.recognizer, 1, 4).unwrap()));
+        let detector = OrtModel::load(&files.detector, 4).unwrap().shrinking_after_runs().unwrap();
+        let recognizer = OrtModel::load(&files.recognizer, 1).unwrap().at_once().shrinking_after_runs().unwrap();
+        return (Arc::new(detector), Arc::new(recognizer));
     }
     #[cfg(feature = "tract")]
     return (Arc::new(TractModel::detector(&files.detector).unwrap()), Arc::new(TractModel::recognizer(&files.recognizer).unwrap()));
@@ -830,6 +832,46 @@ fn lines_read_at_once_are_the_lines_read_one_after_another() {
     // Short words turned as the lines near them, read at once too
     let turned = turned_whole(&picture("p8").unwrap(), 15.0);
     assert_eq!(sequential.read(&turned).unwrap(), ocr.read(&turned).unwrap());
+}
+
+/// ONNX Runtime's one session run by many threads at once, on lines of different lengths, gives
+/// exactly what it gives them one after another. Needs its library, ORT_DYLIB_PATH, else skipped
+#[cfg(feature = "ort")]
+#[test]
+fn a_session_run_by_many_threads_at_once_gives_the_same() {
+    use crate::ocr::engines::OrtModel;
+    let Some(dir) = models_dir() else { return };
+    if std::env::var_os("ORT_DYLIB_PATH").is_none() {
+        eprintln!("no ONNX Runtime library (ORT_DYLIB_PATH)");
+        return;
+    }
+    let recognizer = ModelFiles::in_dir(&dir).recognizer;
+    // A page's rows of 48 pixels, 80 to 780 wide, as the recognizer takes them
+    let page = picture("p1").unwrap();
+    let lines: Vec<(Vec<f32>, [usize; 4])> = (0..24)
+        .map(|i| {
+            let (top, width) = (i * 48, 80 + i * 700 / 23);
+            let channel = |shift: i32| (0..48 * width).map(move |p| (shift, p));
+            let values = [0, 8, 16].into_iter().flat_map(channel);
+            let values = values.map(|(shift, p)| ((page.get(p % width, top + p / width) >> shift) & 0xff) as f32 / 127.5 - 1.0);
+            (values.collect(), [1, 3, 48, width as usize])
+        })
+        .collect();
+    let one_at_a_time = OrtModel::load(&recognizer, 1).unwrap();
+    let expected: Vec<Tensor> = lines.iter().map(|(values, shape)| one_at_a_time.run(values, shape).unwrap()).collect();
+    let at_once = OrtModel::load(&recognizer, 1).unwrap().at_once().shrinking_after_runs().unwrap();
+    std::thread::scope(|scope| {
+        for thread in 0..8 {
+            let (at_once, lines, expected) = (&at_once, &lines, &expected);
+            scope.spawn(move || {
+                for run in 0..2 * lines.len() {
+                    let i = (thread * 3 + run) % lines.len();
+                    let out = at_once.run(&lines[i].0, &lines[i].1).unwrap();
+                    assert!(out.shape == expected[i].shape && out.values == expected[i].values, "line {i}, thread {thread}");
+                }
+            });
+        }
+    });
 }
 
 #[cfg(feature = "tract")]

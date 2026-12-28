@@ -178,8 +178,8 @@ first are (ort's load-dynamic, nothing linked at build time): `$ORT_DYLIB_PATH`,
 `<the program's folder>/../lib/hiroi/libonnxruntime.so` (installed), else `build/onnxruntime`
 (development; `ocr::onnxruntime_library`). Without it, OCR says ONNX Runtime isn't installed and
 the rest of Hiroi works. It needs glibc 2.28 and GLIBCXX 3.4.22, older than Debian 12's. The lines
-are read one after another, each on up to 4 of its threads (the phone's setting; 2 sessions × 2
-threads or 8 threads weren't faster here). On this computer it reads twice as fast as tract did
+are read one after another, each on up to 4 of its threads (the phone reads 4 at once, which
+is 3% faster here for more memory, `rust/SPEED.md`; 8 threads weren't faster). On this computer it reads twice as fast as tract did
 (p1 0.63 s against 0.98 s in the self-test, the example sentences 0.44 s against 0.78 s, the models
 loaded in 0.2 s against 0.44 s), and leaves tract's 80 crates out of the build (373 → 298 crates);
 the library is 34.8 MB beside the program, which is 20 MB smaller without tract. tract stays core's

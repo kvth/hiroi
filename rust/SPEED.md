@@ -103,8 +103,7 @@ takes most of the time once the results are made.
 
 On an arm64 phone the first reason goes away: tract has hand-written NEON kernels, fp16 kernels and
 kernels tuned for the Cortex-A53/A55. The others stay, and weigh more on a phone's slower cores.
-So tract is expected to be slower there too, but by less than on the emulator; only a measurement
-says how much.
+So tract is much closer there, and faster on the slowest pages ("On a phone", below).
 
 ## The Linux app
 
@@ -170,13 +169,89 @@ adb shell am instrument -w -e class io.github.kvth.hiroi.ImportBenchmarkTest#tim
 
 ## On a phone
 
-To fill in: realme 11 Pro 5G (MediaTek Dimensity 7050: 2× Cortex-A78, 6× Cortex-A55).
+realme 11 Pro 5G (MediaTek Dimensity 7050: 2× Cortex-A78, 6× Cortex-A55; Android 15), 6.18.0 as
+release APKs with LFM2 under a package name of their own, beside the phone's Hiroi; three rounds in
+turns, the median of those, the phone cooled down before each. Both engines read the same text,
+line for line.
 
 | | Rust + ORT | Rust + tract | tract / ORT |
 |---|---|---|---|
-| models loaded | | | |
-| first page read, cold | | | |
-| 8 test pages, summed | | | |
-| p9 | | | |
-| an area (3 zooms) | | | |
-| native heap after the reads | | | |
+| models loaded | 532 ms | 798 ms | 1.50 |
+| first page read, cold (models loaded in it) | 2896 ms | 2972 ms | 1.03 |
+| 8 test pages (p1 to p8), summed | 10102 ms | 10459 ms | 1.04 |
+| all 12 test pages, summed | 20859 ms | 19642 ms | 0.94 |
+| p9 | 2223 ms | 2168 ms | 0.98 |
+| an area (3 zooms) | 1074 ms | 846 ms | 0.79 |
+| native heap after the reads | 209 MB | 85 MB | 0.41 |
+| TOTAL PSS after the reads | 269 MB | 220 MB | 0.82 |
+| test APK | 316 MB | 299 MB | 0.95 |
+
+tract is faster on 5 of the 12 pages, the slowest ones (p1, p2, p9, p10, p11: 0.73–0.98), and slower
+on the other 7 (1.05–1.35).
+
+With profile-guided optimisation, the profile made on this phone (Jitendex imported, the 28 lookups,
+the saved screens read), against the same build without it:
+
+| | ORT | ORT + PGO | tract | tract + PGO |
+|---|---|---|---|---|
+| all 12 test pages, summed | 20859 ms | 20869 ms | 19642 ms | 19452 ms |
+| an area (3 zooms) | 1074 ms | 1075 ms | 846 ms | 828 ms |
+| import Jitendex (median of 3) | 12963 ms | 11876 ms | 12608 ms | 11811 ms |
+| 28 lookups warm, lookUp → outcome | 341 ms | 282 ms | 324 ms | 302 ms |
+| 28 lookups warm, first part painted | 1494 ms | 1437 ms | 1460 ms | 1493 ms |
+| `libhiroi_android.so` | 15.4 MB | 14.3 MB | 33.1 MB | 28.8 MB |
+
+So 6–8% on imports and nothing to speak of on OCR; the lookups' rounds differ by more (244–372 ms)
+than the builds. Not used: the profile would have to be made again on an arm64 device for every
+change (`MEASUREMENTS.md`, "Profile-guided optimisation tried, and left out").
+
+### ONNX Runtime's threads there
+
+Why tract wins on the slowest pages: it reads up to 4 lines at once, ONNX Runtime one after another,
+each split over 4 threads, which a line is too small for. A test build whose settings could be chosen
+as it ran, each page read once, three rounds in changing order, never with a heat warning; the same
+141 lines read in all:
+
+| lines at once × threads each (detector) | 12 pages | of it the detector | an area | CPU time | TOTAL PSS after |
+|---|---|---|---|---|---|
+| **1 × 4 (4), as 6.18.0** | 20874 ms | 4638 ms | 1079 ms | 90.6 s | 251 MB |
+| 1 × 6 (6) | 19893 ms | 4404 ms | 1074 ms | 127.9 s | 252 MB |
+| 1 × 2 (2), only on the two A78 | 20260 ms | 4730 ms | 1064 ms | 45.2 s | 232 MB |
+| 2 × 1 (4) | 18583 ms | 4571 ms | 1009 ms | 50.5 s | 294 MB |
+| 2 × 2 (4) | 18066 ms | 4609 ms | 842 ms | 76.8 s | 327 MB |
+| **4 × 1 (4)** | 16201 ms | 4638 ms | 798 ms | 66.1 s | 451 MB |
+| 4 × 1 (4), threads not spinning | 17158 ms | 5411 ms | 909 ms | 64.4 s | 449 MB |
+
+- Four lines at once take 0.78 of the time and 0.73 of the CPU time, and are faster on every page, also
+  than tract. The first read is faster too (2573 against 2782 ms), though the models load 0.4 s slower.
+- The six A55 add little: two threads on the A78 alone are as fast as four anywhere, with half the
+  CPU time.
+- The memory is the recogniser loaded once per line read at once (4 sessions).
+
+So the same with one session run by all the threads. ONNX Runtime allows that on the CPU; the `ort`
+crate's `run` takes `&mut` because other backends don't, so `OrtModel` calls ONNX Runtime's own `Run`
+(the test build went round it with copies of the session's handle). Again three rounds, one read per page, the same text in all:
+
+| recogniser | 12 pages | an area | first read, cold | CPU time | TOTAL PSS after |
+|---|---|---|---|---|---|
+| **as 6.18.0** (1 line × 4 threads) | 19591 ms | 1003 ms | 2583 ms | 85.6 s | 251 MB |
+| 4 lines, 4 sessions | 16301 ms | 878 ms | 2605 ms | 65.8 s | 430 MB |
+| 4 lines, 1 session | 15133 ms | 791 ms | 2055 ms | 61.8 s | 292 MB |
+| **4 lines, 1 session, its arena shrunk after each run** | 15127 ms | 754 ms | 2031 ms | 60.8 s | 261 MB |
+| 4 lines, 1 session without an arena | 15283 ms | 803 ms | 2008 ms | 61.6 s | 277 MB |
+| 6 lines, 1 session | 14708 ms | 781 ms | 1936 ms | 73.6 s | 297 MB |
+| 6 lines, 1 session without an arena | 14930 ms | 809 ms | 1989 ms | 73.8 s | 273 MB |
+
+Four lines at once on one session, shrunk after each run, take 0.77 of the time and 0.71 of the CPU
+time for 10 MB more. Six lines gain 3% more for a fifth more CPU time. Without an arena, an area took
+twice as long in one run of eight. So the app reads four lines at once like this since 6.18.1.
+
+The Linux app still reads them one after another. On a computer (Ryzen 7 1700, glibc's malloc, p1 to
+p12, the median of five runs in changing order, the same text in all) it hardly gains:
+
+| recogniser | 12 pages | an area | first read | CPU time, whole run | RSS after |
+|---|---|---|---|---|---|
+| **as it is** (1 line × 4 threads) | 6107 ms | 305 ms | 607 ms | 81.2 s | 232 MB |
+| 4 lines, 1 session, shrunk after each run | 5887 ms | 273 ms | 727 ms | 71.6 s | 376 MB |
+| 4 lines, 1 session | 5838 ms | 284 ms | 697 ms | 71.9 s | 352 MB |
+| 8 lines, 1 session, shrunk after each run | 6548 ms | 275 ms | 866 ms | 119.4 s | 427 MB |
