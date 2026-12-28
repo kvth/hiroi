@@ -23,6 +23,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.OverScroller
 import io.github.kvth.hiroi.marks.MarkSettings
@@ -46,7 +47,7 @@ class OverlayView(
     private val onBlockTap: (TextBlock, Int, Int) -> Unit,
     /** A tap outside every box, with its screen coordinates */
     private val onEmptyTap: (Int, Int) -> Unit,
-    /** Two fingers swiped over the screen, to turn or scroll the page in the app below */
+    /** A finger dragged to the edge of the screen, or two swiped over it, to turn or scroll the page in the app below */
     private val onSwipe: (AppMove) -> Unit = {},
     /**
      * A box held (a long press on it), for its translation over it, or its text again; again,
@@ -245,8 +246,20 @@ class OverlayView(
         invalidate()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        (parent as? ViewGroup)?.overlay?.add(edgeTab)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        edgeTab.setBounds(0, 0, w, h)
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        edgeTab.hide()
+        (parent as? ViewGroup)?.overlay?.remove(edgeTab)
         flashAnimation?.cancel()
         stopFling()
     }
@@ -326,6 +339,7 @@ class OverlayView(
     var liveBars: Insets = Insets.NONE
         set(value) {
             field = value
+            edgeTab.bars = value
             invalidate()
         }
 
@@ -1229,6 +1243,12 @@ class OverlayView(
     /** The next drag marks an area for OCR to read (the hint's Read area), rather than moving the screen zoomed in */
     var markingArea = false
 
+    /** What comes out of the edge a finger drags to, or two swipe to */
+    private val edgeTab = EdgeTab(this)
+
+    /** Whether there's an app below, to turn or scroll the page in: not under a saved screen or a picture */
+    var overApp by edgeTab::shows
+
     /** An area being marked by a finger: [marked], in the view */
     private var marking = false
     private val marked = RectF()
@@ -1251,9 +1271,10 @@ class OverlayView(
      * area for OCR to read ([onArea]), as a drag does after Read area ([markingArea]); a drag from
      * a box slides over the text ([onSlide]), whose words are looked up as it goes; while the
      * frozen screen is zoomed in only from the box in the sheet ([selected]), and from anywhere
-     * else it moves the screen about, gliding on if let go moving ([fling]). A drag
-     * with two fingers turns or scrolls the page in the app below:
-     * the screen follows the fingers, and the swipe is handed on ([onSwipe]) when they're lifted.
+     * else it moves the screen about, gliding on if let go moving ([fling]). Not zoomed in, a drag
+     * from outside the boxes to the edge of the screen turns or scrolls the page in the app below
+     * ([onSwipe]) once it's lifted there ([edgeTab]). A drag with two fingers does too, wherever
+     * they are: the screen follows them.
      * Two fingers pinching zoom the frozen screen instead, and move it about while it's zoomed
      * in; a tap there is where it shows. Two taps outside the boxes zoom it in there, or back out.
      */
@@ -1291,7 +1312,7 @@ class OverlayView(
                 downY = y
                 dragging = false
                 sliding = false
-                slidFrom = blockAt(x, y)
+                slidFrom = slidesAt(x, y)
                 longPressed = false
                 pressedBlock = null
                 marking = false
@@ -1326,13 +1347,15 @@ class OverlayView(
                 if (!dragging) return true
                 // Zoomed in, a finger moves the screen, but on the box in the sheet it slides over its text
                 if (movesScreen) setZoom(zoomBefore[0], zoomBefore[1] + event.x - downView.x, zoomBefore[2] + event.y - downView.y)
-                else if (slidFrom == null && maxLift > 0f) lift = (liftBefore - (event.y - downView.y)).coerceIn(0f, maxLift)
-                else slidFrom?.let { from ->
+                else if (slidFrom == null) {
+                    if (maxLift > 0f) lift = (liftBefore - (event.y - downView.y)).coerceIn(0f, maxLift)
+                    pullEdgeTab(event)
+                } else slidFrom?.let { from ->
                     // From the word it came down on, which it has moved off by the time it counts as a slide
                     if (!sliding) onSlide(from, downX, downY)
                     sliding = true
                     // Between boxes (a line's gap, from one speech bubble to the next), the one it was over
-                    val over = blockAt(x, y) ?: from
+                    val over = slidesAt(x, y) ?: from
                     slidFrom = over
                     onSlide(over, x, y)
                 }
@@ -1372,9 +1395,12 @@ class OverlayView(
                     }
                 } else if (movesScreen) {
                     flingZoomed()
+                } else {
+                    edgeTab.letGo()?.let(onSwipe)
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                edgeTab.goIn()
                 removeCallbacks(longPress)
                 if (sliding) onSlideEnd()
                 sliding = false
@@ -1383,6 +1409,26 @@ class OverlayView(
             }
         }
         return true
+    }
+
+    /**
+     * One finger dragged from outside the boxes, not zoomed in: near the edge it's heading for,
+     * it pulls [edgeTab] out. With the sheet open only to the sides: up and down it moves the
+     * screen ([lift]).
+     */
+    private fun pullEdgeTab(event: MotionEvent) {
+        if (!overApp) return
+        val dx = event.x - downView.x
+        val dy = event.y - downView.y
+        val move = AppMove.ofSwipe(dx, dy)
+        if (!move.isArrow && maxLift > 0f) return edgeTab.goIn()
+        val toEdge = when (move) {
+            AppMove.ARROW_RIGHT -> event.x - liveBars.left
+            AppMove.ARROW_LEFT -> width - liveBars.right - event.x
+            AppMove.PAGE_DOWN -> event.y - liveBars.top
+            AppMove.PAGE_UP -> height - liveBars.bottom - event.y
+        }
+        edgeTab.pull(move, EdgeTab.pulled(dx, dy, toEdge, dp), event.x, event.y)
     }
 
     /**
@@ -1435,7 +1481,7 @@ class OverlayView(
     /**
      * Two fingers: once they've moved, either they pinch (or the frozen screen is zoomed in
      * already), and zoom and move it, or they swipe, and the screen follows them and the swipe is
-     * handed on ([onSwipe]) if it went [SWIPE_DP] or more. True while that's what the touch is.
+     * handed on ([onSwipe]) if it went far enough for [edgeTab] to be all the way out. True while that's what the touch is.
      */
     private fun twoFingerTouch(event: MotionEvent): Boolean {
         val from = swipeFrom
@@ -1450,6 +1496,7 @@ class OverlayView(
             if (marking) invalidate()
             marking = false
             pressedBlock = null
+            edgeTab.goIn()
             swipeFrom = between(event)
             swipeShift.set(0f, 0f)
             swipeEnded = false
@@ -1475,6 +1522,7 @@ class OverlayView(
                 when (twoFingers) {
                     TwoFingers.SWIPE -> {
                         swipeShift.set(point.x - from.x, point.y - from.y)
+                        edgeTab.pull(AppMove.ofSwipe(swipeShift.x, swipeShift.y), EdgeTab.swiped(swipeShift.x, swipeShift.y, dp), focus.x, focus.y)
                         onMoved()
                     }
                     TwoFingers.ZOOM -> pinch(startSpan.takeIf { it > 0f }?.let { span(event) / it } ?: 1f, focus)
@@ -1485,8 +1533,8 @@ class OverlayView(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 swipeFrom = null
-                val move = AppMove.ofSwipe(swipeShift.x, swipeShift.y, SWIPE_DP * resources.displayMetrics.density)
-                    .takeIf { twoFingers == TwoFingers.SWIPE && event.actionMasked == MotionEvent.ACTION_UP }
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) edgeTab.goIn()
+                val move = edgeTab.letGo()
                 swipeShift.set(0f, 0f)
                 onMoved()
                 // Pinched back almost all the way: as it was
@@ -1644,9 +1692,20 @@ class OverlayView(
         )?.block
     }
 
+    /**
+     * The box a finger dragged at screen point ([x], [y]) slides over. A box over most of the
+     * screen only where one of its characters is: a web page's title has the whole page for its
+     * box, and everywhere on the page would be in it.
+     */
+    private fun slidesAt(x: Int, y: Int): TextBlock? = blockAt(x, y)?.takeIf { block ->
+        val big = block.captured().any { it.bounds.width().toFloat() * it.bounds.height() >= width.toFloat() * height * BIG_BOX }
+        !big || CharacterLocator.characterAt(block, x, y) != null
+    }
+
     companion object {
-        /** How far (dp) two fingers have to swipe to turn or scroll the page; less, and the screen goes back */
-        private const val SWIPE_DP = 48
+        /** A box as big as this much of the view is slid over only on its characters ([slidesAt]) */
+        const val BIG_BOX = 0.5f
+
 
         /** Furigana's size, of their characters' (as the panel's); squeezed at most to this much of their width */
         const val RUBY_SIZE = 0.45f

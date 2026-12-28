@@ -3046,7 +3046,7 @@ class LookupActivity : Activity() {
     }
 
     /**
-     * Two fingers swiped over the screen: the overlay closes, the accessibility service presses ←
+     * A finger dragged to the edge of the screen, or two swiped over it: the overlay closes, the accessibility service presses ←
      * or → in the app below (a manga reader turns the page) or scrolls it a page, and opens the
      * overlay again on the screen as it is then. A saved screen has no app below.
      */
@@ -3079,6 +3079,7 @@ class LookupActivity : Activity() {
         overlay.dim = if (prefs.getBoolean(KEY_DIM, false)) OverlayView.DIM else 0
         overlay.boxStyle = OverlayView.BoxStyle.of(prefs.getString(KEY_BOXES, null))
         overlay.frozen = frozenScreen()
+        overlay.overApp = !CaptureStore.notLive
         overlay.detail = CaptureStore.pictureDetail.takeIf { overlay.frozen != null }
         overlay.flashBoxes()
     }

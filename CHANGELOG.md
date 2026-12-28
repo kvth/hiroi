@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.20.0
+
+- **Turn or scroll the page with one finger**: drag from outside the boxes to the edge of the screen. A tab comes out of the edge with what it will do: → at the left edge, ← at the right, a page down at the top, a page up at the bottom. Lift your finger once the tab is blue, or drag back for nothing to happen. Swiping with two fingers still works anywhere, on boxes too, and shows the tab as well. It needs the accessibility service, and the arrows Android 13 or later.
+
 ## 6.19.0
 
 - **The rank in kana shows only where it matters**: the average rank tag and the word in short leave it out when it's over ten times the spelling's, as the word is then hardly ever written in kana. 先生 is just 485, no longer 485 · 24387㋕; 微笑ましい stays 6723 · 38107㋕. Tap the tag for each list's ranks, those in kana among them.
