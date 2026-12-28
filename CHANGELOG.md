@@ -12,6 +12,7 @@ A change you'd notice in the app goes in a version of its own, or in the newest 
 ## 6.19.0
 
 - **The rank in kana shows only where it matters**: the average rank tag and the word in short leave it out when it's over ten times the spelling's, as the word is then hardly ever written in kana. 先生 is just 485, no longer 485 · 24387㋕; 微笑ましい stays 6723 · 38107㋕. Tap the tag for each list's ranks, those in kana among them.
+- **Hiroi no longer runs out of memory with a big Anki deck**: each time the home screen showed, the search for duplicates read every note at once, which with thousands of notes filled the memory Android gives an app. Hiroi then crashed wherever you were by that time, such as the kanji page's Write tab, or the warning about duplicates never came. Now it reads them a few at a time, and later only those added or edited since.
 
 ## 6.18.1
 

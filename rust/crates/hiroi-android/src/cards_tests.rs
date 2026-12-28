@@ -57,6 +57,19 @@ fn anki_is_asked_through_kotlin() {
 }
 
 #[test]
+fn each_batch_of_notes_is_a_call_of_its_own() {
+    let kotlin = FakeBridge::new(|_, args| {
+        let args: Value = serde_json::from_str(args).unwrap();
+        let notes: Vec<Value> = args[0].as_array().unwrap().iter().map(|id| json!({"id": id, "fields": {}, "modelName": "Hiroi", "tags": [], "mod": 1})).collect();
+        Some(json!(notes).to_string())
+    });
+    let notes = run(KotlinAnki(kotlin.clone()).notes_info_in_batches(&[1, 2, 3, 4, 5], 2)).unwrap();
+    assert_eq!(vec![1, 2, 3, 4, 5], notes.iter().map(|n| n.id).collect::<Vec<_>>());
+    let asked: Vec<String> = kotlin.calls().into_iter().map(|(_, args)| args).collect();
+    assert_eq!(vec!["[[1,2],2]", "[[3,4],2]", "[[5],2]"], asked);
+}
+
+#[test]
 fn templates_answer_their_result() {
     let kotlin = FakeBridge::new(|method, args| {
         assert_eq!("templates", method);

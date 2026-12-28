@@ -196,15 +196,15 @@ impl AnkiBackend for KotlinAnki {
         async move { Ok(ids(&answer.await?)) }
     }
 
-    fn notes_info_in_batches(&self, ids: &[i64], batch: usize) -> impl Future<Output = io::Result<Vec<Note>>> + Send {
-        let answer = self.ask("notesInfo", json!([ids, batch]));
-        async move {
-            Ok(answer
-                .await?
-                .as_array()
-                .map(|all| all.iter().filter_map(note).collect())
-                .unwrap_or_default())
+    /// A call for each batch: the answer to one is in Java's heap as a whole, more than once, and
+    /// a deck's thousands of notes don't fit in it
+    async fn notes_info_in_batches(&self, ids: &[i64], batch: usize) -> io::Result<Vec<Note>> {
+        let mut notes = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(batch.max(1)) {
+            let answer = self.ask("notesInfo", json!([chunk, batch])).await?;
+            notes.extend(answer.as_array().into_iter().flatten().filter_map(note));
         }
+        Ok(notes)
     }
 
     /// `[[id, mod]…]`, or null where Anki can't tell

@@ -9,12 +9,12 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use hiroi_core::anki::anki_markers;
 use hiroi_core::anki::bzip2_input_stream::Bzip2InputStream;
 use hiroi_core::anki::card_format::{CardFormat, yomitan_settings};
-use hiroi_core::anki::deck_duplicates;
+use hiroi_core::anki::deck_duplicates::{self, DeckWords};
 use hiroi_core::anki::example_corpus::{self, ExampleCorpus};
 use hiroi_core::anki::example_sentences;
 use hiroi_core::anki::marked_glossary;
@@ -30,6 +30,7 @@ use hiroi_core::dictionary::{hiroi_collection, meanings};
 use hiroi_core::japanese::handwriting::{Mistake, Point, Templates};
 use hiroi_core::japanese::{japanese, romaji, text_variants, written_kanji};
 use hiroi_core::share::zip_start;
+use hiroi_core::stats::lookup_history;
 use hiroi_core::text_index::{Utf16Indices, utf16_len};
 use hiroi_core::translation::online_translation::Http;
 use jni::objects::{JClass, JObject, JString};
@@ -331,6 +332,10 @@ fn search(typed: &str, as_romaji: bool, handed: bool) -> Value {
     json!({ "text": text, "wildcard": wildcard, "meaning": meaning, "start": start, "length": utf16_len(&text) })
 }
 
+/// The words of the card format's deck, kept while the app runs, as the home screen looks for
+/// duplicates each time it shows
+static DECK_WORDS: LazyLock<tokio::sync::Mutex<DeckWords>> = LazyLock::new(Default::default);
+
 /// What `kind` asks of Anki or the network, `kotlin` answering "anki.<method>" (AnkiBridge) and
 /// told "progress"; its JSON, or the reason it failed:
 /// - "duplicates" `{format}`: the deck's words with more than one note, `[{word, context, ids}]`
@@ -350,7 +355,9 @@ pub(crate) async fn ask(
     match kind {
         "duplicates" => {
             let format = CardFormat::from_json(text(args, "format")).map_err(|e| e.to_string())?;
-            let found = deck_duplicates::find(&anki, &format).await.map_err(|e| e.to_string())?;
+            // One check at a time: another goes on with what this one read
+            let mut words = DECK_WORDS.lock().await;
+            let found = deck_duplicates::find(&anki, &format, &mut words, lookup_history::now_millis()).await.map_err(|e| e.to_string())?;
             Ok(Value::Array(
                 found
                     .iter()
