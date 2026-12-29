@@ -38,7 +38,7 @@
   let scale = 1;
   let dx = 0;
   let dy = 0;
-  let frame = { blocks: [], highlight: [], hover: [], decor: [], translations: [], waiting: [], plus: [], markStyle: 'background', markOpacity: 35 };
+  let frame = { blocks: [], highlight: [], hover: [], decor: [], translations: [], waiting: [], plus: [], markStyle: 'underline', markOpacity: 35 };
   let state = { visible: false };
   let pressed = null;
   let dragged = null;

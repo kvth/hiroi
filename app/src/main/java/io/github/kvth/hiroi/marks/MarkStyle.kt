@@ -10,7 +10,7 @@ import android.widget.TextView
 import kotlin.math.ceil
 
 /** How marked words look, as AnkiMark's "Style" and "Background strength". */
-data class MarkStyle(val underline: Boolean = false, val opacity: Int = 35) {
+data class MarkStyle(val underline: Boolean = true, val opacity: Int = 35) {
 
     /**
      * Marks [rect] (one line of a word, or column of [vertical] text) in [color]; underlined left

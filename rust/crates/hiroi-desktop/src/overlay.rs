@@ -538,7 +538,7 @@ impl Overlay {
             decor: RefCell::default(),
             parsed: RefCell::default(),
             decor_generation: Cell::new(0),
-            mark_style: RefCell::new(("background".into(), 35, false)),
+            mark_style: RefCell::new(("underline".into(), 35, false)),
             marks_listener: Cell::new(0),
             brief_for: RefCell::default(),
             brief_offset: Cell::new(None),

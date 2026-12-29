@@ -385,7 +385,7 @@ impl<'a> MarkSettings<'a> {
     pub fn style(&self) -> String {
         self.string("style")
             .filter(|s| STYLES.contains(&s.as_str()))
-            .unwrap_or_else(|| "background".to_string())
+            .unwrap_or_else(|| "underline".to_string())
     }
 
     pub fn set_style(&self, value: &str) {

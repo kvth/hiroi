@@ -105,7 +105,7 @@ class MarkSettings(private val prefs: KeyValueStore, private val anki: AnkiSetti
         set(value) = prefs.edit().putString("on_screen_when_on", value).apply()
 
     var style: String
-        get() = prefs.getString("style", null)?.takeIf { it in STYLES } ?: "background"
+        get() = prefs.getString("style", null)?.takeIf { it in STYLES } ?: "underline"
         set(value) = prefs.edit().putString("style", value).apply()
 
     /** Background strength in percent */
