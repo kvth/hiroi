@@ -19,6 +19,7 @@ import android.graphics.Insets
 import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
@@ -2077,6 +2078,7 @@ class LookupActivity : Activity() {
                 val lookedUp = HashSet<String>()
                 for ((block, matches) in blocks.zip(found)) {
                     val vertical = block.isVertical()
+                    var before: RectF? = null
                     for (m in matches) {
                         val rule = m.ruleId
                         if (rule == MarkSettings.LOOKED_UP) {
@@ -2086,6 +2088,15 @@ class LookupActivity : Activity() {
                             notes.getOrPut(rule) { HashSet() } += m.noteId
                         }
                         val lines = block.lineRects(m.start, m.end)
+                        val first = lines.firstOrNull()
+                        // Overlapping, the marks' gap wouldn't show
+                        if (first != null) before?.let { last ->
+                            TextLines.border(last.boxF(), first.boxF(), vertical)?.let { border ->
+                                if (vertical) last.bottom = border else last.right = border
+                                if (vertical) first.top = border else first.left = border
+                            }
+                        }
+                        before = lines.lastOrNull()
                         if (lines.isNotEmpty()) marks += OverlayView.Mark(lines, colors[rule] ?: continue, block, vertical)
                     }
                 }

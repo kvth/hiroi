@@ -22,4 +22,15 @@ object TextLines {
         }
         return lines
     }
+
+    /**
+     * Where the word in [before] ends and the next one, in [after], starts, if they're on the same
+     * line and overlap: the middle of the overlap. An app rounds its characters' boxes up, so
+     * neighbours' can lie over each other by a few pixels.
+     */
+    fun border(before: BoxF, after: BoxF, vertical: Boolean): Float? = if (vertical) {
+        ((before.bottom + after.top) / 2).takeIf { after.centerX in before.left..before.right && after.top < before.bottom && after.centerY > before.centerY }
+    } else {
+        ((before.right + after.left) / 2).takeIf { after.centerY in before.top..before.bottom && after.left < before.right && after.centerX > before.centerX }
+    }
 }

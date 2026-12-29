@@ -35,4 +35,17 @@ class TextLinesTest {
         assertEquals(listOf(BoxF(0f, 0f, 20f, 20f), BoxF(0f, 24f, 20f, 44f)), TextLines.of(characters, vertical = false))
         assertEquals(emptyList<BoxF>(), TextLines.of(listOf(null), vertical = false))
     }
+
+    @Test
+    fun wordsWhoseBoxesOverlapMeetInTheMiddle() {
+        val word = BoxF(0f, 0f, 44f, 20f)
+        assertEquals(42f, TextLines.border(word, BoxF(40f, 0f, 80f, 20f), vertical = false))
+        // Apart, or on the next line
+        assertEquals(null, TextLines.border(word, BoxF(46f, 0f, 80f, 20f), vertical = false))
+        assertEquals(null, TextLines.border(word, BoxF(0f, 18f, 40f, 38f), vertical = false))
+
+        val column = BoxF(100f, 0f, 120f, 44f)
+        assertEquals(42f, TextLines.border(column, BoxF(100f, 40f, 120f, 80f), vertical = true))
+        assertEquals(null, TextLines.border(column, BoxF(78f, 0f, 102f, 40f), vertical = true))
+    }
 }

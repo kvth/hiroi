@@ -12,19 +12,39 @@ import kotlin.math.ceil
 /** How marked words look, as AnkiMark's "Style" and "Background strength". */
 data class MarkStyle(val underline: Boolean = false, val opacity: Int = 35) {
 
-    /** Marks [rect] (one line of a word, or column of [vertical] text) in [color]; underlined left of a column, [thickness] dp. */
-    fun draw(canvas: Canvas, rect: RectF, color: Int, paint: Paint, dp: Float, vertical: Boolean = false, thickness: Float = 2f) {
+    /**
+     * Marks [rect] (one line of a word, or column of [vertical] text) in [color]; underlined left
+     * of a column, [thickness] dp. It stops a little short of the word's start and end (where
+     * [first] and [last] say they're in [rect]), so two words marked alike beside each other
+     * don't look like one.
+     */
+    fun draw(
+        canvas: Canvas, rect: RectF, color: Int, paint: Paint, dp: Float,
+        vertical: Boolean = false, thickness: Float = 2f, first: Boolean = true, last: Boolean = true,
+    ) {
+        // Less for small characters, whose mark it would take too much of
+        val gap = minOf(GAP * dp, (if (vertical) rect.width() else rect.height()) * MAX_GAP)
+        val start = if (first) gap else 0f
+        val end = if (last) gap else 0f
+        val left = if (vertical) rect.left else rect.left + start
+        val top = if (vertical) rect.top + start else rect.top
+        val right = if (vertical) rect.right else rect.right - end
+        val bottom = if (vertical) rect.bottom - end else rect.bottom
         if (underline) {
             paint.color = color or 0xFF000000.toInt()
-            if (vertical) canvas.drawRect(rect.left, rect.top, rect.left + thickness * dp, rect.bottom, paint)
-            else canvas.drawRect(rect.left, rect.bottom - thickness * dp, rect.right, rect.bottom, paint)
+            if (vertical) canvas.drawRect(left, top, left + thickness * dp, bottom, paint)
+            else canvas.drawRect(left, bottom - thickness * dp, right, bottom, paint)
         } else {
             paint.color = (color and 0xFFFFFF) or ((opacity.coerceIn(5, 100) * 255 / 100) shl 24)
-            canvas.drawRoundRect(rect, 2 * dp, 2 * dp, paint)
+            canvas.drawRoundRect(left, top, right, bottom, 3 * dp, 3 * dp, paint)
         }
     }
 
     companion object {
+        /** How far a mark stops short of its word's start and end, dp, and at most, of the characters' size */
+        private const val GAP = 1f
+        private const val MAX_GAP = 0.06f
+
         fun of(settings: MarkSettings) = MarkStyle(settings.style == "underline", settings.opacity)
     }
 }
@@ -104,7 +124,7 @@ class MarkedTextView(context: Context) : TextView(context) {
     /** The room under each line for words' brackets, in px: extra line spacing, and padding under the last line */
     private var below = 0
 
-    private val paint = Paint()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rubyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val highlightFill = Paint().apply { color = 0x66FFB300 }
     private val highlightLine = Paint().apply { color = 0xFFFF8F00.toInt() }
@@ -142,7 +162,11 @@ class MarkedTextView(context: Context) : TextView(context) {
         if (layout != null && (marks.isNotEmpty() || highlight != null || words.isNotEmpty() || boxEnds.isNotEmpty() || room > 0 && rubies.isNotEmpty())) {
             canvas.save()
             canvas.translate(totalPaddingLeft.toFloat(), totalPaddingTop.toFloat())
-            for (mark in marks) forEachLine(mark.start, mark.end) { _, _ -> markStyle.draw(canvas, rect, mark.color, paint, dp) }
+            for (mark in marks) {
+                forEachLine(mark.start, mark.end) { from, to ->
+                    markStyle.draw(canvas, rect, mark.color, paint, dp, first = from == mark.start, last = to >= minOf(mark.end, text.length))
+                }
+            }
             highlight?.let { (start, end) ->
                 forEachLine(start, end) { _, _ ->
                     canvas.drawRect(rect, highlightFill)

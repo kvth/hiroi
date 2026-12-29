@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.21.0
+
+- **Marked words beside each other are told apart**: a small gap is left between the marks of two words, over the screen and in the sheet, so words in the same colour no longer look like one. A word that goes on in the next line has none at the break.
+
 ## 6.20.0
 
 - **Turn or scroll the page with one finger**: drag from outside the boxes to the edge of the screen. A tab comes out of the edge with what it will do: → at the left edge, ← at the right, a page down at the top, a page up at the bottom. Lift your finger once the tab is blue, or drag back for nothing to happen. Swiping with two fingers still works anywhere, on boxes too, and shows the tab as well. It needs the accessibility service, and the arrows Android 13 or later.

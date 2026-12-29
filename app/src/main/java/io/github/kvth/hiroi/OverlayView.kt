@@ -530,7 +530,7 @@ class OverlayView(
 
     /** Told when a finger held outside the boxes starts showing the screen as it is ([unveiled]), and when it's lifted */
     var onPeek: (Boolean) -> Unit = {}
-    private val markPaint = Paint()
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val flaggedOutline = Paint(outline).apply { strokeWidth = 3 * dp }
     private val goneOutline = Paint(flaggedOutline).apply {
         color = GONE
@@ -632,11 +632,11 @@ class OverlayView(
                 canvas.drawRoundRect(rect, radius, radius, goneOutline)
             }
             for (mark in marks) {
-                for (line in mark.lines) {
+                for ((i, line) in mark.lines.withIndex()) {
                     if (underTranslation(line) || !showsMark(mark.block, line)) continue
                     rect.set(line)
                     rect.toView()
-                    markStyle.draw(canvas, rect, mark.color, markPaint, dp, mark.vertical, MARK_UNDERLINE)
+                    markStyle.draw(canvas, rect, mark.color, markPaint, dp, mark.vertical, MARK_UNDERLINE, first = i == 0, last = i == mark.lines.lastIndex)
                 }
             }
             for (word in words) if (word.lines.none(::underTranslation)) drawWord(canvas, word)
