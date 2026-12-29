@@ -1675,3 +1675,47 @@ fn answers_wait_and_addresses_split_as_java_does() {
     assert_eq!(Some(3), pending.wait(WAIT));
     assert_eq!(vec![3], *told.lock().unwrap());
 }
+
+#[test]
+fn a_kanjis_strokes_offer_practice_where_its_listened_for_and_its_cue_says_what_it_is() {
+    let t = Test::new();
+    let zip = t.zip(
+        "kanji.zip",
+        &[
+            ("index.json", r#"{"title":"Kanji","revision":"1","format":3}"#),
+            ("kanji_bank_1.json", r#"[["猫","ビョウ","ねこ","",["cat"],{}]]"#),
+        ],
+    );
+    t.dictionaries.import(&zip, &mut |_| {}).unwrap();
+    // Without a listener, as on the desktop: no button
+    t.handle(r#"{"type":"kanjiStrokes","character":"猫"}"#);
+    t.host.wait_starting("setStrokes(");
+    assert!(!t.host.any(|s| s.contains("strokes-practise")));
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let to = told.clone();
+    t.session.set_on_practise(Some(move |k: &str| to.lock().unwrap().push(k.to_string())));
+    t.host.clear();
+    t.handle(r#"{"type":"kanjiStrokes","character":"猫"}"#);
+    t.host.wait_for(|s| s.starts_with("setStrokes(") && s.contains("strokes-practise"));
+    t.handle(r#"{"type":"practise","character":"猫"}"#);
+    assert_eq!(vec!["猫".to_string()], *told.lock().unwrap());
+    // What the cue says of it, without it
+    let (tx, rx) = mpsc::channel();
+    t.session.kanji_brief("猫", move |b| {
+        let _ = tx.send(b);
+    });
+    let brief = rx.recv_timeout(WAIT).unwrap();
+    assert_eq!(
+        KanjiBrief {
+            meanings: vec!["cat".into()],
+            on: vec!["ビョウ".into()],
+            kun: vec!["ねこ".into()]
+        },
+        brief
+    );
+    let (tx, rx) = mpsc::channel();
+    t.session.kanji_brief("犬", move |b| {
+        let _ = tx.send(b);
+    });
+    assert_eq!(KanjiBrief::default(), rx.recv_timeout(WAIT).unwrap());
+}

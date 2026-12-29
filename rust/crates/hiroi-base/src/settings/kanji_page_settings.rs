@@ -8,7 +8,8 @@ use super::key_value_store::KeyValueStore;
 pub const JLPT: &str = "jlpt";
 pub const RADICALS: &str = "radicals";
 pub const WRITE: &str = "write";
-pub const TABS: [&str; 3] = [JLPT, RADICALS, WRITE];
+pub const PRACTICE: &str = "practice";
+pub const TABS: [&str; 4] = [JLPT, RADICALS, WRITE, PRACTICE];
 
 /// The kanji page's: the tab it was left on, the grid or the list, and the names you gave radicals
 pub struct KanjiPageSettings<'a> {
@@ -20,7 +21,7 @@ impl<'a> KanjiPageSettings<'a> {
         KanjiPageSettings { prefs }
     }
 
-    /// [JLPT], [RADICALS] or [WRITE]
+    /// [JLPT], [RADICALS], [WRITE] or [PRACTICE]
     pub fn tab(&self) -> String {
         self.prefs
             .get_string("tab", None)

@@ -163,7 +163,34 @@ fn finds_kanji_written_by_hand_and_says_which_strokes_were_wrong() {
     let kinds: Vec<&str> = checked["mistakes"].as_array().unwrap().iter().map(|m| m["kind"].as_str().unwrap()).collect();
     assert_eq!(vec!["order", "missing"], kinds, "{checked}");
     assert_eq!(json!({"kind": "missing", "stroke": 4}), checked["mistakes"][1]);
-    assert_eq!(Value::Null, ran("handwritingCheck", json!({"strokes": strokes, "width": 900.0, "height": 900.0, "kanji": "あ"})));
+    assert_eq!(Value::Null, ran("handwritingCheck", json!({"strokes": strokes, "width": 900.0, "height": 900.0, "kanji": "a"})));
+}
+
+#[test]
+fn practises_writing_a_stroke_at_a_time() {
+    let strokes = written_migi();
+    let args = |n: usize, character: &str| json!({"strokes": strokes[..n], "width": 900.0, "height": 900.0, "character": character});
+    let first = ran("practiceStroke", args(1, "右"));
+    assert_eq!(("right", 0, 5, false), (first["verdict"].as_str().unwrap(), first["stroke"].as_u64().unwrap(), first["total"].as_u64().unwrap(), first["done"].as_bool().unwrap()));
+    assert_eq!(Value::Null, first["as"]);
+    assert!(first["meant"].as_array().unwrap().len() >= 4);
+    assert_eq!(Some(true), ran("practiceStroke", args(5, "右"))["done"].as_bool());
+    // 一 first, as 左 is written
+    let order = ran("practiceStroke", json!({"strokes": [strokes[1]], "width": 900.0, "height": 900.0, "character": "右"}));
+    assert_eq!((Some("order"), Some(1)), (order["verdict"].as_str(), order["as"].as_u64()));
+    assert_eq!(Value::Null, ran("practiceStroke", args(1, "a")));
+    let guide = ran("practiceGuide", args(0, "右"));
+    assert_eq!(("", 5), (guide["form"].as_str().unwrap(), guide["strokes"].as_array().unwrap().len()));
+    assert_eq!(json!(["右", "あ"]), ran("practiceHas", json!({"characters": ["右", "a", "あ", "右"]})));
+    let kana = ran("practiceKana", json!({}));
+    let sa = kana["rows"].as_array().unwrap().iter().find(|r| r["id"] == "sa").unwrap();
+    assert_eq!((json!(["さ", "し", "す", "せ", "そ"]), "plain"), (sa["hiragana"].clone(), sa["group"].as_str().unwrap()));
+    assert_eq!(("shi", "シ"), (kana["romaji"]["し"].as_str().unwrap(), kana["other"]["し"].as_str().unwrap()));
+    let checked = ran("practiceCheck", json!({"strokes": strokes, "width": 900.0, "height": 900.0, "character": "右"}));
+    assert_eq!((json!([]), Some("")), (checked["mistakes"].clone(), checked["form"].as_str()));
+    assert_eq!(Value::Null, ran("practiceCheck", json!({"strokes": strokes, "width": 900.0, "height": 900.0, "character": "a"})));
+    // The whole kanji checked says which form
+    assert_eq!(Some(""), ran("handwritingCheck", json!({"strokes": strokes, "width": 900.0, "height": 900.0, "kanji": "右"}))["form"].as_str());
 }
 
 #[test]

@@ -1,6 +1,7 @@
-//! Kanji written by hand, found by their strokes: each kanji KanjiVG has ([KanjiStrokes]) is a
-//! template of its strokes in the order they're written, and what's written is compared with the
-//! templates of about as many strokes. Both are fitted in a box of side 1 (each its own box made
+//! Kanji written by hand, found by their strokes: each form KanjiVG has of a kanji ([StrokeForms]:
+//! its main one, written by hand as in 楷書, the shapes of other lists, the same strokes in another
+//! order) is a template of its strokes in the order they're written, and what's written is compared
+//! with the templates of about as many strokes, a kanji as near as its nearest form. Both are fitted in a box of side 1 (each its own box made
 //! square around its middle), each stroke taken at [POINTS] points evenly along it, and a stroke
 //! is as far from another as those points are on average.
 //!
@@ -8,15 +9,20 @@
 //! round (the Hungarian method on their distances), a stroke left over costing [UNMATCHED]. In
 //! strict mode each stroke written out of order or the wrong way round costs [STRICT] more, so a
 //! kanji written as it's meant to be comes before one that isn't; [Templates::check] says which
-//! strokes those were.
+//! strokes those were, in the form they were nearest to; kana have templates for it too, but aren't
+//! found. [practice] checks one stroke at a time, as it's written.
 //!
 //! [picture] draws what's written for OCR's recognizer to read instead (`PaddleOcr::read_character`).
 
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+#[cfg(test)]
 use crate::japanese::kanji_strokes::KanjiStrokes;
+use crate::japanese::stroke_forms::StrokeForms;
 use crate::japanese::written_kanji;
 use crate::ocr::paddle_ocr::Picture;
 
@@ -39,6 +45,10 @@ const STRICT: f32 = 0.15;
 
 /// A stroke shorter than this (of the box's side) is a dot, which has no way round to get wrong
 const DOT: f32 = 0.15;
+
+/// How far a stroke paired with one of the kanji's may be from it on average (of the box's side)
+/// and still be that stroke: more than a shaky hand's, less than another stroke's
+const SHAPE: f32 = 0.2;
 
 /// How much nearer a stroke must be to its pair the other way round to be written so
 const REVERSED_BY: f32 = 0.05;
@@ -108,10 +118,14 @@ impl Fitted {
     }
 }
 
-/// A kanji's strokes, fitted
+/// A form of a character's strokes, fitted
 #[derive(Debug, Clone)]
 struct Template {
     kanji: String,
+    /// Its place among the character's forms ([StrokeForms::of]), 0 for the main one
+    form: usize,
+    /// Whether handwriting finds it: a kanji or radical, not a kana
+    found: bool,
     strokes: Fitted,
 }
 
@@ -126,6 +140,8 @@ pub enum Mistake {
     Extra { written: usize },
     /// The kanji's `stroke`th stroke wasn't written
     Missing { stroke: usize },
+    /// The `written`th stroke, paired with the kanji's `stroke`th, doesn't look like it
+    Shape { written: usize, stroke: usize },
 }
 
 /// A kanji [Templates::candidates] found, and how many strokes were written wrongly for it: out of
@@ -136,12 +152,14 @@ pub struct Candidate {
     pub mistakes: usize,
 }
 
-/// What [Templates::check] found: the `mistakes` (by the stroke written, those missing last), and
-/// the kanji's `strokes` in order as they'd be written where the strokes were, to show them
+/// What [Templates::check] found: the `mistakes` (by the stroke written, those missing last), the
+/// kanji's `strokes` in order as they'd be written where the strokes were, to show them, and the
+/// `form` they were compared with, as KanjiVG names it (empty for the main one)
 #[derive(Debug, Clone, PartialEq)]
 pub struct Checked {
     pub mistakes: Vec<Mistake>,
     pub strokes: Vec<Vec<Point>>,
+    pub form: String,
 }
 
 /// The strokes written paired with a kanji's
@@ -150,6 +168,8 @@ struct Comparison {
     distance: f32,
     /// Each stroke written's pair among the kanji's, if it has one
     pairs: Vec<Option<usize>>,
+    /// How far each stroke written is from its pair, either way round
+    apart: Vec<f32>,
     /// The strokes written out of order (not in the longest run of pairs in the kanji's order)
     out_of_order: Vec<usize>,
     /// The strokes written the other way round
@@ -162,44 +182,79 @@ impl Comparison {
     }
 }
 
-/// The kanji KanjiVG has strokes for, to find one written by hand among them
+/// The characters KanjiVG has strokes for, each form a template: the kanji and radicals to find
+/// one written by hand among them, and the kana to check
 pub struct Templates<'a> {
-    source: &'a KanjiStrokes,
+    source: &'a StrokeForms,
+    /// By character, each one's forms in order
     templates: Vec<Template>,
+    /// Where each character's are in `templates`
+    by_character: HashMap<String, Range<usize>>,
+    /// How many kanji and radicals there are
+    found: usize,
 }
 
-static APP: LazyLock<Templates<'static>> = LazyLock::new(|| Templates::new(KanjiStrokes::app()));
+static APP: LazyLock<Templates<'static>> = LazyLock::new(|| Templates::new(StrokeForms::app()));
 
 impl<'a> Templates<'a> {
-    /// The kanji and radicals in `source` (not kana), each as a template
-    pub fn new(source: &'a KanjiStrokes) -> Templates<'a> {
-        let mut kanji: Vec<&str> = source.kanji().filter(|k| written_kanji::of(k).as_deref() == Some(*k)).collect();
-        kanji.sort_unstable();
-        let templates = kanji
-            .into_iter()
-            .filter_map(|k| {
-                let strokes: Vec<Vec<Point>> = source.get(k)?.strokes.iter().map(|d| polyline(d)).collect();
-                (!strokes.is_empty() && strokes.iter().all(|s| !s.is_empty())).then(|| Template {
-                    kanji: k.to_string(),
-                    strokes: Fitted::new(&strokes, SMALLEST * KANJIVG_SIDE),
-                })
-            })
-            .collect();
-        Templates { source, templates }
+    /// The characters in `source`, each form a template
+    pub fn new(source: &'a StrokeForms) -> Templates<'a> {
+        Templates::of(source, source.characters())
     }
 
-    /// The app's kanji ([KanjiStrokes::app]), made once (on a background thread: it takes a moment)
+    /// Only `characters` of `source`, each form a template: to check one quickly, without making
+    /// them all
+    pub fn of<'c>(source: &'a StrokeForms, characters: impl IntoIterator<Item = &'c str>) -> Templates<'a> {
+        let mut characters: Vec<&str> = characters.into_iter().collect();
+        characters.sort_unstable();
+        characters.dedup();
+        let mut templates = Vec::new();
+        let mut by_character = HashMap::new();
+        let mut found = 0;
+        for c in characters {
+            let start = templates.len();
+            let kanji = written_kanji::of(c).as_deref() == Some(c);
+            for (form, f) in source.of(c).iter().enumerate() {
+                let strokes: Vec<Vec<Point>> = f.strokes.iter().map(|d| polyline(d)).collect();
+                if !strokes.is_empty() && strokes.iter().all(|s| !s.is_empty()) {
+                    templates.push(Template {
+                        kanji: c.to_string(),
+                        form,
+                        found: kanji,
+                        strokes: Fitted::new(&strokes, SMALLEST * KANJIVG_SIDE),
+                    });
+                }
+            }
+            if templates.len() > start {
+                by_character.insert(c.to_string(), start..templates.len());
+                found += usize::from(kanji);
+            }
+        }
+        Templates {
+            source,
+            templates,
+            by_character,
+            found,
+        }
+    }
+
+    /// The app's ([StrokeForms::app]), made once (on a background thread: it takes a moment)
     pub fn app() -> &'static Templates<'static> {
         &APP
     }
 
-    /// How many kanji there are
+    /// How many kanji and radicals there are to find
     pub fn len(&self) -> usize {
-        self.templates.len()
+        self.found
     }
 
     pub fn is_empty(&self) -> bool {
-        self.templates.is_empty()
+        self.found == 0
+    }
+
+    /// Whether `character`'s strokes are known, to check
+    pub fn has(&self, character: &str) -> bool {
+        self.by_character.contains_key(character)
     }
 
     /// The `count` kanji the `strokes` written in a pad `width` × `height` are likeliest to be,
@@ -222,11 +277,11 @@ impl<'a> Templates<'a> {
         }
         let written = Fitted::new(&strokes, SMALLEST * width.max(height));
         let n = written.shapes.len();
-        // Each kanji's score, how far its strokes are, how many were written wrongly
+        // Each form's score, how far its strokes are, how many were written wrongly
         let mut scored: Vec<(f32, f32, usize, &str)> = self
             .templates
             .iter()
-            .filter(|t| t.strokes.shapes.len().abs_diff(n) <= STROKES_OFF)
+            .filter(|t| t.found && t.strokes.shapes.len().abs_diff(n) <= STROKES_OFF)
             .map(|t| {
                 let c = compare(&written.shapes, &t.strokes.shapes);
                 let mistakes = c.mistakes();
@@ -243,6 +298,9 @@ impl<'a> Templates<'a> {
             .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.3.cmp(b.3)))
             .map(|s| s.3);
         scored.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.3.cmp(b.3)));
+        // A kanji as its nearest form
+        let mut seen = HashSet::new();
+        scored.retain(|s| seen.insert(s.3));
         let mut found: Vec<Candidate> = scored
             .iter()
             .map(|s| Candidate {
@@ -262,39 +320,59 @@ impl<'a> Templates<'a> {
     }
 
     /// How the `strokes` written in a pad `width` × `height` differ from `kanji`'s as it's meant to
-    /// be written; None if its strokes aren't known
+    /// be written, in the form they make the fewest mistakes in (the nearer one where they make as
+    /// many, the main one before others); None if its strokes aren't known
     pub fn check(&self, strokes: &[Vec<Point>], width: f32, height: f32, kanji: &str) -> Option<Checked> {
-        let template = self.templates.iter().find(|t| t.kanji == kanji)?;
-        let lines: Vec<Vec<Point>> = self.source.get(kanji)?.strokes.iter().map(|d| polyline(d)).collect();
+        let templates = &self.templates[self.by_character.get(kanji)?.clone()];
         let strokes: Vec<Vec<Point>> = strokes.iter().filter(|s| !s.is_empty()).cloned().collect();
         if strokes.is_empty() {
             return Some(Checked {
                 mistakes: Vec::new(),
                 strokes: Vec::new(),
+                form: String::new(),
             });
         }
         let written = Fitted::new(&strokes, SMALLEST * width.max(height));
-        let c = compare(&written.shapes, &template.strokes.shapes);
-        let mut mistakes = Vec::new();
-        for (i, pair) in c.pairs.iter().enumerate() {
-            match *pair {
-                None => mistakes.push(Mistake::Extra { written: i }),
-                Some(j) if c.out_of_order.contains(&i) => mistakes.push(Mistake::Order { written: i, stroke: j }),
-                Some(j) if c.reversed.contains(&i) => mistakes.push(Mistake::Direction { written: i, stroke: j }),
-                Some(_) => {}
-            }
-        }
-        for j in 0..template.strokes.shapes.len() {
-            if !c.pairs.contains(&Some(j)) {
-                mistakes.push(Mistake::Missing { stroke: j });
-            }
-        }
-        let strokes = lines
+        let (template, mistakes, _) = templates
             .iter()
-            .map(|line| line.iter().map(|&p| written.outside(template.strokes.inside(p))).collect())
+            .map(|t| {
+                let c = compare(&written.shapes, &t.strokes.shapes);
+                (t, mistakes(&c, t.strokes.shapes.len()), c.distance)
+            })
+            .min_by(|a, b| a.1.len().cmp(&b.1.len()).then(a.2.total_cmp(&b.2)))?;
+        let form = self.source.of(kanji).into_iter().nth(template.form)?;
+        let strokes = form
+            .strokes
+            .iter()
+            .map(|d| polyline(d).iter().map(|&p| written.outside(template.strokes.inside(p))).collect())
             .collect();
-        Some(Checked { mistakes, strokes })
+        Some(Checked {
+            mistakes,
+            strokes,
+            form: form.name,
+        })
     }
+}
+
+/// The strokes written wrongly in `c`, for a kanji of `strokes` strokes: by the stroke written,
+/// those missing last
+fn mistakes(c: &Comparison, strokes: usize) -> Vec<Mistake> {
+    let mut mistakes = Vec::new();
+    for (i, pair) in c.pairs.iter().enumerate() {
+        match *pair {
+            None => mistakes.push(Mistake::Extra { written: i }),
+            Some(j) if c.apart[i] > SHAPE => mistakes.push(Mistake::Shape { written: i, stroke: j }),
+            Some(j) if c.out_of_order.contains(&i) => mistakes.push(Mistake::Order { written: i, stroke: j }),
+            Some(j) if c.reversed.contains(&i) => mistakes.push(Mistake::Direction { written: i, stroke: j }),
+            Some(_) => {}
+        }
+    }
+    for j in 0..strokes {
+        if !c.pairs.contains(&Some(j)) {
+            mistakes.push(Mistake::Missing { stroke: j });
+        }
+    }
+    mistakes
 }
 
 /// The strokes written paired with the kanji's as they match best, either way round
@@ -314,6 +392,7 @@ fn compare(written: &[Shape], template: &[Shape]) -> Comparison {
     let columns = assignment(&cost, size);
     let distance = (0..size).map(|i| cost[i * size + columns[i]]).sum::<f64>() as f32 / size as f32;
     let pairs: Vec<Option<usize>> = (0..n).map(|i| Some(columns[i]).filter(|&j| j < m)).collect();
+    let apart = (0..n).map(|i| pairs[i].map_or(0.0, |j| cost[i * size + j] as f32)).collect();
     let out_of_order = out_of_order(&pairs);
     let reversed = (0..n)
         .filter(|&i| {
@@ -325,6 +404,7 @@ fn compare(written: &[Shape], template: &[Shape]) -> Comparison {
     Comparison {
         distance,
         pairs,
+        apart,
         out_of_order,
         reversed,
     }
@@ -571,10 +651,10 @@ fn polyline(d: &str) -> Vec<Point> {
     out
 }
 
-/// `kanji`'s strokes as KanjiVG has them (in its 109 × 109 box), each the points along it; None if
-/// they aren't known
+/// `kanji`'s strokes as KanjiVG has them (in its 109 × 109 box), each the points along it, in its
+/// main form; None if they aren't known
 pub fn kanjivg_strokes(kanji: &str) -> Option<Vec<Vec<Point>>> {
-    Some(KanjiStrokes::app().get(kanji)?.strokes.iter().map(|d| polyline(d)).collect())
+    Some(StrokeForms::app().of(kanji).first()?.strokes.iter().map(|d| polyline(d)).collect())
 }
 
 /// What's written in a pad `width` × `height`, drawn as OCR reads text: black strokes on white,
@@ -632,6 +712,9 @@ fn to_segment(p: Point, a: Point, b: Point) -> f32 {
     };
     ((p.0 - a.0 - t * dx).powi(2) + (p.1 - a.1 - t * dy).powi(2)).sqrt()
 }
+
+#[path = "handwriting_practice.rs"]
+pub mod practice;
 
 #[cfg(test)]
 #[path = "handwriting_tests.rs"]

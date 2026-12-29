@@ -250,8 +250,9 @@ impl Session {
     }
 
     /// Starts what `kind` asks with `args` (JSON); `callback` is told what comes of it, on the
-    /// main thread: "lookup" (a [found_json] or [message_json]), "segments" ([segments_json]) or
-    /// "words" (`[[word, reading]…]`). Positions are UTF-16 units of the text.
+    /// main thread: "lookup" (a [found_json] or [message_json]), "segments" ([segments_json]),
+    /// "words" (`[[word, reading]…]`) or "brief" (kanjiBrief's: `{meanings, on, kun}`). Positions
+    /// are UTF-16 units of the text.
     pub(crate) fn ask(&self, kind: &str, args: &Value, callback: Arc<dyn Bridge>) -> Result<(), Error> {
         let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         let delivery = self.delivery.clone();
@@ -294,6 +295,9 @@ impl Session {
             }),
             "wordsWith" => session.words_with(&text("kanji"), args["limit"].as_u64().unwrap_or(0) as usize, move |words| {
                 ask(&*callback, "words", &json!(words).to_string());
+            }),
+            "kanjiBrief" => session.kanji_brief(&text("character"), move |b| {
+                ask(&*callback, "brief", &json!({"meanings": b.meanings, "on": b.on, "kun": b.kun}).to_string());
             }),
             _ => return Err(Error::Failed(format!("no such request: {kind}"))),
         }
@@ -356,7 +360,8 @@ impl Session {
     }
 
     /// Tells `listener` (or no one, for None) of what `kind` is: "tileSearch" (`[expression,
-    /// reading]`: a tile tapped), "tabs" (`{tabs: [[name, count]…], selected}`), "card"
+    /// reading]`: a tile tapped), "practise" (`[kanji]`: a kanji card's ✎ Practise tapped, which
+    /// only shows with a listener), "tabs" (`{tabs: [[name, count]…], selected}`), "card"
     /// (`[index, label, enabled, kind, inAnki]`) or "audio" (`[index, state]`), on the main thread
     pub(crate) fn listen(&self, kind: &str, listener: Option<Arc<dyn Bridge>>) -> Result<(), Error> {
         let session = &self.session;
@@ -364,6 +369,11 @@ impl Session {
             "tileSearch" => session.set_on_tile_search(listener.map(|l| {
                 move |expression: &str, reading: &str| {
                     ask(&*l, "tileSearch", &json!([expression, reading]).to_string());
+                }
+            })),
+            "practise" => session.set_on_practise(listener.map(|l| {
+                move |character: &str| {
+                    ask(&*l, "practise", &json!([character]).to_string());
                 }
             })),
             "tabs" => session.set_on_tabs(listener.map(|l| {

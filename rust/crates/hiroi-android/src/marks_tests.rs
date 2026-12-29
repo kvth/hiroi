@@ -177,3 +177,27 @@ fn makes_the_kanji_page_coloured_by_the_deck() {
     );
     assert!(kanji_page(&file, &stores, &kanji, "nothing", &Value::Null).is_err());
 }
+
+#[test]
+fn picks_kanji_to_practise_writing() {
+    let temp = TempDir::new();
+    let stores = stores();
+    let file = synced(&temp, &stores);
+    let kanji = MemoryStore::new();
+    let page = |kind: &str, args: Value| kanji_page(&file, &stores, &kanji, kind, &args).unwrap();
+    let rules = page("practiceRules", Value::Null);
+    let count = |id: &str| rules.as_array().unwrap().iter().find(|r| r["id"] == id).unwrap()["kanji"].as_u64().unwrap();
+    // 猫 is mature, 勉強 learning
+    assert_eq!((1, 2), (count("mature"), count("learning")));
+    assert_eq!(json!([{"kanji": "猫", "words": ["猫"]}]), page("practiceSet", json!({"source": "deck", "rules": ["mature"]})));
+    let learning = page("practiceSet", json!({"source": "deck", "rules": ["learning"]}));
+    assert_eq!(2, learning.as_array().unwrap().len());
+    assert_eq!(json!(["勉強"]), learning[0]["words"]);
+    let n5 = page("practiceSet", json!({"source": "jlpt", "level": 5}));
+    assert!(n5.as_array().unwrap().len() > 70 && n5.as_array().unwrap().iter().any(|k| k["kanji"] == "日"));
+    // A list as it is, each once, only kanji whose strokes are known
+    assert_eq!(
+        json!([{"kanji": "強", "words": ["勉強"]}, {"kanji": "犬", "words": []}]),
+        page("practiceSet", json!({"source": "list", "kanji": ["強", "x", "強", "犬"]}))
+    );
+}

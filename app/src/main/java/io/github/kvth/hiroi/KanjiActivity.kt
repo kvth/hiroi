@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.kvth.hiroi.handwriting.HandwritingPad
 import io.github.kvth.hiroi.marks.KnownWords
+import io.github.kvth.hiroi.practice.PracticePage
 import io.github.kvth.hiroi.settings.ActiveProfile
 import io.github.kvth.hiroi.settings.KanjiPageSettings
 import io.github.kvth.hiroi.settings.activeProfile
@@ -30,7 +31,8 @@ import java.util.concurrent.Executors
 
 /**
  * The kanji, three ways, each a tab: by JLPT level and beyond, as a grid or a list with words;
- * by their radicals, as Akebi finds them; and written by hand ([HandwritingPad]). Each kanji is
+ * by their radicals, as Akebi finds them; and written by hand ([HandwritingPad]); and a fourth tab
+ * to practise writing kanji and kana ([PracticePage]). Each kanji is
  * coloured as the marks colour your words in Anki; a tap opens its card, as the overlay shows
  * it, with your words with it ("In your deck"), each looked up with a tap. The pages are the Rust
  * core's ([page]: rust/crates/hiroi-android/src/marks.rs's kanji_page).
@@ -49,6 +51,8 @@ class KanjiActivity : SubpageActivity() {
     private lateinit var detail: FrameLayout
     private val tabs = LinkedHashMap<String, TextView>()
     private var handwriting: HandwritingPad? = null
+    private val practiceFrame by lazy { FrameLayout(this) }
+    private var practice: PracticePage? = null
 
     /** The profile in use when the page was opened, for as long as it's open */
     private lateinit var profile: ActiveProfile.Use
@@ -65,7 +69,13 @@ class KanjiActivity : SubpageActivity() {
         super.onCreate(savedInstanceState)
         profile = ActiveProfile.use(activeProfile())
         settings = KanjiPageSettings(this)
-        lookup = DictionaryLookup(this, { "" }, { null })
+        // Briefs: a word's reading and meanings for a practice cue
+        lookup = DictionaryLookup(this, { "" }, { null }, briefs = true)
+        // A card's ✎ Practise here: the Practice tab
+        lookup.onPractise = { kanji ->
+            showTab(KanjiPageSettings.PRACTICE)
+            practicePage().practise(kanji)
+        }
         colors = JSONArray(
             listOf(android.R.attr.textColorPrimary, android.R.attr.textColorSecondary, android.R.attr.colorAccent, android.R.attr.colorBackground)
                 .map { css(themeColor(it)) },
@@ -86,6 +96,7 @@ class KanjiActivity : SubpageActivity() {
             addView(grid, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(radicals, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(writing, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(practiceFrame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
         // A kanji's card (or a word's results) over the grid or the radicals
         detail = FrameLayout(this).apply {
@@ -100,12 +111,13 @@ class KanjiActivity : SubpageActivity() {
                 KanjiPageSettings.JLPT to R.string.kanji_tab_jlpt,
                 KanjiPageSettings.RADICALS to R.string.kanji_tab_radicals,
                 KanjiPageSettings.WRITE to R.string.kanji_tab_write,
+                KanjiPageSettings.PRACTICE to R.string.kanji_tab_practice,
             )) {
                 val view = TextView(this@KanjiActivity).apply {
                     setText(label)
                     textSize = 15f
                     gravity = Gravity.CENTER
-                    setPadding(pad, pad / 3, pad, pad / 3)
+                    setPadding(pad / 4, pad / 3, pad / 4, pad / 3)
                     setOnClickListener { showTab(tab) }
                 }
                 tabs[tab] = view
@@ -126,6 +138,7 @@ class KanjiActivity : SubpageActivity() {
             addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         showTab(intent.getStringExtra(EXTRA_TAB)?.takeIf { it in KanjiPageSettings.TABS } ?: settings.tab)
+        intent.getStringExtra(EXTRA_PRACTISE)?.let { practicePage().practise(it) }
         load()
         // Your words as the overlay syncs them: when the last sync is older than the setting
         KnownWords.syncIfDue(this)
@@ -260,6 +273,7 @@ class KanjiActivity : SubpageActivity() {
         grid.visibility = if (tab == KanjiPageSettings.JLPT) View.VISIBLE else View.GONE
         radicals.visibility = if (tab == KanjiPageSettings.RADICALS) View.VISIBLE else View.GONE
         writing.visibility = if (tab == KanjiPageSettings.WRITE) View.VISIBLE else View.GONE
+        practiceFrame.visibility = if (tab == KanjiPageSettings.PRACTICE) View.VISIBLE else View.GONE
         val accent = themeColor(android.R.attr.colorAccent)
         for ((name, view) in tabs) {
             val on = name == tab
@@ -269,6 +283,21 @@ class KanjiActivity : SubpageActivity() {
             view.invalidate()
         }
         if (tab == KanjiPageSettings.WRITE) startWriting()
+        if (tab == KanjiPageSettings.PRACTICE) practicePage().show()
+    }
+
+    /** Opened again, as a card's ✎ Practise does with the page already open: its tab and kanji */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_TAB)?.takeIf { it in KanjiPageSettings.TABS }?.let { showTab(it) }
+        intent.getStringExtra(EXTRA_PRACTISE)?.let { practicePage().practise(it) }
+    }
+
+    /** The Practice tab's page, made when it's first wanted */
+    private fun practicePage(): PracticePage = practice ?: PracticePage(this, settings, lookup) { kind, args -> page(kind, args) }.also {
+        practice = it
+        practiceFrame.addView(it.view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
     /** The pad, made when the tab is first shown (its model may need downloading), with the card under it */
@@ -334,6 +363,7 @@ class KanjiActivity : SubpageActivity() {
             closeDetail()
             return
         }
+        if (settings.tab == KanjiPageSettings.PRACTICE && practice?.back() == true) return
         @Suppress("DEPRECATION") super.onBackPressed()
     }
 
@@ -360,6 +390,7 @@ class KanjiActivity : SubpageActivity() {
         grid.destroy()
         radicals.destroy()
         handwriting?.close()
+        practice?.close()
         profile.release()
         super.onDestroy()
     }
@@ -382,6 +413,13 @@ class KanjiActivity : SubpageActivity() {
         /** How many common words a row of the list shows */
         const val COMMON_WORDS = 8
 
+        /** The kanji to practise writing on opening, on the Practice tab */
+        const val EXTRA_PRACTISE = "practise"
+
         fun intent(context: Context, tab: String? = null): Intent = Intent(context, KanjiActivity::class.java).apply { tab?.let { putExtra(EXTRA_TAB, it) } }
+
+        /** The Practice tab, writing [kanji]: in the kanji page already open, if one is */
+        fun practiseIntent(context: Context, kanji: String): Intent = intent(context, KanjiPageSettings.PRACTICE).putExtra(EXTRA_PRACTISE, kanji)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

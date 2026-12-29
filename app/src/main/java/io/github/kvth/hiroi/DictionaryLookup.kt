@@ -207,6 +207,16 @@ class DictionaryLookup(
             onResult(List(words.length()) { i -> words.getJSONArray(i).let { it.getString(0) to it.getString(1) } })
         }
 
+    /** What a kanji's cue for writing practice says of it, without it: its meanings and readings, none without a kanji dictionary that has it */
+    class KanjiBrief(val meanings: List<String>, val on: List<String>, val kun: List<String>)
+
+    fun kanjiBrief(character: String, onResult: (KanjiBrief) -> Unit) =
+        ask("kanjiBrief", JSONObject().put("character", character)) { _, answer ->
+            val o = JSONObject(answer)
+            fun list(key: String) = o.optJSONArray(key)?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+            onResult(KanjiBrief(list("meanings"), list("on"), list("kun")))
+        }
+
     fun cancel() {
         run("cancel")
     }
@@ -322,6 +332,25 @@ class DictionaryLookup(
         }
 
     /** Told how the shown results' 🔊 are: "loading", "speech" (no recording, so text-to-speech says it), "none" or "" */
+    /**
+     * What a kanji card's ✎ Practise does with its kanji: the kanji page's writing practice, from
+     * anywhere (over the lock screen, once it's unlocked); the kanji page itself practises it there
+     */
+    var onPractise: ((kanji: String) -> Unit)? = null
+        set(value) {
+            field = value
+            listen("practise", value?.let { f -> { a: JSONArray -> f(a.getString(0)) } })
+        }
+
+    init {
+        onPractise = { kanji ->
+            val intent = KanjiActivity.practiseIntent(activity, kanji)
+            // The overlay is a task of its own (the assistant's); in the app's, the page goes on top
+            if (activity is LookupActivity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+        }
+    }
+
     var onAudio: ((index: Int, state: String) -> Unit)? = null
         set(value) {
             field = value

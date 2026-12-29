@@ -898,6 +898,16 @@ impl SessionParts {
 /// A lookup's callback: called on the main thread, perhaps more than once (a message first, then the results)
 type OnResult = Arc<dyn Fn(Lookup) + Send + Sync>;
 type OnTileSearch = Arc<dyn Fn(&str, &str) + Send + Sync>;
+type OnPractise = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// What a kanji's cue for writing practice says of it without showing it: its meanings (the first
+/// kanji dictionary's that has some) and its on and kun readings
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KanjiBrief {
+    pub meanings: Vec<String>,
+    pub on: Vec<String>,
+    pub kun: Vec<String>,
+}
 type OnTabs = Arc<dyn Fn(&[(String, i32)], &str) + Send + Sync>;
 type OnCard = Arc<dyn Fn(usize, &str, bool, &str, bool) + Send + Sync>;
 type OnAudio = Arc<dyn Fn(usize, &str) + Send + Sync>;
@@ -1010,6 +1020,7 @@ struct Inner {
     /// The term dictionaries lookups search, by title; None for all those turned on
     scope: RwLock<Option<HashSet<String>>>,
     on_tile_search: RwLock<Option<OnTileSearch>>,
+    on_practise: RwLock<Option<OnPractise>>,
     on_tabs: RwLock<Option<OnTabs>>,
     on_card: RwLock<Option<OnCard>>,
     on_audio: RwLock<Option<OnAudio>>,
@@ -1135,6 +1146,7 @@ impl LookupSession {
             html,
             scope: RwLock::new(None),
             on_tile_search: RwLock::new(None),
+            on_practise: RwLock::new(None),
             on_tabs: RwLock::new(None),
             on_card: RwLock::new(None),
             on_audio: RwLock::new(None),
@@ -1188,6 +1200,12 @@ impl LookupSession {
     /// What a tile's tap does, with its word and reading: the search page searches the word; None to open the tile in place, as elsewhere
     pub fn set_on_tile_search(&self, on_tile_search: Option<impl Fn(&str, &str) + Send + Sync + 'static>) {
         write(&self.inner.on_tile_search, on_tile_search.map(|f| Arc::new(f) as OnTileSearch));
+    }
+
+    /// What a kanji card's ✎ Practise does with its kanji (the phone's writing practice); None
+    /// for no such button, as on the desktop, which has no handwriting
+    pub fn set_on_practise(&self, on_practise: Option<impl Fn(&str) + Send + Sync + 'static>) {
+        write(&self.inner.on_practise, on_practise.map(|f| Arc::new(f) as OnPractise));
     }
 
     /// Told the results' tabs when they're chosen from outside the page (its bar hidden): each
@@ -1381,6 +1399,33 @@ impl LookupSession {
             PageMarkup::default(),
             Box::new(move |_, searching, _| Some(kanji_card(searching, &c))),
         );
+    }
+
+    /// What `character`'s cue for writing practice says of it ([KanjiBrief]), for `on_result` on the
+    /// main thread: empty without a kanji dictionary that has it
+    pub fn kanji_brief(&self, character: &str, on_result: impl FnOnce(KanjiBrief) + Send + 'static) {
+        let character = character.to_string();
+        self.inner.blocking(&self.inner.worker, move |inner| {
+            let brief = catch_unwind(AssertUnwindSafe(|| {
+                inner.searching(|s| {
+                    let infos: Vec<kanji_cards::Info> = s.look_up_kanji(&character).kanji.iter().map(kanji_cards::info).collect();
+                    let combined = kanji_cards::combine(&infos, &character, false);
+                    let texts = |readings: &[kanji_cards::Readings]| readings.iter().flat_map(|r| r.texts.iter().cloned()).collect();
+                    KanjiBrief {
+                        meanings: combined.meanings.into_iter().map(|(_, m)| m).find(|m| !m.is_empty()).unwrap_or_default(),
+                        on: texts(&combined.on),
+                        kun: texts(&combined.kun),
+                    }
+                })
+            }))
+            .unwrap_or_else(|panic| {
+                inner
+                    .host
+                    .log(&format!("Finding what {character} means failed"), Some(&panic_message(&*panic)));
+                KanjiBrief::default()
+            });
+            inner.host.on_main(Box::new(move || on_result(brief)));
+        });
     }
 
     /// Common words written with `kanji`, as expression and reading, for `on_result` on the main
@@ -1939,6 +1984,10 @@ impl Inner {
     fn show_strokes(self: &Arc<Self>, character: String) {
         self.blocking(&self.worker, move |inner| {
             let strokes = match catch_unwind(AssertUnwindSafe(|| inner.html.kanji_strokes(&character))) {
+                Ok(Some(strokes)) if read(&inner.on_practise).is_some() => format!(
+                    "{strokes}<button class=\"strokes-practise\" onclick=\"hiroi({{type: 'practise', character: {}}})\">✎ Practise writing it</button>",
+                    quote(&character).replace('"', "&quot;")
+                ),
                 Ok(Some(strokes)) => strokes,
                 Ok(None) => return,
                 Err(panic) => {
@@ -2044,6 +2093,11 @@ impl Inner {
             }
             "lookUpKanji" => self.look_up_kanji_in(string("character")),
             "kanjiStrokes" => self.show_strokes(string("character")),
+            "practise" => {
+                if let Some(on_practise) = read(&self.on_practise) {
+                    on_practise(&string("character"));
+                }
+            }
             "wordsWith" => self.show_words_with(string("word")),
             "wildcardIn" => self.look_up_wildcard_in(&string("query")),
             "examples" => self.show_examples(string("word"), string("reading")),

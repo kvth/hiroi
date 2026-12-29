@@ -27,7 +27,10 @@ use hiroi_core::dictionary::dictionary_updates;
 use hiroi_core::dictionary::result_tabs;
 use hiroi_core::dictionary::translator::Wildcard;
 use hiroi_core::dictionary::{hiroi_collection, meanings};
+use hiroi_core::japanese::handwriting::practice::{self, Verdict};
 use hiroi_core::japanese::handwriting::{Mistake, Point, Templates};
+use hiroi_core::japanese::kana_table::{self, Group as KanaGroup};
+use hiroi_core::japanese::stroke_forms::StrokeForms;
 use hiroi_core::japanese::{japanese, romaji, text_variants, written_kanji};
 use hiroi_core::share::zip_start;
 use hiroi_core::stats::lookup_history;
@@ -69,6 +72,11 @@ fn strokes(v: &Value) -> Vec<Vec<Point>> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Strokes as the app takes them: each one's x, y, x, y…
+fn lines(strokes: &[Vec<Point>]) -> Vec<Vec<f32>> {
+    strokes.iter().map(|s| s.iter().flat_map(|&(x, y)| [x, y]).collect()).collect()
 }
 
 fn number(args: &Value, key: &str) -> f32 {
@@ -126,8 +134,19 @@ fn group_index(group: Group) -> usize {
 ///   the kanji the strokes written in a pad width × height are likeliest to be, by their strokes,
 ///   and those of them written out of order or a stroke the other way round
 /// - "handwritingCheck" `{strokes, width, height, kanji}`: `{mistakes: [{kind, written, stroke}],
-///   strokes: [[x, y…]…]}` (kind "order", "direction", "extra" or "missing"), or null if the kanji's
-///   strokes aren't known
+///   strokes: [[x, y…]…], form}` (kind "order", "direction", "extra", "missing" or "shape"; form as
+///   KanjiVG names the one compared, "" for the main one), or null if the kanji's strokes aren't known
+/// - "practiceStroke" `{strokes, width, height, character}`: what the last stroke written is, the
+///   ones before it right, `{verdict, stroke, as, meant: [x, y…], form, total, done}` (verdict
+///   "right", "direction", "order" (it's the character's stroke `as`), "shape" or "extra"; stroke:
+///   the one meant, from 0), or null if the character's strokes aren't known
+/// - "practiceCheck" `{strokes, width, height, character}`: as handwritingCheck, all of a character
+///   written, kana too, without making every kanji's templates
+/// - "practiceGuide" `{strokes, width, height, character}`: `{form, strokes: [[x, y…]…]}`, its
+///   strokes where they'd be written after those so far, or null
+/// - "practiceHas" `{characters}`: those whose strokes are known, in order, each once
+/// - "practiceKana": `{rows: [{id, group, hiragana, katakana}], romaji: {kana: romaji}, other:
+///   {kana: kana}}` (group "plain", "voiced", "small" or "alike"), only kana whose strokes are known
 /// - "updateSource" `{summary}`: `{indexUrl, downloadUrl, revision}` or null
 /// - "isCollection" `{head: [byte…]}`: whether a file starting so is a collection
 /// - "examplesCount" `{file}`: the sentences in the phone's file, or null if it can't be opened
@@ -261,8 +280,17 @@ pub(crate) fn run(db: Option<&DictionaryDb>, styles: Option<&NoteTypeStyles>, ki
             let wrong: Vec<&str> = found.iter().filter(|c| c.mistakes > 0).map(|c| c.kanji.as_str()).collect();
             json!({"kanji": found.iter().map(|c| c.kanji.as_str()).collect::<Vec<_>>(), "wrong": wrong})
         }
-        "handwritingCheck" => {
-            match Templates::app().check(&strokes(&args["strokes"]), number(args, "width"), number(args, "height"), text(args, "kanji")) {
+        "handwritingCheck" | "practiceCheck" => {
+            let character = if kind == "handwritingCheck" { text(args, "kanji") } else { text(args, "character") };
+            // Practice checks only its character: no need to make them all
+            let one;
+            let templates = if kind == "handwritingCheck" {
+                Templates::app()
+            } else {
+                one = Templates::of(StrokeForms::app(), [character]);
+                &one
+            };
+            match templates.check(&strokes(&args["strokes"]), number(args, "width"), number(args, "height"), character) {
                 None => Value::Null,
                 Some(checked) => {
                     let mistakes: Vec<Value> = checked
@@ -273,12 +301,52 @@ pub(crate) fn run(db: Option<&DictionaryDb>, styles: Option<&NoteTypeStyles>, ki
                             Mistake::Direction { written, stroke } => json!({"kind": "direction", "written": written, "stroke": stroke}),
                             Mistake::Extra { written } => json!({"kind": "extra", "written": written}),
                             Mistake::Missing { stroke } => json!({"kind": "missing", "stroke": stroke}),
+                            Mistake::Shape { written, stroke } => json!({"kind": "shape", "written": written, "stroke": stroke}),
                         })
                         .collect();
-                    let lines: Vec<Vec<f32>> = checked.strokes.iter().map(|s| s.iter().flat_map(|&(x, y)| [x, y]).collect()).collect();
-                    json!({"mistakes": mistakes, "strokes": lines})
+                    json!({"mistakes": mistakes, "strokes": lines(&checked.strokes), "form": checked.form})
                 }
             }
+        }
+        "practiceStroke" => match practice::check_stroke(&strokes(&args["strokes"]), number(args, "width"), number(args, "height"), text(args, "character")) {
+            None => Value::Null,
+            Some(c) => {
+                let (verdict, of) = match c.verdict {
+                    Verdict::Right => ("right", None),
+                    Verdict::Direction => ("direction", None),
+                    Verdict::Order { stroke } => ("order", Some(stroke)),
+                    Verdict::Shape => ("shape", None),
+                    Verdict::Extra => ("extra", None),
+                };
+                let meant: Vec<f32> = c.meant.iter().flat_map(|&(x, y)| [x, y]).collect();
+                json!({"verdict": verdict, "stroke": c.stroke, "as": of, "meant": meant, "form": c.form, "total": c.total, "done": c.done})
+            }
+        },
+        "practiceGuide" => practice::guide(&strokes(&args["strokes"]), number(args, "width"), number(args, "height"), text(args, "character"))
+            .map_or(Value::Null, |g| json!({"form": g.form, "strokes": lines(&g.strokes)})),
+        "practiceHas" => {
+            let templates = StrokeForms::app();
+            json!(distinct(strings(&args["characters"]).into_iter().filter(|c| templates.has(c))))
+        }
+        "practiceKana" => {
+            let templates = StrokeForms::app();
+            let rows: Vec<Value> = kana_table::rows()
+                .into_iter()
+                .map(|r| {
+                    let known = |kana: Vec<&'static str>| kana.into_iter().filter(|k| templates.has(k)).collect::<Vec<_>>();
+                    let group = match r.group {
+                        KanaGroup::Plain => "plain",
+                        KanaGroup::Voiced => "voiced",
+                        KanaGroup::Small => "small",
+                        KanaGroup::LookAlike => "alike",
+                    };
+                    json!({"id": r.id, "group": group, "hiragana": known(r.hiragana), "katakana": known(r.katakana)})
+                })
+                .collect();
+            let all: Vec<&str> = kana_table::rows().into_iter().flat_map(|r| r.hiragana.into_iter().chain(r.katakana)).collect();
+            let romaji: serde_json::Map<String, Value> = all.iter().filter_map(|k| Some((k.to_string(), json!(kana_table::romaji(k)?)))).collect();
+            let other: serde_json::Map<String, Value> = all.iter().filter_map(|k| Some((k.to_string(), json!(kana_table::other_script(k)?)))).collect();
+            json!({"rows": rows, "romaji": romaji, "other": other})
         }
         "updateSource" => dictionary_updates::source(args.get("summary").and_then(Value::as_str)).map_or(
             Value::Null,

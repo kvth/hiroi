@@ -100,16 +100,50 @@ fn pairs_rows_and_columns_as_cheaply_as_can_be() {
 }
 
 #[test]
-fn only_kanji_and_radicals() {
+fn only_kanji_and_radicals_are_found() {
     let templates = Templates::app();
     assert!(templates.len() > 6000, "{}", templates.len());
     assert!(
         templates
             .templates
             .iter()
+            .filter(|t| t.found)
             .all(|t| written_kanji::of(&t.kanji).as_deref() == Some(t.kanji.as_str()))
     );
-    assert!(templates.templates.iter().all(|t| t.kanji != "あ" && t.kanji != "ア"));
+    // Kana are there to check, not to find
+    assert!(templates.has("あ") && templates.has("ア"));
+    assert!(templates.templates.iter().filter(|t| t.kanji == "あ").all(|t| !t.found));
+    assert!(!recognize(&kana("あ"), false).contains(&"あ".to_string()));
+    // Each kanji once among the candidates, as its nearest form
+    let found = recognize(&written("主"), false);
+    assert_eq!(found.len(), found.iter().collect::<HashSet<_>>().len(), "{found:?}");
+}
+
+/// A kana's strokes, written as [written] writes a kanji's
+fn kana(character: &str) -> Vec<Vec<Point>> {
+    StrokeForms::app().of(character)[0]
+        .strokes
+        .iter()
+        .map(|d| polyline(d).into_iter().map(|(x, y)| (x * 6.5 + 60.0, y * 6.5 + 110.0)).collect())
+        .collect()
+}
+
+#[test]
+fn a_kanjis_other_forms_are_found_and_checked_as_it() {
+    // 主 with its vertical stroke last
+    let form = &StrokeForms::app().of("主").into_iter().find(|f| f.name == "VtLst").unwrap();
+    let strokes: Vec<Vec<Point>> = form
+        .strokes
+        .iter()
+        .map(|d| polyline(d).into_iter().map(|(x, y)| (x * 6.5 + 60.0, y * 6.5 + 110.0)).collect())
+        .collect();
+    assert_eq!(Some(0), rank("主", &strokes, true));
+    let checked = Templates::app().check(&strokes, PAD, PAD, "主").unwrap();
+    assert_eq!((Vec::<Mistake>::new(), "VtLst"), (checked.mistakes, checked.form.as_str()));
+    // As its main form: that form
+    assert_eq!("", Templates::app().check(&written("主"), PAD, PAD, "主").unwrap().form);
+    // A kana is checked too
+    assert_eq!(Vec::<Mistake>::new(), Templates::app().check(&kana("あ"), PAD, PAD, "あ").unwrap().mistakes);
 }
 
 #[test]
@@ -119,7 +153,7 @@ fn each_kanji_written_as_kanjivg_has_it_is_found_first() {
     println!("templates: {} in {:?}", templates.len(), started.elapsed());
     // Every 20th kanji, strict and not (every 80th unoptimized, which is ten times slower)
     let (mut first, mut tried) = (0, 0);
-    for t in templates.templates.iter().step_by(if cfg!(debug_assertions) { 80 } else { 20 }) {
+    for t in templates.templates.iter().filter(|t| t.found && t.form == 0).step_by(if cfg!(debug_assertions) { 80 } else { 20 }) {
         let strokes = written(&t.kanji);
         tried += 1;
         let found = recognize(&strokes, false);
@@ -242,8 +276,12 @@ fn says_which_strokes_were_written_wrongly() {
     assert_eq!(vec![Mistake::Extra { written: 5 }], check(&extra, "右").mistakes);
     // A shaky hand writing it right makes no mistakes
     assert_eq!(Vec::<Mistake>::new(), check(&shaky(&written("書"), 0.015, 7), "書").mistakes);
-    // A kanji it doesn't know; nothing written
-    assert_eq!(None, templates.check(&written("右"), PAD, PAD, "あ"));
+    // A stroke that isn't the one it's paired with
+    let mut odd = written("右");
+    odd[2] = vec![(100.0, 800.0), (800.0, 120.0)];
+    assert_eq!(vec![Mistake::Shape { written: 2, stroke: 2 }], check(&odd, "右").mistakes);
+    // A character it doesn't know; nothing written
+    assert_eq!(None, templates.check(&written("右"), PAD, PAD, "a"));
     assert_eq!(Vec::<Mistake>::new(), check(&[], "右").mistakes);
 }
 

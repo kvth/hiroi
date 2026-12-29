@@ -32,8 +32,10 @@ import io.github.kvth.hiroi.settings.KanjiPageSettings
  * kanji, and ⋮ to choose what recognizes the kanji ([KanjiRecognizer.of], kept in [settings]): ML
  * Kit, the strokes (KanjiVG's, strictly in their order or not) or the OCR's recognizer. With the
  * strokes in strict order, the kanji written wrongly are red among the candidates, and a kanji
- * tapped says under them which strokes were written out of order, the other way round, too many or
- * missing, those strokes in red in the box and the ones meant dashed, numbered where they start.
+ * tapped says under them which strokes were written out of order, the other way round, unlike the
+ * stroke they're taken for, too many or missing, those strokes in red in the box and the ones meant
+ * dashed, numbered where they start. Any form of the kanji KanjiVG has counts (its stroke order
+ * with the vertical stroke last, or as it's written by hand).
  */
 @SuppressLint("ViewConstructor")
 class HandwritingPad(
@@ -255,6 +257,7 @@ class HandwritingPad(
                     "order" -> activity.getString(R.string.handwriting_mistake_order, m.written + 1, m.stroke + 1)
                     "direction" -> activity.getString(R.string.handwriting_mistake_direction, m.written + 1)
                     "extra" -> activity.getString(R.string.handwriting_mistake_extra, m.written + 1)
+                    "shape" -> activity.getString(R.string.handwriting_mistake_shape, m.written + 1, m.stroke + 1)
                     else -> activity.getString(R.string.handwriting_mistake_missing, m.stroke + 1)
                 }
             }

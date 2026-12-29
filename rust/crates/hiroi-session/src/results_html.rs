@@ -3028,6 +3028,7 @@ const CSS_SOURCE: &str = r#"
         .used-in-more[open] > summary { display: none; }
         .kanji-strokes { margin-top: 2px; font-size: 0.9em; }
         .kanji-strokes > summary { display: inline; cursor: pointer; list-style: none; }
+        .strokes-practise { display: block; margin: 6px 0 2px; padding: 4px 10px; border: 1px solid ${colors.accent}80; border-radius: 14px; background: none; color: ${colors.accent}; font: inherit; font-size: 0.9em; }
         .kanji-strokes > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; margin-right: 4px; }
         .kanji-strokes > summary::after { content: " ▸"; color: ${colors.accent}; }
         .kanji-strokes[open] > summary::after { content: " ▾"; }

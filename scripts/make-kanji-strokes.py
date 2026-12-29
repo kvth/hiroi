@@ -4,9 +4,14 @@ strokes in the order they're written, where their numbers go, and what it's buil
 (働: 亻 and 動, 動: 重 and 力…, each part with the strokes it has), for the kanji cards' stroke
 order and decomposition tree.
 
-Usage: scripts/make-kanji-strokes.py <kanjivg-main.zip | its kanji directory> [out.txt]
-KanjiVG: https://github.com/KanjiVG/kanjivg/releases (kanjivg-<date>-main.zip), by Ulrich Apel
-and contributors, CC BY-SA 3.0.
+It also builds stroke-forms.txt next to it, for writing practice and handwriting by strokes: the
+other forms KanjiVG has of the kanji (05f8c-Kaisho.svg: written by hand, as in 楷書; -Hyougai,
+-Jinmei, -Insatsu: the shapes of other official lists; -VtLst, -HzFst…: the same strokes in
+another order that's in use), and the kana, each only its strokes.
+
+Usage: scripts/make-kanji-strokes.py <kanjivg-all.zip | its kanji directory> [out.txt [forms.txt]]
+KanjiVG: https://github.com/KanjiVG/kanjivg/releases (kanjivg-<date>-all.zip, which has the other
+forms; -main.zip has only the main ones), by Ulrich Apel and contributors, CC BY-SA 3.0.
 
 Kept: the kanji (and radicals) KanjiVG has, not its kana or Latin letters. A part is a group of
 strokes KanjiVG names (kvg:element); groups without a name give their parts to the one they're
@@ -39,6 +44,17 @@ HEADER = """\
 # turned into the tree above. This file is under the same licence.
 """
 
+FORMS_HEADER = """\
+# Each character's other forms, and the kana: its strokes in the order they're written.
+# Fields: the character; the form, as KanjiVG names its file (Kaisho, VtLst…; empty for a kana's
+# only form); the strokes' SVG paths (separated by "|"), in a 109 × 109 box. A kanji's main form is
+# in kanji-strokes.txt.
+# Made by scripts/make-kanji-strokes.py from KanjiVG (https://kanjivg.tagaini.net):
+# Copyright (C) 2009-2011 Ulrich Apel and the KanjiVG contributors, CC BY-SA 3.0
+# (https://creativecommons.org/licenses/by-sa/3.0/). Changed: the paths rounded. This file is
+# under the same licence.
+"""
+
 SVG = "{http://www.w3.org/2000/svg}"
 KVG = "{http://kanjivg.tagaini.net}"
 NUMBER = re.compile(r"-?\d*\.?\d+(?:e-?\d+)?")
@@ -49,6 +65,11 @@ def kanji(c):
     """Whether [c] is a kanji or a radical (not kana, punctuation or a Latin letter)"""
     o = ord(c)
     return 0x2E80 <= o <= 0x2FDF or 0x3400 <= o <= 0x9FFF or 0xF900 <= o <= 0xFAFF or o >= 0x20000
+
+
+def kana(c):
+    """Whether [c] is a hiragana or katakana (ゔ, ゎ, ヵ, ヶ and ー among them)"""
+    return 0x3041 <= ord(c) <= 0x30FF
 
 
 def number(text):
@@ -189,13 +210,24 @@ def write(part):
     return s
 
 
-def parse(text):
-    """The kanji, its line, from one KanjiVG SVG; None for one that's not a kanji"""
-    root = ET.fromstring(text)
+def top_group(root):
+    """The group of an SVG's strokes, and the character KanjiVG says it is"""
     groups = {g.get("id", ""): g for g in root.iter(SVG + "g")}
     paths_group = next(g for i, g in groups.items() if i.startswith("kvg:StrokePaths_"))
     top = next(g for g in paths_group if g.tag == SVG + "g")
-    character = top.get(KVG + "element")
+    return groups, top, top.get(KVG + "element")
+
+
+def form(text, character):
+    """[character]'s strokes, as stroke-forms.txt has them, from one KanjiVG SVG of it"""
+    _, top, _ = top_group(ET.fromstring(text))
+    return "|".join(path(p.get("d")) for p in top.iter(SVG + "path"))
+
+
+def parse(text):
+    """The kanji, its line, from one KanjiVG SVG; None for one that's not a kanji"""
+    root = ET.fromstring(text)
+    groups, top, character = top_group(root)
     if not character or len(character) != 1 or not kanji(character):
         return None, None
     strokes = [p for p in top.iter(SVG + "path")]
@@ -233,11 +265,24 @@ def main():
         sys.exit(__doc__)
     source = Path(sys.argv[1])
     out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "rust/crates/hiroi-base/data/japanese/kanji-strokes.txt"
+    forms_out = Path(sys.argv[3]) if len(sys.argv) > 3 else out.with_name("stroke-forms.txt")
 
     lines = {}
+    # The kana, and the other forms, by character: (form, strokes)
+    forms = {}
     for name, text in files(source):
-        # Only the main form of each character (05f8c.svg, not 05f8c-Kaisho.svg)
-        if "-" in Path(name).stem:
+        stem = Path(name).stem
+        code, _, variant = stem.partition("-")
+        try:
+            character = chr(int(code, 16))
+        except ValueError:
+            continue
+        if kana(character):
+            forms.setdefault(character, []).append((variant, form(text, character)))
+            continue
+        if variant:
+            if kanji(character):
+                forms.setdefault(character, []).append((variant, form(text, character)))
             continue
         character, line = parse(text)
         if character:
@@ -245,6 +290,19 @@ def main():
     body = "\n".join(lines[c] for c in sorted(lines))
     out.write_text(HEADER + body + "\n", encoding="utf-8")
     print(f"{out}: {len(lines)} kanji, {out.stat().st_size // 1024} KB")
+    # Only the other forms of kanji kept above, and those that differ from the main one
+    main_strokes = {c: line.split("\t")[2] for c, line in lines.items()}
+    rows = []
+    for c in sorted(forms):
+        if not kana(c) and c not in lines:
+            continue
+        seen = {main_strokes.get(c)}
+        for variant, strokes in sorted(forms[c], key=lambda f: (f[0] != "", f[0])):
+            if strokes and strokes not in seen:
+                seen.add(strokes)
+                rows.append(f"{c}\t{variant}\t{strokes}")
+    forms_out.write_text(FORMS_HEADER + "\n".join(rows) + "\n", encoding="utf-8")
+    print(f"{forms_out}: {len(rows)} forms of {len({r.split(chr(9))[0] for r in rows})} characters, {forms_out.stat().st_size // 1024} KB")
 
 
 if __name__ == "__main__":

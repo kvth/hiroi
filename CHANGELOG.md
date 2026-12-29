@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.23.0
+
+- **Practise writing kanji and kana**: the kanji page has a fourth tab, **Practice**. Choose kanji (from your Anki words by their marks, a JLPT level, the words you looked up lately, or a text) or kana (hiragana, katakana or both, by rows of the table, or the look-alikes), then write them one after another, cued by a word with the kanji left out or its meanings, or by a kana's romaji, the other script or its sound. Each stroke is checked as you lift your finger, with the grey character to trace or an empty box, or all of it at the end (Recall); a wrong one shows red with the stroke meant dashed. At the end, how it went, and the ones not written right to practise again. No schedule: nothing is kept but your choices. A kanji card's **Strokes** row has **✎ Practise writing it**.
+- **A kanji written in another accepted way counts**: KanjiVG's other forms of a kanji (written by hand as in 楷書, the shapes of other official lists, another stroke order that's in use, such as 主 with its vertical stroke last) are known to the Write tab's strokes too. Strict stroke order no longer says those are wrong, and tapping a kanji also says when a stroke doesn't look like the one it's taken for.
+
 ## 6.22.0
 
 - **Words you have in Anki are underlined** unless you choose otherwise, instead of having a coloured background, so the text shows as it is. If you never chose a style, yours changes too: *Anki → Marks… → Display → Background* brings the background back.

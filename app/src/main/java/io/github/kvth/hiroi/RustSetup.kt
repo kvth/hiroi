@@ -164,23 +164,75 @@ object RustSetup {
         return HandwritingKanji(strings(o.getJSONArray("kanji")), strings(o.getJSONArray("wrong")).toSet())
     }
 
-    /** A stroke written wrongly ([kind]: "order", "direction", "extra" or "missing"): the [written]th stroke and the kanji's [stroke]th, from 0, -1 where there's none */
+    /** A stroke written wrongly ([kind]: "order", "direction", "extra", "missing" or "shape"): the [written]th stroke and the kanji's [stroke]th, from 0, -1 where there's none */
     class StrokeMistake(val kind: String, val written: Int, val stroke: Int)
 
-    /** How strokes written differ from a kanji's: the [mistakes], and the kanji's [strokes] (x, y, x, y…) in order where they'd be written */
-    class StrokeCheck(val mistakes: List<StrokeMistake>, val strokes: List<FloatArray>)
+    /** How strokes written differ from a kanji's: the [mistakes], the kanji's [strokes] (x, y, x, y…) in order where they'd be written, and the [form] they were compared with ("" for its main one) */
+    class StrokeCheck(val mistakes: List<StrokeMistake>, val strokes: List<FloatArray>, val form: String = "")
 
-    /** How [strokes] written in a box [width] × [height] differ from [kanji] written as it's meant to be; null if its strokes aren't known */
-    fun handwritingCheck(strokes: List<FloatArray>, width: Float, height: Float, kanji: String): StrokeCheck? {
-        val o = JSONArray("[" + run("handwritingCheck", handwritingArgs(strokes, width, height).put("kanji", kanji)) + "]").optJSONObject(0) ?: return null
+    /** How [strokes] written in a box [width] × [height] differ from [kanji] written as it's meant to be, in the form they're nearest to; null if its strokes aren't known */
+    fun handwritingCheck(strokes: List<FloatArray>, width: Float, height: Float, kanji: String): StrokeCheck? =
+        strokeCheck(run("handwritingCheck", handwritingArgs(strokes, width, height).put("kanji", kanji)))
+
+    /** As [handwritingCheck], for writing practice: any character, kana too, quickly the first time */
+    fun practiceCheck(strokes: List<FloatArray>, width: Float, height: Float, character: String): StrokeCheck? =
+        strokeCheck(run("practiceCheck", handwritingArgs(strokes, width, height).put("character", character)))
+
+    private fun strokeCheck(json: String): StrokeCheck? {
+        val o = JSONArray("[$json]").optJSONObject(0) ?: return null
         val mistakes = o.getJSONArray("mistakes").let { a ->
             List(a.length()) { a.getJSONObject(it) }.map { StrokeMistake(it.getString("kind"), it.optInt("written", -1), it.optInt("stroke", -1)) }
         }
-        val lines = o.getJSONArray("strokes").let { a ->
-            List(a.length()) { a.getJSONArray(it) }.map { line -> FloatArray(line.length()) { line.getDouble(it).toFloat() } }
-        }
-        return StrokeCheck(mistakes, lines)
+        return StrokeCheck(mistakes, lines(o.getJSONArray("strokes")), o.optString("form"))
     }
+
+    /**
+     * What the last of [strokes] written for [character] is, the ones before it right
+     * ([verdict]: "right", "direction", "order" (it's its stroke [asStroke]), "shape" or "extra"):
+     * the stroke it was meant to be ([stroke], from 0) and where that one goes ([meant], x, y…), how
+     * many strokes the [form] it was checked in has ([total]), and whether the character is [done]
+     */
+    class PracticeStroke(val verdict: String, val stroke: Int, val asStroke: Int, val meant: FloatArray, val form: String, val total: Int, val done: Boolean)
+
+    /** The last of [strokes] (each one's x, y…) written in a box [width] × [height] for [character], checked as writing practice does (handwriting_practice.rs); null if its strokes aren't known */
+    fun practiceStroke(strokes: List<FloatArray>, width: Float, height: Float, character: String): PracticeStroke? {
+        val o = JSONArray("[" + run("practiceStroke", handwritingArgs(strokes, width, height).put("character", character)) + "]").optJSONObject(0) ?: return null
+        val meant = o.getJSONArray("meant")
+        return PracticeStroke(
+            o.getString("verdict"), o.getInt("stroke"), if (o.isNull("as")) -1 else o.getInt("as"),
+            FloatArray(meant.length()) { meant.getDouble(it).toFloat() }, o.optString("form"), o.getInt("total"), o.getBoolean("done"),
+        )
+    }
+
+    /** [character]'s [strokes] (x, y…) where they'd be written after those written so far, in the [form] they fit */
+    class PracticeGuide(val form: String, val strokes: List<FloatArray>)
+
+    /** [character]'s strokes placed for [strokes] written so far in a box [width] × [height] (none: in its square); null if they aren't known */
+    fun practiceGuide(strokes: List<FloatArray>, width: Float, height: Float, character: String): PracticeGuide? {
+        val o = JSONArray("[" + run("practiceGuide", handwritingArgs(strokes, width, height).put("character", character)) + "]").optJSONObject(0) ?: return null
+        return PracticeGuide(o.optString("form"), lines(o.getJSONArray("strokes")))
+    }
+
+    /** Those of [characters] whose strokes are known, in order, each once */
+    fun practiceHas(characters: List<String>): List<String> = strings(JSONArray(run("practiceHas", JSONObject().put("characters", JSONArray(characters)))))
+
+    /** A row of the kana table ([group]: "plain", "voiced", "small" or "alike"), its kana in each script */
+    class KanaRow(val id: String, val group: String, val hiragana: List<String>, val katakana: List<String>)
+
+    /** The kana table for writing practice: its [rows], each kana's [romaji] and its [other] script's */
+    class KanaTable(val rows: List<KanaRow>, val romaji: Map<String, String>, val other: Map<String, String>)
+
+    fun practiceKana(): KanaTable {
+        val o = JSONObject(run("practiceKana"))
+        val rows = o.getJSONArray("rows").let { a ->
+            List(a.length()) { a.getJSONObject(it) }.map { KanaRow(it.getString("id"), it.getString("group"), strings(it.getJSONArray("hiragana")), strings(it.getJSONArray("katakana"))) }
+        }
+        fun map(m: JSONObject) = m.keys().asSequence().associateWith { m.getString(it) }
+        return KanaTable(rows, map(o.getJSONObject("romaji")), map(o.getJSONObject("other")))
+    }
+
+    private fun lines(a: JSONArray): List<FloatArray> =
+        List(a.length()) { a.getJSONArray(it) }.map { line -> FloatArray(line.length()) { line.getDouble(it).toFloat() } }
 
     private fun handwritingArgs(strokes: List<FloatArray>, width: Float, height: Float) = JSONObject()
         .put("strokes", JSONArray(strokes.map { stroke -> JSONArray().apply { stroke.forEach { put(it.toDouble()) } } }))

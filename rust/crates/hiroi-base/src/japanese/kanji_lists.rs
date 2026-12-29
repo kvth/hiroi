@@ -146,6 +146,22 @@ pub mod kanji_levels {
         sections
     }
 
+    /// `kanji` the commonest first (by the app's levels' frequency, then their strokes), as the
+    /// grid's last section has them
+    pub fn by_frequency<S: AsRef<str>>(kanji: &[S]) -> Vec<String> {
+        let levels = all();
+        let key = |k: &str| {
+            let level = levels.get(k);
+            (
+                level.and_then(|l| l.frequency).unwrap_or(i32::MAX),
+                level.and_then(|l| l.strokes).unwrap_or(i32::MAX),
+            )
+        };
+        let mut sorted: Vec<&str> = kanji.iter().map(AsRef::as_ref).collect::<IndexSet<_>>().into_iter().collect();
+        sorted.sort_by(|a, b| key(a).cmp(&key(b)).then_with(|| a.cmp(b)));
+        sorted.into_iter().map(str::to_string).collect()
+    }
+
     /// [`section_of_with`] the app's levels
     pub fn section_of(kanji: &str, in_deck: bool) -> Option<String> {
         section_of_with(kanji, in_deck, all())

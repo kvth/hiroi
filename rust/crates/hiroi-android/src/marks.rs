@@ -13,6 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use hiroi_core::anki::anki_backend::{AnkiBackend, Note};
 use hiroi_core::anki::anki_settings::AnkiSettings;
 use hiroi_core::japanese::kanji_lists::{kanji_levels, radicals};
+use hiroi_core::japanese::kanji_strokes::KanjiStrokes;
 use hiroi_core::kanji_page::{KanjiPage, Rules};
 use hiroi_core::marks::field_script_runner;
 use hiroi_core::marks::known_words_file::KnownWordsFile;
@@ -306,6 +307,12 @@ pub(crate) async fn ask(
 /// - "commonWords" `{colors, kanji, words: [[word, reading]…]}`: the script showing them
 /// - "update" `{colors, chosen: [glyph…], query}`: the script showing the radicals chosen and the kanji they find
 /// - "radicalNames" `glyph`: its names, `[name…]` (null if there's no such radical)
+/// - "practiceRules": the enabled rules, `[{id, name, color, kanji}]`, with how many kanji (whose
+///   strokes are known) each colours
+/// - "practiceSet" `{source, rules, level, kanji}`: kanji to practise writing, whose strokes are
+///   known, `[{kanji, words: [word…]}]` with your words with each, the best known first: those of
+///   your words in Anki coloured by one of `rules` (source "deck"), of JLPT level `level` ("jlpt",
+///   5 for N5), or `kanji` as they are ("list"); the commonest first, but for a list
 pub(crate) fn kanji_page(
     file: &KnownWordsFile,
     stores: &MarkStores,
@@ -365,6 +372,52 @@ pub(crate) fn kanji_page(
                 .filter(|q| !q.trim().is_empty())
                 .map(|q| radicals::named(q, &nicknames()));
             json!(KanjiPage::new(colors()).update(&chosen, &search.possible, named.as_ref(), &search.kanji, deck.as_deref(), &rules()))
+        }
+        "practiceRules" => {
+            let strokes = KanjiStrokes::app();
+            settings
+                .rules()
+                .into_iter()
+                .filter(|it| it.enabled)
+                .map(|it| {
+                    let count = deck.as_ref().map_or(0, |d| d.kanji().filter(|k| strokes.has(k) && d.rule(k) == Some(it.id.as_str())).count());
+                    json!({"id": it.id, "name": it.name, "color": it.argb(), "kanji": count})
+                })
+                .collect::<Vec<_>>()
+                .into()
+        }
+        "practiceSet" => {
+            let strokes = KanjiStrokes::app();
+            let wanted: IndexSet<String> = args["rules"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let kanji: Vec<String> = match args["source"].as_str().unwrap_or_default() {
+                "deck" => {
+                    let deck_list: Vec<String> = deck
+                        .as_ref()
+                        .map(|d| d.kanji().filter(|k| d.rule(k).is_some_and(|r| wanted.contains(r))).map(str::to_owned).collect())
+                        .unwrap_or_default();
+                    kanji_levels::by_frequency(&deck_list)
+                }
+                "jlpt" => {
+                    let name = format!("N{}", args["level"].as_i64().unwrap_or(5));
+                    kanji_levels::sections(&[] as &[&str]).into_iter().find(|s| s.name == name).map(|s| s.kanji).unwrap_or_default()
+                }
+                _ => args["kanji"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|k| k.as_str().map(str::to_string)).collect::<IndexSet<_>>().into_iter().collect())
+                    .unwrap_or_default(),
+            };
+            kanji
+                .into_iter()
+                .filter(|k| strokes.has(k))
+                .map(|k| {
+                    let words: Vec<&str> = deck.as_ref().map(|d| d.words(&k).iter().map(|w| w.word.as_str()).collect()).unwrap_or_default();
+                    json!({"kanji": k, "words": words})
+                })
+                .collect::<Vec<_>>()
+                .into()
         }
         "radicalNames" => {
             let glyph = args.as_str().unwrap_or_default();
