@@ -1202,7 +1202,7 @@ impl LookupSession {
         write(&self.inner.on_tile_search, on_tile_search.map(|f| Arc::new(f) as OnTileSearch));
     }
 
-    /// What a kanji card's ✎ Practise does with its kanji (the phone's writing practice); None
+    /// What a kanji card's practise pencil does with its kanji (the phone's writing practice); None
     /// for no such button, as on the desktop, which has no handwriting
     pub fn set_on_practise(&self, on_practise: Option<impl Fn(&str) + Send + Sync + 'static>) {
         write(&self.inner.on_practise, on_practise.map(|f| Arc::new(f) as OnPractise));
@@ -1980,14 +1980,11 @@ impl Inner {
         });
     }
 
-    /// Puts kanji `character`'s stroke order and tree in its "Strokes" rows, which the page asked for as one was opened
+    /// Puts kanji `character`'s stroke order and tree in its "Strokes" rows, which the page asked for as one was
+    /// opened or showed, with the pencil where they can be practised (on_practise)
     fn show_strokes(self: &Arc<Self>, character: String) {
         self.blocking(&self.worker, move |inner| {
             let strokes = match catch_unwind(AssertUnwindSafe(|| inner.html.kanji_strokes(&character))) {
-                Ok(Some(strokes)) if read(&inner.on_practise).is_some() => format!(
-                    "{strokes}<button class=\"strokes-practise\" onclick=\"hiroi({{type: 'practise', character: {}}})\">✎ Practise writing it</button>",
-                    quote(&character).replace('"', "&quot;")
-                ),
                 Ok(Some(strokes)) => strokes,
                 Ok(None) => return,
                 Err(panic) => {
@@ -1997,10 +1994,11 @@ impl Inner {
                     return;
                 }
             };
+            let practise = read(&inner.on_practise).is_some();
             let main = inner.clone();
             inner.host.on_main(Box::new(move || {
                 main.host
-                    .run_script(&format!("setStrokes({}, {})", quote(&character), quote(&strokes)));
+                    .run_script(&format!("setStrokes({}, {}, {practise})", quote(&character), quote(&strokes)));
             }));
         });
     }

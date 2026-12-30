@@ -360,7 +360,7 @@ impl Session {
     }
 
     /// Tells `listener` (or no one, for None) of what `kind` is: "tileSearch" (`[expression,
-    /// reading]`: a tile tapped), "practise" (`[kanji]`: a kanji card's ✎ Practise tapped, which
+    /// reading]`: a tile tapped), "practise" (`[kanji]`: a kanji card's practise pencil tapped, which
     /// only shows with a listener), "tabs" (`{tabs: [[name, count]…], selected}`), "card"
     /// (`[index, label, enabled, kind, inAnki]`) or "audio" (`[index, state]`), on the main thread
     pub(crate) fn listen(&self, kind: &str, listener: Option<Arc<dyn Bridge>>) -> Result<(), Error> {

@@ -1083,12 +1083,16 @@ fn shows_a_kanjis_strokes_and_tree_when_asked() {
         ..with_kanji(vec![kanji_entry("働", "ドウ", "はたら.く", &["work"], "KANJIDIC")])
     };
     let page = doc(&html, &result(vec![word], todoku_kanji(), 6), None, false);
-    // A closed row, the word's kanji's; none for a kanji whose strokes aren't known
+    // An open row, the word's kanji's, with a pencil hidden until the strokes say it can be practised; none for a
+    // kanji whose strokes aren't known
     has!(
         page,
-        "<details class=\"kanji-strokes\" data-character=\"働\" ontoggle=\"strokesOpened(this)\"><summary><span class=\"kanji-label\">Strokes</span> 3</summary><div class=\"strokes-body\"></div></details>"
+        "<div class=\"kanji-strokes\" data-character=\"働\"><div class=\"strokes-head\"><span class=\"kanji-label\">Strokes</span> 3 <button class=\"strokes-practise\" aria-label=\"Practise writing 働\" onclick=\"practiseKanji(this, event)\" hidden><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 17h3l9-9a2.1 2.1 0 0 0-3-3l-9 9v3zM10.5 6.5l3 3M12 21c2.5 0 3-2 5-2s2 2 4 2\"/></svg></button></div><div class=\"strokes-body\"></div></div>"
     );
     lacks!(page, "data-character=\"届\"");
+    // A kanji's own result: open too
+    let own = doc(&html, &result(vec![], vec![kanji_entry("働", "ドウ", "はたら.く", &["work"], "KANJIDIC")], 1), None, false);
+    has!(own, "<div class=\"kanji-strokes\" data-character=\"働\"><div class=\"strokes-head\">");
 
     // Opened: the strokes drawn one after another, the tree with parts to tap, and what tapping does
     let opened = html.kanji_strokes("働").unwrap();

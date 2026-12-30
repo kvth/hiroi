@@ -1687,16 +1687,16 @@ fn a_kanjis_strokes_offer_practice_where_its_listened_for_and_its_cue_says_what_
         ],
     );
     t.dictionaries.import(&zip, &mut |_| {}).unwrap();
-    // Without a listener, as on the desktop: no button
+    // Without a listener, as on the desktop: no ✎
     t.handle(r#"{"type":"kanjiStrokes","character":"猫"}"#);
     t.host.wait_starting("setStrokes(");
-    assert!(!t.host.any(|s| s.contains("strokes-practise")));
+    assert!(t.host.any(|s| s.starts_with("setStrokes(") && s.ends_with(", false)")));
     let told = Arc::new(Mutex::new(Vec::new()));
     let to = told.clone();
     t.session.set_on_practise(Some(move |k: &str| to.lock().unwrap().push(k.to_string())));
     t.host.clear();
     t.handle(r#"{"type":"kanjiStrokes","character":"猫"}"#);
-    t.host.wait_for(|s| s.starts_with("setStrokes(") && s.contains("strokes-practise"));
+    t.host.wait_for(|s| s.starts_with("setStrokes(") && s.ends_with(", true)"));
     t.handle(r#"{"type":"practise","character":"猫"}"#);
     assert_eq!(vec!["猫".to_string()], *told.lock().unwrap());
     // What the cue says of it, without it

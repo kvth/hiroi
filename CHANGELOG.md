@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.24.0
+
+- **A kanji's strokes show at once**: a kanji card shows its strokes drawn and its tree, no longer behind **Strokes ▸**, on the kanji page, in the results and for a kanji tapped in a word. The pencil beside the number of strokes practises writing it, in place of **✎ Practise writing it** under them.
+
 ## 6.23.0
 
 - **Practise writing kanji and kana**: the kanji page has a fourth tab, **Practice**. Choose kanji (from your Anki words by their marks, a JLPT level, the words you looked up lately, or a text) or kana (hiragana, katakana or both, by rows of the table, or the look-alikes), then write them one after another, cued by a word with the kanji left out or its meanings, or by a kana's romaji, the other script or its sound. Each stroke is checked as you lift your finger, with the grey character to trace or an empty box, or all of it at the end (Recall); a wrong one shows red with the stroke meant dashed. At the end, how it went, and the ones not written right to practise again. No schedule: nothing is kept but your choices. A kanji card's **Strokes** row has **✎ Practise writing it**.

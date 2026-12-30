@@ -2005,14 +2005,17 @@ impl<'p> Page<'p> {
         out.push_str("</div>");
     }
 
-    /// A closed "Strokes 13" row: opening it asks Hiroi for `character`'s stroke order and tree
-    /// (strokesOpened), which come as [ResultsHtml::kanji_strokes] (setStrokes); none if they aren't known.
+    /// An open "Strokes 13" row: once it shows it asks Hiroi for `character`'s stroke order and tree
+    /// (watchStrokes), which come as [ResultsHtml::kanji_strokes] (setStrokes), and with them a pencil
+    /// beside the count where Hiroi can practise writing it; none if they aren't known.
     fn strokes_row(&self, out: &mut String, character: &str) {
         let Some(kanji) = (self.html.kanji_strokes)().and_then(|s| s.get(character)) else { return };
-        out.push_str("<details class=\"kanji-strokes\" data-character=\"");
-        out.push_str(&escape(character));
-        out.push_str("\" ontoggle=\"strokesOpened(this)\">");
-        let _ = write!(out, "<summary><span class=\"kanji-label\">Strokes</span> {}</summary><div class=\"strokes-body\"></div></details>", kanji.strokes.len());
+        let character = escape(character);
+        let _ = write!(
+            out,
+            "<div class=\"kanji-strokes\" data-character=\"{character}\"><div class=\"strokes-head\"><span class=\"kanji-label\">Strokes</span> {} <button class=\"strokes-practise\" aria-label=\"Practise writing {character}\" onclick=\"practiseKanji(this, event)\" hidden>{PRACTISE_ICON}</button></div><div class=\"strokes-body\"></div></div>",
+            kanji.strokes.len()
+        );
     }
 }
 
@@ -2386,6 +2389,9 @@ const ANKI_ADD_ICON: &str = concat!(
 );
 
 /// The rank tag's label: three bars, rising
+/// A pencil writing, a kanji's Strokes row's button to practise writing it
+const PRACTISE_ICON: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 17h3l9-9a2.1 2.1 0 0 0-3-3l-9 9v3zM10.5 6.5l3 3M12 21c2.5 0 3-2 5-2s2 2 4 2\"/></svg>";
+
 const RANK_ICON: &str = "<svg viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M1 7.5h2.6V11H1zM4.7 4.5h2.6V11H4.7zM8.4 1.5H11V11H8.4z\"/></svg>";
 
 /// Up to which frequency rank a word's tile is marked as common
@@ -2928,19 +2934,39 @@ const EXAMPLES_SOURCE: &str = r#"
             }
         "#;
 
-/// A kanji's "Strokes" (`strokesRow`): opened the first time, it asks Hiroi for them, and
-/// setStrokes() puts them in each of that kanji's rows. Tapping a part of the tree shows its
-/// strokes in the drawing (the root: all, drawn again), tapping it again looks it up;
-/// tapping the drawing draws the strokes again.
+/// A kanji's "Strokes" (`strokesRow`): once it shows, it asks Hiroi for them, and setStrokes()
+/// puts them in each of that kanji's rows, with its pencil (practise) if Hiroi can practise
+/// writing it. Rows are watched as pages put them in, as examples are. Tapping a part of the
+/// tree shows its strokes in the drawing (the root: all, drawn again), tapping it again looks it
+/// up; tapping the drawing draws the strokes again.
 const STROKES_SOURCE: &str = r#"
-            function strokesOpened(d) {
-              if (d.open && !d.dataset.asked) { d.dataset.asked = '1'; hiroi({type: 'kanjiStrokes', character: d.dataset.character}); }
+            function askStrokes(d) {
+              if (d.dataset.asked) return;
+              d.dataset.asked = '1'; hiroi({type: 'kanjiStrokes', character: d.dataset.character});
             }
-            function setStrokes(character, html) {
+            var strokesWatch = window.IntersectionObserver && new IntersectionObserver(function (entries) {
+              entries.forEach(function (e) { if (e.isIntersecting) { strokesWatch.unobserve(e.target); askStrokes(e.target); } });
+            }, {rootMargin: '0px 0px 48px 0px'});
+            var strokesFrame = 0;
+            function watchStrokes() {
+              strokesFrame = 0;
+              document.querySelectorAll('.kanji-strokes:not([data-asked])').forEach(function (d) {
+                if (d.watched) return;
+                d.watched = true; if (strokesWatch) strokesWatch.observe(d); else askStrokes(d);
+              });
+            }
+            new MutationObserver(function () { if (!strokesFrame) strokesFrame = setTimeout(watchStrokes, 50); })
+              .observe(document.documentElement, {childList: true, subtree: true});
+            function setStrokes(character, html, practise) {
               document.querySelectorAll('.kanji-strokes').forEach(function (d) {
                 if (d.dataset.character !== character) return;
                 d.dataset.asked = '1'; d.querySelector('.strokes-body').innerHTML = html;
+                var b = d.querySelector('.strokes-practise'); if (b) b.hidden = !practise;
               });
+            }
+            function practiseKanji(b, e) {
+              e.preventDefault(); e.stopPropagation();
+              hiroi({type: 'practise', character: b.closest('.kanji-strokes').dataset.character});
             }
             function drawStrokes(body) {
               var svg = body.querySelector('.stroke-order');
@@ -3027,11 +3053,10 @@ const CSS_SOURCE: &str = r#"
         .used-in-more > summary { display: inline; color: ${colors.accent}; cursor: pointer; }
         .used-in-more[open] > summary { display: none; }
         .kanji-strokes { margin-top: 2px; font-size: 0.9em; }
-        .kanji-strokes > summary { display: inline; cursor: pointer; list-style: none; }
-        .strokes-practise { display: block; margin: 6px 0 2px; padding: 4px 10px; border: 1px solid ${colors.accent}80; border-radius: 14px; background: none; color: ${colors.accent}; font: inherit; font-size: 0.9em; }
-        .kanji-strokes > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; margin-right: 4px; }
-        .kanji-strokes > summary::after { content: " ▸"; color: ${colors.accent}; }
-        .kanji-strokes[open] > summary::after { content: " ▾"; }
+        .strokes-practise { margin-left: 6px; padding: 2px 12px; border: 1px solid ${colors.accent}80; border-radius: 14px; background: none; color: ${colors.accent}; line-height: 0; vertical-align: middle; }
+        .strokes-practise svg { width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        .strokes-practise[hidden] { display: none; }
+        .strokes-head .kanji-label { color: ${colors.secondary}; font-size: 0.85em; margin-right: 4px; }
         .strokes-body { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin-top: 4px; }
         .strokes-body:empty::before { content: "…"; color: ${colors.secondary}; }
         .stroke-order { flex: none; width: 8em; height: 8em; border-radius: 6px; background: ${colors.secondary}14; cursor: pointer; }
