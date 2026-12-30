@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.25.0
+
+- **Practice: Hint goes on**: each further tap on **Hint** shows the stroke after it too, and they stay until you've written them. Each stroke shown counts as a slip.
+- **Practice: a right stroke out of order is orange**, not red as a wrong one is, also in Recall's check.
+- **Practice: ↶ takes back the last stroke** with Trace and Guided too, no longer only with Recall. A mistake made still counts.
+- **The rank in kana shows less often**: the average rank tag and the word in short leave it out when it's over twice the spelling's, no longer only over ten times. 微笑ましい is just 6723, no longer 6723 · 38107㋕. Tap the tag for each list's ranks, those in kana among them.
+
 ## 6.24.0
 
 - **A kanji's strokes show at once**: a kanji card shows its strokes drawn and its tree, no longer behind **Strokes ▸**, on the kanji page, in the results and for a kanji tapped in a word. The pencil beside the number of strokes practises writing it, in place of **✎ Practise writing it** under them.

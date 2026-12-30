@@ -166,9 +166,9 @@ fn the_words_rank_from_its_frequency_lists() {
     let in_kana = |value: i32, dictionary: &str| freq(&format!(r#"{{"value":{value},"displayValue":"{value}㋕"}}"#), dictionary);
     assert_eq!((Some(480), Some(90)), brief_with(vec![freq("480", "JPDB"), in_kana(90, "JPDB")], &[]));
     assert_eq!((Some(480), Some(900)), brief_with(vec![freq("480", "JPDB"), in_kana(900, "JPDB")], &[]));
-    // Up to ten times its spelling's
-    assert_eq!((Some(480), Some(4800)), brief_with(vec![freq("480", "JPDB"), in_kana(4800, "JPDB")], &[]));
-    assert_eq!((Some(480), None), brief_with(vec![freq("480", "JPDB"), in_kana(4801, "JPDB")], &[]));
+    // Up to twice its spelling's
+    assert_eq!((Some(480), Some(960)), brief_with(vec![freq("480", "JPDB"), in_kana(960, "JPDB")], &[]));
+    assert_eq!((Some(480), None), brief_with(vec![freq("480", "JPDB"), in_kana(970, "JPDB")], &[]));
     assert_eq!((Some(240), Some(300)), brief_with(vec![freq("480", "JPDB"), in_kana(300, "JPDB"), freq("160", "BCCWJ")], &[]));
     assert_eq!((None, Some(90)), brief_with(vec![in_kana(90, "JPDB")], &[]));
     let term = TermGroup {

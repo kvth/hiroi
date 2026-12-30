@@ -17,15 +17,18 @@ import android.view.animation.LinearInterpolator
  * The box writing practice is written in: a square in the middle of the view with a dashed cross,
  * the strokes written ([strokes]: each one's x, y…), and what the page puts over them: the
  * character in grey to trace ([guide], where the next stroke starts marked with a dot), a stroke
- * just written wrongly in red until the finger's down again ([wrong]), the strokes meant there
- * dashed with a dot where they start and their number ([meant]), the strokes written wrongly in
- * red ([marked]), and the character written stroke by stroke ([play]). A stroke lifted goes to
+ * just written wrongly until the finger's down again ([wrong]), the strokes meant there dashed
+ * with a dot where they start and their number ([meant]), the strokes written wrongly
+ * ([marked]), each in its [Fault]'s colour, and the character written stroke by stroke ([play]). A stroke lifted goes to
  * [onStroke]; the page adds it with [add] if it's kept.
  */
 @SuppressLint("ViewConstructor")
 class PracticePad(context: Context, private val colors: Colors) : View(context) {
-    /** The text's, the secondary text's, the accent's, and red for what's wrong */
-    class Colors(val ink: Int, val secondary: Int, val accent: Int, val wrong: Int)
+    /** The text's, the secondary text's, the accent's, red for what's wrong, and a stroke's that's right but out of order */
+    class Colors(val ink: Int, val secondary: Int, val accent: Int, val wrong: Int, val order: Int)
+
+    /** What a stroke written wrongly is: one of the character's written too early or late, or anything else */
+    enum class Fault { ORDER, WRONG }
 
     private val dp = resources.displayMetrics.density
 
@@ -51,7 +54,7 @@ class PracticePad(context: Context, private val colors: Colors) : View(context) 
         }
 
     /** A stroke written wrongly, shown until the finger's down again */
-    var wrong: FloatArray? = null
+    var wrong: Pair<FloatArray, Fault>? = null
         set(value) {
             field = value
             invalidate()
@@ -64,8 +67,8 @@ class PracticePad(context: Context, private val colors: Colors) : View(context) 
             invalidate()
         }
 
-    /** Which of [strokes] are written wrongly, in red */
-    var marked: Set<Int> = emptySet()
+    /** Which of [strokes] are written wrongly, and how */
+    var marked: Map<Int, Fault> = emptyMap()
         set(value) {
             field = value
             invalidate()
@@ -87,6 +90,7 @@ class PracticePad(context: Context, private val colors: Colors) : View(context) 
         color = colors.ink
     }
     private val wrongPaint = Paint(inkPaint).apply { color = colors.wrong }
+    private val orderPaint = Paint(inkPaint).apply { color = colors.order }
     private val guidePaint = Paint(inkPaint).apply {
         strokeWidth = 9 * dp
         color = colors.secondary
@@ -127,7 +131,7 @@ class PracticePad(context: Context, private val colors: Colors) : View(context) 
 
     fun removeLast() {
         if (written.isNotEmpty()) written.removeAt(written.lastIndex)
-        marked = emptySet()
+        marked = emptyMap()
         invalidate()
     }
 
@@ -140,7 +144,7 @@ class PracticePad(context: Context, private val colors: Colors) : View(context) 
         nextStart = -1
         wrong = null
         meant = emptyList()
-        marked = emptySet()
+        marked = emptyMap()
     }
 
     /** [lines] drawn one after another, as they're written, then [onEnd] */
@@ -226,6 +230,8 @@ class PracticePad(context: Context, private val colors: Colors) : View(context) 
         for (i in 2 until points.size - 1 step 2) lineTo(points[i], points[i + 1])
     }
 
+    private fun paint(fault: Fault) = if (fault == Fault.ORDER) orderPaint else wrongPaint
+
     override fun onDraw(canvas: Canvas) {
         val side = minOf(width, height).toFloat()
         val left = (width - side) / 2
@@ -238,9 +244,9 @@ class PracticePad(context: Context, private val colors: Colors) : View(context) 
         for (line in guide) canvas.drawPath(path(line), guidePaint)
         guide.getOrNull(nextStart)?.takeIf { it.size >= 2 }?.let { canvas.drawCircle(it[0], it[1], 6 * dp, dotPaint) }
         drawPlayed(canvas)
-        written.forEachIndexed { i, stroke -> canvas.drawPath(path(stroke), if (i in marked) wrongPaint else inkPaint) }
+        written.forEachIndexed { i, stroke -> canvas.drawPath(path(stroke), marked[i]?.let(::paint) ?: inkPaint) }
         current?.let { canvas.drawPath(it, inkPaint) }
-        wrong?.let { canvas.drawPath(path(it), wrongPaint) }
+        wrong?.let { (stroke, fault) -> canvas.drawPath(path(stroke), paint(fault)) }
         for ((line, number) in meant) {
             if (line.size < 2) continue
             canvas.drawPath(path(line), meantPaint)

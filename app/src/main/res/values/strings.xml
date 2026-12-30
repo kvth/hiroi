@@ -792,7 +792,7 @@
     <string name="practice_guided">Guided</string>
     <string name="practice_recall">Recall</string>
     <string name="practice_trace_about">The character is in grey in the box, a dot where the next stroke starts. Each stroke is checked as you lift your finger.</string>
-    <string name="practice_guided_about">An empty box. Each stroke is checked as you lift your finger: a wrong one shows red, with the stroke meant dashed, a dot where it starts, to write instead.</string>
+    <string name="practice_guided_about">An empty box. Each stroke is checked as you lift your finger: a wrong one shows red (orange if it\'s one of its strokes, but not the next), with the stroke meant dashed, a dot where it starts, to write instead.</string>
     <string name="practice_recall_about">An empty box. It\'s checked once you\'ve written all its strokes, or tap ✓: which strokes were out of order, the other way round, unlike the one meant, too many or missing.</string>
     <string name="practice_start">Start</string>
     <string name="practice_start_count">Start: %1$d</string>

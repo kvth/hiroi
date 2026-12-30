@@ -807,8 +807,8 @@ pub fn harmonic_mean(values: &[i32]) -> i32 {
 }
 
 /// How many times its spelling's rank a word's rank in kana can be and still show beside it: a
-/// word's use goes down about as its rank goes up, so past this it's in kana one time in ten or less
-const KANA_RANK_LIMIT: i64 = 10;
+/// word's use goes down about as its rank goes up, so past this it's in kana one time in three or less
+const KANA_RANK_LIMIT: i64 = 2;
 
 /// The averages of a word's ranks, `lists` being each list's lowest of its spelling and lowest in
 /// kana (㋕; only some lists rank words in kana): the harmonic mean of each (上手い 1739, 535㋕).

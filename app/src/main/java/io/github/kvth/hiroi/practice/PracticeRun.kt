@@ -18,14 +18,20 @@ enum class Outcome { RIGHT, SLIPS, MISSED }
  */
 class Attempt {
     val mistakes = LinkedHashMap<String, Int>()
-    var hints = 0
+    /** The strokes a hint showed, by number from 0: one shown again doesn't count again */
+    private val hinted = mutableSetOf<Int>()
+    val hints: Int get() = hinted.size
     var shown = false
 
     fun mistake(kind: String) {
         mistakes[kind] = (mistakes[kind] ?: 0) + 1
     }
 
-    /** Right without help; a slip or two (a hint counts as one); else missed, as it is shown whole or with a stroke left out */
+    fun hint(stroke: Int) {
+        hinted += stroke
+    }
+
+    /** Right without help; a slip or two (each stroke hinted counts as one); else missed, as it is shown whole or with a stroke left out */
     fun outcome(): Outcome {
         val slips = mistakes.values.sum() + hints
         return when {

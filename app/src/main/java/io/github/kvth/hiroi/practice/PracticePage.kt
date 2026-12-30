@@ -76,7 +76,7 @@ class PracticePage(
     private val cueDetail = text(15f, secondary).apply { gravity = Gravity.CENTER }
     private val speakButton = button(R.string.practice_speak) { speakCue() }
     private val feedback = text(15f, primary).apply { gravity = Gravity.CENTER }
-    private val pad = PracticePad(activity, PracticePad.Colors(primary, secondary, accent, WRONG)).apply { onStroke = ::stroked }
+    private val pad = PracticePad(activity, PracticePad.Colors(primary, secondary, accent, WRONG, SLIPPED)).apply { onStroke = ::stroked }
     private val hintButton = button(R.string.practice_hint) { hint() }
     private val showButton = button(R.string.practice_show) { showStrokes() }
     private val undoButton = button(R.string.practice_undo) { undo() }
@@ -110,8 +110,8 @@ class PracticePage(
     /** Strokes lifted while one was being checked, to check after it */
     private val waiting = ArrayDeque<FloatArray>()
     private var checking = false
-    /** Which stroke a hint was taken for, so a second tap doesn't count again */
-    private var hintedAt = -1
+    /** Changes when the stroke being checked is taken back, so its answer is dropped */
+    private var checks = 0
     /** Changes with each character shown, so answers for the one before are dropped */
     private var shown = 0
     /** What the cue says aloud, for a kana */
@@ -451,9 +451,8 @@ class PracticePage(
         shown++
         attempt = Attempt()
         total = 0
-        hintedAt = -1
-        waiting.clear()
-        checking = false
+        dropUnchecked()
+        undoButton.isEnabled = true
         pad.clear()
         pad.writable = true
         resultPanel.visibility = View.GONE
@@ -461,7 +460,6 @@ class PracticePage(
         progress.text = activity.getString(R.string.practice_progress, run.index + 1, run.items.size)
         updateTally()
         val recall = help == KanjiPageSettings.RECALL
-        undoButton.visibility = if (recall) View.VISIBLE else View.GONE
         checkButton.visibility = if (recall) View.VISIBLE else View.GONE
         hintButton.visibility = if (recall) View.GONE else View.VISIBLE
         showCue(item)
@@ -579,7 +577,7 @@ class PracticePage(
         if (points.size < 2) return
         if (help == KanjiPageSettings.RECALL) {
             pad.add(points)
-            pad.marked = emptySet()
+            pad.marked = emptyMap()
             pad.meant = emptyList()
             feedback.text = ""
             if (total > 0 && pad.strokes.size >= total) checkAll()
@@ -594,16 +592,17 @@ class PracticePage(
         val points = waiting.removeFirstOrNull() ?: return
         checking = true
         val showing = shown
+        val check = checks
         val strokes = pad.strokes + listOf(points)
         val (w, h) = pad.width.toFloat() to pad.height.toFloat()
         background({ RustSetup.practiceStroke(strokes, w, h, item.character) }) { checked ->
-            if (showing != shown) return@background
+            if (showing != shown || check != checks) return@background
             checking = false
             if (checked == null) return@background
             if (checked.verdict == "right") {
                 pad.add(points)
                 pad.wrong = null
-                pad.meant = emptyList()
+                pad.meant = hintedAfter(checked.stroke)
                 feedback.text = activity.getString(R.string.practice_stroke_right, checked.stroke + 1, checked.total)
                 feedback.setTextColor(accent)
                 if (help == KanjiPageSettings.TRACE) pad.nextStart = checked.stroke + 1
@@ -614,9 +613,10 @@ class PracticePage(
                 waiting.clear()
                 if (checked.verdict == "extra") return@background
                 attempt.mistake(checked.verdict)
-                pad.wrong = points
-                pad.meant = listOf(checked.meant to checked.stroke)
-                feedback.setTextColor(WRONG)
+                val order = checked.verdict == "order"
+                pad.wrong = points to if (order) PracticePad.Fault.ORDER else PracticePad.Fault.WRONG
+                pad.meant = listOf(checked.meant to checked.stroke) + hintedAfter(checked.stroke)
+                feedback.setTextColor(if (order) SLIPPED else WRONG)
                 feedback.text = when (checked.verdict) {
                     "direction" -> activity.getString(R.string.practice_wrong_direction, checked.stroke + 1)
                     "order" -> activity.getString(R.string.practice_wrong_order, checked.asStroke + 1, checked.stroke + 1)
@@ -624,6 +624,16 @@ class PracticePage(
                 }
             }
         }
+    }
+
+    /** The strokes a hint shows that come after the [stroke]th: they stay until they're written */
+    private fun hintedAfter(stroke: Int) = pad.meant.filter { (_, number) -> number > stroke }
+
+    /** The strokes lifted but not checked yet, dropped */
+    private fun dropUnchecked() {
+        waiting.clear()
+        checking = false
+        checks++
     }
 
     /** Recall: everything written checked at once, which ends the character */
@@ -641,9 +651,16 @@ class PracticePage(
                 return@background
             }
             checked.mistakes.forEach { attempt.mistake(it.kind) }
-            pad.marked = checked.mistakes.filter { it.kind != "missing" }.map { it.written }.toSet()
+            pad.marked = checked.mistakes.filter { it.kind != "missing" }.groupBy({ it.written }, { it.kind })
+                .mapValues { (_, kinds) -> if (kinds.all { it == "order" }) PracticePad.Fault.ORDER else PracticePad.Fault.WRONG }
             pad.meant = checked.mistakes.filter { it.kind != "extra" && it.stroke >= 0 }.mapNotNull { m -> checked.strokes.getOrNull(m.stroke)?.let { it to m.stroke } }
-            feedback.setTextColor(if (checked.mistakes.isEmpty()) accent else WRONG)
+            feedback.setTextColor(
+                when {
+                    checked.mistakes.isEmpty() -> accent
+                    checked.mistakes.all { it.kind == "order" } -> SLIPPED
+                    else -> WRONG
+                },
+            )
             feedback.text = if (checked.mistakes.isEmpty()) {
                 activity.getString(R.string.handwriting_right)
             } else {
@@ -661,20 +678,21 @@ class PracticePage(
         }
     }
 
-    /** The next stroke dashed where it goes, which counts as a slip */
+    /** The next stroke dashed where it goes, and with each tap more the one after it; each counts as a slip */
     private fun hint() {
         val item = run?.current ?: return
         val n = pad.strokes.size
-        if (hintedAt != n) {
-            hintedAt = n
-            attempt.hints++
-        }
         val showing = shown
         val strokes = pad.strokes
         val (w, h) = pad.width.toFloat() to pad.height.toFloat()
         background({ RustSetup.practiceGuide(strokes, w, h, item.character) }) { guide ->
             if (showing != shown) return@background
-            guide?.strokes?.getOrNull(n)?.let { pad.meant = listOf(it to n) }
+            // A stroke was added or taken back meanwhile: the hint is for what's written now
+            if (pad.strokes.size != n) return@background hint()
+            val next = maxOf(n, (pad.meant.maxOfOrNull { it.second } ?: -1) + 1)
+            if (guide == null || next >= guide.strokes.size) return@background
+            attempt.hint(next)
+            pad.meant = (n..next).map { guide.strokes[it] to it }
         }
     }
 
@@ -690,10 +708,18 @@ class PracticePage(
         }
     }
 
+    /** The last stroke taken back: one still to be checked, the wrong one shown, else the last kept (the mistakes made stay) */
     private fun undo() {
-        pad.removeLast()
+        if (!pad.writable) return
+        when {
+            waiting.removeLastOrNull() != null -> return
+            checking -> return dropUnchecked()
+            pad.wrong != null -> pad.wrong = null
+            else -> pad.removeLast()
+        }
         pad.meant = emptyList()
         feedback.text = ""
+        if (help == KanjiPageSettings.TRACE) pad.nextStart = pad.strokes.size
     }
 
     /** The strokes written taken off, to start the character again (the mistakes made stay) */
@@ -705,7 +731,8 @@ class PracticePage(
             pad.guide = guide
             pad.nextStart = 0
         }
-        waiting.clear()
+        dropUnchecked()
+        undoButton.isEnabled = true
         feedback.text = ""
     }
 
@@ -714,6 +741,7 @@ class PracticePage(
         val run = run ?: return
         val item = run.current ?: return
         pad.writable = false
+        undoButton.isEnabled = false
         waiting.clear()
         val outcome = run.finish(attempt)
         updateTally()

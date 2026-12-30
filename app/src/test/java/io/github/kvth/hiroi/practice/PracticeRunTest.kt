@@ -10,7 +10,7 @@ import kotlin.random.Random
 class PracticeRunTest {
     private fun attempt(vararg kinds: String, hints: Int = 0, shown: Boolean = false) = Attempt().apply {
         kinds.forEach { mistake(it) }
-        this.hints = hints
+        repeat(hints) { hint(it) }
         this.shown = shown
     }
 
@@ -23,6 +23,16 @@ class PracticeRunTest {
         // Shown whole, or a stroke left out, is a miss
         assertEquals(Outcome.MISSED, attempt(shown = true).outcome())
         assertEquals(Outcome.MISSED, attempt("missing").outcome())
+    }
+
+    @Test
+    fun eachStrokeHintedCountsOnce() {
+        val attempt = attempt()
+        listOf(2, 3, 2).forEach { attempt.hint(it) }
+        assertEquals(2, attempt.hints)
+        assertEquals(Outcome.SLIPS, attempt.outcome())
+        attempt.hint(4)
+        assertEquals(Outcome.MISSED, attempt.outcome())
     }
 
     @Test
