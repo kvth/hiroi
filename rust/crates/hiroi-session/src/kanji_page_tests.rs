@@ -34,7 +34,7 @@ fn sections() -> Vec<kanji_levels::Section> {
 #[test]
 fn a_grid_of_kanji_coloured_by_your_words() {
     let deck = deck();
-    let html = page().grid(&sections(), Some(&deck), &rules(), false);
+    let html = page().grid(&sections(), Some(&deck), &rules(), false, false);
     // 日: two words, the best mature; 人: none
     assert!(html.contains("<button class=\"k\" data-k=\"日\" style=\"background: #28C85A66\">日<small>2</small></button>"), "{html}");
     assert!(html.contains("<button class=\"k\" data-k=\"人\">人</button>"), "{html}");
@@ -49,15 +49,26 @@ fn a_grid_of_kanji_coloured_by_your_words() {
     );
     // Some of many is never 0%, nor all but one 100%
     let many = section("N1", std::iter::once("日".to_string()).chain((1..=999).map(|i| format!("x{i}"))).collect());
-    let few = page().grid(&[many], Some(&deck), &rules(), false);
+    let few = page().grid(&[many], Some(&deck), &rules(), false, false);
     assert!(few.contains("1 in your deck <span class=\"share\">(&lt;1%)</span>:"), "{few}");
     assert!(html.contains("<a href=\"#s0\">N5</a>"), "{html}");
 }
 
 #[test]
+fn switches_between_the_jlpts_and_the_kankens_levels() {
+    let button = |kanken: bool, on: bool, label: &str| format!("<button class=\"mode{}\" onclick=\"hiroi({{type: 'levels', kanken: {kanken}}})\">{label}</button>", if on { " on" } else { "" });
+    let jlpt = page().grid(&sections(), None, &rules(), false, false);
+    assert!(jlpt.contains(&button(false, true, "JLPT")) && jlpt.contains(&button(true, false, "Kanken")), "{jlpt}");
+    let kanken = page().grid(&[section("Kanken pre-2", vec!["亜".into()])], None, &rules(), false, true);
+    assert!(kanken.contains(&button(false, false, "JLPT")) && kanken.contains(&button(true, true, "Kanken")), "{kanken}");
+    // The bar's links have only the level
+    assert!(kanken.contains("<a href=\"#s0\">pre-2</a>") && kanken.contains("<h2 id=\"s0\">Kanken pre-2 "), "{kanken}");
+}
+
+#[test]
 fn a_list_with_your_words_then_common_ones() {
     let deck = deck();
-    let html = page().grid(&sections(), Some(&deck), &rules(), true);
+    let html = page().grid(&sections(), Some(&deck), &rules(), true, false);
     assert!(html.contains("<span class=\"word\" data-word=\"日本\" style=\"border-bottom-color: #28C85A\">日本</span>"), "{html}");
     assert!(html.contains("<span class=\"common\" data-common=\"日\"></span>"), "{html}");
     // How many of yours, a tap showing them all; ⋯ for a row without any

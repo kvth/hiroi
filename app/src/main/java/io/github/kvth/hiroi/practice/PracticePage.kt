@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 /**
  * The kanji page's Practice tab: writing kanji or kana as they're meant to be written, stroke by
  * stroke. Its three screens: the form choosing what to practise (kanji from your words in Anki,
- * a JLPT level, the words looked up lately or a text, with a word or the kanji's meanings as the
+ * a JLPT or Kanken level, the words looked up lately or a text, with a word or the kanji's meanings as the
  * cue; or rows of the kana table, cued by their romaji, the other script or their sound) and how
  * much help there is ([KanjiPageSettings.TRACE], [KanjiPageSettings.GUIDED],
  * [KanjiPageSettings.RECALL]); writing them one after another ([PracticePad], each stroke checked
@@ -258,6 +258,7 @@ class PracticePage(
             listOf(
                 KanjiPageSettings.FROM_DECK to R.string.practice_from_deck,
                 KanjiPageSettings.FROM_JLPT to R.string.practice_from_jlpt,
+                KanjiPageSettings.FROM_KANKEN to R.string.practice_from_kanken,
                 KanjiPageSettings.FROM_RECENT to R.string.practice_from_recent,
                 KanjiPageSettings.FROM_TEXT to R.string.practice_from_text,
             ),
@@ -286,6 +287,10 @@ class PracticePage(
             }
             KanjiPageSettings.FROM_JLPT -> chips((5 downTo 1).map { "N$it" }, (5 downTo 1).map { it == settings.practiceLevel }) { i ->
                 settings.practiceLevel = 5 - i
+                buildSetup()
+            }
+            KanjiPageSettings.FROM_KANKEN -> chips(KanjiPageSettings.KANKEN_LEVELS, KanjiPageSettings.KANKEN_LEVELS.map { it == settings.practiceKanken }) { i ->
+                settings.practiceKanken = KanjiPageSettings.KANKEN_LEVELS[i]
                 buildSetup()
             }
             KanjiPageSettings.FROM_RECENT -> setup.addView(text(14f, secondary).apply { setText(R.string.practice_from_recent_about) })
@@ -403,6 +408,7 @@ class PracticePage(
                 args.put("rules", JSONArray(ids.toList()))
             }
             KanjiPageSettings.FROM_JLPT -> args.put("source", "jlpt").put("level", settings.practiceLevel)
+            KanjiPageSettings.FROM_KANKEN -> args.put("source", "kanken").put("level", settings.practiceKanken)
             KanjiPageSettings.FROM_RECENT -> {
                 // The latest first, each kanji with the word it was last looked up in
                 val words = RustHistory.words(activity).sortedByDescending { it.last }.map { it.word }

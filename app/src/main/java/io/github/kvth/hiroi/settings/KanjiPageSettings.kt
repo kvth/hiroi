@@ -3,12 +3,17 @@ package io.github.kvth.hiroi.settings
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The kanji page's: the tab it was left on, the grid or the list, the names you gave radicals, how handwriting is recognized, and what writing practice was last set to */
+/** The kanji page's: the tab it was left on, the levels the kanji are by, the grid or the list, the names you gave radicals, how handwriting is recognized, and what writing practice was last set to */
 class KanjiPageSettings(private val prefs: KeyValueStore) {
     /** [JLPT], [RADICALS], [WRITE] or [PRACTICE] */
     var tab: String
         get() = prefs.getString("tab", null)?.takeIf { it in TABS } ?: JLPT
         set(value) = prefs.edit().putString("tab", value).apply()
+
+    /** The kanji by Kanken level, not by JLPT level */
+    var kanken: Boolean
+        get() = prefs.getBoolean("kanken", false)
+        set(value) = prefs.edit().putBoolean("kanken", value).apply()
 
     /** The kanji by level as a list with words, not a grid */
     var list: Boolean
@@ -30,9 +35,9 @@ class KanjiPageSettings(private val prefs: KeyValueStore) {
         get() = choice("practiceKind", listOf(KANJI, KANA))
         set(value) = prefs.edit().putString("practiceKind", value).apply()
 
-    /** Where the kanji practised come from: [FROM_DECK], [FROM_JLPT], [FROM_RECENT] or [FROM_TEXT] */
+    /** Where the kanji practised come from: [FROM_DECK], [FROM_JLPT], [FROM_KANKEN], [FROM_RECENT] or [FROM_TEXT] */
     var practiceSource: String
-        get() = choice("practiceSource", listOf(FROM_DECK, FROM_JLPT, FROM_RECENT, FROM_TEXT))
+        get() = choice("practiceSource", listOf(FROM_DECK, FROM_JLPT, FROM_KANKEN, FROM_RECENT, FROM_TEXT))
         set(value) = prefs.edit().putString("practiceSource", value).apply()
 
     /** With [FROM_DECK]: the marks' rules whose words' kanji are practised, by id; none for all */
@@ -44,6 +49,11 @@ class KanjiPageSettings(private val prefs: KeyValueStore) {
     var practiceLevel: Int
         get() = prefs.getInt("practiceLevel", 5).coerceIn(1, 5)
         set(value) = prefs.edit().putInt("practiceLevel", value).apply()
+
+    /** With [FROM_KANKEN]: the level, one of [KANKEN_LEVELS] */
+    var practiceKanken: String
+        get() = choice("practiceKanken", KANKEN_LEVELS)
+        set(value) = prefs.edit().putString("practiceKanken", value).apply()
 
     /** With [FROM_TEXT]: the text whose kanji are practised */
     var practiceText: String
@@ -113,8 +123,10 @@ class KanjiPageSettings(private val prefs: KeyValueStore) {
         const val KANA = "kana"
         const val FROM_DECK = "deck"
         const val FROM_JLPT = "jlpt"
+        const val FROM_KANKEN = "kanken"
         const val FROM_RECENT = "recent"
         const val FROM_TEXT = "text"
+        val KANKEN_LEVELS = listOf("10", "9", "8", "7", "6", "5", "4", "3", "pre-2", "2", "pre-1", "1")
         val COUNTS = listOf(10, 20, 0)
         const val TRACE = "trace"
         const val GUIDED = "guided"

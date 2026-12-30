@@ -1,4 +1,4 @@
-// Kanji: core's kanji page (the JLPT levels' grid or list, the search by radicals; a web view of
+// Kanji: core's kanji page (the levels' grid or list, the search by radicals; a web view of
 // Rust's over the left slot) and a kanji's card (the results, over the right one), as the Kotlin
 // app's KanjiPane split in two.
 import { html, useState, useEffect, ask, Slot } from './ui.js';
@@ -15,7 +15,7 @@ export function KanjiPage() {
     <div class="split">
       <div class="side">
         <nav class="subtabs">
-          ${[['jlpt', 'JLPT'], ['radicals', 'Radicals']].map(([name, label]) => html`
+          ${[['jlpt', 'Levels'], ['radicals', 'Radicals']].map(([name, label]) => html`
             <button class=${tab === name ? 'on' : ''} onClick=${() => choose(name)}>${label}</button>`)}
         </nav>
         <${Slot} name="kanjiPage" />

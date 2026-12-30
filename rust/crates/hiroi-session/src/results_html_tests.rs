@@ -809,13 +809,13 @@ fn a_kanjis_card_has_your_words_with_it() {
 
 #[test]
 fn a_kanjis_card_says_where_the_kanji_page_has_it() {
-    // 届 is N2; with the rule it's coloured by, in its colour
+    // 届 is N2 and Kanken 5; with the rule it's coloured by, in its colour
     let html = results_html().with_kanji_rule(|k| (k == "届").then(|| ("Mature".to_string(), argb(0xFF28C85A))));
     let page = doc(&html, &result(vec![with_kanji(todoku_kanji())], vec![], 6), None, false);
-    has!(page, "<div class=\"kanji-place\"><span class=\"kanji-label\">Kanji page</span> N2 · <span style=\"color: #28C85A\">●</span> Mature</div>");
+    has!(page, "<div class=\"kanji-place\"><span class=\"kanji-label\">Kanji page</span> N2 · Kanken 5 · <span style=\"color: #28C85A\">●</span> Mature</div>");
     // Its level alone without marks, in a kanji result too
     let plain = doc(&results_html(), &result(vec![], todoku_kanji(), 1), None, false);
-    has!(plain, "<span class=\"kanji-label\">Kanji page</span> N2</div>");
+    has!(plain, "<span class=\"kanji-label\">Kanji page</span> N2 · Kanken 5</div>");
     // A kanji no list has is in "Others in your deck" only if your words have it
     let rare = vec![kanji_entry("龘", "", "", &["dragons"], "KANJIDIC")];
     let html = results_html().with_deck_words(|_| vec![("龘龘".to_string(), argb(0xFF28C85A))]);
@@ -2146,9 +2146,9 @@ mod golden {
             };
             let kanji: Vec<String> = words.keys().flat_map(|w| w.chars().filter(|&c| crate::japanese::japanese::is_kanji(c)).map(String::from).collect::<Vec<_>>()).collect();
             let sections = kanji_levels::sections(&kanji);
-            out.push(line("", "kanji-grid", Some(page.grid(&sections, Some(&deck), &rules, false))));
-            out.push(line("", "kanji-list", Some(page.grid(&sections, Some(&deck), &rules, true))));
-            out.push(line("", "kanji-grid-alone", Some(page.grid(&sections[..2.min(sections.len())], None, &rules, false))));
+            out.push(line("", "kanji-grid", Some(page.grid(&sections, Some(&deck), &rules, false, false))));
+            out.push(line("", "kanji-list", Some(page.grid(&sections, Some(&deck), &rules, true, false))));
+            out.push(line("", "kanji-grid-alone", Some(page.grid(&sections[..2.min(sections.len())], None, &rules, false, false))));
             let nicknames: HashMap<String, Vec<String>> = [("口", vec!["box"]), ("木", vec!["tree", "wood"])]
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v.into_iter().map(str::to_string).collect()))

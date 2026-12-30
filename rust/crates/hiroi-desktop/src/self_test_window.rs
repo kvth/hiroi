@@ -163,6 +163,27 @@ pub async fn run(
     }
     pause(500).await;
     snapshot_window(window, &dir.join("page-kanji-card.png")).await?;
+    // The Kanken's levels, through the grid's own button, and back to the JLPT's
+    for (label, first, file) in [("Kanken", "Kanken 10", Some("page-kanji-kanken.png")), ("JLPT", "N5", None)] {
+        kanji.grid.run(&format!("[...document.querySelectorAll('.mode')].find(it => it.textContent === '{label}').click()"));
+        let mut shown = String::new();
+        for _ in 0..100 {
+            pause(50).await;
+            // Null while the page loads
+            shown = eval(&kanji.grid, "document.querySelector('h2')?.textContent ?? ''").await.unwrap_or_default();
+            if shown.starts_with(first) {
+                break;
+            }
+        }
+        if !shown.starts_with(first) {
+            return Err(format!("the kanji page by {label} starts with {shown:?}"));
+        }
+        writeln!(report, "kanji page by {label}: {shown} first").unwrap();
+        if let Some(file) = file {
+            pause(500).await;
+            snapshot_window(window, &dir.join(file)).await?;
+        }
+    }
     // The radicals, through the page's own button
     window.page.run("document.querySelectorAll('.subtabs button')[1].click()");
     for _ in 0..100 {

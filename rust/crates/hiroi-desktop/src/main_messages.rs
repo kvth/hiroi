@@ -49,7 +49,7 @@ pub enum Message {
     Search { text: String },
     /// Back (←, Alt+←): from a word looked up in a definition, else to the search before
     Back,
-    /// The kanji page's JLPT or Radicals (`jlpt`, `radicals`)
+    /// The kanji page's Levels or Radicals (`jlpt`, `radicals`)
     KanjiTab { tab: String },
     /// A step of the self-test's, the page's own words
     SelfTest { text: String },

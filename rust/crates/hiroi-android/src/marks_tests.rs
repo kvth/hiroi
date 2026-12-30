@@ -152,6 +152,9 @@ fn makes_the_kanji_page_coloured_by_the_deck() {
     let pages = kanji_page(&file, &stores, &kanji, "pages", &json!({"colors": colors})).unwrap();
     assert!(pages["grid"].as_str().unwrap().contains("勉"));
     assert!(pages["radicals"].as_str().unwrap().contains("<html") || pages["radicals"].as_str().unwrap().contains("<!"));
+    kanji.edit().put_boolean("kanken", true).apply();
+    let kanken = kanji_page(&file, &stores, &kanji, "pages", &json!({"colors": colors})).unwrap();
+    assert!(pages["grid"].as_str().unwrap().contains(">N5</a>") && kanken["grid"].as_str().unwrap().contains(">pre-2</a>"));
     let update = kanji_page(
         &file,
         &stores,
@@ -195,6 +198,8 @@ fn picks_kanji_to_practise_writing() {
     assert_eq!(json!(["勉強"]), learning[0]["words"]);
     let n5 = page("practiceSet", json!({"source": "jlpt", "level": 5}));
     assert!(n5.as_array().unwrap().len() > 70 && n5.as_array().unwrap().iter().any(|k| k["kanji"] == "日"));
+    let pre2 = page("practiceSet", json!({"source": "kanken", "level": "pre-2"}));
+    assert_eq!(328, pre2.as_array().unwrap().len());
     // A list as it is, each once, only kanji whose strokes are known
     assert_eq!(
         json!([{"kanji": "強", "words": ["勉強"]}, {"kanji": "犬", "words": []}]),

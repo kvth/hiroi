@@ -753,7 +753,7 @@
     <string name="search_scope_one">There\'s only one dictionary turned on to search</string>
     <string name="kanji_title">Kanji</string>
     <string name="home_kanji_summary">By JLPT level, coloured by the words you have in Anki; by radicals; written by hand</string>
-    <string name="kanji_tab_jlpt">JLPT</string>
+    <string name="kanji_tab_levels">Levels</string>
     <string name="kanji_tab_radicals">Radicals</string>
     <string name="kanji_tab_write">Write</string>
     <string name="kanji_tab_practice">Practice</string>
@@ -763,6 +763,7 @@
     <string name="practice_from">From</string>
     <string name="practice_from_deck">My Anki words</string>
     <string name="practice_from_jlpt">JLPT</string>
+    <string name="practice_from_kanken">Kanken</string>
     <string name="practice_from_recent">Looked up lately</string>
     <string name="practice_from_text">Text</string>
     <string name="practice_no_deck">No words from Anki yet: the marks bring them (Anki → Marks…), each kanji coloured by how well you know its words.</string>

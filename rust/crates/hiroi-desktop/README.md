@@ -47,7 +47,7 @@ mark of the word's own rule, as its Anki tag has it, not of a part of it).
 | `main_window.rs` | the window: its page, the web views over its slots, Search (SearchSteps, Back), the answers to its pages' questions | MainWindow.kt, Dialogs.kt (the window's) |
 | `main_messages.rs` | the messages between the window's page and Rust, as serde enums (listed in its doc comment) | |
 | `settings_pages.rs` | the settings forms (rows Rust describes, saved as they change): card format, marks, results, Tatoeba, audio, translation | SettingsPages.kt, Form.kt |
-| `kanji_pane.rs` | the kanji page (core's KanjiPage: JLPT grid or list, radicals) and a kanji's card | KanjiPane.kt |
+| `kanji_pane.rs` | the kanji page (core's KanjiPage: JLPT or Kanken levels' grid or list, radicals) and a kanji's card | KanjiPane.kt |
 | `dictionary_import.rs` | the collection out; dictionary updates (core's DictionaryUpdates, FoundUpdates), as the phone's page | DictionaryImport.kt, MainActivity's updates |
 | `settings_import.rs` | a settings backup in and out (core's SettingsBackup, SettingsArchive) | SettingsImport.kt |
 | `offline_examples.rs` | Tatoeba's sentences downloaded and made here (core's ExampleCorpus), monthly | OfflineExamples.kt |
@@ -224,7 +224,7 @@ window's own HTML, CSS and JS, 13 KB of Preact and htm.
   The toast is a GTK label above them.
 - **Pages**: Search (typed, 120 ms; Japanese completes, romaji and meanings search; ← and Alt+← and
   the mouse's back button go back through core's SearchSteps, scrolled as left; a tile searches its
-  word); Kanji (JLPT grid or list coloured by the marks, radicals with names of your own, a
+  word); Kanji (JLPT or Kanken levels' grid or list coloured by the marks, radicals with names of your own, a
   kanji's card; made when first shown); Dictionaries (import with progress, the collection in and
   out, order, switches, delete, files dropped on the window, updates: check, the weekly check, the
   update dialog, download and replace keeping settings that name it); Anki (AnkiConnect, deck, note

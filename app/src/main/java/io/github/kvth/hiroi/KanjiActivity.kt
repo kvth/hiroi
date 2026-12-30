@@ -30,7 +30,7 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The kanji, three ways, each a tab: by JLPT level and beyond, as a grid or a list with words;
+ * The kanji, three ways, each a tab: by JLPT or Kanken level and beyond, as a grid or a list with words;
  * by their radicals, as Akebi finds them; and written by hand ([HandwritingPad]); and a fourth tab
  * to practise writing kanji and kana ([PracticePage]). Each kanji is
  * coloured as the marks colour your words in Anki; a tap opens its card, as the overlay shows
@@ -108,7 +108,7 @@ class KanjiActivity : SubpageActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(pad / 2, pad / 2, pad / 2, pad / 4)
             for ((tab, label) in listOf(
-                KanjiPageSettings.JLPT to R.string.kanji_tab_jlpt,
+                KanjiPageSettings.JLPT to R.string.kanji_tab_levels,
                 KanjiPageSettings.RADICALS to R.string.kanji_tab_radicals,
                 KanjiPageSettings.WRITE to R.string.kanji_tab_write,
                 KanjiPageSettings.PRACTICE to R.string.kanji_tab_practice,
@@ -191,6 +191,10 @@ class KanjiActivity : SubpageActivity() {
         when (message.optString("type")) {
             "kanji" -> showKanji(message.getString("kanji"))
             "word" -> showWord(message.getString("word"))
+            "levels" -> {
+                settings.kanken = message.optBoolean("kanken")
+                load()
+            }
             "mode" -> {
                 settings.list = message.optBoolean("list")
                 load()

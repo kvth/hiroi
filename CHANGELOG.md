@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.26.0
+
+- **The kanji by Kanken level**: on the kanji page's first tab, now called **Levels**, **JLPT** and **Kanken** at the top switch between the JLPT's levels and the Kanken's, 10 to 1 with pre-2 and pre-1, coloured by your words and counted per level as before. The levels are the current ones (since the 2020 change) and come with the app, so no kanji dictionary needs to have them.
+- **Practise a Kanken level**: **Practice** has **Kanken** beside **JLPT** under *From*.
+- **A kanji's card says its Kanken level**: its **Kanji page** line has it after the JLPT level: N3 · Kanken 6.
+- **Fixed: a tap on a level showed its kanji without its heading**, which was behind the bar of levels.
+
 ## 6.25.0
 
 - **Practice: Hint goes on**: each further tap on **Hint** shows the stroke after it too, and they stay until you've written them. Each stroke shown counts as a slip.

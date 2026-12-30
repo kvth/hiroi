@@ -1,5 +1,5 @@
 //! The kanji page, as the phone's (its KanjiActivity) without handwriting, and the Kotlin app's
-//! KanjiPane.kt: the JLPT levels' kanji in a grid (or a list with common words), coloured by your
+//! KanjiPane.kt: the JLPT's or Kanken's levels' kanji in a grid (or a list with common words), coloured by your
 //! words in Anki as the marks synced them, and the search by radicals (core's [KanjiPage], each in
 //! a web view of its own under [Policy::Results], as it has inline scripts); a kanji's card in a
 //! [ResultsView] beside them. The window lays the three views over its page's slots.
@@ -34,6 +34,10 @@ const COMMON_WORDS: usize = 8;
 enum Message {
     Kanji { kanji: String },
     Word { word: String },
+    Levels {
+        #[serde(default)]
+        kanken: bool,
+    },
     Mode {
         #[serde(default)]
         list: bool,
@@ -196,7 +200,9 @@ impl KanjiPane {
             let page_settings = KanjiPageSettings::new(&*kanji_store);
             let deck_list: Vec<String> = deck.as_ref().map(|it| it.kanji().map(str::to_owned).collect()).unwrap_or_default();
             let page = KanjiPage::new(colors);
-            let grid = page.grid(&kanji_levels::sections(&deck_list), deck.as_deref(), &rules, page_settings.list());
+            let kanken = page_settings.kanken();
+            let sections = if kanken { kanji_levels::kanken_sections(&deck_list) } else { kanji_levels::sections(&deck_list) };
+            let grid = page.grid(&sections, deck.as_deref(), &rules, page_settings.list(), kanken);
             let nicknames: HashMap<String, Vec<String>> = page_settings.nicknames().into_iter().collect();
             let radicals_html = page.radicals(radicals::all(), &nicknames);
             with_pane(id, move |pane| {
@@ -225,6 +231,11 @@ impl KanjiPane {
         match message {
             Message::Kanji { kanji } => self.results.look_up_kanji(&kanji, show),
             Message::Word { word } => self.results.look_up(&word, 0, None, show),
+            Message::Levels { kanken } => {
+                let store = settings_store();
+                KanjiPageSettings::new(&*store).set_kanken(kanken);
+                self.load();
+            }
             Message::Mode { list } => {
                 let store = settings_store();
                 KanjiPageSettings::new(&*store).set_list(list);

@@ -1,7 +1,7 @@
 //! Port of the Kotlin core's `japanese/KanjiLists.kt`: [`KanjiLevel`] and
 //! the objects `KanjiLevels` and `Radicals` as the modules [`kanji_levels`] and [`radicals`].
 
-/// A kanji's JLPT level (5 for N5 to 1 for N1), school grade (8: the rest of the Jōyō kanji, 9 and 10: name kanji), strokes and frequency rank
+/// A kanji's JLPT level (5 for N5 to 1 for N1), school grade (8: the rest of the Jōyō kanji, 9 and 10: name kanji), strokes, frequency rank and Kanken level (one of [`kanji_levels::KANKEN`])
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct KanjiLevel {
     pub kanji: String,
@@ -9,6 +9,7 @@ pub struct KanjiLevel {
     pub grade: Option<i32>,
     pub strokes: Option<i32>,
     pub frequency: Option<i32>,
+    pub kanken: Option<String>,
 }
 
 /// A radical to find kanji by: its `strokes`, `names` to type (its meanings, its Japanese name) and the `kanji` it's in
@@ -27,7 +28,8 @@ fn is_single_kanji(text: &str) -> bool {
 }
 
 /// The kanji page's lists: kanji-levels.txt (a resource next to the Kotlin class), made by
-/// scripts/make-kanji-lists.py from Jonathan Waller's JLPT lists (CC BY) and KANJIDIC (CC BY-SA).
+/// scripts/make-kanji-lists.py from Jonathan Waller's JLPT lists (CC BY), Kanjium's
+/// Kanken levels and KANJIDIC (both CC BY-SA).
 pub mod kanji_levels {
     use std::cmp::Ordering;
     use std::sync::LazyLock;
@@ -66,6 +68,7 @@ pub mod kanji_levels {
                     grade: int(f[2]),
                     strokes: int(f[3]),
                     frequency: int(f[4]),
+                    kanken: f.get(5).filter(|s| KANKEN.contains(*s)).map(|s| s.to_string()),
                 },
             );
         }
@@ -122,6 +125,29 @@ pub mod kanji_levels {
             name: JINMEIYO.to_string(),
             kanji: sorted(names, order),
         });
+        with_others(sections, deck, levels)
+    }
+
+    /// [`kanken_sections_with`] the app's levels
+    pub fn kanken_sections<S: AsRef<str>>(deck: &[S]) -> Vec<Section> {
+        kanken_sections_with(deck, all())
+    }
+
+    /// The grid's sections by Kanken level: 10 to 1 ([`KANKEN`]), then every other kanji of `deck`,
+    /// as [`sections_with`] has them
+    pub fn kanken_sections_with<S: AsRef<str>>(deck: &[S], levels: &IndexMap<String, KanjiLevel>) -> Vec<Section> {
+        let sections = KANKEN
+            .iter()
+            .map(|&level| Section {
+                name: kanken_name(level),
+                kanji: sorted(levels.values().filter(|l| l.kanken.as_deref() == Some(level)).collect(), order),
+            })
+            .collect();
+        with_others(sections, deck, levels)
+    }
+
+    /// `sections`, then the kanji of `deck` none of them has; without the empty ones
+    fn with_others<S: AsRef<str>>(mut sections: Vec<Section>, deck: &[S], levels: &IndexMap<String, KanjiLevel>) -> Vec<Section> {
         let listed: IndexSet<&str> = sections.iter().flat_map(|s| s.kanji.iter().map(String::as_str)).collect();
         let others: IndexSet<&str> = deck
             .iter()
@@ -181,6 +207,20 @@ pub mod kanji_levels {
             _ => None,
         }
     }
+
+    /// The section of [`kanken_sections`] `kanji` is in by its level; None if it has none
+    pub fn kanken_section_of(kanji: &str) -> Option<String> {
+        all().get(kanji)?.kanken.as_deref().map(kanken_name)
+    }
+
+    /// The section of the Kanken level `level`: "Kanken pre-2"
+    pub fn kanken_name(level: &str) -> String {
+        format!("{KANKEN_PREFIX}{level}")
+    }
+
+    /// The Kanken's levels, the easiest first
+    pub const KANKEN: [&str; 12] = ["10", "9", "8", "7", "6", "5", "4", "3", "pre-2", "2", "pre-1", "1"];
+    pub const KANKEN_PREFIX: &str = "Kanken ";
 
     pub const JOYO: &str = "Jōyō, not in the JLPT lists";
     pub const JINMEIYO: &str = "Name kanji (jinmeiyō)";

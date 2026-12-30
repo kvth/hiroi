@@ -312,7 +312,7 @@ pub(crate) async fn ask(
 /// - "practiceSet" `{source, rules, level, kanji}`: kanji to practise writing, whose strokes are
 ///   known, `[{kanji, words: [word…]}]` with your words with each, the best known first: those of
 ///   your words in Anki coloured by one of `rules` (source "deck"), of JLPT level `level` ("jlpt",
-///   5 for N5), or `kanji` as they are ("list"); the commonest first, but for a list
+///   5 for N5), of Kanken level `level` ("kanken", "10" to "1"), or `kanji` as they are ("list"); the commonest first, but for a list
 pub(crate) fn kanji_page(
     file: &KnownWordsFile,
     stores: &MarkStores,
@@ -345,8 +345,10 @@ pub(crate) fn kanji_page(
         "pages" => {
             let deck_list: Vec<String> = deck.as_ref().map(|it| it.kanji().map(str::to_owned).collect()).unwrap_or_default();
             let page = KanjiPage::new(colors());
+            let kanken = page_settings.kanken();
+            let sections = if kanken { kanji_levels::kanken_sections(&deck_list) } else { kanji_levels::sections(&deck_list) };
             json!({
-                "grid": page.grid(&kanji_levels::sections(&deck_list), deck.as_deref(), &rules(), page_settings.list()),
+                "grid": page.grid(&sections, deck.as_deref(), &rules(), page_settings.list(), kanken),
                 "radicals": page.radicals(radicals::all(), &nicknames()),
             })
         }
@@ -403,6 +405,10 @@ pub(crate) fn kanji_page(
                 "jlpt" => {
                     let name = format!("N{}", args["level"].as_i64().unwrap_or(5));
                     kanji_levels::sections(&[] as &[&str]).into_iter().find(|s| s.name == name).map(|s| s.kanji).unwrap_or_default()
+                }
+                "kanken" => {
+                    let name = kanji_levels::kanken_name(args["level"].as_str().unwrap_or("10"));
+                    kanji_levels::kanken_sections(&[] as &[&str]).into_iter().find(|s| s.name == name).map(|s| s.kanji).unwrap_or_default()
                 }
                 _ => args["kanji"]
                     .as_array()

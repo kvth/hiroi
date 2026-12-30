@@ -6,15 +6,18 @@ rust/crates/hiroi-base/data/japanese/:
   rest of the Jōyō kanji, 9 and 10 for the name kanji), strokes and frequency rank, from
   kanji-data's kanji.json: the levels are Jonathan Waller's JLPT Resources'
   (http://www.tanos.co.uk/jlpt/, CC BY), the rest KANJIDIC's (EDRDG, CC BY-SA 4.0). Its
-  WaniKani fields aren't used.
+  WaniKani fields aren't used. Its Kanken level (10 to 1) is Kanjium's (CC BY-SA 4.0), only for
+  the 6355 kanji of JIS X 0208, which Kanken's levels are made of: a kanji Kanjium has in two
+  forms (頬 and 頰) has its level in the one mostly typed.
 - radicals.txt: the radicals of EDRDG's RADKFILE (radkfilex, CC BY-SA 4.0), each with its strokes,
   names to find it by (the meanings of the kanji it is, else its own; its Japanese name if it has
   a common one) and the kanji it's in. A radical RADKFILE writes as a kanji with it (化 for 亻)
   is written as itself.
 
-Usage: scripts/make-kanji-lists.py <kanji.json> <radkfilex> [out-dir]
+Usage: scripts/make-kanji-lists.py <kanji.json> <radkfilex> <kanjidict.txt> [out-dir]
 kanji.json: https://github.com/davidluzgouveia/kanji-data (MIT)
 radkfilex: in http://ftp.edrdg.org/pub/Nihongo/kradzip.zip (EUC-JP)
+kanjidict.txt: https://github.com/mifunetoshiro/kanjium, data/source_files (CC BY-SA 4.0)
 """
 import json
 import sys
@@ -22,13 +25,18 @@ from pathlib import Path
 
 LEVELS_HEADER = """\
 # Kanji with their JLPT level (1 to 5 for N1 to N5, - if none), school grade (1 to 6; 8 the rest
-# of the Jōyō kanji; 9 and 10 the name kanji; - if none), strokes and frequency rank (-: not
-# among the 2500 commonest).
+# of the Jōyō kanji; 9 and 10 the name kanji; - if none), strokes, frequency rank (-: not
+# among the 2500 commonest) and Kanken level (10 to 3, pre-2, 2, pre-1, 1; - if none).
 # Made by scripts/make-kanji-lists.py from kanji-data (https://github.com/davidluzgouveia/kanji-data,
 # MIT): the JLPT levels are Jonathan Waller's (JLPT Resources, http://www.tanos.co.uk/jlpt/,
-# CC BY), the rest is KANJIDIC's (https://www.edrdg.org/wiki/index.php/KANJIDIC_Project,
+# CC BY), the Kanken levels Kanjium's (https://github.com/mifunetoshiro/kanjium, Uros O.,
+# CC BY-SA 4.0), the rest is KANJIDIC's (https://www.edrdg.org/wiki/index.php/KANJIDIC_Project,
 # Electronic Dictionary Research and Development Group, CC BY-SA 4.0); so is this file.
 """
+
+# The Kanken levels as kanjidict.txt writes them, in its KANKEN column
+KANKEN_LEVELS = ["10", "9", "8", "7", "6", "5", "4", "3", "pre-2", "2", "pre-1", "1"]
+KANKEN = 14
 
 RADICALS_HEADER = """\
 # The radicals to find kanji by, with their strokes, names to find them by (comma-separated) and
@@ -75,12 +83,25 @@ NAMES = {
 }
 
 
+def in_jis_x_0208(character):
+    try:
+        # Two bytes between the escape sequences to it and back
+        return len(character) == 1 and len(character.encode("iso2022_jp")) == 8
+    except UnicodeEncodeError:
+        return False
+
+
 def main():
-    if len(sys.argv) < 3:
+    if len(sys.argv) < 4:
         sys.exit(__doc__)
     kanji = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     radk = Path(sys.argv[2]).read_bytes().decode("euc_jp")
-    out = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(__file__).resolve().parent.parent / "rust/crates/hiroi-base/data/japanese"
+    out = Path(sys.argv[4]) if len(sys.argv) > 4 else Path(__file__).resolve().parent.parent / "rust/crates/hiroi-base/data/japanese"
+    kanken = {}
+    for line in Path(sys.argv[3]).read_text(encoding="utf-8-sig").splitlines():
+        fields = line.split("\t")
+        if fields[KANKEN] in KANKEN_LEVELS and in_jis_x_0208(fields[0]):
+            kanken[fields[0]] = fields[KANKEN]
 
     radicals = []  # (glyph, strokes, kanji)
     for line in radk.splitlines():
@@ -98,10 +119,13 @@ def main():
     in_radk = {k for _, _, ks in radicals for k in ks}
     lines = []
     for character, info in kanji.items():
-        if character not in in_radk and info.get("jlpt_new") is None and info.get("grade") is None:
+        if character not in in_radk and character not in kanken and info.get("jlpt_new") is None and info.get("grade") is None:
             continue
-        lines.append("\t".join([character, field(info.get("jlpt_new")), field(info.get("grade")), field(info.get("strokes")), field(info.get("freq"))]))
+        lines.append("\t".join([character, field(info.get("jlpt_new")), field(info.get("grade")), field(info.get("strokes")), field(info.get("freq")), field(kanken.get(character))]))
     lines.sort(key=lambda l: l.split("\t")[0])
+    unknown = set(kanken) - set(kanji)
+    if unknown:
+        sys.exit(f"Kanken kanji kanji.json doesn't have: {''.join(sorted(unknown))}")
     (out / "kanji-levels.txt").write_text(LEVELS_HEADER + "\n".join(lines) + "\n", encoding="utf-8")
 
     radical_lines = []

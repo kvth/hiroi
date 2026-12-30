@@ -57,6 +57,38 @@ fn a_kanjis_section_is_the_one_its_in() {
 }
 
 #[test]
+fn sections_are_the_kanken_levels_then_the_decks_others() {
+    let sections = kanji_levels::kanken_sections(&["鬱", "龘", "頰", "ひ"]);
+    let counts: Vec<(&str, usize)> = sections.iter().map(|s| (s.name.as_str(), s.kanji.len())).collect();
+    // The 2136 Jōyō kanji down to 2, the rest of JIS X 0208's 6355 in pre-1 and 1
+    assert_eq!(
+        vec![
+            ("Kanken 10", 80),
+            ("Kanken 9", 160),
+            ("Kanken 8", 200),
+            ("Kanken 7", 202),
+            ("Kanken 6", 193),
+            ("Kanken 5", 191),
+            ("Kanken 4", 313),
+            ("Kanken 3", 284),
+            ("Kanken pre-2", 328),
+            ("Kanken 2", 185),
+            ("Kanken pre-1", 1159),
+            ("Kanken 1", 3060),
+            (DECK, 2),
+        ],
+        counts
+    );
+    // The commonest first; the prefectures' kanji are 7's (岡, once 2's); 頬 is 2's as it's typed
+    assert_eq!("日", sections[0].kanji[0]);
+    assert_eq!(Some("Kanken 7".to_string()), kanji_levels::kanken_section_of("岡"));
+    assert_eq!(Some("Kanken 2".to_string()), kanji_levels::kanken_section_of("頬"));
+    assert_eq!(None, kanji_levels::kanken_section_of("龘"));
+    let all: Vec<&String> = sections.iter().flat_map(|s| &s.kanji).collect();
+    assert_eq!(all.len(), all.iter().collect::<IndexSet<_>>().len());
+}
+
+#[test]
 fn the_decks_other_kanji_come_last() {
     // 鬱 is N1; 龘 is no list's; ひ isn't a kanji
     let sections = kanji_levels::sections(&["鬱", "龘", "ひ"]);

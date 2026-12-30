@@ -1,13 +1,13 @@
 //! Port of the Kotlin core's `KanjiPage.kt`.
 //!
-//! The kanji page's views, as HTML in the results' colours: the kanji by JLPT level and beyond
+//! The kanji page's views, as HTML in the results' colours: the kanji by JLPT or Kanken level and beyond
 //! ([KanjiPage::grid]: a grid, or a list with words), and finding kanji by their radicals
 //! ([KanjiPage::radicals]). Each kanji is coloured as the marks colour your words ([DeckKanji]):
 //! by the best known of your words with it, with how many there are. What's tapped goes to Hiroi
-//! as hiroi({type…}): "kanji" (open its card), "mode" (grid or list), "common" (a row's common
+//! as hiroi({type…}): "kanji" (open its card), "levels" (by JLPT or Kanken level), "mode" (grid or list), "common" (a row's common
 //! words, when it scrolls into view), "word" (look a word up), "radical" (choose or drop one),
 //! "radicalQuery" (find radicals by name), "nickname" (give one a name of your own),
-//! "clearRadicals". The page is the Kotlin's byte for byte.
+//! "clearRadicals".
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -52,9 +52,12 @@ impl KanjiPage {
     /// `list`, a row per kanji with your words (the best known first) and then common words,
     /// which are asked for as the row comes into view ([KanjiPage::common_words] fills them). A
     /// row shows one line of them, and how many of yours there are, which a tap shows them all with.
-    pub fn grid(&self, sections: &[kanji_levels::Section], deck: Option<&DeckKanji>, rules: &Rules, list: bool) -> String {
+    /// `kanken`: whether the sections are the Kanken's levels, not the JLPT's, for the bar's switch.
+    pub fn grid(&self, sections: &[kanji_levels::Section], deck: Option<&DeckKanji>, rules: &Rules, list: bool, kanken: bool) -> String {
         let mut s = String::new();
         s.push_str("<div class=\"bar\">");
+        let _ = write!(s, "<button class=\"mode{}\" onclick=\"hiroi({{type: 'levels', kanken: false}})\">JLPT</button>", if !kanken { " on" } else { "" });
+        let _ = write!(s, "<button class=\"mode{}\" onclick=\"hiroi({{type: 'levels', kanken: true}})\">Kanken</button><span class=\"gap\"></span>", if kanken { " on" } else { "" });
         let _ = write!(s, "<button class=\"mode{}\" onclick=\"hiroi({{type: 'mode', list: false}})\">Grid</button>", if !list { " on" } else { "" });
         let _ = write!(s, "<button class=\"mode{}\" onclick=\"hiroi({{type: 'mode', list: true}})\">List</button>", if list { " on" } else { "" });
         s.push_str("</div><nav class=\"levels\">");
@@ -280,13 +283,13 @@ fn cell(s: &mut String, kanji: &str, deck: Option<&DeckKanji>, rules: &Rules) {
     s.push_str("</button>");
 }
 
-/// N5, Jōyō, Names, Deck: a section's name in the bar of links to them
+/// N5, Jōyō, Names, Deck, pre-2: a section's name in the bar of links to them
 fn short(name: &str) -> &str {
     match name {
         kanji_levels::JOYO => "Jōyō",
         kanji_levels::JINMEIYO => "Names",
         kanji_levels::DECK => "Deck",
-        _ => name,
+        _ => name.strip_prefix(kanji_levels::KANKEN_PREFIX).unwrap_or(name),
     }
 }
 
@@ -318,11 +321,12 @@ const STYLE_SOURCE: &str = r#"
         body { margin: 0; padding: 0 12px 24px; color: ${colors.text}; background: ${colors.background}; font-family: sans-serif; }
         button { font: inherit; color: inherit; }
         .bar { display: flex; gap: 6px; padding: 10px 0 4px; }
+        .gap { flex: 1; }
         .mode { border: 1px solid ${colors.secondary}66; background: none; border-radius: 14px; padding: 3px 14px; }
         .mode.on { background: ${colors.accent}26; color: ${colors.accent}; border-color: ${colors.accent}; font-weight: bold; }
         .levels { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; overflow-x: auto; padding: 6px 0; background: ${colors.background}; }
         .levels a { flex: none; padding: 3px 10px; border-radius: 14px; color: ${colors.accent}; text-decoration: none; background: ${colors.accent}14; }
-        h2 { margin: 16px 0 2px; font-size: 1.15em; }
+        h2 { margin: 16px 0 2px; font-size: 1.15em; scroll-margin-top: 46px; }
         h2 .count, .summary { color: ${colors.secondary}; font-size: 0.8em; font-weight: normal; }
         .summary .rule { white-space: nowrap; margin-left: 4px; }
         .summary .share { opacity: 0.8; }

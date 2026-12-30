@@ -11,7 +11,7 @@ pub const WRITE: &str = "write";
 pub const PRACTICE: &str = "practice";
 pub const TABS: [&str; 4] = [JLPT, RADICALS, WRITE, PRACTICE];
 
-/// The kanji page's: the tab it was left on, the grid or the list, and the names you gave radicals
+/// The kanji page's: the tab it was left on, the levels the kanji are by, the grid or the list, and the names you gave radicals
 pub struct KanjiPageSettings<'a> {
     prefs: &'a dyn KeyValueStore,
 }
@@ -31,6 +31,15 @@ impl<'a> KanjiPageSettings<'a> {
 
     pub fn set_tab(&self, value: &str) {
         self.prefs.edit().put_string("tab", Some(value)).apply()
+    }
+
+    /// The kanji by Kanken level, not by JLPT level
+    pub fn kanken(&self) -> bool {
+        self.prefs.get_boolean("kanken", false)
+    }
+
+    pub fn set_kanken(&self, value: bool) {
+        self.prefs.edit().put_boolean("kanken", value).apply()
     }
 
     /// The kanji by level as a list with words, not a grid

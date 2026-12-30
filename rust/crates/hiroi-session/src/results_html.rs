@@ -1954,20 +1954,19 @@ impl<'p> Page<'p> {
         out.push_str("</div>");
     }
 
-    /// "Kanji page N3 · ● Mature": where the kanji page has `character`, the section of its grid
-    /// ([kanji_levels::section_of]; `in_deck`: whether your words have it) and the rule it's
-    /// coloured by there (kanji_rule), in its colour. Nothing if it's in neither.
+    /// "Kanji page N3 · Kanken 6 · ● Mature": where the kanji page has `character`, the sections of
+    /// its grid by JLPT level ([kanji_levels::section_of]; `in_deck`: whether your words have it)
+    /// and by Kanken level ([kanji_levels::kanken_section_of]), and the rule it's
+    /// coloured by there (kanji_rule), in its colour. Nothing if it's in none.
     fn kanji_page_row(&self, out: &mut String, character: &str, in_deck: bool) {
-        let section = kanji_levels::section_of(character, in_deck);
+        let sections: Vec<String> = [kanji_levels::section_of(character, in_deck), kanji_levels::kanken_section_of(character)].into_iter().flatten().collect();
         let rule = (self.html.kanji_rule)(character);
-        if section.is_none() && rule.is_none() {
+        if sections.is_empty() && rule.is_none() {
             return;
         }
         out.push_str("<div class=\"kanji-place\"><span class=\"kanji-label\">Kanji page</span> ");
-        if let Some(section) = &section {
-            out.push_str(&escape(section));
-        }
-        if section.is_some() && rule.is_some() {
+        out.push_str(&escape(&sections.join(" · ")));
+        if !sections.is_empty() && rule.is_some() {
             out.push_str(" · ");
         }
         if let Some((name, color)) = &rule {

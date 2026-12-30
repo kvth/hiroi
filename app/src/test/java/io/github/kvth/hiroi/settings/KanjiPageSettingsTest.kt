@@ -27,4 +27,16 @@ class KanjiPageSettingsTest {
         settings.strictStrokeOrder = true
         assertTrue(KanjiPageSettings(store).strictStrokeOrder)
     }
+
+    @Test
+    fun practisesTheEasiestKankenLevelUntilAnotherIsChosen() {
+        assertFalse(settings.kanken)
+        assertEquals("10", settings.practiceKanken)
+        settings.practiceSource = KanjiPageSettings.FROM_KANKEN
+        settings.practiceKanken = "pre-2"
+        assertEquals(KanjiPageSettings.FROM_KANKEN, KanjiPageSettings(store).practiceSource)
+        assertEquals("pre-2", KanjiPageSettings(store).practiceKanken)
+        store.edit().putString("practiceKanken", "11").apply()
+        assertEquals("10", settings.practiceKanken)
+    }
 }
