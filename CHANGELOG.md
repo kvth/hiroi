@@ -9,6 +9,12 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.28.0
+
+- **Conjugations, words with it and examples at the top of each word**, no longer under all of its definitions, where a word with many dictionaries took a long scroll to get to them. A verb's or adjective's kind is now the first of its tags, **godan verb ▸**, which opens its conjugation table; **語** (words with it) and **例** (examples) are on the right of the tags. Each opens under the tags, above the definitions, one at a time; a tap again closes it.
+- **例 opens with the first example shown**, Immersion Kit's if it has one, else the first of the others, and **More examples (n)** for the next. Tatoeba's sentences on the phone are open when they're all there is. 例 only shows for a word that has examples.
+- The dictionaries' tags saying how a word conjugates (*v5k*, *v1*, *adj-i*…) are left out of its definitions when its kind's tag says it.
+
 ## 6.27.0
 
 - **A sentence you tap is translated by LFM2 first**: the sentences it's translating in the background stand still until yours is done, no longer beside it. On a phone with two fast cores that's 0.9 s rather than 1.7 s while the background is busy, nearly as quick as with nothing else to do. A sentence the background is at already gets its translation from there, no longer translated a second time.

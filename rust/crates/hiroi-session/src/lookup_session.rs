@@ -3197,11 +3197,6 @@ impl Inner {
                 None => Vec::new(),
             };
             let has_groups = sides.first().is_some_and(|s| !s.groups.is_empty());
-            let corpus_html = if has_groups {
-                inner.html.corpus_examples(&sides)
-            } else {
-                String::new()
-            };
             // Tatoeba's website only for a word the phone has no sentences of
             let mut results: Vec<(String, Result<Vec<Example>, example_sentences::Error>)> = Vec::new();
             for source in sources.iter().filter(|s| *s != example_sentences::TATOEBA || !has_groups) {
@@ -3228,6 +3223,12 @@ impl Inner {
                     }
                 }
             }
+            // Open when it's all there is, as the first example of the others is
+            let corpus_html = if has_groups {
+                inner.html.corpus_examples(&sides, !results.iter().any(|(_, r)| r.as_ref().is_ok_and(|l| !l.is_empty())))
+            } else {
+                String::new()
+            };
             let examples = inner.html.examples(&results, &corpus_html);
             // Not kept if a source couldn't be reached: it may answer next time
             if results.iter().all(|(_, r)| r.is_ok()) {

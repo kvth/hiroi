@@ -692,10 +692,10 @@ fn a_word_found_by_meaning_folds_the_rest_of_its_entry() {
     );
     let rest = index_of(&page, "5-dan</span>");
     assert!(matching >= 0 && matching < toggle && toggle < rest);
-    // Inside the result, which closes after it (and its conjugations and words with it)
-    assert!(index_of_from(&page, "</ol><details class=\"conjugations\"", rest) > rest);
-    assert!(index_of_from(&page, "</table></details></details></details><details class=\"words-with\"", rest) > rest);
-    assert!(index_of_from(&page, "…</div></details></div></div></div>", rest) > rest);
+    // Inside the result, which closes after it; its conjugations and words with it are under its tags, above
+    assert!(index_of_from(&page, "</ol></div>", rest) > rest);
+    let panels = index_of(&page, "<div class=\"entry-panel conjugations\" id=\"conjugations0\" hidden>");
+    assert!(panels >= 0 && panels < index_of(&page, "<div class=\"entry-panel words-with\" id=\"words0\"") && panels < index_of(&page, "<ol class=\"definitions\""));
     // The tile's gloss is from what was found
     has!(page, "<div class=\"tile-gloss\">to arrive; to reach</div>");
     // Its styles are on the page
@@ -729,14 +729,23 @@ fn explains_the_inflections_on_a_tap() {
 #[test]
 fn a_result_has_the_words_with_its_word_in_them() {
     let t = term();
-    // A closed row, which asks for them when opened
+    // 語 on the tags' right opens a hidden panel under them, which asks for them when opened
+    let page = the_page();
     has!(
-        the_page(),
+        page,
         format!(
-            "<details class=\"words-with\" data-word=\"{0}\" ontoggle=\"wordsWithOpened(this)\"><summary><span class=\"kanji-label\">Words with</span> <span lang=\"ja\">{0}</span></summary><div class=\"words-with-body\">…</div></details>",
+            "<div class=\"entry-tools\"><button class=\"entry-tool panel-toggle words-tool\" lang=\"ja\" aria-label=\"Words with {0}\" title=\"Words with {0}\" aria-expanded=\"false\" aria-controls=\"words0\" onclick=\"entryPanel(this)\">語</button>",
             t.expression
         )
     );
+    has!(
+        page,
+        format!(
+            "<div class=\"entry-panel words-with\" id=\"words0\" data-word=\"{0}\" hidden><div class=\"words-with-head\"><span class=\"kanji-label\">Words with</span> <span lang=\"ja\">{0}</span></div><div class=\"words-with-body\">…</div></div>",
+            t.expression
+        )
+    );
+    assert!(index_of(&page, "id=\"words0\"") < index_of(&page, "<ol class=\"definitions\""));
     let results = results_html();
     let words = results.words_with(
         "勉強",
@@ -772,7 +781,8 @@ fn a_result_has_the_words_with_its_word_in_them() {
         None,
         false,
     );
-    lacks!(kana, "words-with\" data-word");
+    lacks!(kana, "words-with\" id=");
+    lacks!(kana, "aria-controls=\"words0\"");
 }
 
 fn todoku_kanji() -> Vec<KanjiEntry> {
@@ -1123,14 +1133,22 @@ fn respelled(entries: &[TermEntry], expression: &str, reading: &str, rules: Opti
 }
 
 #[test]
-fn folds_the_conjugations_of_a_verb_with_the_form_looked_up_in_bold() {
+fn the_kind_tag_opens_the_conjugations_with_the_form_looked_up_in_bold() {
     let html = the_page();
+    // The kind of word, first in the tags, opens them
+    has!(
+        html,
+        concat!(
+            "<div class=\"tags\"><span class=\"tag kind panel-toggle\" role=\"button\" tabindex=\"0\" title=\"Conjugations\" aria-expanded=\"false\" ",
+            "aria-controls=\"conjugations0\" onclick=\"entryPanel(this)\"><span class=\"label\">godan verb</span></span>"
+        )
+    );
     // Which form was looked up, and the verb's transitive partner, to look up
     has!(
         html,
         concat!(
-            "<details class=\"conjugations\" ontoggle=\"conjugationsOpened(this)\"><summary><span class=\"kanji-label\">Conjugations</span> godan verb · ",
-            "<span class=\"form-looked-up\">Past, negative</span></summary><div class=\"verb-pair\">Intransitive (no object) · transitive: ",
+            "<div class=\"entry-panel conjugations\" id=\"conjugations0\" hidden><div class=\"conjugation-found\"><span class=\"kanji-label\">Looked up</span> ",
+            "<span class=\"form-looked-up\">Past, negative</span></div><div class=\"verb-pair\">Intransitive (no object) · transitive: ",
             "<span class=\"pair-word\" lang=\"ja\" role=\"link\" tabindex=\"0\" data-query=\"届ける\">届ける</span> <span class=\"guessed\">(guessed)</span></div><table class=\"conjugation-table\" data-kind=\"godan verb\">"
         )
     );
@@ -1195,7 +1213,8 @@ fn folds_the_conjugations_of_a_verb_with_the_form_looked_up_in_bold() {
         entries: respelled(&t.entries, "猫", "ねこ", Some(""), None),
         ..t.clone()
     });
-    lacks!(noun, "class=\"conjugations\"");
+    lacks!(noun, "conjugations\"");
+    lacks!(noun, "tag kind");
     // The regular honorific and humble forms are a guess (届く, a pair's intransitive verb, has none)
     let matsu = one_page(TermGroup {
         expression: "待つ".into(),
@@ -1216,7 +1235,7 @@ fn folds_the_conjugations_of_a_verb_with_the_form_looked_up_in_bold() {
         entries: respelled(&t.entries, "静か", "しずか", Some(""), Some("adj-na n vs")),
         ..t
     });
-    has!(shizuka, "<span class=\"kanji-label\">Conjugations</span> な-adjective · する verb</summary>");
+    has!(shizuka, "<span class=\"label\">な-adjective · する verb</span>");
 }
 
 #[test]
@@ -1270,12 +1289,15 @@ fn example_of(source: &str, sentence: &str, word: std::ops::Range<usize>, furiga
 
 #[test]
 fn shows_immersion_kits_example_and_the_others_one_by_one() {
-    // An empty row under each result, if there are example sources, filled once it's on screen
+    // 例 on each result's tags, if there are example sources, out of sight until they're asked for once it's on screen, with an empty panel under the tags
     let html = results_html().with_example_sources(|| strings(&["tatoeba", "immersion-kit"]));
     let page = doc(&html, &result(vec![term()], vec![], 6), None, false);
-    has!(page, "<div class=\"examples\" data-word=\"届く\" data-reading=\"とどく\"></div></div>");
+    has!(page, "<button class=\"entry-tool panel-toggle examples-tool pending\" lang=\"ja\" aria-label=\"Examples\" title=\"Examples\" aria-expanded=\"false\" aria-controls=\"examples0\" onclick=\"entryPanel(this)\">例</button></div>");
+    has!(page, "<div class=\"entry-panel examples\" id=\"examples0\" data-word=\"届く\" data-reading=\"とどく\" hidden></div>");
+    assert!(index_of(&page, "id=\"examples0\"") < index_of(&page, "<ol class=\"definitions\""));
     let none = doc(&results_html(), &result(vec![term()], vec![], 6), None, false);
-    lacks!(none, "class=\"examples\"");
+    lacks!(none, "examples\" id=");
+    lacks!(none, "aria-controls=\"examples0\"");
 
     // Kotlin's 3..4 is the word's characters 3 and 4
     let tatoeba = |n: i32, furigana: &str, audio: Option<&str>| {
@@ -1314,10 +1336,10 @@ fn shows_immersion_kits_example_and_the_others_one_by_one() {
         ],
         "",
     );
-    // Without Immersion Kit's, all hidden behind a button, each with its furigana (the word in bold), translation, recording and credit (without its link)
+    // Without Immersion Kit's, the first of the others shown and the rest behind a button, each with its furigana (the word in bold), translation, recording and credit (without its link)
     assert!(
         tatoeba_only.starts_with(concat!(
-            "<div class=\"example\" hidden><div class=\"example-sentence\" lang=\"ja\"><ruby><rb>手紙</rb><rt>てがみ</rt></ruby>が<b><ruby><rb>届</rb><rt>とど</rt></ruby>く</b>。",
+            "<div class=\"example\"><div class=\"example-sentence\" lang=\"ja\"><ruby><rb>手紙</rb><rt>てがみ</rt></ruby>が<b><ruby><rb>届</rb><rt>とど</rt></ruby>く</b>。",
             " <button class=\"example-audio\" data-url=\"https://api.tatoeba.org/v1/audios/7/file\" onclick=\"hiroi({type: 'playExample', url: this.dataset.url})\">🔊</button></div>",
             "<div class=\"example-translation\">The letter arrives.</div><div class=\"example-credit\">Tatoeba #1 (CC BY 2.0 FR)</div></div>"
         )),
@@ -1325,7 +1347,7 @@ fn shows_immersion_kits_example_and_the_others_one_by_one() {
     );
     // The word in bold where there's no furigana; a source that can't be reached says nothing
     has!(tatoeba_only, "<div class=\"example\" hidden><div class=\"example-sentence\" lang=\"ja\">手紙が<b>届く</b>。</div>");
-    assert!(tatoeba_only.ends_with("<button class=\"example-more\" onclick=\"moreExamples(this)\">Examples (2)</button>"), "{tatoeba_only}");
+    assert!(tatoeba_only.ends_with("<button class=\"example-more\" onclick=\"moreExamples(this)\">More examples (1)</button>"), "{tatoeba_only}");
 
     // Immersion Kit's first shown, with its picture's thumbnail; the others taking turns, in the sources' order
     let both = html.examples::<&str>(
@@ -1365,8 +1387,9 @@ fn shows_the_phones_examples_in_groups_by_the_particle_after_or_before_the_word(
         groups: vec![Group::new(Some("は"), 4)],
         firsts: [(Some("は".to_string()), vec![example(1)])].into_iter().collect(),
     };
-    let corpus = html.corpus_examples(&[after_side, before_side]);
-    // Closed at first, behind a button saying how many there are
+    let sides = [after_side, before_side];
+    let corpus = html.corpus_examples(&sides, false);
+    // Closed below other examples, behind a button saying how many there are
     assert!(
         corpus.starts_with(concat!(
             "<div class=\"example-corpus\"><button class=\"example-more example-open\" aria-expanded=\"false\" onclick=\"toggleCorpus(this)\">Tatoeba: 4 sentences</button>",
@@ -1389,7 +1412,12 @@ fn shows_the_phones_examples_in_groups_by_the_particle_after_or_before_the_word(
             "<div class=\"example-group-label\"><span lang=\"ja\">は〜</span> <span class=\"example-share\">4 · 100.0%</span></div>"
         )
     );
-    assert_eq!("", html.corpus_examples(&[CorpusSide::default()]));
+    assert_eq!("", html.corpus_examples(&[CorpusSide::default()], false));
+    // Open when they're all there is
+    has!(
+        html.corpus_examples(&sides, true),
+        "aria-expanded=\"true\" onclick=\"toggleCorpus(this)\">Tatoeba: 4 sentences</button><div class=\"example-sides\"><div class=\"example-switch\""
+    );
 
     // After the examples of the sources asked online, if any
     let row = html.examples::<()>(&[("immersion-kit".to_string(), Ok(vec![]))], &corpus);
@@ -1528,12 +1556,17 @@ fn says_what_a_dictionary_is_when_its_tag_is_tapped() {
 
 #[test]
 fn leaves_out_tags_that_repeat_the_previous_definitions_with_compact_tags() {
-    let bank = vec![TagInfo::new("v5k", "partOfSpeech", 0, "Godan verb", 0), TagInfo::new("★", "popular", 0, "", 0)];
+    let bank = vec![
+        TagInfo::new("vi", "partOfSpeech", 0, "Intransitive verb", 0),
+        TagInfo::new("v5k", "partOfSpeech", 0, "Godan verb", 0),
+        TagInfo::new("★", "popular", 0, "", 0),
+    ];
+    // v5k, which the kind's tag says, is left out
     let three = TermGroup {
         entries: vec![
-            entry("届く", "とどく", "★ v5k", "v5", 0, "[\"to reach\"]", 0, "", "Jitendex", 1),
-            entry("届く", "とどく", "v5k", "v5", 0, "[\"to arrive\"]", 0, "", "Jitendex", 1),
-            entry("届く", "とどく", "v5k", "v5", 0, "[\"to be delivered\"]", 0, "", "JMdict", 2),
+            entry("届く", "とどく", "★ v5k vi", "v5", 0, "[\"to reach\"]", 0, "", "Jitendex", 1),
+            entry("届く", "とどく", "v5k vi", "v5", 0, "[\"to arrive\"]", 0, "", "Jitendex", 1),
+            entry("届く", "とどく", "v5k vi", "v5", 0, "[\"to be delivered\"]", 0, "", "JMdict", 2),
         ],
         ..term()
     };
@@ -1557,9 +1590,9 @@ fn leaves_out_tags_that_repeat_the_previous_definitions_with_compact_tags() {
             .collect()
     };
     let v = |items: &[&str]| strings(items);
-    assert_eq!(vec![v(&["v5k", "★", "Jitendex"]), v(&["v5k", "Jitendex"]), v(&["v5k", "JMdict"])], definition_tags(false));
+    assert_eq!(vec![v(&["vi", "★", "Jitendex"]), v(&["vi", "Jitendex"]), v(&["vi", "JMdict"])], definition_tags(false));
     // The part of speech and dictionary the definition before has; another dictionary's start anew
-    assert_eq!(vec![v(&["v5k", "★", "Jitendex"]), v(&[]), v(&["v5k", "JMdict"])], definition_tags(true));
+    assert_eq!(vec![v(&["vi", "★", "Jitendex"]), v(&[]), v(&["vi", "JMdict"])], definition_tags(true));
 }
 
 fn frequency_tags(average: bool, occurrence_based: &[&str]) -> Vec<String> {
@@ -1707,7 +1740,7 @@ fn shows_one_pronunciation_in_the_tags_until_plus_shows_all() {
     metas.push(more);
     metas.push(ipa);
     let html = page(metas);
-    has!(html, "<div class=\"tags\"><ul class=\"pronunciation-group-list\">");
+    has!(html, "<span class=\"label\">godan verb</span></span><ul class=\"pronunciation-group-list\">");
     // The first a pill that shows them all, saying how many more there are
     let pill = "<li class=\"pronunciation first\" role=\"button\" tabindex=\"0\" aria-label=\"All pronunciations\" aria-expanded=\"false\" onclick=\"morePronunciations(this)\" data-pronunciation-type=\"pitch-accent\" lang=\"ja\">";
     let count = "<span class=\"more\" data-more=\"+2\">+2</span></li>";
@@ -1826,7 +1859,7 @@ fn gives_each_result_a_show_more_button() {
     let first = page.first(1);
     assert_eq!(
         1,
-        count(r#"</ol><button class="long-toggle" aria-expanded="false" onclick="toggleLong\(this\)"></button><details class="conjugations""#, &first)
+        count(r#"</ol><button class="long-toggle" aria-expanded="false" onclick="toggleLong\(this\)"></button></div>"#, &first)
     );
     let rest = page.rest().unwrap();
     has!(rest, "addResults(");

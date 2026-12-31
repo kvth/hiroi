@@ -36,6 +36,7 @@ use crate::dictionary::result_tabs;
 use crate::dictionary::tags::{self, Tag};
 use crate::dictionary::translator::{Definition, Headword, LookupResult, TermGroup, WordsWith};
 use crate::dictionary::yomitan::{self, Frequency, KanjiEntry, TagInfo, TermEntry};
+use crate::japanese::conjugator::Conjugations;
 use crate::japanese::deinflector;
 use crate::japanese::japanese;
 use crate::japanese::kanji_lists::kanji_levels;
@@ -482,9 +483,9 @@ impl ResultsHtml {
         html
     }
 
-    /// What a result's "Examples" shows, as HTML: Immersion Kit's first example, if it has one,
-    /// and the others hidden, shown one by one with "More examples" (moreExamples), taking turns
-    /// between the sources (`results`, in order); nothing if no source has one. A source that
+    /// What a result's examples panel shows, as HTML: a first example, Immersion Kit's if it has
+    /// one, and the others hidden, shown one by one with "More examples" (moreExamples), taking
+    /// turns between the sources (`results`, in order); nothing if no source has one. A source that
     /// couldn't be asked is left out, as one without examples. Each with its furigana (else the
     /// word in bold), its translation, a 🔊 for its recording, its picture (setExampleImage), and
     /// where it's from (without links, which would leave the results). `corpus` comes after them
@@ -495,7 +496,8 @@ impl ResultsHtml {
         // By identity, as the Kotlin's `!==`
         let others: Vec<Vec<&Example>> = lists.iter().map(|l| l.iter().filter(|e| !first.is_some_and(|f| std::ptr::eq(f, *e))).collect()).collect();
         let longest = others.iter().map(Vec::len).max().unwrap_or(0);
-        let rest: Vec<&Example> = (0..longest).flat_map(|i| others.iter().filter_map(move |o| o.get(i).copied())).collect();
+        let mut rest: Vec<&Example> = (0..longest).flat_map(|i| others.iter().filter_map(move |o| o.get(i).copied())).collect();
+        let first = first.or_else(|| (!rest.is_empty()).then(|| rest.remove(0)));
         let mut s = String::new();
         if let Some(first) = first {
             example(&mut s, first, false);
@@ -504,9 +506,7 @@ impl ResultsHtml {
             example(&mut s, e, true);
         }
         if !rest.is_empty() {
-            s.push_str("<button class=\"example-more\" onclick=\"moreExamples(this)\">");
-            s.push_str(if first.is_none() && corpus.is_empty() { "Examples" } else { "More examples" });
-            let _ = write!(s, " ({})</button>", rest.len());
+            let _ = write!(s, "<button class=\"example-more\" onclick=\"moreExamples(this)\">More examples ({})</button>", rest.len());
         }
         s.push_str(corpus);
         s
@@ -516,17 +516,18 @@ impl ResultsHtml {
     /// saying how many there are, which opens them in groups by the particle right after the word
     /// (〜は) or, switched, before it (は〜, as Akebi groups them), `sides` in that order. Each group
     /// has its share of them all, its first examples and a button for more (moreGroupExamples),
-    /// which Hiroi adds ten at a time (addExamples).
-    pub fn corpus_examples(&self, sides: &[CorpusSide]) -> String {
+    /// which Hiroi adds ten at a time (addExamples). `open`: shown open, as when there are no
+    /// other examples above it.
+    pub fn corpus_examples(&self, sides: &[CorpusSide], open: bool) -> String {
         let total: usize = sides.first().map_or(0, |s| s.groups.iter().map(|g| g.count).sum());
         if total == 0 {
             return String::new();
         }
         let mut s = String::new();
-        s.push_str("<div class=\"example-corpus\"><button class=\"example-more example-open\" aria-expanded=\"false\" onclick=\"toggleCorpus(this)\">Tatoeba: ");
+        let _ = write!(s, "<div class=\"example-corpus\"><button class=\"example-more example-open\" aria-expanded=\"{open}\" onclick=\"toggleCorpus(this)\">Tatoeba: ");
         let _ = write!(s, "{total}");
         s.push_str(if total == 1 { " sentence" } else { " sentences" });
-        s.push_str("</button><div class=\"example-sides\" hidden>");
+        s.push_str(if open { "</button><div class=\"example-sides\">" } else { "</button><div class=\"example-sides\" hidden>" });
         if sides.len() > 1 {
             s.push_str("<div class=\"example-switch\" role=\"tablist\">");
             for (i, side) in sides.iter().enumerate() {
@@ -719,6 +720,8 @@ pub struct Page<'p> {
     styled: HashSet<String>,
     /// Whether the results have an "Examples" row: if there are example sources
     examples_shown: bool,
+    /// Whether the result being made has its kind as a tag ([kind_tag]), so its definitions leave out the dictionaries' tags saying it
+    kind_tagged: bool,
 }
 
 impl<'p> Page<'p> {
@@ -754,6 +757,7 @@ impl<'p> Page<'p> {
             used: IndexSet::new(),
             styled: HashSet::new(),
             examples_shown: !(html.example_sources)().is_empty(),
+            kind_tagged: false,
         };
         for (s, section) in result.sections.iter().enumerate() {
             if section.tiles {
@@ -1133,7 +1137,9 @@ impl<'p> Page<'p> {
     /// take its budget: false if they do, the result then ending there.
     fn term_html(&mut self, out: &mut String, index: usize, term: &TermGroup, meter: &mut Meter) -> bool {
         if self.definition == 0 {
-            self.header(out, index, term);
+            let tables = conjugation_table::of(term);
+            self.kind_tagged = !tables.is_empty();
+            self.header(out, index, term, &tables);
         }
         let defs = term.definitions();
         let whole = self.definitions(out, term, &defs, meter);
@@ -1141,11 +1147,6 @@ impl<'p> Page<'p> {
         out.push_str("</ol><button class=\"long-toggle\" aria-expanded=\"false\" onclick=\"toggleLong(this)\"></button>");
         if whole && !term.more.is_empty() {
             self.more(out, index, term);
-        }
-        conjugations_row(out, term);
-        words_with_row(out, term);
-        if self.examples_shown {
-            examples_row(out, term);
         }
         out.push_str("</div>");
         whole
@@ -1195,7 +1196,8 @@ impl<'p> Page<'p> {
         out.push_str("</ol>");
     }
 
-    fn header(&self, out: &mut String, index: usize, term: &TermGroup) {
+    /// `tables`: `term`'s conjugations ([conjugation_table::of]), none if it doesn't conjugate
+    fn header(&self, out: &mut String, index: usize, term: &TermGroup, tables: &[Conjugations]) {
         let group = self.spellings.get(&index);
         out.push_str("<div class=\"entry");
         if group.is_some_and(|g| g[0] != index) {
@@ -1278,6 +1280,7 @@ impl<'p> Page<'p> {
         }
 
         let mut tags = String::new();
+        kind_tag(&mut tags, index, tables);
         let rule = (self.html.word_rule)(&term.expression);
         if let Some(rule) = &rule {
             rule_tag(&mut tags, index, rule, &term.expression);
@@ -1299,10 +1302,36 @@ impl<'p> Page<'p> {
         }
         self.frequency_tags(&mut tags, &self.term_frequencies(term), false);
         self.pronunciations(&mut tags, term);
-        if !tags.is_empty() {
+        let words_with = WordsWith::searched(&term.expression);
+        // 語 and 例 on the tags' right, so the tags (even none) are there to keep the rest under them
+        if words_with || self.examples_shown {
+            out.push_str("<div class=\"entry-tools\">");
+            if words_with {
+                let _ = write!(
+                    out,
+                    "<button class=\"entry-tool panel-toggle words-tool\" lang=\"ja\" aria-label=\"Words with {}\" title=\"Words with {0}\" aria-expanded=\"false\" aria-controls=\"words{index}\" onclick=\"entryPanel(this)\">語</button>",
+                    escape(&term.expression)
+                );
+            }
+            if self.examples_shown {
+                let _ = write!(
+                    out,
+                    "<button class=\"entry-tool panel-toggle examples-tool pending\" lang=\"ja\" aria-label=\"Examples\" title=\"Examples\" aria-expanded=\"false\" aria-controls=\"examples{index}\" onclick=\"entryPanel(this)\">例</button>"
+                );
+            }
+            out.push_str("</div>");
+        }
+        if !tags.is_empty() || words_with || self.examples_shown {
             out.push_str("<div class=\"tags\">");
             out.push_str(&tags);
             out.push_str("</div>");
+        }
+        conjugations_panel(out, index, term, tables);
+        if words_with {
+            words_with_panel(out, index, term);
+        }
+        if self.examples_shown {
+            examples_panel(out, index, term);
         }
         if let Some(comments) = &self.o.comments {
             self.comment(out, index, comments(&term.expression, &term.reading).as_deref());
@@ -1472,7 +1501,10 @@ impl<'p> Page<'p> {
             // For some of the headwords only, as Yomitan marks it ("見る only")
             let only = (term.headwords.len() > 1 && item.headword_indices.len() < term.headwords.len())
                 .then(|| item.headword_indices.iter().map(|&i| headword_label(term, i)).collect::<Vec<_>>().join("、") + " only");
-            let shown: Vec<&Tag> = tags[self.definition].iter().filter(|t| !(self.o.compact_tags && t.redundant)).collect();
+            let shown: Vec<&Tag> = tags[self.definition]
+                .iter()
+                .filter(|t| !(self.o.compact_tags && t.redundant) && !(self.kind_tagged && conjugation_class(&t.name)))
+                .collect();
             // As in Yomitan, the dictionary of a definition after one of its own repeats it
             let dictionary_tag = !self.o.compact_tags || !defs[..self.definition].iter().any(|d| d.entry.dictionary == item.entry.dictionary);
             self.definition_html(out, &item.entry, &shown, dictionary_tag, only.as_deref(), self.tab_of(&item.entry.dictionary), Some(term));
@@ -2018,54 +2050,68 @@ impl<'p> Page<'p> {
     }
 }
 
-/// A closed "Conjugations" row, saying what kind of word it is and which form was looked
-/// up ("godan verb · Past, negative"): opening it shows the word's conjugation table
-/// ([conjugation_table]), scrolled to that form, in bold. None for a word that doesn't
-/// conjugate.
-fn conjugations_row(out: &mut String, term: &TermGroup) {
-    let tables = conjugation_table::of(term);
+/// The kind of word `tables` conjugate as ("ichidan verb", "する verb · な-adjective"), first in a
+/// result's tags: tapped, it opens the result's conjugations ([conjugations_panel]), as 語 and 例
+/// open theirs (entryPanel). None for a word that doesn't conjugate.
+fn kind_tag(out: &mut String, index: usize, tables: &[Conjugations]) {
     if tables.is_empty() {
         return;
     }
-    let found = conjugation_table::find(&tables, term);
-    out.push_str("<details class=\"conjugations\" ontoggle=\"conjugationsOpened(this)\"><summary><span class=\"kanji-label\">Conjugations</span> ");
+    let _ = write!(
+        out,
+        "<span class=\"tag kind panel-toggle\" role=\"button\" tabindex=\"0\" title=\"Conjugations\" aria-expanded=\"false\" aria-controls=\"conjugations{index}\" onclick=\"entryPanel(this)\"><span class=\"label\">"
+    );
     out.push_str(&escape(&tables.iter().map(|t| t.kind.as_str()).collect::<Vec<_>>().join(" · ")));
-    if let Some(found) = &found {
-        out.push_str(" · <span class=\"form-looked-up\">");
-        out.push_str(&escape(&found.name));
-        out.push_str("</span>");
-    }
-    out.push_str("</summary>");
-    let bold: Vec<String> = found.into_iter().map(|f| f.text).collect();
-    let pairs = conjugation_table::pairs(term, &tables);
-    out.push_str(&conjugation_table::html_with(&tables, &bold, false, &pairs, &conjugation_table::CARD_DEFAULT, true));
-    out.push_str("</details>");
+    out.push_str("</span></span>");
 }
 
-/// A closed "Words with 勉強" row: opening it asks Hiroi for the other words with `term`'s
-/// word in them (wordsWithOpened), which come as [ResultsHtml::words_with] (setWordsWith). None for a
-/// word of one kana ([WordsWith::searched]).
-fn words_with_row(out: &mut String, term: &TermGroup) {
-    if !WordsWith::searched(&term.expression) {
+/// The dictionaries' part-of-speech tags that say how a word conjugates (JMdict's v1, v5k, vs-i,
+/// adj-i…), which [kind_tag] says for them: not "vs" or "adj-na", which say which of a noun's
+/// definitions go with する or な
+fn conjugation_class(tag: &str) -> bool {
+    matches!(tag, "v1" | "v1-s" | "vk" | "vz" | "vs-i" | "vs-s" | "adj-i" | "adj-ix") || tag.starts_with("v5")
+}
+
+/// A result's conjugations, hidden until its kind's tag opens them ([kind_tag]): which form was
+/// looked up ("Looked up: Past, negative"), then the word's conjugation table
+/// ([conjugation_table]), scrolled to that form, in bold. None for a word that doesn't conjugate.
+fn conjugations_panel(out: &mut String, index: usize, term: &TermGroup, tables: &[Conjugations]) {
+    if tables.is_empty() {
         return;
     }
-    out.push_str("<details class=\"words-with\" data-word=\"");
-    out.push_str(&escape(&term.expression));
-    out.push_str("\" ontoggle=\"wordsWithOpened(this)\">");
-    out.push_str("<summary><span class=\"kanji-label\">Words with</span> <span lang=\"ja\">");
-    out.push_str(&escape(&term.expression));
-    out.push_str("</span></summary><div class=\"words-with-body\">…</div></details>");
+    let found = conjugation_table::find(tables, term);
+    let _ = write!(out, "<div class=\"entry-panel conjugations\" id=\"conjugations{index}\" hidden>");
+    if let Some(found) = &found {
+        out.push_str("<div class=\"conjugation-found\"><span class=\"kanji-label\">Looked up</span> <span class=\"form-looked-up\">");
+        out.push_str(&escape(&found.name));
+        out.push_str("</span></div>");
+    }
+    let bold: Vec<String> = found.into_iter().map(|f| f.text).collect();
+    let pairs = conjugation_table::pairs(term, tables);
+    out.push_str(&conjugation_table::html_with(tables, &bold, false, &pairs, &conjugation_table::CARD_DEFAULT, true));
+    out.push_str("</div>");
 }
 
-/// An "Examples" row, empty until it's been on screen for a moment: then the page asks
-/// Hiroi for example sentences of `term`'s word and reading (watchExamples), which come as
-/// [ResultsHtml::examples] (setExamples). It stays empty, so unseen, if there are none.
-fn examples_row(out: &mut String, term: &TermGroup) {
-    out.push_str("<div class=\"examples\" data-word=\"");
+/// A result's "Words with 勉強", hidden until 語 opens it: then it asks Hiroi for the other words
+/// with `term`'s word in them (entryPanel), which come as [ResultsHtml::words_with] (setWordsWith).
+/// Only for a word of more than one kana ([WordsWith::searched]).
+fn words_with_panel(out: &mut String, index: usize, term: &TermGroup) {
+    let _ = write!(out, "<div class=\"entry-panel words-with\" id=\"words{index}\" data-word=\"");
+    out.push_str(&escape(&term.expression));
+    out.push_str("\" hidden><div class=\"words-with-head\"><span class=\"kanji-label\">Words with</span> <span lang=\"ja\">");
+    out.push_str(&escape(&term.expression));
+    out.push_str("</span></div><div class=\"words-with-body\">…</div></div>");
+}
+
+/// A result's examples, hidden until 例 opens them. Once 例 has been on screen for a moment, the
+/// page asks Hiroi for example sentences of `term`'s word and reading (watchExamples), which come
+/// as [ResultsHtml::examples] (setExamples); 例 shows only then, and not if there are none.
+fn examples_panel(out: &mut String, index: usize, term: &TermGroup) {
+    let _ = write!(out, "<div class=\"entry-panel examples\" id=\"examples{index}\" data-word=\"");
     out.push_str(&escape(&term.expression));
     out.push_str("\" data-reading=\"");
     out.push_str(&escape(&term.reading));
-    out.push_str("\"></div>");
+    out.push_str("\" hidden></div>");
 }
 
 fn tab(out: &mut String, tab: &str, label: &str, count: usize) {
@@ -2418,8 +2464,7 @@ static TABS: LazyLock<String> = LazyLock::new(|| one_line(TABS_SOURCE).replace("
 static COLLAPSIBLE: LazyLock<String> = LazyLock::new(|| one_line(COLLAPSIBLE_SOURCE));
 static LONG_RESULTS: LazyLock<String> = LazyLock::new(|| one_line(LONG_RESULTS_SOURCE).replace("$LONG_SLACK", &LONG_SLACK.to_string()));
 static FOLDING: LazyLock<String> = LazyLock::new(|| one_line(FOLDING_SOURCE));
-static CONJUGATIONS: LazyLock<String> = LazyLock::new(|| trim_indent(CONJUGATIONS_SOURCE));
-static WORDS_WITH: LazyLock<String> = LazyLock::new(|| trim_indent(WORDS_WITH_SOURCE));
+static PANELS: LazyLock<String> = LazyLock::new(|| trim_indent(PANELS_SOURCE));
 static EXAMPLES: LazyLock<String> = LazyLock::new(|| one_line(EXAMPLES_SOURCE));
 static STROKES: LazyLock<String> = LazyLock::new(|| one_line(STROKES_SOURCE));
 /// The page's styles before the colours are filled in ([ResultsHtml]'s `css()`)
@@ -2591,8 +2636,7 @@ pub static SCRIPT: LazyLock<String> = LazyLock::new(|| {
     s.push_str(&FOLDING);
     s.push_str(&STROKES);
     s.push_str(&EXAMPLES);
-    s.push_str(&CONJUGATIONS);
-    s.push_str(&WORDS_WITH);
+    s.push_str(&PANELS);
     s
 });
 
@@ -2807,26 +2851,34 @@ const FOLDING_SOURCE: &str = r#"
             });
         "#;
 
-/// A result's "Conjugations" (`conjugationsRow`): opening it scrolls to the form looked up;
-/// a form's name tapped says what it's for, tapped again hides that.
-const CONJUGATIONS_SOURCE: &str = r#"
-            function conjugationsOpened(d) {
-              var b = d.open && d.querySelector('.looked-up');
-              if (b) b.scrollIntoView({block: 'nearest'});
+/// A result's panels under its tags: its conjugations (its kind's tag, `kindTag`), "Words with"
+/// (語) and examples (例). A tap on one's button opens it and closes the others; a tap again
+/// closes it. Opened, the conjugations scroll to the form looked up, and "Words with" asks
+/// Hiroi for its words the first time, which setWordsWith() puts in each of that word's panels.
+/// A form's name tapped in a table says what it's for, tapped again hides that. A word in "Words
+/// with" tapped is looked up (`NESTED_LOOKUP`); "All ›" searches all of a line's words (a
+/// wildcard search), shown as a word in a definition is.
+const PANELS_SOURCE: &str = r#"
+            function entryPanel(b) {
+              var entry = b.closest('.entry'), open = b.getAttribute('aria-expanded') !== 'true';
+              entry.querySelectorAll(':scope > .tags .panel-toggle, :scope > .entry-tools .panel-toggle').forEach(function (o) {
+                o.setAttribute('aria-expanded', 'false');
+                var p = document.getElementById(o.getAttribute('aria-controls')); if (p) p.hidden = true;
+              });
+              if (!open) return;
+              var panel = document.getElementById(b.getAttribute('aria-controls'));
+              if (!panel) return;
+              b.setAttribute('aria-expanded', 'true'); panel.hidden = false;
+              if (panel.classList.contains('conjugations')) {
+                var f = panel.querySelector('.looked-up');
+                if (f) f.scrollIntoView({block: 'nearest'});
+              } else if (panel.classList.contains('words-with') && !panel.dataset.asked) {
+                panel.dataset.asked = '1'; hiroi({type: 'wordsWith', word: panel.dataset.word});
+              } else if (panel.classList.contains('examples')) exampleImagesIn(panel);
             }
             function formInfo(name) {
               var info = name.closest('tr').nextElementSibling, show = info.hidden;
               info.hidden = !show; name.setAttribute('aria-expanded', show ? 'true' : 'false');
-            }
-        "#;
-
-/// A result's "Words with" (`wordsWithRow`): opened the first time, it asks Hiroi for the
-/// words, and setWordsWith() puts them in each of that word's rows. A word in it tapped is
-/// looked up (`NESTED_LOOKUP`); "All ›" searches all of a line's words (a wildcard search),
-/// shown as a word in a definition is.
-const WORDS_WITH_SOURCE: &str = r#"
-            function wordsWithOpened(d) {
-              if (d.open && !d.dataset.asked) { d.dataset.asked = '1'; hiroi({type: 'wordsWith', word: d.dataset.word}); }
             }
             function setWordsWith(word, html) {
               document.querySelectorAll('.words-with').forEach(function (d) {
@@ -2840,42 +2892,46 @@ const WORDS_WITH_SOURCE: &str = r#"
             });
         "#;
 
-/// A result's "Examples" (`examplesRow`): once it's been on screen for a moment, or just
-/// below it (an empty row at the page's end can't be scrolled to; scrolled past quickly, or
-/// a page typed over, it isn't), the page asks Hiroi for that word's
-/// examples, and setExamples() puts them in each of its rows. An example shown asks for
-/// its picture, once per page (exampleImages: undefined, not asked; null, on its way; ''
-/// none), which setExampleImage() puts in each of its thumbnails (null: there's none, so
+/// A result's examples (`examplesPanel`): once its 例 has been on screen for a moment, or just
+/// below it (scrolled past quickly, or a page typed over, it isn't), the page asks Hiroi for
+/// that word's examples, and setExamples() puts them in each of its panels; 例, kept out of
+/// sight until then, shows if there are any and goes if not. An example shown in an open panel
+/// asks for its picture, once per page (exampleImages: undefined, not asked; null, on its way;
+/// '' none), which setExampleImage() puts in each of its thumbnails (null: there's none, so
 /// the thumbnail goes); a tap on one shows it whole until tapped again. "More examples"
-/// shows the next example and says how many are left. Rows are watched as pages put them
-/// in; rows a page brings back (popResults) that have their examples aren't asked again.
+/// shows the next example and says how many are left. Buttons are watched as pages put them
+/// in; those a page brings back (popResults) that have their examples aren't asked again.
 const EXAMPLES_SOURCE: &str = r#"
             var exampleWatch = window.IntersectionObserver && new IntersectionObserver(function (entries) {
               entries.forEach(function (e) {
-                var d = e.target; clearTimeout(d.exampleTimer);
-                if (e.isIntersecting) d.exampleTimer = setTimeout(function () { askExamples(d); }, 300);
+                var b = e.target; clearTimeout(b.exampleTimer);
+                if (e.isIntersecting) b.exampleTimer = setTimeout(function () { askExamples(b); }, 300);
               });
             }, {rootMargin: '0px 0px 48px 0px'});
             var exampleImages = {}, examplesFrame = 0;
             function watchExamples() {
               examplesFrame = 0;
-              document.querySelectorAll('.examples:empty').forEach(function (d) {
-                if (d.watched) return;
-                d.watched = true; if (exampleWatch) exampleWatch.observe(d); else askExamples(d);
+              document.querySelectorAll('.examples-tool.pending').forEach(function (b) {
+                if (b.watched) return;
+                b.watched = true; if (exampleWatch) exampleWatch.observe(b); else askExamples(b);
               });
             }
             new MutationObserver(function () { if (!examplesFrame) examplesFrame = setTimeout(watchExamples, 50); })
               .observe(document.documentElement, {childList: true, subtree: true});
-            function askExamples(d) {
-              if (exampleWatch) exampleWatch.unobserve(d);
-              if (!d.isConnected || d.asked) return;
+            function askExamples(b) {
+              if (exampleWatch) exampleWatch.unobserve(b);
+              var d = document.getElementById(b.getAttribute('aria-controls'));
+              if (!b.isConnected || !d || d.asked) return;
               document.querySelectorAll('.examples').forEach(function (o) { if (o.dataset.word === d.dataset.word) o.asked = true; });
               hiroi({type: 'examples', word: d.dataset.word, reading: d.dataset.reading});
             }
             function setExamples(word, html) {
               document.querySelectorAll('.examples').forEach(function (d) {
                 if (d.dataset.word !== word) return;
-                d.asked = true; d.innerHTML = html; exampleImagesIn(d);
+                d.asked = true; d.innerHTML = html;
+                var b = document.querySelector('[aria-controls="' + d.id + '"]');
+                if (b) { b.classList.remove('pending'); b.hidden = !html; if (exampleWatch) exampleWatch.unobserve(b); }
+                if (!d.hidden) exampleImagesIn(d);
               });
             }
             function exampleImagesIn(root) {
@@ -3000,7 +3056,7 @@ const CSS_SOURCE: &str = r#"
         .tab .flag { font-size: 1.15em; line-height: 1; }
         .tab .count { font-size: 0.8em; font-weight: normal; opacity: 0.75; }
         /* 漢字: each word with its kanji, open, instead of its definitions */
-        .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos, .kanji-tab .conjugations, .kanji-tab .words-with { display: none; }
+        .kanji-tab ol.definitions, .kanji-tab .inflections, .kanji-tab .inflection-infos, .kanji-tab .conjugations, .kanji-tab .words-with, .kanji-tab .tag.kind, .kanji-tab .words-tool { display: none; }
         .kanji-tab .kanji-card[hidden] { display: flex; }
         /* Long results (LONG_RESULTS): the first lines of the definitions, fading out, and a button for the rest */
         .entry > .long-toggle { display: none; }
@@ -3074,11 +3130,22 @@ const CSS_SOURCE: &str = r#"
         .kanji-tree .tree-node.chosen text { fill: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
         .kanji-tree .tree-node.chosen .tree-strokes { stroke: ${colors.background.takeIf { it != "transparent" } ?: "white"}; }
         .strokes-hint { flex-basis: 100%; color: ${colors.secondary}; font-size: 0.8em; }
-        .conjugations { margin-top: 8px; font-size: 0.9em; }
-        .conjugations > summary { display: inline; cursor: pointer; list-style: none; }
-        .conjugations > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; }
-        .conjugations > summary::after { content: " ▸"; color: ${colors.accent}; }
-        .conjugations[open] > summary::after { content: " ▾"; }
+        /* A result's panels (PANELS): its kind's tag and 語, 例 on the tags' right open them under the tags */
+        .entry-tools { float: right; display: flex; gap: 4px; margin: 4px 0 0 8px; }
+        .entry-tools:has(> :not([hidden])) + .tags { min-height: 1.9em; }
+        .entry-tool { width: 2.1em; height: 1.9em; padding: 0; border: 1px solid ${colors.secondary}80; border-radius: 8px; background: none; color: ${colors.secondary}; font: inherit; font-size: 0.9em; line-height: 1; }
+        .entry-tool.pending { visibility: hidden; }
+        .entry-tool[hidden] { display: none; }
+        .entry-tool[aria-expanded="true"] { border-color: ${colors.accent}; background: ${colors.accent}22; color: ${colors.accent}; }
+        .tag.kind { border: 1px solid ${colors.accent}; cursor: pointer; }
+        .tag.kind .label { background: none; color: ${colors.accent}; font-weight: normal; }
+        .tag.kind .label::after { content: " ▸"; }
+        .tag.kind[aria-expanded="true"] .label { background: ${colors.accent}22; }
+        .tag.kind[aria-expanded="true"] .label::after { content: " ▾"; }
+        .entry-panel { margin-top: 8px; padding: 4px 0 4px 8px; border-left: 3px solid ${colors.accent}; font-size: 0.9em; }
+        .entry-panel[hidden] { display: none; }
+        .entry-panel .kanji-label { color: ${colors.secondary}; font-size: 0.85em; }
+        .entry-panel.examples > .example:first-child { margin-top: 0; }
         .conjugation-table { margin-top: 4px; border-collapse: collapse; }
         .conjugation-table th, .conjugation-table td { padding: 3px 12px 3px 0; vertical-align: top; text-align: left; }
         /* The names wrap (Causative-passive at its hyphen) rather than the forms */
@@ -3093,11 +3160,6 @@ const CSS_SOURCE: &str = r#"
         .conjugation-table tr.form-info > td { padding: 0 0 6px; border-top: none; color: ${colors.secondary}; font-size: 0.9em; }
         .conjugation-table tr.form-info + tr > * { border-top: 1px solid ${colors.secondary}26; }
         .verb-pair { margin-top: 4px; color: ${colors.secondary}; font-size: 0.9em; }
-        .words-with { margin-top: 4px; font-size: 0.9em; }
-        .words-with > summary { display: inline; cursor: pointer; list-style: none; }
-        .words-with > summary .kanji-label { color: ${colors.secondary}; font-size: 0.85em; }
-        .words-with > summary::after { content: " ▸"; color: ${colors.accent}; }
-        .words-with[open] > summary::after { content: " ▾"; }
         .words-with-body { color: ${colors.secondary}; }
         .words-with-line { margin-top: 4px; }
         .words-with-line .kanji-label { font-size: 0.85em; margin-right: 4px; }
@@ -3117,8 +3179,6 @@ const CSS_SOURCE: &str = r#"
         .conjugation-more .form-group[open] { padding-bottom: 4px; }
         .conjugation-more .form-count { padding: 0 5px; border-radius: 8px; background: ${colors.secondary}1F; color: ${colors.secondary}; font-size: 0.85em; }
         .conjugation-more .form-endings { margin-left: 4px; color: ${colors.secondary}; }
-        .examples { font-size: 0.9em; }
-        .examples:not(:empty) { margin-top: 8px; }
         .example { display: flow-root; margin-top: 4px; padding: 5px 8px; border-radius: 6px; background: ${colors.secondary}14; }
         .example[hidden] { display: none; }
         .example-sentence { font-size: 1.1em; line-height: 1.6; }
