@@ -17,13 +17,17 @@ import java.util.concurrent.Executors
  * it (-Phiroi.lfm2=false).
  *
  * Everything LFM2 translates goes through one thread, up to four texts at once ([Llm.generateEach]):
- * those someone waits for ([translate], [translateAll]) as soon as there's room, beside whatever
- * else is being translated, and when no one waits, the [Background]'s. A text joins those being
- * translated at their next token, so it doesn't wait for them to be done. Everything here but
+ * those someone waits for ([translate], [translateAll]) first, and when no one waits, the
+ * [Background]'s. A text joins those being translated at their next token, so it doesn't wait for
+ * them to be done, and the background's stand still until no one waits any more; a text waited for
+ * that the background is at already gets its translation from there. Everything here but
  * [background] blocks; call it off the main thread.
  */
 object Lfm2Translation {
     private const val TAG = "HiroiLfm2"
+
+    /** Texts translated at once */
+    private const val AT_ONCE = 4
 
     /** The model loaded (on [worker] only), kept for the next sentence: loading it takes a moment. */
     private var loaded = 0L
@@ -56,13 +60,20 @@ object Lfm2Translation {
 
     /**
      * [text] from [source] in [target]: by LFM2 between Japanese and English, and on with
-     * Firefox's models into or from another language.
+     * Firefox's models into or from another language. [onText] gets the translation so far as it
+     * grows, where LFM2's is the last step, on LFM2's thread.
      */
-    fun translate(context: Context, text: String, target: String, source: String = TargetLanguage.JAPANESE): String =
-        translateAll(context, listOf(text), target, source).getValue(text).getOrThrow()
+    fun translate(context: Context, text: String, target: String, source: String = TargetLanguage.JAPANESE, onText: ((String) -> Unit)? = null): String =
+        translateAll(context, listOf(text), target, source, onText?.let { { _, soFar -> it(soFar) } }).getValue(text).getOrThrow()
 
     /** Each of [texts] as [translate] has it, LFM2's step of them all together: each one's translation, or why it has none */
-    fun translateAll(context: Context, texts: List<String>, target: String, source: String = TargetLanguage.JAPANESE): Map<String, Result<String>> {
+    fun translateAll(
+        context: Context,
+        texts: List<String>,
+        target: String,
+        source: String = TargetLanguage.JAPANESE,
+        onText: ((String, String) -> Unit)? = null,
+    ): Map<String, Result<String>> {
         if (!inApk) throw TranslationException("LFM2 isn't in this build of Hiroi")
         if (!supported) throw TranslationException("This phone's processor is too old for LFM2")
         val steps = RustTranslation.lfm2Steps(source, target) ?: throw TranslationException("LFM2 only translates from or into Japanese")
@@ -72,7 +83,8 @@ object Lfm2Translation {
             if (now.isEmpty()) break
             val inputs = now.values.distinct()
             val translated: Map<String, Result<String>> = if (step.lfm2) {
-                generate(context, inputs, step.to)
+                // Where LFM2's is the only step, its texts are the ones asked for
+                generate(context, inputs, step.to, onText.takeIf { steps.size == 1 })
             } else {
                 val outputs = runCatching { OnDeviceTranslation.translateAll(context, inputs, step.to, source = step.from) }
                 inputs.withIndex().associate { (i, input) -> input to outputs.map { it[i] } }
@@ -105,8 +117,23 @@ object Lfm2Translation {
         start(context)
     }
 
-    /** A text waiting for LFM2's step into [target] (English or Japanese), and where its translation goes */
-    private class Job(val text: String, val target: String, val done: (Result<String>) -> Unit)
+    /** A text waiting for LFM2's step into [target] (English or Japanese), and where its translation goes, as it grows and done */
+    private class Job(val text: String, val target: String, val onText: ((String) -> Unit)?, val done: (Result<String>) -> Unit)
+
+    /**
+     * A text LFM2 is translating (on [worker] only): the [Job]s waiting for it, several where one
+     * joined the background's, and where the background's translation goes
+     */
+    private class Taken(val text: String, val background: ((Result<String>) -> Unit)? = null) {
+        val jobs = ArrayList<Job>()
+        var finished = false
+
+        fun done(result: Result<String>) {
+            finished = true
+            for (job in jobs) runCatching { job.done(result) }.onFailure { Log.w(TAG, "Where a translation went", it) }
+            background?.let { done -> runCatching { done(result) }.onFailure { Log.w(TAG, "Where a translation went", it) } }
+        }
+    }
 
     /** A [Background] as LFM2 takes it: its step into [target] (English or Japanese), the steps after it in [done] */
     private class Feed(val original: Background, val target: String, val next: () -> String?, val done: (String, Result<String>) -> Unit)
@@ -136,13 +163,13 @@ object Lfm2Translation {
         }
     }
 
-    /** [texts] by LFM2 into [target] (English or Japanese), waited for */
-    private fun generate(context: Context, texts: List<String>, target: String): Map<String, Result<String>> {
+    /** [texts] by LFM2 into [target] (English or Japanese), waited for; [onText] gets each one's translation so far */
+    private fun generate(context: Context, texts: List<String>, target: String, onText: ((String, String) -> Unit)?): Map<String, Result<String>> {
         val results = HashMap<String, Result<String>>()
         val left = CountDownLatch(texts.size)
         synchronized(lock) {
             for (text in texts) {
-                waiting.addLast(Job(text, target) { result ->
+                waiting.addLast(Job(text, target, onText?.let { { soFar -> it(text, soFar) } }) { result ->
                     synchronized(results) { results[text] = result }
                     left.countDown()
                 })
@@ -181,40 +208,50 @@ object Lfm2Translation {
      * no one waits for a translation the other way
      */
     private fun run(target: String) {
-        val taken = ArrayList<(Result<String>) -> Unit>()
-        val finished = HashSet<Int>()
+        val taken = ArrayList<Taken>()
         try {
             val lfm2 = RustTranslation.lfm2(target)
             if (loaded == 0L) load(lfm2.asset)
             Llm.generateEach(loaded, lfm2.prompt.toByteArray(), lfm2.maxTokens, object : Llm.Feed {
-                override fun next(): ByteArray? {
+                override fun next(onlyWaited: Boolean): ByteArray? {
                     var feed: Feed? = null
                     val job = synchronized(lock) {
+                        join(target, taken)
                         val job = waiting.firstOrNull { it.target == target }
-                        if (job != null) waiting.remove(job) else if (waiting.isEmpty()) feed = background?.takeIf { it.target == target }
+                        if (job != null) waiting.remove(job) else if (waiting.isEmpty() && !onlyWaited) feed = background?.takeIf { it.target == target }
                         job
                     }
                     if (job != null) {
-                        taken += job.done
+                        taken += Taken(job.text).apply { jobs += job }
                         return job.text.toByteArray()
                     }
                     val from = feed ?: return null
                     val text = runCatching { from.next() }.onFailure { Log.w(TAG, "The background's next text", it) }.getOrNull() ?: return null
-                    taken += { result -> from.done(text, result) }
+                    taken += Taken(text) { result -> from.done(text, result) }
                     return text.toByteArray()
                 }
 
+                override fun waited(index: Int): Boolean {
+                    synchronized(lock) { join(target, taken) }
+                    return taken[index].jobs.isNotEmpty()
+                }
+
+                override fun grown(index: Int, answer: ByteArray) {
+                    val jobs = taken[index].jobs.filter { it.onText != null }
+                    if (jobs.isEmpty()) return
+                    val soFar = RustTranslation.lfm2Clean(String(answer))
+                    if (soFar.isNotEmpty()) for (job in jobs) runCatching { job.onText?.invoke(soFar) }.onFailure { Log.w(TAG, "Where a translation grows", it) }
+                }
+
                 override fun done(index: Int, answer: ByteArray?, error: String?): Boolean {
-                    finished += index
-                    val result = if (answer != null) runCatching { RustTranslation.lfm2Clean(String(answer)) } else Result.failure(TranslationException(error ?: "Couldn't translate"))
-                    runCatching { taken[index](result) }.onFailure { Log.w(TAG, "Where a translation went", it) }
+                    taken[index].done(if (answer != null) runCatching { RustTranslation.lfm2Clean(String(answer)) } else Result.failure(TranslationException(error ?: "Couldn't translate")))
                     return true
                 }
             })
         } catch (e: Exception) {
             Log.w(TAG, "LFM2 couldn't translate", e)
             val failure = Result.failure<String>(e as? TranslationException ?: TranslationException(e.message ?: e.javaClass.simpleName, e))
-            for ((i, done) in taken.withIndex()) if (i !in finished) runCatching { done(failure) }
+            for (text in taken) if (!text.finished) text.done(failure)
             // Without the model nothing is translated: the texts waited for get why, and the
             // background's are given up
             if (loaded == 0L) {
@@ -229,10 +266,27 @@ object Lfm2Translation {
         }
     }
 
+    /**
+     * The texts [waiting] that the background is at already ([taken], as one piece, see
+     * [Translations.cachedLfm2]) waited for there, not translated again. Under [lock].
+     */
+    private fun join(target: String, taken: List<Taken>) {
+        if (waiting.isEmpty()) return
+        val jobs = waiting.iterator()
+        while (jobs.hasNext()) {
+            val job = jobs.next()
+            if (job.target != target) continue
+            val source = ScreenTranslation.source(job.text)
+            val same = taken.firstOrNull { !it.finished && (it.text == job.text || it.text == source) } ?: continue
+            same.jobs += job
+            jobs.remove()
+        }
+    }
+
     private fun load(asset: String) {
         val context = synchronized(lock) { appContext } ?: throw TranslationException("LFM2 isn't started")
         context.assets.openFd(asset).use { model ->
-            loaded = Llm.load(model.parcelFileDescriptor.fd, model.startOffset, threads())
+            loaded = Llm.load(model.parcelFileDescriptor.fd, model.startOffset, threads(), AT_ONCE)
         }
     }
 

@@ -22,10 +22,11 @@ import java.util.concurrent.Executors
  * away, with automatic translation), then the translation. What it translates comes from
  * [source] at that moment (null hides the strip), and DeepL gets the text it's in from
  * [context]. Long-press: other services, the Translate page, a translation app, copying the
- * translation. [translateSlowly] translates with LFM2, and [translation] hands the translation on
- * (the overlay's Share). A long translation scrolls within a few lines. Without [offer], the strip shows
- * only once something asks for the translation ([toggle], or automatic translation), not the line
- * offering it: the overlay's panel has a button for it. Under it, a line for each of the other
+ * translation. LFM2's translation shows as it grows. [translateSlowly] translates with LFM2, and
+ * [translation] hands the translation on (the overlay's Share). A long translation scrolls within a
+ * few lines. Without [offer], the strip shows only once something asks for the translation
+ * ([toggle], or automatic translation), not the line offering it: the overlay's panel has a button
+ * for it. Under it, a line for each of the other
  * languages chosen ([TranslationSettings.moreTargets]), "文A Deutsch" until tapped, then the
  * translation into it; the first language's line is the one LFM2's and the overlay's translations
  * show in.
@@ -123,7 +124,13 @@ class TranslationStrip(
             translation = null
             show(activity.getString(R.string.translation_translating), secondary)
             worker.execute {
-                val result = runCatching { Translations(activity).translate(text, services, target = target, context = around) }
+                val result = runCatching {
+                    Translations(activity).translate(text, services, target = target, context = around, onText = { soFar ->
+                        activity.runOnUiThread {
+                            if (generation == this.generation) show(activity.getString(R.string.translation_in, name, soFar), secondary)
+                        }
+                    })
+                }
                 activity.runOnUiThread {
                     if (generation != this.generation || activity.isDestroyed) return@runOnUiThread
                     result.fold(
@@ -274,9 +281,9 @@ class TranslationStrip(
         told(translated)
     }
 
-    /** Translates what it's for now, as a tap on it does, unless that's translated already. */
+    /** Translates what it's for now, as a tap on it does, unless that's translated already, or being translated. */
     fun translate() {
-        source()?.let { text -> if (text != shownFor || translation == null) translate(text, auto = false) }
+        source()?.let { text -> if (text != shownFor || translation == null && !busy) translate(text, auto = false) }
     }
 
     /**
@@ -308,7 +315,9 @@ class TranslationStrip(
         show(activity.getString(R.string.translation_translating), secondary)
         worker.execute {
             val result = runCatching {
-                Translations(activity).translate(text, list, context = around) { downloading ->
+                Translations(activity).translate(text, list, context = around, onText = { soFar ->
+                    activity.runOnUiThread { if (generation == this.generation) grow(soFar) }
+                }) { downloading ->
                     activity.runOnUiThread { if (generation == this.generation) show(downloading, secondary) }
                 }
             }
@@ -365,6 +374,11 @@ class TranslationStrip(
         textView.setTextColor(color)
         textView.contentDescription = null
         view.scrollTo(0, 0)
+    }
+
+    /** The translation so far, its scroll as it is: it may be read already */
+    private fun grow(soFar: String) {
+        textView.text = soFar
     }
 
     fun close() {

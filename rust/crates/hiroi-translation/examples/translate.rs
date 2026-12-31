@@ -58,7 +58,7 @@ fn lfm2(path: &Path, threads: usize, texts: &[&str]) {
     use hiroi_translation::llm::{self, Llm};
     llm::init(std::env::var_os("HIROI_GGML_BACKENDS").as_deref().map(Path::new));
     let started = Instant::now();
-    let mut model = Llm::load(path, threads).unwrap();
+    let mut model = Llm::load(path, threads, 1).unwrap();
     println!(
         "loaded in {} ms ({threads} threads, CPU code {:?})",
         started.elapsed().as_millis(),

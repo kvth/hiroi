@@ -12,9 +12,9 @@
 //!
 //! The models loaded live on a thread of their own per engine, fed by a tokio channel: slimt's
 //! service with the two language pairs used last ([firefox_worker]), llama.cpp's LFM2
-//! ([lfm2_worker], up to four texts at once); closed again after ten minutes without a translation. A translation waits on
-//! the worker's answer (a oneshot), so it's awaited on tokio, never on GTK's thread; one whose
-//! answer nobody waits for any more stops LFM2.
+//! ([lfm2_worker], up to four texts at once); closed again after ten minutes without a
+//! translation. A translation waits on the worker's answer (a oneshot), so it's awaited on tokio,
+//! never on GTK's thread; one whose answer nobody waits for any more stops LFM2.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -624,10 +624,11 @@ mod firefox_worker {
 }
 
 /// LFM2 loaded, on a thread of its own, translating up to four texts at once: those waited for
-/// (a block right clicked, the panel's) as soon as there's room, before the background's, each
+/// (a block right clicked, the panel's) first, the background's standing still meanwhile, each
 /// joining those being translated at their next token
 #[cfg(feature = "lfm2")]
 mod lfm2_worker {
+    use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -653,6 +654,9 @@ mod lfm2_worker {
         /// Closed, nothing translated for a while
         Idle,
     }
+
+    /// Texts translated at once
+    const AT_ONCE: usize = 4;
 
     static JOBS: AtomicU64 = AtomicU64::new(0);
 
@@ -724,9 +728,10 @@ mod lfm2_worker {
             }
         }
 
-        /// The next text for `model` and `system`: one waited for before the background's, none
-        /// while another model or prompt's waits (those being translated finish first)
-        fn next(&mut self, model: &PathBuf, system: &str) -> Option<Generate> {
+        /// The next text for `model` and `system`: one waited for before the background's (none of
+        /// those with `only_waited`), none while another model or prompt's waits (those being
+        /// translated finish first)
+        fn next(&mut self, model: &PathBuf, system: &str, only_waited: bool) -> Option<Generate> {
             self.texts.retain(|it| !it.reply.is_closed());
             if !self.unload.is_empty() || self.texts.iter().any(|it| it.model != *model || it.system != system) {
                 return None;
@@ -735,8 +740,25 @@ mod lfm2_worker {
                 .texts
                 .iter()
                 .position(|it| !it.background)
-                .or(if self.texts.is_empty() { None } else { Some(0) })?;
+                .or(if only_waited || self.texts.is_empty() { None } else { Some(0) })?;
             self.texts.remove(i)
+        }
+
+        /// Those waited for whose text is being translated already (in the background) get that one's
+        /// translation: with it in `taken`
+        fn join(&mut self, model: &PathBuf, system: &str, taken: &mut [Vec<Generate>]) {
+            let mut i = 0;
+            while i < self.texts.len() {
+                let it = &self.texts[i];
+                let same = |jobs: &&mut Vec<Generate>| jobs.first().is_some_and(|job| job.text == it.text);
+                if it.background || it.model != *model || it.system != system {
+                    i += 1;
+                } else if let Some(jobs) = taken.iter_mut().find(same) {
+                    jobs.extend(self.texts.remove(i));
+                } else {
+                    i += 1;
+                }
+            }
         }
     }
 
@@ -775,7 +797,7 @@ mod lfm2_worker {
             if loaded.as_ref().is_none_or(|(path, _)| *path != first.model) {
                 loaded = None;
                 let started = std::time::Instant::now();
-                match Llm::load(&first.model, threads()) {
+                match Llm::load(&first.model, threads(), AT_ONCE) {
                     Ok(llm) => {
                         log::info!("Loaded LFM2 in {} ms", started.elapsed().as_millis());
                         loaded = Some((first.model.clone(), llm));
@@ -789,32 +811,51 @@ mod lfm2_worker {
             let (model, llm) = loaded.as_mut().expect("loaded above");
             let system = first.system;
             let mut first = Some(first);
-            // Those taken, by their number: where their translation goes
-            let taken: std::cell::RefCell<Vec<Option<Generate>>> = std::cell::RefCell::default();
+            // Those taken, by their number: where their translation goes (none once it's done)
+            let taken: RefCell<Vec<Vec<Generate>>> = RefCell::default();
+            let waiting = RefCell::new(&mut waiting);
+            let jobs = RefCell::new(&mut jobs);
+            // The jobs that came meanwhile
+            let receive = || {
+                let mut waiting = waiting.borrow_mut();
+                while let Ok(job) = jobs.borrow_mut().try_recv() {
+                    waiting.add(job);
+                }
+                waiting.join(model, system, &mut taken.borrow_mut());
+            };
             let answered = llm.generate_each(
                 system,
                 lfm2_model::MAX_TOKENS,
-                &mut || {
-                    while let Ok(job) = jobs.try_recv() {
-                        waiting.add(job);
+                &mut |only_waited| {
+                    receive();
+                    if only_waited && first.as_ref().is_some_and(|it| it.background) {
+                        return None;
                     }
-                    let next = first.take().or_else(|| waiting.next(model, system))?;
+                    let next = first.take().or_else(|| waiting.borrow_mut().next(model, system, only_waited))?;
                     let text = next.text.clone();
-                    taken.borrow_mut().push(Some(next));
+                    taken.borrow_mut().push(vec![next]);
                     Some(text)
+                },
+                &mut |index| {
+                    receive();
+                    taken
+                        .borrow()
+                        .get(index)
+                        .is_some_and(|jobs| jobs.iter().any(|it| !it.background && !it.reply.is_closed()))
                 },
                 &mut |index, so_far| {
                     let taken = taken.borrow();
-                    let Some(Some(job)) = taken.get(index) else { return false };
-                    if let Some(on_text) = &job.on_text {
+                    let Some(jobs) = taken.get(index) else { return false };
+                    for on_text in jobs.iter().filter_map(|it| it.on_text.as_ref()) {
                         on_text(&lfm2_model::clean(so_far));
                     }
-                    !job.reply.is_closed()
+                    jobs.iter().any(|it| !it.reply.is_closed())
                 },
                 &mut |index, answer| {
-                    let job = taken.borrow_mut().get_mut(index).and_then(Option::take);
-                    if let Some(job) = job {
-                        let _ = job.reply.send(answer.map_err(|it| it.to_string()));
+                    let done = taken.borrow_mut().get_mut(index).map(std::mem::take);
+                    let answer = answer.map_err(|it| it.to_string());
+                    for job in done.into_iter().flatten() {
+                        let _ = job.reply.send(answer.clone());
                     }
                     true
                 },

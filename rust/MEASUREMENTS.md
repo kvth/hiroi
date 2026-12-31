@@ -920,6 +920,44 @@ LLVM finds a function's counts by that name. So:
 
 Profiles made from the tests don't help the apps either (other features, `test-support`).
 
+## Translation on a phone (TranslationBenchmarkTest)
+
+realme 11 Pro 5G (2x Cortex-A78, 6x Cortex-A55, Android 15), release APKs with LFM2 beside the
+phone's Hiroi, 29 to 31.4 °C by the battery, thermal status 0 throughout. The 12 sentences are 7 to
+about 45 characters long.
+
+**A tap while the background is busy** (`lfm2TappedWhileBusy`, 3 sentences tapped 3 times each):
+
+| | before, run 1 | run 2 | after, run 1 | run 2 |
+|---|---|---|---|---|
+| nothing else translated, median | 716 ms | 732 ms | 706 ms | 734 ms |
+| background busy, median | 1611 ms | 1780 ms | 855 ms | 893 ms |
+| background busy, longest | 7160 ms | 2566 ms | 1304 ms | 1130 ms |
+| first words, median (longest) | | | 267 (574) ms | 363 (539) ms |
+| the background meanwhile | 50 in 34.9 s | 45 in 29.2 s | 26 in 20.3 s | 30 in 20.6 s |
+
+**Old and new in turns** (`lfm2Alone`, 4 at once, each figure the median of 3 within a run; CPU time
+is the whole test process's):
+
+| | 12 sentences one by one | a screen of 12 | CPU time |
+|---|---|---|---|
+| before, 2 threads | 8873, 8305, 10146 ms | 6957, 6930, 7087 ms | 90.8, 87.1, 98.7 s |
+| after, 2 threads | 8793, 10357, 8874 ms | 7056, 6971, 6601 ms | 91.7, 99.4, 89.4 s |
+| after, 4 threads | 8389, 8396, 8643 ms | 6036, 5843, 6048 ms | 156.1, 155.2, 158.6 s |
+
+**Threads x sentences at once**, a screen of 12, a run or two each in changing order: 2x2 7909 ms,
+2x4 7162, 2x6 7406 and 7740, 2x8 7515 and 7540, 3x4 6196 and 8030, 4x4 6090, 4x6 6699 and 5733, 1x4
+8093. Total PSS after: 363 MB with 2 at once, about 413 with 4, 462 with 6.
+
+LFM2 loads in 1 to 1.8 s, and its first sentence then takes about 0.5 s. Firefox's models: 0.5 to
+0.8 s for the first sentence with loading them, 374 and 392 ms for the 12 one by one, 317 ms for the
+screen, about 330 MB of PSS.
+
+**The text**: of the 12, one differs between alone and in a screen ("due to the impact of the
+typhoon", "due to the typhoon"), before as after, and with any number of threads; on a computer none
+does. So a tapped sentence, now alone, can come out other than it did beside the background's: one of
+the three did.
+
 ## 6.10.0 against 6.9.0
 
 The whole of this batch (6.10.0: the core without serde_derive/thiserror/zip, the parallel

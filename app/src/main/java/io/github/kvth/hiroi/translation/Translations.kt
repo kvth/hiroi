@@ -26,8 +26,9 @@ class Translations(context: Context) {
 
     /**
      * [text] from [source] in [target] by the first of [services] that has a translation ("app"
-     * doesn't count); DeepL also gets the [context] it's in. [onDownload] is called with what's
-     * said before Firefox's models are downloaded. Throws [TranslationException] with each
+     * doesn't count); DeepL also gets the [context] it's in. [onText] gets LFM2's translation so
+     * far as it grows, on another thread. [onDownload] is called with what's said before
+     * Firefox's models are downloaded. Throws [TranslationException] with each
      * service's reason when none has one.
      */
     fun translate(
@@ -36,8 +37,9 @@ class Translations(context: Context) {
         target: String = settings.target,
         source: String = TargetLanguage.JAPANESE,
         context: String? = null,
+        onText: ((String) -> Unit)? = null,
         onDownload: (String) -> Unit = {},
-    ): Translated = translateAll(listOf(text), services, target, source, context, onDownload = onDownload).getValue(text).getOrThrow()
+    ): Translated = translateAll(listOf(text), services, target, source, context, onText = onText?.let { { _, soFar -> it(soFar) } }, onDownload = onDownload).getValue(text).getOrThrow()
 
     /**
      * Each of [texts] by the first of [services] that has a translation for it: DeepL translates
@@ -53,6 +55,7 @@ class Translations(context: Context) {
         source: String = TargetLanguage.JAPANESE,
         context: String? = null,
         screen: Boolean = false,
+        onText: ((String, String) -> Unit)? = null,
         onDownload: (String) -> Unit = {},
     ): Map<String, Result<Translated>> {
         val formality = settings.formality
@@ -78,7 +81,7 @@ class Translations(context: Context) {
             }
             if (service.type == "lfm2") {
                 val translations = if (asked.isEmpty()) emptyMap() else try {
-                    Lfm2Translation.translateAll(appContext, asked, target, source)
+                    Lfm2Translation.translateAll(appContext, asked, target, source, onText)
                 } catch (e: Exception) {
                     Log.w(TAG, "lfm2 couldn't translate", e)
                     asked.forEach { failed(it, e) }

@@ -197,13 +197,20 @@ pub mod llm {
     }
 
     type Piece = unsafe extern "C" fn(user: *mut c_void, piece: *const c_char, length: usize) -> c_int;
-    type Next = unsafe extern "C" fn(user: *mut c_void, text: *mut *const c_char, length: *mut usize) -> c_int;
+    type Next = unsafe extern "C" fn(user: *mut c_void, only_waited: c_int, text: *mut *const c_char, length: *mut usize) -> c_int;
+    type Waited = unsafe extern "C" fn(user: *mut c_void, index: usize) -> c_int;
     type PieceOf = unsafe extern "C" fn(user: *mut c_void, index: usize, piece: *const c_char, length: usize) -> c_int;
     type End = unsafe extern "C" fn(user: *mut c_void, index: usize, error: *const c_char) -> c_int;
 
     unsafe extern "C" {
         fn hiroi_llm_init(backends: *const c_char);
-        fn hiroi_llm_load(path: *const c_char, threads: c_int, error: *mut c_char, error_size: usize) -> *mut RawLlm;
+        fn hiroi_llm_load(
+            path: *const c_char,
+            threads: c_int,
+            at_once: c_int,
+            error: *mut c_char,
+            error_size: usize,
+        ) -> *mut RawLlm;
         fn hiroi_llm_free(llm: *mut RawLlm);
         fn hiroi_llm_generate(
             llm: *mut RawLlm,
@@ -223,6 +230,7 @@ pub mod llm {
             system_length: usize,
             max_tokens: c_int,
             next: Next,
+            waited: Waited,
             on_piece: PieceOf,
             on_end: End,
             user: *mut c_void,
@@ -297,13 +305,22 @@ pub mod llm {
     unsafe impl Send for Llm {}
 
     impl Llm {
-        /// The model in the GGUF file at `path`, mapped into memory, run with `threads` threads
-        pub fn load(path: &Path, threads: usize) -> Result<Llm, Error> {
+        /// The model in the GGUF file at `path`, mapped into memory, run with `threads` threads,
+        /// with room for up to `at_once` texts at once
+        pub fn load(path: &Path, threads: usize, at_once: usize) -> Result<Llm, Error> {
             init(None);
             let path = c_path(path)?;
             let mut error = [0u8; ERROR_SIZE];
             // SAFETY: a NUL-terminated path, the buffer ERROR_SIZE bytes
-            let raw = unsafe { hiroi_llm_load(path.as_ptr(), threads.clamp(1, 64) as c_int, error.as_mut_ptr().cast(), ERROR_SIZE) };
+            let raw = unsafe {
+                hiroi_llm_load(
+                    path.as_ptr(),
+                    threads.clamp(1, 64) as c_int,
+                    at_once.clamp(1, 16) as c_int,
+                    error.as_mut_ptr().cast(),
+                    ERROR_SIZE,
+                )
+            };
             NonNull::new(raw).map(Llm).ok_or_else(|| error_of(&error))
         }
 
@@ -360,9 +377,11 @@ pub mod llm {
         }
 
         /// The model's answers to `system` and each text `next` gives (None for none now), as
-        /// [Llm::generate]'s, up to four at a time: `next` is asked whenever there's room for a
-        /// text, so one it has later joins those being translated. The texts are numbered in the
-        /// order `next` gave them: `on_text` gets a text's answer so far as it grows (whole
+        /// [Llm::generate]'s, up to [Llm::load]'s `at_once` at a time: `next` is asked whenever
+        /// there's room for a text, so one it has later joins those being translated; asked with
+        /// true, only for one someone waits for. While `waited` is true of any, the others stand
+        /// still, and one waited for has room unless as many others are. The texts are numbered in
+        /// the order `next` gave them: `on_text` gets a text's answer so far as it grows (whole
         /// characters only), and ends it by returning false; `on_end` gets each one's answer when
         /// it's done, or why it has none, and stops them all by returning false. Returns once
         /// `next` has none and every text is done.
@@ -370,22 +389,29 @@ pub mod llm {
             &mut self,
             system: &str,
             max_tokens: usize,
-            next: &mut dyn FnMut() -> Option<String>,
+            next: &mut dyn FnMut(bool) -> Option<String>,
+            waited: &mut dyn FnMut(usize) -> bool,
             on_text: &mut dyn FnMut(usize, &str) -> bool,
             on_end: &mut dyn FnMut(usize, Result<String, Error>) -> bool,
         ) -> Result<(), Error> {
             struct State<'a> {
-                next: &'a mut dyn FnMut() -> Option<String>,
+                next: &'a mut dyn FnMut(bool) -> Option<String>,
+                waited: &'a mut dyn FnMut(usize) -> bool,
                 on_text: &'a mut dyn FnMut(usize, &str) -> bool,
                 on_end: &'a mut dyn FnMut(usize, Result<String, Error>) -> bool,
                 text: String,
                 answers: Vec<Vec<u8>>,
             }
             // A panic mustn't unwind into C++: it counts as none, or as stopping
-            unsafe extern "C" fn next_text(user: *mut c_void, text: *mut *const c_char, length: *mut usize) -> c_int {
+            unsafe extern "C" fn next_text(
+                user: *mut c_void,
+                only_waited: c_int,
+                text: *mut *const c_char,
+                length: *mut usize,
+            ) -> c_int {
                 // SAFETY: `user` is the State, alive for the call; `text` and `length` are the shim's
                 let state = unsafe { &mut *user.cast::<State<'_>>() };
-                let Ok(Some(given)) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (state.next)())) else {
+                let Ok(Some(given)) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (state.next)(only_waited != 0))) else {
                     return 0;
                 };
                 state.text = given;
@@ -396,6 +422,12 @@ pub mod llm {
                     *length = state.text.len();
                 }
                 1
+            }
+            unsafe extern "C" fn waited_of(user: *mut c_void, index: usize) -> c_int {
+                // SAFETY: `user` is the State, alive for the call
+                let state = unsafe { &mut *user.cast::<State<'_>>() };
+                let waited = &mut state.waited;
+                c_int::from(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| waited(index))).unwrap_or(false))
             }
             unsafe extern "C" fn piece_of(user: *mut c_void, index: usize, piece: *const c_char, length: usize) -> c_int {
                 // SAFETY: `user` is the State, alive for the call; `piece` has `length` bytes
@@ -426,6 +458,7 @@ pub mod llm {
             }
             let mut state = State {
                 next,
+                waited,
                 on_text,
                 on_end,
                 text: String::new(),
@@ -440,6 +473,7 @@ pub mod llm {
                     system.len(),
                     max_tokens.min(c_int::MAX as usize) as c_int,
                     next_text,
+                    waited_of,
                     piece_of,
                     end_of,
                     (&mut state as *mut State<'_>).cast(),
@@ -500,7 +534,7 @@ mod tests {
             return;
         };
         crate::llm::init(None);
-        let mut llm = Llm::load(&path, 4).unwrap();
+        let mut llm = Llm::load(&path, 4, 4).unwrap();
         let mut grown = Vec::new();
         let out = llm
             .generate(
@@ -539,7 +573,7 @@ mod tests {
         ];
         // As the app: x86-64-v3's code where the processor runs it (HIROI_GGML_CPU=base: the other)
         crate::llm::init(None);
-        let mut llm = Llm::load(&path, 4).unwrap();
+        let mut llm = Llm::load(&path, 4, 4).unwrap();
         let alone: Vec<String> = texts
             .iter()
             .map(|text| llm.generate("Translate to English.", text, 64, &mut |_| true).unwrap())
@@ -553,7 +587,8 @@ mod tests {
             "Translate to English.",
             64,
             // The last one only once one is done
-            &mut || given.next().or_else(|| if ended.get() > 0 { late.take() } else { None }),
+            &mut |_| given.next().or_else(|| if ended.get() > 0 { late.take() } else { None }),
+            &mut |_| true,
             &mut |index, _| {
                 grown[index] += 1;
                 true
@@ -570,11 +605,132 @@ mod tests {
         // Stopped by on_end after the first
         let mut count = 0;
         let mut given = texts.iter().map(|it| it.to_string()).collect::<Vec<_>>().into_iter();
-        llm.generate_each("Translate to English.", 64, &mut || given.next(), &mut |_, _| true, &mut |_, _| {
+        llm.generate_each("Translate to English.", 64, &mut |_| given.next(), &mut |_| true, &mut |_, _| true, &mut |_, _| {
             count += 1;
             false
         })
         .unwrap();
         assert_eq!(1, count);
+    }
+
+    /// With `HIROI_LFM2_MODEL`: the background's texts stand still while one is waited for, are put
+    /// aside where there's no room, and all come out as alone
+    #[cfg(feature = "lfm2")]
+    #[test]
+    fn lfm2_translates_those_waited_for_first() {
+        use crate::llm::Llm;
+        use std::cell::{Cell, RefCell};
+        let Some(path) = std::env::var_os("HIROI_LFM2_MODEL").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let background = [
+            "桜が満開で、公園は花見客でいっぱいだった。",
+            "彼は何も言わずに部屋を出ていった。",
+            "駅前に新しくできた喫茶店で、友達と二時間も話し込んでしまった。",
+        ];
+        let tapped = ["毎日、日本語を勉強しています。", "ちょっと待って、今行くから！", "設定を保存しますか？"];
+        crate::llm::init(None);
+        // Two at once: the first tapped has to put one aside, the second both
+        let mut llm = Llm::load(&path, 4, 2).unwrap();
+        let mut alone = |text: &str| llm.generate("Translate to English.", text, 64, &mut |_| true).unwrap();
+        let expected: Vec<(String, String)> = background.iter().chain(&tapped).map(|it| (it.to_string(), alone(it))).collect();
+
+        let mut left = background.iter();
+        // Tapped after the background's fifth piece, all three together
+        let mut waiting = tapped.iter();
+        let pieces = Cell::new(0);
+        let taken: RefCell<Vec<&str>> = RefCell::default();
+        let ended: RefCell<Vec<(String, String)>> = RefCell::default();
+        let after_tap = Cell::new(0);
+        let is_tapped = |text: &str| tapped.contains(&text);
+        llm.generate_each(
+            "Translate to English.",
+            64,
+            &mut |only_waited| {
+                let tap = if pieces.get() >= 5 { waiting.next() } else { None };
+                let next = tap.or_else(|| if only_waited { None } else { left.next() })?;
+                taken.borrow_mut().push(next);
+                Some(next.to_string())
+            },
+            &mut |index| is_tapped(taken.borrow()[index]),
+            &mut |index, _| {
+                pieces.set(pieces.get() + 1);
+                let tapped_ended = ended.borrow().iter().filter(|(it, _)| is_tapped(it)).count();
+                let tapped_taken = taken.borrow().iter().filter(|it| is_tapped(it)).count();
+                if tapped_taken > tapped_ended && !is_tapped(taken.borrow()[index]) {
+                    after_tap.set(after_tap.get() + 1);
+                }
+                true
+            },
+            &mut |index, answer| {
+                ended.borrow_mut().push((taken.borrow()[index].to_string(), answer.unwrap()));
+                true
+            },
+        )
+        .unwrap();
+        let ended = ended.into_inner();
+        assert_eq!(6, ended.len());
+        assert!(ended[..3].iter().all(|(it, _)| is_tapped(it)), "{ended:?}");
+        // None of the background's went on while one was waited for
+        assert_eq!(0, after_tap.get());
+        for (text, answer) in &ended {
+            assert_eq!(Some(answer), expected.iter().find(|(it, _)| it == text).map(|it| &it.1), "{text}");
+        }
+    }
+
+    /// With `HIROI_LFM2_MODEL`: one of the background's that someone waits for later goes first from
+    /// then on, also one put aside
+    #[cfg(feature = "lfm2")]
+    #[test]
+    fn lfm2_translates_the_backgrounds_first_once_waited_for() {
+        use crate::llm::Llm;
+        use std::cell::{Cell, RefCell};
+        let Some(path) = std::env::var_os("HIROI_LFM2_MODEL").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let texts = [
+            "駅前に新しくできた喫茶店で、友達と二時間も話し込んでしまった。",
+            "桜が満開で、公園は花見客でいっぱいだった。",
+            "彼は何も言わずに部屋を出ていった。",
+        ];
+        crate::llm::init(None);
+        let mut llm = Llm::load(&path, 4, 1).unwrap();
+        let alone: Vec<String> = texts
+            .iter()
+            .map(|text| llm.generate("Translate to English.", text, 64, &mut |_| true).unwrap())
+            .collect();
+        // One at once: the third, waited for, puts the first aside, which then is waited for too,
+        // before the second
+        let pieces = Cell::new(0);
+        let given = RefCell::new(Vec::new());
+        let ended = RefCell::new(Vec::new());
+        llm.generate_each(
+            "Translate to English.",
+            64,
+            &mut |only_waited| {
+                let mut given = given.borrow_mut();
+                let next = if pieces.get() >= 3 && !given.contains(&2) {
+                    2
+                } else if only_waited {
+                    return None;
+                } else {
+                    (0..2).find(|it| !given.contains(it))?
+                };
+                given.push(next);
+                Some(texts[next].to_string())
+            },
+            &mut |index| given.borrow()[index] == 2 || given.borrow()[index] == 0 && !ended.borrow().is_empty(),
+            &mut |_, _| {
+                pieces.set(pieces.get() + 1);
+                true
+            },
+            &mut |index, answer| {
+                ended.borrow_mut().push((given.borrow()[index], answer.unwrap()));
+                true
+            },
+        )
+        .unwrap();
+        let expected: Vec<(usize, String)> = [2, 0, 1].into_iter().map(|it| (it, alone[it].clone())).collect();
+        assert_eq!(expected, ended.into_inner());
     }
 }

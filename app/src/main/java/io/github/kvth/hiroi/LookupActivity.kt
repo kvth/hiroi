@@ -3523,10 +3523,10 @@ class LookupActivity : Activity() {
      * the first language ([TranslationSettings.target]), up to four at once, as the overlay opens
      * and as OCR adds boxes, unless that's turned off ([TranslationSettings.background]) or LFM2
      * can't run here: [first]'s text (the box tapped) before the others waiting, which go from the
-     * top of the screen down. LFM2 takes the next one as it has room ([Lfm2Translation]), so a box
-     * tapped meanwhile comes next. Firefox's models then give way to its translations
-     * ([Translations.cachedLfm2]), and those on the screen are replaced as they come
-     * ([backgroundTranslated]).
+     * top of the screen down. LFM2 takes the next one as it has room ([Lfm2Translation]); a box
+     * tapped meanwhile goes first, these standing still until it's done. Firefox's models then give
+     * way to its translations ([Translations.cachedLfm2]), and those on the screen are replaced as
+     * they come ([backgroundTranslated]).
      */
     private fun translateInBackground(first: String? = null) {
         val settings = TranslationSettings(this)

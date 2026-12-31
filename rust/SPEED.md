@@ -205,6 +205,31 @@ So 6–8% on imports and nothing to speak of on OCR; the lookups' rounds differ 
 than the builds. Not used: the profile would have to be made again on an arm64 device for every
 change (`MEASUREMENTS.md`, "Profile-guided optimisation tried, and left out").
 
+### Translation there (TranslationBenchmarkTest)
+
+LFM2 and Firefox's models, 6.26.0 against 6.27.0, each as a release APK with LFM2 under a package
+name of its own; never a heat warning. How to run it is in the test's comment, all the numbers in
+`MEASUREMENTS.md` ("Translation on a phone").
+
+| | 6.26.0 | 6.27.0 | after / before |
+|---|---|---|---|
+| a sentence tapped, LFM2 busy with others | 1611, 1780 ms | 855, 893 ms | 0.52 |
+| the longest of the 9 taps | 7160, 2566 ms | 1304, 1130 ms | |
+| its first words | none until all of it | 267, 363 ms | |
+| a sentence tapped, nothing else to do | 716, 732 ms | 706, 734 ms | 1.00 |
+| a screen's 12 sentences | 6957 ms | 6971 ms | 1.00 |
+
+(The first four rows: the medians of 9 taps, two runs each; the last: the median of three runs'
+medians.)
+
+A sentence somebody waits for has LFM2 to itself, the background's standing still where they are;
+their work isn't lost, but it comes later: 26 and 30 sentences in 20 s with a tap every other second
+or so.
+
+More threads than the fast cores (2 there), or more than four sentences at once, aren't worth it:
+four threads take 0.87 of the time for a screen and 1.70 of the CPU time, and six or eight at once
+are no faster than four. So both stay as they were.
+
 ### ONNX Runtime's threads there
 
 Why tract wins on the slowest pages: it reads up to 4 lines at once, ONNX Runtime one after another,

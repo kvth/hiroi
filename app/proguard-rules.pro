@@ -10,5 +10,5 @@
 -keep interface io.github.kvth.hiroi.HiroiNative$BytesBridge { *; }
 -keep interface io.github.kvth.hiroi.HiroiNative$OcrFound { *; }
 
-# llm_jni.cpp calls Llm.Feed's next and done by name and signature (generateEach)
+# llm_jni.cpp calls Llm.Feed's methods by name and signature (generateEach)
 -keep interface io.github.kvth.hiroi.translation.Llm$Feed { *; }

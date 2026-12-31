@@ -51,12 +51,12 @@ typedef struct hiroi_llm hiroi_llm;
 void hiroi_llm_init(const char *backends);
 
 // The model in the GGUF file at `path`, mapped into memory, run with `threads` threads, with room
-// for up to four texts at once
-hiroi_llm *hiroi_llm_load(const char *path, int threads, char *error, size_t error_size);
+// for up to `at_once` texts at once
+hiroi_llm *hiroi_llm_load(const char *path, int threads, int at_once, char *error, size_t error_size);
 
 // The model at `offset` in the file `fd` is open on (an APK's asset): mapped where its data is
 // aligned as llama.cpp maps it (32 bytes), else read into memory. `fd` stays the caller's.
-hiroi_llm *hiroi_llm_load_fd(int fd, int64_t offset, int threads, char *error, size_t error_size);
+hiroi_llm *hiroi_llm_load_fd(int fd, int64_t offset, int threads, int at_once, char *error, size_t error_size);
 
 void hiroi_llm_free(hiroi_llm *llm);
 
@@ -79,15 +79,23 @@ typedef int (*hiroi_llm_piece_of)(void *user, size_t index, const char *piece, s
 typedef int (*hiroi_llm_end)(void *user, size_t index, const char *error);
 
 // The next text to translate, if there's one now: its bytes and their length (needed only during
-// the call), and 1; 0 for none now. The texts are numbered in the order they're given, from 0.
-typedef int (*hiroi_llm_next)(void *user, const char **text, size_t *length);
+// the call), and 1; 0 for none now. With `only_waited`, only one someone waits for. The texts are
+// numbered in the order they're given, from 0.
+typedef int (*hiroi_llm_next)(void *user, int only_waited, const char **text, size_t *length);
 
-// The model's answers to `system` and each text `next` gives, as hiroi_llm_generate's, up to four at a
-// time (each one's translation the same as alone): `next` is asked whenever there's room for a text,
-// so one given later joins those being translated; a text's pieces go to `on_piece`, then `on_end`
-// says it's done. 0 once `next` has none and every text is done (or `on_end` stopped them).
+// Whether someone waits for the text at `index` now (non-zero), else it's the background's. Asked
+// before every step, so one of the background's may be waited for later.
+typedef int (*hiroi_llm_waited)(void *user, size_t index);
+
+// The model's answers to `system` and each text `next` gives, as hiroi_llm_generate's, up to the
+// model's `at_once` at a time (each one's translation the same as alone): `next` is asked whenever
+// there's room for a text, so one given later joins those being translated. One waited for always has
+// room unless as many others are, and while any is, the background's stand still. `waited` NULL: all
+// are. A text's pieces go to `on_piece`, then `on_end` says it's done. 0 once `next` has none and
+// every text is done (or `on_end` stopped them).
 int hiroi_llm_generate_each(hiroi_llm *llm, const char *system, size_t system_length, int max_tokens, hiroi_llm_next next,
-                            hiroi_llm_piece_of on_piece, hiroi_llm_end on_end, void *user, char *error, size_t error_size);
+                            hiroi_llm_waited waited, hiroi_llm_piece_of on_piece, hiroi_llm_end on_end, void *user,
+                            char *error, size_t error_size);
 
 // hiroi_llm_generate_each with the `count` texts, numbered in their order
 int hiroi_llm_generate_all(hiroi_llm *llm, const char *system, size_t system_length, const char *const *texts,

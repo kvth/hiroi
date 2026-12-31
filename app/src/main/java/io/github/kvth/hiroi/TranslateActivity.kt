@@ -335,7 +335,9 @@ class TranslateActivity : SubpageActivity() {
                 block.working(getString(R.string.translation_translating))
                 worker.execute {
                     val result = runCatching {
-                        Translations(this).translate(text, list, target, source) { downloading ->
+                        Translations(this).translate(text, list, target, source, onText = { soFar ->
+                            runOnUiThread { if (generation == this.generation) block.working(soFar) }
+                        }) { downloading ->
                             runOnUiThread { if (generation == this.generation) block.working(downloading) }
                         }
                     }

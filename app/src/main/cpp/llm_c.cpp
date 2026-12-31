@@ -1,5 +1,5 @@
 // hiroi_translation.h's llama.cpp part: LFM2 run by llama.cpp behind a C ABI, for the Linux app
-// and, through llm_jni.cpp, the Android app. Up to PARALLEL texts are translated at once, one
+// and, through llm_jni.cpp, the Android app. Several texts are translated at once, one
 // sequence each, every step one token for each of them in one batch: the model's weights are read
 // once a step for all of them, which is most of what a step costs on a CPU. The start of the
 // prompt, the same for every text with the same system prompt, is read once and kept (the
@@ -7,6 +7,8 @@
 // its own as large as the one text had before: a text's tokens lie in it as they did then, so it's
 // worked out in the same order and translated exactly as before, alone or beside others (with one
 // memory for all, a word in about one translation in 60 came out differently, a rounding apart).
+// While someone waits for a text, only those waited for go on: the others stand still where they
+// are, or, where their sequence is needed, are put aside with its state and go on from it later.
 
 #include <unistd.h>
 
@@ -14,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -29,8 +32,6 @@ namespace {
 
 // At most this many tokens per text, its prompt and its translation, as when it was one at a time
 constexpr int CONTEXT = 2048;
-// Texts translated at once
-constexpr int PARALLEL = 4;
 
 // The prompt's start for a system prompt, read: its tokens and the sequence's state after them
 struct Prefix {
@@ -43,6 +44,8 @@ struct Prefix {
 struct hiroi_llm {
   llama_model *model;
   llama_context *context;
+  // Texts translated at once
+  int at_once;
   // By system prompt ("Translate to English.", "Translate to Japanese.")
   std::map<std::string, Prefix> prefixes;
 };
@@ -56,16 +59,16 @@ void fail(char *error, size_t size, const char *what) {
 // llama.cpp's own messages go nowhere: they're for its tools, and would slow it down
 void quiet(ggml_log_level, const char *, void *) {}
 
-hiroi_llm *start(llama_model *model, int threads, char *error, size_t error_size) {
+hiroi_llm *start(llama_model *model, int threads, int at_once, char *error, size_t error_size) {
   if (model == nullptr) {
     fail(error, error_size, "Couldn't load the model");
     return nullptr;
   }
   llama_context_params params = llama_context_default_params();
   // CONTEXT tokens for each sequence, in a memory of its own
-  params.n_ctx = PARALLEL * CONTEXT;
+  params.n_ctx = static_cast<uint32_t>(at_once * CONTEXT);
   params.n_batch = CONTEXT;
-  params.n_seq_max = PARALLEL;
+  params.n_seq_max = static_cast<uint32_t>(at_once);
   params.kv_unified = false;
   params.n_threads = threads;
   params.n_threads_batch = threads;
@@ -75,7 +78,7 @@ hiroi_llm *start(llama_model *model, int threads, char *error, size_t error_size
     fail(error, error_size, "Couldn't start the model");
     return nullptr;
   }
-  return new hiroi_llm{model, context, {}};
+  return new hiroi_llm{model, context, at_once, {}};
 }
 
 std::string render(const llama_model *model, const std::string &system, const std::string &text) {
@@ -118,6 +121,8 @@ llama_sampler *sampler_of(const llama_vocab *vocab) {
 // A text being translated, in the sequence of its place in Run's slots
 struct Slot {
   bool busy = false;
+  // Someone waits for it (else it's the background's)
+  bool waited = false;
   size_t index = 0;
   llama_pos pos = 0;
   int budget = 0;
@@ -127,74 +132,51 @@ struct Slot {
   std::unique_ptr<llama_sampler, SamplerFree> sampler;
 };
 
-// One hiroi_llm_generate_all
+// A text put aside for ones waited for: as it was, and its sequence's state
+struct Parked {
+  Slot slot;
+  std::vector<uint8_t> state;
+};
+
+// One hiroi_llm_generate_each
 class Run {
  public:
-  Run(hiroi_llm *llm, const std::string &system, int max_tokens, hiroi_llm_piece_of on_piece, hiroi_llm_end on_end, void *user)
+  Run(hiroi_llm *llm, const std::string &system, int max_tokens, hiroi_llm_next next, hiroi_llm_waited waited, hiroi_llm_piece_of on_piece, hiroi_llm_end on_end, void *user)
       : llm_(llm),
         context_(llm->context),
         memory_(llama_get_memory(llm->context)),
         vocab_(llama_model_get_vocab(llm->model)),
         system_(system),
         max_tokens_(max_tokens),
+        next_(next),
+        waited_(waited),
         on_piece_(on_piece),
         on_end_(on_end),
         user_(user),
         batch_(llama_batch_ext_init(llm->context)),
-        slots_(PARALLEL) {}
+        slots_(static_cast<size_t>(llm->at_once)) {}
 
-  void each(hiroi_llm_next next) {
+  void each() {
     llama_memory_clear(memory_, true);
-    size_t taken = 0;
     for (;;) {
-      // The next texts into the free sequences, as long as there are any now
-      bool more = true;
-      for (llama_seq_id seq = 0; seq < PARALLEL && more;) {
-        Slot &slot = slots_[static_cast<size_t>(seq)];
-        if (slot.busy) {
-          ++seq;
-          continue;
-        }
-        const char *text = nullptr;
-        size_t text_length = 0;
-        if (next(user_, &text, &text_length) == 0) {
-          more = false;
-          break;
-        }
-        size_t index = taken++;
-        std::vector<llama_token> tokens = tokenize(vocab_, render(llm_->model, system_, std::string(text, text_length)));
-        int length = static_cast<int>(tokens.size());
-        int budget = std::min(max_tokens_, CONTEXT - length);
-        if (budget <= 0) {
-          if (on_end_(user_, index, "The text is too long") != 0) return;
-          continue;
-        }
-        slot.busy = true;
-        slot.index = index;
-        slot.budget = budget;
-        slot.made = 0;
-        slot.sampler.reset(sampler_of(vocab_));
-        read(seq, tokens);
-        take(seq, llama_sampler_sample(slot.sampler.get(), context_, -1));
-        if (stopped_) return;
-        ++seq;
-      }
-      // A step: the token each text has just got, all in one batch
+      bool waited = fill();
+      if (stopped_) return;
+      // A step: the token each text has just got, all in one batch; only those waited for, if any is
       llama_batch_ext_clear(batch_.get());
       int added = 0;
-      for (llama_seq_id seq = 0; seq < PARALLEL; ++seq) {
-        Slot &slot = slots_[static_cast<size_t>(seq)];
-        if (!slot.busy) continue;
+      for (llama_seq_id seq = 0; seq < count(); ++seq) {
+        Slot &slot = at(seq);
+        slot.output = -1;
+        if (!slot.busy || (waited && !slot.waited)) continue;
         slot.output = add(seq, slot.last, slot.pos++, true);
         ++added;
       }
-      // None busy and none to take: done
-      if (added == 0 && !more) return;
-      if (added == 0) continue;
+      // None busy, and there were none to take: done
+      if (added == 0) return;
       if (llama_process(context_, LLAMA_PROCESS_TYPE_DECODE, batch_.get()) != 0) throw std::runtime_error("Couldn't translate");
-      for (llama_seq_id seq = 0; seq < PARALLEL; ++seq) {
-        Slot &slot = slots_[static_cast<size_t>(seq)];
-        if (!slot.busy) continue;
+      for (llama_seq_id seq = 0; seq < count(); ++seq) {
+        Slot &slot = at(seq);
+        if (slot.output < 0) continue;
         take(seq, llama_sampler_sample(slot.sampler.get(), context_, slot.output));
         if (stopped_) return;
       }
@@ -202,6 +184,105 @@ class Run {
   }
 
  private:
+  llama_seq_id count() const { return static_cast<llama_seq_id>(slots_.size()); }
+  Slot &at(llama_seq_id seq) { return slots_[static_cast<size_t>(seq)]; }
+
+  // Texts into the sequences: those waited for first, the background's put aside for them where
+  // there's no room; the background's only while none is waited for. Whether one is.
+  bool fill() {
+    // One of the background's may be waited for since
+    for (Slot &slot : slots_) slot.waited = slot.busy && is_waited(slot.index);
+    for (Parked &parked : parked_) parked.slot.waited = is_waited(parked.slot.index);
+    for (auto it = parked_.begin(); it != parked_.end();) {
+      if (it->slot.waited && has_room()) {
+        resume(room(), *it);
+        it = parked_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    while (!stopped_ && has_room() && begin_next(true)) {
+    }
+    while (!stopped_ && !any_waited()) {
+      if (free_sequence() < 0) return false;
+      if (!parked_.empty()) {
+        resume(free_sequence(), parked_.front());
+        parked_.pop_front();
+      } else if (!begin_next(false)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool is_waited(size_t index) { return waited_ == nullptr || waited_(user_, index) != 0; }
+
+  bool any_waited() const {
+    return std::any_of(slots_.begin(), slots_.end(), [](const Slot &it) { return it.busy && it.waited; });
+  }
+
+  // Whether a text waited for can have a sequence: one that's free or the background's
+  bool has_room() const {
+    return std::any_of(slots_.begin(), slots_.end(), [](const Slot &it) { return !it.busy || !it.waited; });
+  }
+
+  llama_seq_id free_sequence() const {
+    auto it = std::find_if(slots_.begin(), slots_.end(), [](const Slot &slot) { return !slot.busy; });
+    return it == slots_.end() ? -1 : static_cast<llama_seq_id>(it - slots_.begin());
+  }
+
+  // A free sequence, one of the background's texts put aside if there's none (has_room)
+  llama_seq_id room() {
+    llama_seq_id seq = free_sequence();
+    if (seq >= 0) return seq;
+    seq = 0;
+    while (at(seq).waited) ++seq;
+    Parked parked;
+    parked.state.resize(llama_state_seq_get_size(context_, seq));
+    if (llama_state_seq_get_data(context_, parked.state.data(), parked.state.size(), seq) != parked.state.size()) {
+      throw std::runtime_error("Couldn't put a text aside");
+    }
+    parked.slot = std::move(at(seq));
+    parked_.push_back(std::move(parked));
+    at(seq) = Slot{};
+    return seq;
+  }
+
+  void resume(llama_seq_id seq, Parked &parked) {
+    llama_memory_seq_rm(memory_, seq, -1, -1);
+    if (llama_state_seq_set_data(context_, parked.state.data(), parked.state.size(), seq) == 0) {
+      throw std::runtime_error("Couldn't go on with a text");
+    }
+    at(seq) = std::move(parked.slot);
+  }
+
+  // The next text, if there's one (only one waited for: `only_waited`), into a sequence, its
+  // prompt read and its first token taken; false if there's none now
+  bool begin_next(bool only_waited) {
+    const char *given = nullptr;
+    size_t given_length = 0;
+    if (next_(user_, only_waited ? 1 : 0, &given, &given_length) == 0) return false;
+    std::string text(given, given_length);
+    size_t index = taken_++;
+    std::vector<llama_token> tokens = tokenize(vocab_, render(llm_->model, system_, text));
+    int budget = std::min(max_tokens_, CONTEXT - static_cast<int>(tokens.size()));
+    if (budget <= 0) {
+      if (on_end_(user_, index, "The text is too long") != 0) stopped_ = true;
+      return true;
+    }
+    llama_seq_id seq = room();
+    Slot &slot = at(seq);
+    slot.busy = true;
+    slot.waited = is_waited(index);
+    slot.index = index;
+    slot.budget = budget;
+    slot.made = 0;
+    slot.sampler.reset(sampler_of(vocab_));
+    read(seq, tokens);
+    take(seq, llama_sampler_sample(slot.sampler.get(), context_, -1));
+    return true;
+  }
+
   int32_t add(llama_seq_id seq, llama_token token, llama_pos pos, bool output) {
     int32_t i = llama_batch_ext_add_token(batch_.get(), seq, token);
     if (i < 0) throw std::runtime_error("Couldn't read the text");
@@ -247,13 +328,13 @@ class Run {
       }
     }
     decode(seq, tokens.data() + from, tokens.size() - from, static_cast<llama_pos>(from));
-    slots_[static_cast<size_t>(seq)].pos = static_cast<llama_pos>(tokens.size());
+    at(seq).pos = static_cast<llama_pos>(tokens.size());
   }
 
   // `token` for the text in `seq`: given on, else its answer's end, and its sequence free again
   // (stopped_ set if on_end stops them all)
   void take(llama_seq_id seq, llama_token token) {
-    Slot &slot = slots_[static_cast<size_t>(seq)];
+    Slot &slot = at(seq);
     bool done = llama_vocab_is_eog(vocab_, token);
     if (!done) {
       char piece[256];
@@ -277,11 +358,16 @@ class Run {
   const llama_vocab *vocab_;
   const std::string &system_;
   int max_tokens_;
+  hiroi_llm_next next_;
+  hiroi_llm_waited waited_;
   hiroi_llm_piece_of on_piece_;
   hiroi_llm_end on_end_;
   void *user_;
   std::unique_ptr<llama_batch_ext, BatchFree> batch_;
   std::vector<Slot> slots_;
+  std::list<Parked> parked_;
+  // Texts taken so far
+  size_t taken_ = 0;
   bool stopped_ = false;
 };
 
@@ -296,7 +382,7 @@ struct All {
   void *user;
 };
 
-int all_next(void *user, const char **text, size_t *length) {
+int all_next(void *user, int, const char **text, size_t *length) {
   auto *all = static_cast<All *>(user);
   if (all->next >= all->count) return 0;
   *text = all->texts[all->next];
@@ -353,11 +439,11 @@ void hiroi_llm_init(const char *backends) {
   });
 }
 
-hiroi_llm *hiroi_llm_load(const char *path, int threads, char *error, size_t error_size) {
+hiroi_llm *hiroi_llm_load(const char *path, int threads, int at_once, char *error, size_t error_size) {
   try {
     llama_model_params params = llama_model_default_params();
     params.load_mode = LLAMA_LOAD_MODE_MMAP;
-    return start(llama_model_load_from_file(path, params), threads, error, error_size);
+    return start(llama_model_load_from_file(path, params), threads, at_once, error, error_size);
   } catch (const std::exception &e) {
     fail(error, error_size, e.what());
   } catch (...) {
@@ -366,7 +452,7 @@ hiroi_llm *hiroi_llm_load(const char *path, int threads, char *error, size_t err
   return nullptr;
 }
 
-hiroi_llm *hiroi_llm_load_fd(int fd, int64_t offset, int threads, char *error, size_t error_size) {
+hiroi_llm *hiroi_llm_load_fd(int fd, int64_t offset, int threads, int at_once, char *error, size_t error_size) {
   try {
     FILE *file = fdopen(dup(fd), "rb");
     if (file == nullptr || fseeko(file, static_cast<off_t>(offset), SEEK_SET) != 0) {
@@ -379,7 +465,7 @@ hiroi_llm *hiroi_llm_load_fd(int fd, int64_t offset, int threads, char *error, s
     llama_model *model = llama_model_load_from_file_ptr(file, params);
     // The model keeps its memory mapped, or what it read: the file isn't needed any more
     fclose(file);
-    return start(model, threads, error, error_size);
+    return start(model, threads, at_once, error, error_size);
   } catch (const std::exception &e) {
     fail(error, error_size, e.what());
   } catch (...) {
@@ -396,10 +482,10 @@ void hiroi_llm_free(hiroi_llm *llm) {
 }
 
 int hiroi_llm_generate_each(hiroi_llm *llm, const char *system, size_t system_length, int max_tokens, hiroi_llm_next next,
-                            hiroi_llm_piece_of on_piece, hiroi_llm_end on_end, void *user, char *error, size_t error_size) {
+                            hiroi_llm_waited waited, hiroi_llm_piece_of on_piece, hiroi_llm_end on_end, void *user, char *error, size_t error_size) {
   try {
     std::string system_text(system, system_length);
-    Run(llm, system_text, max_tokens, on_piece, on_end, user).each(next);
+    Run(llm, system_text, max_tokens, next, waited, on_piece, on_end, user).each();
     return 0;
   } catch (const std::exception &e) {
     fail(error, error_size, e.what());
@@ -413,7 +499,7 @@ int hiroi_llm_generate_all(hiroi_llm *llm, const char *system, size_t system_len
                            const size_t *lengths, size_t count, int max_tokens, hiroi_llm_piece_of on_piece,
                            hiroi_llm_end on_end, void *user, char *error, size_t error_size) {
   All all{texts, lengths, count, 0, on_piece, on_end, user};
-  return hiroi_llm_generate_each(llm, system, system_length, max_tokens, all_next, all_piece, all_end, &all, error, error_size);
+  return hiroi_llm_generate_each(llm, system, system_length, max_tokens, all_next, nullptr, all_piece, all_end, &all, error, error_size);
 }
 
 int hiroi_llm_generate(hiroi_llm *llm, const char *system, size_t system_length, const char *text,
