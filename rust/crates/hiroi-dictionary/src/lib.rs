@@ -9,6 +9,7 @@ pub mod anki;
 pub mod dictionary;
 
 pub mod kanji_cards;
+pub mod kanji_in_reading;
 pub mod result_brief;
 
 // LookupResult::by_furigana (ruby.rs is in hiroi-base)

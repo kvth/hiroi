@@ -300,7 +300,7 @@ impl Session {
             "exampleWords" => {
                 let number = |key: &str| args[key].as_u64().unwrap_or(0) as usize;
                 session.example_words(&text("kanji"), number("from"), number("limit"), move |words, next| {
-                    let words: Vec<_> = words.iter().map(|w| [&w.word, &w.reading, &w.means]).collect();
+                    let words: Vec<_> = words.iter().map(|w| json!([w.word, w.reading, w.means, w.read])).collect();
                     ask(&*callback, "examples", &json!({"words": words, "next": next}).to_string());
                 })
             }

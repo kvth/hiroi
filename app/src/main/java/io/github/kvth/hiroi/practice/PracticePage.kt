@@ -2,6 +2,7 @@ package io.github.kvth.hiroi.practice
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.Spannable
@@ -9,6 +10,7 @@ import android.text.SpannableStringBuilder
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -615,6 +617,7 @@ class PracticePage(
         moreWordsButton.visibility = if (nextExample == null) View.GONE else View.VISIBLE
     }
 
+    /** [word] on a line: the [kanji] in the accent colour, and its part of the reading in it too, in bold */
     private fun exampleLine(word: DictionaryLookup.ExampleWord, kanji: String): CharSequence {
         val left = if (revealed) kanji else BLANK
         val written = if (revealed) word.word else blanked(word.word, kanji)
@@ -625,7 +628,16 @@ class PracticePage(
             line.setSpan(ForegroundColorSpan(accent), at, at + left.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             at = written.indexOf(left, at + left.length)
         }
-        for (part in listOf(word.reading, word.means)) if (part.isNotEmpty()) line.append("  ").append(part)
+        if (word.reading.isNotEmpty()) {
+            val from = line.append("  ").length
+            line.append(word.reading)
+            for (part in word.read) {
+                for (span in listOf(ForegroundColorSpan(accent), StyleSpan(Typeface.BOLD))) {
+                    line.setSpan(span, from + part.first, from + part.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
+        if (word.means.isNotEmpty()) line.append("  ").append(word.means)
         return line
     }
 

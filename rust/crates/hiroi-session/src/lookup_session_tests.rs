@@ -1715,6 +1715,17 @@ fn a_kanjis_more_words_come_when_its_card_asks() {
     let (words, next) = examples("猫", 3, 100);
     assert_eq!((11, "子子子子猫", None), (words.len(), words[0].word.as_str(), next));
     assert_eq!((Vec::new(), None), examples("犬", 0, 3));
+    // Where its reading has the kanji's, by the kanji dictionary
+    let readings = t.zip(
+        "readings.zip",
+        &[
+            ("index.json", r#"{"title":"Readings","revision":"1","format":3}"#),
+            ("term_bank_1.json", r#"[["勉強","べんきょう","","",0,["study"],1,""]]"#),
+            ("kanji_bank_1.json", r#"[["勉","ベン","","",["exert"],{}],["強","キョウ","つよ.い","",["strong"],{}]]"#),
+        ],
+    );
+    t.dictionaries.import(&readings, &mut |_| {}).unwrap();
+    assert_eq!(vec![(2, 5)], examples("強", 0, 3).0[0].read);
     // None: the page takes the row out
     t.handle(r#"{"type":"moreWords","character":"犬","listed":[],"from":0}"#);
     t.host.wait_for(|s| s == r#"setMoreWords("犬", 0, "")"#);

@@ -916,6 +916,8 @@ pub struct ExampleWord {
     pub word: String,
     pub reading: String,
     pub means: String,
+    /// Where in `reading` the kanji is read, as char indices from and to ([kanji_in_reading::find])
+    pub read: Vec<(usize, usize)>,
 }
 type OnTabs = Arc<dyn Fn(&[(String, i32)], &str) + Send + Sync>;
 type OnCard = Arc<dyn Fn(usize, &str, bool, &str, bool) + Send + Sync>;
@@ -1494,9 +1496,17 @@ impl LookupSession {
                 catch_unwind(AssertUnwindSafe(|| {
                     let (terms, next) = inner.searching(|s| s.next_of_words(&all, from, limit));
                     let languages = crate::result_brief::languages(&inner.dictionaries, &inner.settings());
+                    let mut readings: HashMap<char, Vec<String>> = HashMap::new();
+                    for c in terms.iter().flat_map(|t| t.expression.chars()).filter(|&c| crate::japanese::japanese::is_kanji(c)) {
+                        readings
+                            .entry(c)
+                            .or_insert_with(|| crate::kanji_in_reading::readings(&inner.searching(|s| s.look_up_kanji(&c.to_string())).kanji));
+                    }
+                    let asked = kanji.chars().next().unwrap_or_default();
                     let words = terms
                         .into_iter()
                         .map(|t| ExampleWord {
+                            read: crate::kanji_in_reading::find(&t.expression, &t.reading, asked, |c| readings.get(&c).cloned().unwrap_or_default()),
                             means: crate::result_brief::meanings_of(&t, &languages).into_iter().next().map(|m| m.text).unwrap_or_default(),
                             word: t.expression,
                             reading: t.reading,

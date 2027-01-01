@@ -9,6 +9,10 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.32.0
+
+- **Writing practice: the kanji's part of each word's reading** is bold and in the accent colour in the words with it (○強 **べん**きょう), so you see at once how it's read there. It takes a kanji dictionary, such as KANJIDIC, for words with several kanji side by side. A word read as a whole (今日 きょう) has nothing marked.
+
 ## 6.31.0
 
 - **More words on a kanji's card**: the words of your dictionaries with the kanji in them, anywhere in the word (人: 人間, 大人, 無人島), the commonest first as results are sorted, under those its kanji dictionary lists. The first 12 show; **+n** adds the next 100. A tap looks one up, and those in your deck are underlined in their colour. They come a moment after the card, so it opens as fast as before.
