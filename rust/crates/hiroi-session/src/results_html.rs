@@ -50,35 +50,27 @@ use crate::marks::note_memory::{self, NoteMemory};
 use crate::stats::lookup_history::{self, WordStats, Zone};
 
 /// The looked-up words' notes in the chosen Anki deck, by word; `error` if Anki couldn't be asked.
-/// [AnkiStatus::asking] is Kotlin's `AnkiStatus.ASKING` (compared by identity there, by `asking` here).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AnkiStatus {
     pub notes: HashMap<String, Vec<i64>>,
     pub error: Option<String>,
-    /// Anki is asked once the results show: their Anki tags wait, hidden, for the page's ankiChecked()
-    pub asking: bool,
 }
 
 impl AnkiStatus {
     pub fn new(notes: HashMap<String, Vec<i64>>) -> Self {
-        AnkiStatus { notes, error: None, asking: false }
+        AnkiStatus { notes, error: None }
     }
 
     pub fn with_error(notes: HashMap<String, Vec<i64>>, error: impl Into<String>) -> Self {
         AnkiStatus {
             notes,
             error: Some(error.into()),
-            asking: false,
         }
     }
 
-    /// Kotlin's `AnkiStatus.ASKING`
+    /// Anki is asked once the results show: their Anki tags wait, hidden, for the page's inAnki()
     pub fn asking() -> Self {
-        AnkiStatus {
-            notes: HashMap::new(),
-            error: None,
-            asking: true,
-        }
+        AnkiStatus::default()
     }
 }
 
@@ -1311,12 +1303,11 @@ impl<'p> Page<'p> {
             && anki.error.is_none()
         {
             let id = format!("anki{index}");
-            if anki.asking {
-                tag(&mut tags, "not-anki asking", "not in Anki", None, Some(&id), None, false);
-            } else if anki.notes.contains_key(&term.expression) {
+            if anki.notes.contains_key(&term.expression) {
                 tag(&mut tags, "anki", "✓ in Anki", None, Some(&id), None, false);
             } else {
-                tag(&mut tags, "not-anki", "not in Anki", None, Some(&id), None, false);
+                // Out of sight, as ＋ Anki says it's not in Anki: for inAnki(), once it is
+                tag(&mut tags, "not-anki", "", None, Some(&id), None, false);
             }
         }
         if let Some(stats) = self.o.lookups.as_ref().and_then(|f| f(&term.expression)).filter(|s| s.lookups > 1) {
@@ -2431,7 +2422,6 @@ pub(crate) fn trim_indent(text: &str) -> String {
         .join("\n")
 }
 
-/// The ▾ at the end of a result's header that folds it to its header ([FOLDING]), as tapping the header does
 /// The ▾ that folds a result to its header (FOLDING), ▸ if it's `folded`
 fn fold_button(folded: bool) -> &'static str {
     if folded {
@@ -2557,9 +2547,8 @@ pub static SCRIPT: LazyLock<String> = LazyLock::new(|| {
     s.push_str("function otherForms(i, details) { var w = document.getElementById('forms' + i); if (w) { w.hidden = false; w.dataset.details = details; } }");
     // A result's comment written or changed (empty: taken away)
     s.push_str("function setComment(i, text) { var c = document.getElementById('comment' + i); if (c) { c.textContent = text; c.hidden = !text; } }");
-    // Anki was asked (inAnki() marked the words it has): the other words' tags show, or none and why
-    s.push_str("function ankiChecked(error) { document.querySelectorAll('.tag.asking').forEach(function (t) { if (error) t.remove(); else t.classList.remove('asking'); }); ");
-    s.push_str("if (error && !document.getElementById('ankiError')) { var e = document.createElement('div'); e.id = 'ankiError'; e.className = 'error'; e.textContent = error; document.body.insertBefore(e, document.body.firstChild); } }");
+    // Anki was asked (inAnki() marked the words it has): why it couldn't be, if so
+    s.push_str("function ankiChecked(error) { if (error && !document.getElementById('ankiError')) { var e = document.createElement('div'); e.id = 'ankiError'; e.className = 'error'; e.textContent = error; document.body.insertBefore(e, document.body.firstChild); } }");
     // A note with the same first field exists: the add button says what it would do, "Open in Anki" how many there are.
     s.push_str("function duplicate(i, label, enabled, open, kind, count) { var b = document.getElementById('card' + i); ");
     s.push_str("if (b) { b.className = 'card duplicate'; cardLook(b, label, kind); blockCard(b, !enabled); } openNotes(i, open, count); }");
@@ -2588,8 +2577,8 @@ pub static SCRIPT: LazyLock<String> = LazyLock::new(|| {
     s.push_str("box.parentNode.querySelectorAll('.inflection-info').forEach(function (b) { b.hidden = true; }); ");
     s.push_str("box.hidden = !show; step.setAttribute('aria-expanded', show); }");
     s.push_str("function addResults(html) { document.body.insertAdjacentHTML('beforeend', html); collapsibleSoon(); }");
-    // A word's spelling chosen: its result shows instead of the other spellings' (spellingChoices)
-    s.push_str("function spell(c) { document.querySelectorAll('.entry[data-spellings=\"' + c.dataset.spellings + '\"]').forEach(function (e) { e.classList.toggle('unchosen', e.dataset.index !== c.dataset.index); }); collapsibleSoon(); }");
+    // A word's spelling chosen: its result shows instead of the other spellings' (spellingChoices), unfolded
+    s.push_str("function spell(c) { document.querySelectorAll('.entry[data-spellings=\"' + c.dataset.spellings + '\"]').forEach(function (e) { var chosen = e.dataset.index === c.dataset.index; e.classList.toggle('unchosen', !chosen); if (chosen && e.classList.contains('folded')) toggleFold(e); }); collapsibleSoon(); }");
     // A tag's notes (and the headwords it's for, if only some) at the bottom of the page, as Yomitan's tag notification; another tag's replace them
     s.push_str("function showTag(t) { var n = document.getElementById('tag-notification'); ");
     s.push_str("if (!n) { n = document.createElement('div'); n.id = 'tag-notification'; n.className = 'footer-notification'; n.setAttribute('role', 'status'); ");
@@ -2890,7 +2879,8 @@ const LONG_RESULTS_SOURCE: &str = r#"
 
 /// Folding a result to its header, to get past it to the next: a tap on its header (its ▾,
 /// or anywhere but its other buttons, its ⚠ and its word's kanji) hides the rest of it, a tap
-/// again shows it. Opening a kanji's card in a folded result unfolds it. Not in a tile,
+/// again shows it. A tap on a folded result's meanings in short, choosing one of its spellings
+/// (spell()) and opening a kanji's card in it unfold it too. Not in a tile,
 /// whose word closes it. Folding scrolls back to the header if that's out of sight.
 const FOLDING_SOURCE: &str = r#"
             function toggleFold(entry) {
@@ -2902,7 +2892,7 @@ const FOLDING_SOURCE: &str = r#"
             document.addEventListener('click', function (e) {
               var t = e.target;
               if (!t.closest || !window.getSelection().isCollapsed) return;
-              var h = t.closest('.entry > .header');
+              var h = t.closest('.entry > .header, .entry.folded > .meanings-in-short');
               if (!h || h.closest('.tile') || t.closest('button:not(.fold), .kanji-link, .other-form')) return;
               toggleFold(h.parentNode);
             });
@@ -3219,7 +3209,7 @@ const CSS_SOURCE: &str = r#"
         .verb-pair { margin-top: 4px; color: ${colors.secondary}; font-size: 0.9em; }
         .words-with-body { color: ${colors.secondary}; }
         .words-with-line { margin-top: 4px; }
-        .words-with-line .kanji-label { font-size: 0.85em; margin-right: 4px; }
+        .words-with-line .kanji-label { color: ${colors.accent}; font-size: 0.85em; font-weight: bold; margin-right: 4px; }
         .word-with { color: ${colors.text}; font-size: 1.1em; cursor: pointer; margin-right: 6px; white-space: nowrap; }
         .words-with-all { color: ${colors.accent}; cursor: pointer; white-space: nowrap; }
         /* Words of a list looked up already, and the one looked up last, which going back returns to */
@@ -3262,8 +3252,15 @@ const CSS_SOURCE: &str = r#"
         .headword .word { display: inline-block; }
         .actions { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; }
         .headword .separator { color: ${colors.secondary}; }
-        /* Folded (FOLDING): just the header, and the spellings above it */
-        body:not(.kanji-tab) .entry.folded > :not(.header):not(.spellings):not(.meanings-in-short) { display: none; }
+        /* Folded (FOLDING): just the header, the spellings above it, and under it the meanings in short with the frequencies (the average) on their right, or under them once tapped open */
+        body:not(.kanji-tab) .entry.folded > :not(.header):not(.spellings):not(.meanings-in-short):not(.tags) { display: none; }
+        body:not(.kanji-tab) .entry.folded > .tags > :not(.frequency):not(.more-tags) { display: none; }
+        body:not(.kanji-tab) .entry.folded > .tags:not(:has(> .frequency)) { display: none; }
+        body:not(.kanji-tab) .entry.folded:not(.unchosen):not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); column-gap: 8px; align-items: start; }
+        body:not(.kanji-tab) .entry.folded > * { grid-column: 1 / -1; }
+        body:not(.kanji-tab) .entry.folded > .meanings-in-short:not(:has(~ .tags [aria-expanded="true"])) { grid-column: 1; }
+        body:not(.kanji-tab) .entry.folded > .tags:not(:has([aria-expanded="true"])) { grid-column: 2; justify-content: flex-end; margin-top: 2px; }
+        .entry.folded > .meanings-in-short { cursor: pointer; }
         .meanings-in-short { margin-top: 2px; line-height: 1.35; }
         .meaning-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .meaning-language { margin-right: 2px; }
@@ -3357,12 +3354,10 @@ const CSS_SOURCE: &str = r#"
         .pronunciation-list { display: contents; }
         .pronunciation { display: inline-flex; align-items: center; gap: 6px; }
         .tag.anki .label, .tag.contexts .label { background: ${colors.accent}; }
-        .tag.not-anki { border: 1px solid ${colors.secondary}80; }
-        .tag.not-anki .label { background: none; color: ${colors.secondary}; font-weight: normal; }
+        .tag.not-anki { display: none; }
         .tag.anki-form { border: 1px solid ${colors.secondary}80; }
         .tag.anki-form .label { background: none; color: ${colors.text}; font-weight: normal; }
         .tag.lookups .label { background: #c2298a; }
-        .tag.asking { display: none; }
         ol.definitions { margin: 6px 0 0; padding-left: 1.5em; }
         ol.definitions > li + li { margin-top: 8px; }
         /* Marked for the card's {marked-glossary} (MARKS): a definition, or a sense in one */

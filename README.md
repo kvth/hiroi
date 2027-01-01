@@ -123,9 +123,9 @@ Results look like Yomitan's popup:
 
 A long result shows the first 70 lines of its definitions, fading out, then **Show more ▾** for the rest, so the next result is a short scroll away. **Show less ▴** collapses it again and keeps the button where it was. Results only a few lines longer than that show whole. *Results → Long results* sets the number of lines (10 to 200) or turns it off.
 
-Under each result's word are its meanings in short, as the word in short has them: a line for each language your dictionaries have it in, with up to three meanings of its first entry in that language, after the language's flag (none for English; Japanese definitions only when there are no others), cut to one line. Only the first result is open to begin with; the others, and the kanji after words, are folded to their word and those lines, so you see what each one means without scrolling past every dictionary's definitions. Not on the 漢字 tab, which shows every result's kanji, nor in a tile, which opens whole.
+Under each result's word are its meanings in short, as the word in short has them: a line for each language your dictionaries have it in, with up to three meanings of its first entry in that language, after the language's flag (none for English; Japanese definitions only when there are no others), cut to one line. Only the first result is open to begin with; the others, and the kanji after words, are folded to their word and those lines, with their average rank on the right, so you see what each one means without scrolling past every dictionary's definitions. Not on the 漢字 tab, which shows every result's kanji, nor in a tile, which opens whole.
 
-To get past a result quickly, **tap its header** (beside the word, its reading, or the ▾ after its buttons): it folds to its word and meanings in short, and a tap again unfolds it (▸ on a folded one). Its buttons and its word's kanji do what they always do; opening a kanji's card unfolds the result.
+To get past a result quickly, **tap its header** (beside the word, its reading, or the ▾ after its buttons): it folds to its word, meanings in short and average rank (the frequency lists' tags without the average), and a tap again unfolds it (▸ on a folded one), as does one on its meanings in short. Its buttons and its word's kanji do what they always do; opening a kanji's card or choosing another spelling unfolds the result.
 
 The looked-up word is also marked in the box on screen, where the app reports its character positions. Dictionaries imported before styles and images were supported need importing again to get them.
 
@@ -493,7 +493,7 @@ That makes them good for bug reports, and for checking a change to the capture o
 
 ## Anki
 
-Under *Anki* in the app, pick a deck and the field that holds the word. Lookups then show **✓ in Anki** or **not in Anki** for each headword; with [marks](#marking-the-words-you-have), a word they know shows its rule instead, **✓ Mature**. A field matches if its text is the word, ignoring HTML and furigana such as `使う[つかう]`.
+Under *Anki* in the app, pick a deck and the field that holds the word. Lookups then show **✓ in Anki** for each headword Anki has (the others only have **＋ Anki**); with [marks](#marking-the-words-you-have), a word they know shows its rule instead, **✓ Mature**. A field matches if its text is the word, ignoring HTML and furigana such as `使う[つかう]`.
 
 Hiroi talks to [AnkiConnect](https://foosoft.net/projects/anki-connect/):
 - **On the phone:** AnkiDroid plus [AnkiConnect Android](https://github.com/KamWithK/AnkiconnectAndroid), with its service started. It listens on `http://127.0.0.1:8765`, Hiroi's default.

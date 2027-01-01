@@ -204,7 +204,7 @@ fn the_anki_tag_says_which_mark_rule_the_words_note_matches() {
         mature,
         "<span class=\"tag anki rule\" id=\"anki0\" data-details=\"In Anki, marked Mature: prop:ivl&gt;=21\" role=\"button\" tabindex=\"0\" onclick=\"showTag(this)\"><span class=\"label\" style=\"background: #28C85A\">✓ Mature</span></span>"
     );
-    assert!(!(mature.contains("id=\"anki0\" class") || mature.contains("not-anki asking\" id=\"anki0\"")));
+    assert!(!(mature.contains("id=\"anki0\" class") || mature.contains("not-anki\" id=\"anki0\"")));
     has!(rule_page(Some(WordRule::new("Mature", argb(0xFF28C85A), "prop:ivl>=21")), None), "✓ Mature");
     // Anki's answer leaves it as it is
     has!(mature, "if (t && !t.classList.contains('rule')) { t.className = 'tag anki';");
@@ -218,8 +218,8 @@ fn the_anki_tag_says_which_mark_rule_the_words_note_matches() {
     );
     has!(other, "data-details=\"In Anki, marked Words I nearly know\nThe note is トドク, in the other kana\"");
     has!(other, "<span class=\"label\" style=\"background: #FFE066; color: #000\">✓ Words I nea…</span>");
-    // No rule: the Anki tag as it was
-    has!(rule_page(None, Some(&asking)), "<span class=\"tag not-anki asking\" id=\"anki0\">");
+    // No rule: a tag out of sight, for inAnki() once Anki has the word
+    has!(rule_page(None, Some(&asking)), "<span class=\"tag not-anki\" id=\"anki0\">");
     // Only another spelling of a note's word (the field script's forms): plainer, whose note it is, its level
     let form = rule_page(
         Some(WordRule {
@@ -566,7 +566,14 @@ fn a_result_folds_to_its_header() {
     let actions = before(after(&html, "<div class=\"actions\">"), "</div>");
     assert!(actions.ends_with("</svg></button><button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>"), "{actions}");
     has!(html, "function toggleFold(entry)");
-    has!(html, "body:not(.kanji-tab) .entry.folded > :not(.header):not(.spellings):not(.meanings-in-short) { display: none; }");
+    has!(html, "body:not(.kanji-tab) .entry.folded > :not(.header):not(.spellings):not(.meanings-in-short):not(.tags) { display: none; }");
+    // Its frequencies (the average) stay, its other tags go
+    has!(html, ".entry.folded > .tags > :not(.frequency):not(.more-tags) { display: none; }");
+    // ...on the right of its meanings in short, no line of their own
+    has!(html, ".entry.folded > .tags:not(:has([aria-expanded=\"true\"])) { grid-column: 2;");
+    // A tap on a folded one's meanings in short unfolds it, as choosing a spelling does
+    has!(html, "t.closest('.entry > .header, .entry.folded > .meanings-in-short')");
+    has!(html, "if (chosen && e.classList.contains('folded')) toggleFold(e);");
     // A kanji of the text too, open when no word was found
     let kanji = doc(&results_html(), &result(vec![], vec![kanji_entry("届", "カイ", "とど.く", &["deliver"], "KANJIDIC")], 1), None, false);
     has!(kanji, "<div class=\"entry kanji\" data-tabs=\"\"><div class=\"header\"><span class=\"character\" lang=\"ja\">届</span><button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button></div>");
@@ -1799,7 +1806,7 @@ fn makes_the_page_in_parts() {
     let first = page.first(1);
     assert!(first.contains("5-dan") && first.contains("color: red"));
     assert!(!(first.contains("to reach") || first.contains("color: blue") || first.contains("definitions1")));
-    has!(first, "<span class=\"tag not-anki asking\" id=\"anki0\">");
+    has!(first, "<span class=\"tag not-anki\" id=\"anki0\">");
     // Then the other styles, the first result's other definitions, and the other result
     let rest = page.rest().unwrap();
     assert!(rest.starts_with("addStyles(") && rest.contains("color: blue"), "{rest}");

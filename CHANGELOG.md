@@ -9,6 +9,13 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.30.0
+
+- **A folded result unfolds with a tap on its meanings in short** too, and when you choose another of its spellings.
+- **A folded result shows its average rank**, on the right of its meanings in short (or its frequency lists' tags, without the average).
+- **No more "not in Anki" tag**: ＋ Anki says it already. A word in Anki keeps its tag (✓ Mature, ✓ in Anki).
+- **Words with a word (語): each line's kind** (勉強…, …勉強, …勉強…) **is in the accent colour**, so you see where each begins.
+
 ## 6.29.0
 
 - **Each result's meanings in short under its word**: a line per language your dictionaries have it in, as the word in short shows them (🇩🇪 for German, no flag for English), also when the result is folded.
