@@ -36,6 +36,7 @@ use crate::dictionary::result_tabs;
 use crate::dictionary::tags::{self, Tag};
 use crate::dictionary::translator::{Definition, Headword, LookupResult, TermGroup, WordsWith};
 use crate::dictionary::yomitan::{self, Frequency, KanjiEntry, TagInfo, TermEntry};
+use crate::result_brief::{self, Meaning};
 use crate::japanese::conjugator::Conjugations;
 use crate::japanese::deinflector;
 use crate::japanese::japanese;
@@ -242,6 +243,8 @@ pub struct ResultsHtml {
     existing_forms: Option<Box<dyn Fn(&[&str]) -> HashSet<String> + Send + Sync>>,
     /// The example sentence sources a result's "Examples" asks ([ResultsHtml::examples]); none: no such row
     example_sources: Callback<Vec<String>>,
+    /// Each term dictionary's language by title ([result_brief::languages]), for a result's meanings in short; none: all count as English
+    languages: Callback<IndexMap<String, String>>,
     /// Your words in Anki with a kanji, each with its marks' colour, for its card's "In your deck"
     deck_words: WordCallback<Vec<(String, i32)>>,
     /// The rule a kanji is coloured by on the kanji page (Mature, Learning…), its name and colour, for its card's "Kanji page"
@@ -272,6 +275,7 @@ impl ResultsHtml {
             headword_marks: Box::new(IndexMap::new),
             existing_forms: None,
             example_sources: Box::new(Vec::new),
+            languages: Box::new(IndexMap::new),
             deck_words: Box::new(|_| Vec::new()),
             kanji_rule: Box::new(|_| None),
             word_rule: Box::new(|_| None),
@@ -329,6 +333,11 @@ impl ResultsHtml {
 
     pub fn with_example_sources(mut self, f: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Self {
         self.example_sources = Box::new(f);
+        self
+    }
+
+    pub fn with_languages(mut self, f: impl Fn() -> IndexMap<String, String> + Send + Sync + 'static) -> Self {
+        self.languages = Box::new(f);
         self
     }
 
@@ -722,6 +731,11 @@ pub struct Page<'p> {
     examples_shown: bool,
     /// Whether the result being made has its kind as a tag ([kind_tag]), so its definitions leave out the dictionaries' tags saying it
     kind_tagged: bool,
+    /// The dictionaries' languages, for the results' meanings in short ([result_brief::meanings_of])
+    languages: IndexMap<String, String>,
+    /// The result that's open to begin with, the first not in a section of tiles; the others are folded
+    /// to their header and meanings in short. None: there's none, so the first kanji is open
+    open: Option<usize>,
 }
 
 impl<'p> Page<'p> {
@@ -758,6 +772,8 @@ impl<'p> Page<'p> {
             styled: HashSet::new(),
             examples_shown: !(html.example_sources)().is_empty(),
             kind_tagged: false,
+            languages: (html.languages)(),
+            open: None,
         };
         for (s, section) in result.sections.iter().enumerate() {
             if section.tiles {
@@ -795,6 +811,7 @@ impl<'p> Page<'p> {
             }
         }
         close(&mut group, &mut groups);
+        page.open = (0..page.end).find(|i| !page.tile_section.contains_key(i));
         for (i, g) in groups {
             if page.tile_section.contains_key(&i) {
                 page.tile_spellings.insert(i, g);
@@ -1199,9 +1216,14 @@ impl<'p> Page<'p> {
     /// `tables`: `term`'s conjugations ([conjugation_table::of]), none if it doesn't conjugate
     fn header(&self, out: &mut String, index: usize, term: &TermGroup, tables: &[Conjugations]) {
         let group = self.spellings.get(&index);
+        // Folded but the first, and its other spellings; never in a tile, which opens whole
+        let folded = !self.tile_section.contains_key(&index) && self.open.is_some_and(|o| o != index && !group.is_some_and(|g| g.contains(&o)));
         out.push_str("<div class=\"entry");
         if group.is_some_and(|g| g[0] != index) {
             out.push_str(" unchosen");
+        }
+        if folded {
+            out.push_str(" folded");
         }
         out.push('"');
         if let Some(g) = group {
@@ -1272,8 +1294,9 @@ impl<'p> Page<'p> {
             out.push_str(ANKI_ADD_ICON);
             out.push_str("</button>");
         }
-        out.push_str(FOLD_BUTTON);
+        out.push_str(fold_button(folded));
         out.push_str("</div></div>");
+        meanings_in_short(out, &result_brief::meanings_of(term, &self.languages));
         self.headword_tags(out, term);
         if !term.inflections.is_empty() {
             inflections(out, index, &term.inflections);
@@ -1895,8 +1918,10 @@ impl<'p> Page<'p> {
     /// own if they're shown so; its parts, your words with it and its strokes; then, from several
     /// dictionaries, what each says on its own ([Page::kanji_dictionary]). Their `tags` and
     /// frequencies once; `tabs`: the tabs it shows in besides All, if the page has tabs.
+    /// Folded to its header and meanings unless no word was found and it's the first kanji.
     fn kanji(&self, out: &mut String, character: &str, entries: &[&KanjiEntry], tags: &[Tag], tabs: Option<&str>) {
-        out.push_str("<div class=\"entry kanji\"");
+        let folded = self.open.is_some() || self.result.kanji.first().is_none_or(|k| k.character != character);
+        out.push_str(if folded { "<div class=\"entry kanji folded\"" } else { "<div class=\"entry kanji\"" });
         if let Some(tabs) = tabs {
             out.push_str(" data-tabs=\"");
             out.push_str(&escape(tabs));
@@ -1905,8 +1930,12 @@ impl<'p> Page<'p> {
         out.push_str("><div class=\"header\"><span class=\"character\" lang=\"ja\">");
         out.push_str(&escape(character));
         out.push_str("</span>");
-        out.push_str(FOLD_BUTTON);
-        out.push_str("</div><div class=\"tags\">");
+        out.push_str(fold_button(folded));
+        out.push_str("</div>");
+        // Its first meanings, as the word in short has a kanji's
+        let meanings = entries.iter().find(|e| !e.meanings.is_empty()).map(|e| e.meanings.iter().take(result_brief::GLOSSES).cloned().collect::<Vec<_>>().join("; "));
+        meanings_in_short(out, &meanings.map(|m| vec![Meaning::new(m, None)]).unwrap_or_default());
+        out.push_str("<div class=\"tags\">");
         for t in tags {
             tag_label(out, t, None);
         }
@@ -2403,7 +2432,35 @@ pub(crate) fn trim_indent(text: &str) -> String {
 }
 
 /// The ▾ at the end of a result's header that folds it to its header ([FOLDING]), as tapping the header does
-const FOLD_BUTTON: &str = "<button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>";
+/// The ▾ that folds a result to its header (FOLDING), ▸ if it's `folded`
+fn fold_button(folded: bool) -> &'static str {
+    if folded {
+        "<button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"false\"></button>"
+    } else {
+        "<button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>"
+    }
+}
+
+/// A result's meanings in short, as the word in short has them ([result_brief::meanings_of]): a
+/// line per language, the first glosses of its first entry in it, after the language's flag
+/// (none for English). Under its header, also while it's folded.
+fn meanings_in_short(out: &mut String, meanings: &[Meaning]) {
+    if meanings.is_empty() {
+        return;
+    }
+    out.push_str("<div class=\"meanings-in-short\">");
+    for m in meanings {
+        out.push_str("<div class=\"meaning-line\">");
+        if let Some(label) = m.label(true) {
+            out.push_str("<span class=\"meaning-language\">");
+            out.push_str(&escape(&label));
+            out.push_str("</span> ");
+        }
+        out.push_str(&escape(&m.text));
+        out.push_str("</div>");
+    }
+    out.push_str("</div>");
+}
 
 /// How many of your words with a kanji its card shows before the rest are folded
 const DECK_WORDS: usize = 12;
@@ -3206,7 +3263,12 @@ const CSS_SOURCE: &str = r#"
         .actions { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; }
         .headword .separator { color: ${colors.secondary}; }
         /* Folded (FOLDING): just the header, and the spellings above it */
-        .entry.folded > :not(.header):not(.spellings) { display: none; }
+        body:not(.kanji-tab) .entry.folded > :not(.header):not(.spellings):not(.meanings-in-short) { display: none; }
+        .meanings-in-short { margin-top: 2px; line-height: 1.35; }
+        .meaning-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .meaning-language { margin-right: 2px; }
+        .entry:not(.folded) > .meanings-in-short { color: ${colors.secondary}; }
+        .kanji-tab .meanings-in-short { display: none; }
         .fold { flex: none; margin-bottom: 4px; padding: 2px 6px; border: none; background: none; color: ${colors.secondary}; font: inherit; font-size: 1.2em; line-height: 1; }
         .fold::after { content: "▾"; }
         .entry.folded .fold::after { content: "▸"; }

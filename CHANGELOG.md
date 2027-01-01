@@ -9,6 +9,11 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.29.0
+
+- **Each result's meanings in short under its word**: a line per language your dictionaries have it in, as the word in short shows them (🇩🇪 for German, no flag for English), also when the result is folded.
+- **Only the first result is open to begin with**: the others, and the kanji after words, are folded to their word and meanings in short; tap one's header to open it. Not on the 漢字 tab or in a tile.
+
 ## 6.28.0
 
 - **Conjugations, words with it and examples at the top of each word**, no longer under all of its definitions, where a word with many dictionaries took a long scroll to get to them. A verb's or adjective's kind is now the first of its tags, **godan verb ▸**, which opens its conjugation table; **語** (words with it) and **例** (examples) are on the right of the tags. Each opens under the tags, above the definitions, one at a time; a tap again closes it.

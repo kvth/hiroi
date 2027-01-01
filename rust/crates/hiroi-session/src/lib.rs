@@ -4,7 +4,7 @@
 // hiroi-anki's modules, at the paths they have in hiroi-core
 use hiroi_anki::{anki, audio, conjugation_table, kanji_drawings, marks};
 // hiroi-dictionary's modules, at the paths they have in hiroi-core
-use hiroi_dictionary::{dictionary, kanji_cards};
+use hiroi_dictionary::{dictionary, kanji_cards, result_brief};
 // hiroi-base's modules, at the paths they have in hiroi-core
 use hiroi_base::{japanese, org_json, page_markup, settings, stats, text_index, translation};
 

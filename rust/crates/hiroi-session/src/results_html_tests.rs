@@ -314,7 +314,7 @@ fn a_words_spellings_are_one_result_to_choose_from() {
     has!(html, "data-index=\"1\" onclick=\"spell(this)\">何時</span>");
     has!(html, "hiroi({type: 'addCard', index: 1, marks: marks(1)})");
     // 五 is another word: no choices
-    has!(html, "<div class=\"entry\"><div class=\"header\">");
+    has!(html, "<div class=\"entry folded\"><div class=\"header\">");
     assert_eq!(2, count("class=\"spellings\"", &html));
 }
 
@@ -566,10 +566,36 @@ fn a_result_folds_to_its_header() {
     let actions = before(after(&html, "<div class=\"actions\">"), "</div>");
     assert!(actions.ends_with("</svg></button><button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button>"), "{actions}");
     has!(html, "function toggleFold(entry)");
-    has!(html, ".entry.folded > :not(.header):not(.spellings) { display: none; }");
-    // A kanji of the text too
+    has!(html, "body:not(.kanji-tab) .entry.folded > :not(.header):not(.spellings):not(.meanings-in-short) { display: none; }");
+    // A kanji of the text too, open when no word was found
     let kanji = doc(&results_html(), &result(vec![], vec![kanji_entry("届", "カイ", "とど.く", &["deliver"], "KANJIDIC")], 1), None, false);
-    has!(kanji, "<div class=\"header\"><span class=\"character\" lang=\"ja\">届</span><button class=\"fold\"");
+    has!(kanji, "<div class=\"entry kanji\" data-tabs=\"\"><div class=\"header\"><span class=\"character\" lang=\"ja\">届</span><button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"true\"></button></div>");
+    has!(kanji, "<div class=\"meanings-in-short\"><div class=\"meaning-line\">deliver</div></div>");
+}
+
+#[test]
+fn only_the_first_result_is_open_the_others_folded_to_their_meanings_in_short() {
+    let t = term();
+    let other = group("届ける", "とどける", "届ける", &[], respelled(&t.entries, "届ける", "とどける", None, None), vec![]);
+    let page = doc(
+        &results_html().with_languages(|| [("JMdict <b>".to_string(), "de".to_string())].into_iter().collect()),
+        &result(vec![t.clone(), other], vec![kanji_entry("届", "カイ", "とど.く", &["deliver"], "KANJIDIC")], 6),
+        None,
+        false,
+    );
+    assert_eq!(1, count("<div class=\"entry\"><div class=\"header\">", &page));
+    assert!(index_of(&page, "<div class=\"entry\"><div class=\"header\">") < index_of(&page, "<div class=\"entry folded\"><div class=\"header\">"));
+    // The kanji too, as there are words
+    has!(page, "<div class=\"entry kanji folded\" data-tabs=\"\"><div class=\"header\"><span class=\"character\" lang=\"ja\">届</span><button class=\"fold\" aria-label=\"Entry\" aria-expanded=\"false\"></button>");
+    // Under each header a line per language, English without a flag, also when folded
+    has!(
+        page,
+        "</div></div><div class=\"meanings-in-short\"><div class=\"meaning-line\">5-dan</div><div class=\"meaning-line\"><span class=\"meaning-language\">🇩🇪</span> to reach; to arrive</div></div>"
+    );
+    assert_eq!(3, count("class=\"meanings-in-short\"", &page));
+    // A tile's result opens whole
+    let tiles = doc(&results_html(), &sectioned(vec![term(), term()], 5, vec![section(0, "Japanese", -1, true, &[], &[])]), None, false);
+    lacks!(tiles, "entry folded");
 }
 
 #[test]
@@ -997,7 +1023,7 @@ fn shows_tabs_of_dictionaries_and_kanji() {
     assert!(index_of(bar, en) < index_of(bar, ja) && index_of(bar, ja) < index_of(bar, ">漢字 "));
     // Each result says its tabs, each definition its dictionary's
     has!(page, "<div class=\"entry\" data-tabs=\"EN 漢字\">");
-    has!(page, "<div class=\"entry\" data-tabs=\"国語\">");
+    has!(page, "<div class=\"entry folded\" data-tabs=\"国語\">");
     has!(page, "<li data-tab=\"国語\">");
     has!(page, "<li data-tab=\"EN\">");
 }
@@ -2359,3 +2385,4 @@ fn links_out_in_a_definition_are_links_the_app_opens() {
         assert!(!script.contains("// "), "a // comment in a one-line script");
     }
 }
+

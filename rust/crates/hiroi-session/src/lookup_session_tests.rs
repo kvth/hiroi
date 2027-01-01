@@ -1307,6 +1307,12 @@ fn a_warning_says_when_another_form_of_the_word_is_in_anki() {
     assert!(t.host.has("otherForms(0, \"ANKI_OTHER_FORMS 何時\")"), "{:?}", t.host.scripts());
     assert!(!t.host.any(|s| s.starts_with("otherForms(1, ") || s.starts_with("otherForms(2, ")));
     assert!(t.host.last().starts_with("cardsChecked("));
+    // The results that didn't fit the first part (五), and their card buttons, before the card's added
+    let until = Instant::now() + WAIT;
+    while !t.host.scripts().iter().skip_while(|s| !s.contains("addResults(")).any(|s| s.starts_with("cardsChecked(")) {
+        assert!(Instant::now() < until, "No rest: {:?}", t.host.scripts());
+        std::thread::sleep(Duration::from_millis(10));
+    }
     // Once いつ is added, neither shows: each is in Anki itself (inAnki() hides いつ's)
     t.host.clear();
     t.handle(r#"{"type": "addCard", "index": 0}"#);

@@ -1114,6 +1114,8 @@ impl LookupSession {
             };
             let db = dictionaries.clone();
             let existing_forms = move |forms: &[&str]| db.existing_forms(forms);
+            let (s, db) = (settings.clone(), dictionaries.clone());
+            let languages = move || crate::result_brief::languages(&db, &DictionarySettings::new(&*s));
             ResultsHtml::new(colors)
                 .with_aliases(aliases)
                 .with_kanji_parts(|| Some(KanjiParts::app()))
@@ -1121,6 +1123,7 @@ impl LookupSession {
                 .with_summaries(summaries)
                 .with_look(look)
                 .with_example_sources(example_sources)
+                .with_languages(languages)
                 .with_collapsible(collapsible)
                 .with_kanji_by_dictionary(kanji_by_dictionary)
                 .with_deck_words(deck_words)

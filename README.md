@@ -123,7 +123,9 @@ Results look like Yomitan's popup:
 
 A long result shows the first 70 lines of its definitions, fading out, then **Show more ▾** for the rest, so the next result is a short scroll away. **Show less ▴** collapses it again and keeps the button where it was. Results only a few lines longer than that show whole. *Results → Long results* sets the number of lines (10 to 200) or turns it off.
 
-To get past a result quickly, **tap its header** (beside the word, its reading, or the ▾ after its buttons): it folds to just that line, and a tap again unfolds it. Its buttons and its word's kanji do what they always do; opening a kanji's card unfolds the result.
+Under each result's word are its meanings in short, as the word in short has them: a line for each language your dictionaries have it in, with up to three meanings of its first entry in that language, after the language's flag (none for English; Japanese definitions only when there are no others), cut to one line. Only the first result is open to begin with; the others, and the kanji after words, are folded to their word and those lines, so you see what each one means without scrolling past every dictionary's definitions. Not on the 漢字 tab, which shows every result's kanji, nor in a tile, which opens whole.
+
+To get past a result quickly, **tap its header** (beside the word, its reading, or the ▾ after its buttons): it folds to its word and meanings in short, and a tap again unfolds it (▸ on a folded one). Its buttons and its word's kanji do what they always do; opening a kanji's card unfolds the result.
 
 The looked-up word is also marked in the box on screen, where the app reports its character positions. Dictionaries imported before styles and images were supported need importing again to get them.
 
