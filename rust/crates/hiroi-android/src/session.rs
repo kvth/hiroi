@@ -251,8 +251,9 @@ impl Session {
 
     /// Starts what `kind` asks with `args` (JSON); `callback` is told what comes of it, on the
     /// main thread: "lookup" (a [found_json] or [message_json]), "segments" ([segments_json]),
-    /// "words" (`[[word, reading]…]`) or "brief" (kanjiBrief's: `{meanings, on, kun}`). Positions
-    /// are UTF-16 units of the text.
+    /// "words" (`[[word, reading]…]`), "examples" (`{words: [[word, reading, meaning]…], next}`, next the
+    /// number to ask for more from, null after the last) or "brief" (kanjiBrief's: `{meanings, on,
+    /// kun}`). Positions are UTF-16 units of the text.
     pub(crate) fn ask(&self, kind: &str, args: &Value, callback: Arc<dyn Bridge>) -> Result<(), Error> {
         let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         let delivery = self.delivery.clone();
@@ -296,6 +297,13 @@ impl Session {
             "wordsWith" => session.words_with(&text("kanji"), args["limit"].as_u64().unwrap_or(0) as usize, move |words| {
                 ask(&*callback, "words", &json!(words).to_string());
             }),
+            "exampleWords" => {
+                let number = |key: &str| args[key].as_u64().unwrap_or(0) as usize;
+                session.example_words(&text("kanji"), number("from"), number("limit"), move |words, next| {
+                    let words: Vec<_> = words.iter().map(|w| [&w.word, &w.reading, &w.means]).collect();
+                    ask(&*callback, "examples", &json!({"words": words, "next": next}).to_string());
+                })
+            }
             "kanjiBrief" => session.kanji_brief(&text("character"), move |b| {
                 ask(&*callback, "brief", &json!({"meanings": b.meanings, "on": b.on, "kun": b.kun}).to_string());
             }),

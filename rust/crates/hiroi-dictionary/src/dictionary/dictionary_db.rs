@@ -11,7 +11,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, RwLock};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, RwLock, TryLockError};
 
 use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
@@ -28,6 +28,7 @@ use crate::dictionary::translator::{DictionaryStore, Wildcard, java_hash, utf16_
 use crate::dictionary::yomitan::{self, KanjiEntry, TagInfo, TermEntry, TermMeta, YomitanError};
 use crate::dictionary::zip_archive::{self, ZipArchive, ZipWriter};
 use crate::dictionary::zip_stream::ZipStream;
+use crate::japanese::japanese;
 use crate::org_json;
 use crate::settings::settings_backup::DictionaryState;
 
@@ -317,9 +318,9 @@ impl DictionaryDb {
             Stored::default()
         };
         if !self.tidied.swap(true, Ordering::SeqCst) {
-            // A dictionary's file and its suffix search keys ("x.hd.rev"); not what imports leave
-            // behind ("x.hd.importing", files they sort in).
-            let known: HashSet<String> = stored.entries.iter().flat_map(|e| [e.file.clone(), format!("{}.rev", e.file)]).collect();
+            // A dictionary's file, its suffix search keys ("x.hd.rev") and its kanji's keys
+            // ("x.hd.kanji"); not what imports leave behind ("x.hd.importing", files they sort in).
+            let known: HashSet<String> = stored.entries.iter().flat_map(|e| [e.file.clone(), format!("{}.rev", e.file), format!("{}.kanji", e.file)]).collect();
             if let Ok(dir) = fs::read_dir(&self.folder) {
                 for f in dir.flatten() {
                     if !known.contains(f.file_name().to_string_lossy().as_ref()) {
@@ -750,12 +751,36 @@ impl DictionaryDb {
         }
     }
 
+    /// Which keys each kanji is in, for a search for `text` in each dictionary of `entries` that's
+    /// `searched`, made on the first one; not while one's imported, as it'd wait for that: every key
+    /// is looked at then.
+    fn build_kanji_keys(&self, text: &str, searched: &dyn Fn(&str) -> bool, entries: &[Entry]) {
+        if !text.chars().any(japanese::is_kanji) {
+            return;
+        }
+        let missing: Vec<Arc<DictionaryFile>> =
+            entries.iter().filter(|e| searched(&e.info.title)).filter_map(|e| self.file(e)).filter(|f| !f.has_kanji_keys()).collect();
+        if missing.is_empty() {
+            return;
+        }
+        let _writing = match self.writing.try_lock() {
+            Ok(held) => held,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return,
+        };
+        for f in missing {
+            let _ = f.build_kanji_keys();
+        }
+    }
+
     fn find_terms_matching_in(&self, wildcard: &Wildcard, limit: usize, entries: &[Entry]) -> Vec<TermEntry> {
         if wildcard.literal().is_empty() {
             return Vec::new();
         }
         if Self::needs_suffix_keys(wildcard) {
             self.build_reverse_keys(entries);
+        } else if wildcard.prefix().is_empty() {
+            self.build_kanji_keys(wildcard.literal(), &|_| true, entries);
         }
         let found = self.each(entries, |e, f| f.find_terms_matching(wildcard, limit, &e.info.title, e.position as i32));
         shortest(found, limit)
@@ -771,6 +796,16 @@ impl DictionaryDb {
             return Vec::new();
         }
         let keys = self.each(entries, |_, f| f.find_keys(affix, suffix, limit, accepts));
+        let distinct: IndexSet<String> = keys.into_iter().collect();
+        distinct.into_iter().collect()
+    }
+
+    fn find_keys_with_in(&self, text: &str, searched: &dyn Fn(&str) -> bool, entries: &[Entry]) -> Vec<String> {
+        if text.is_empty() {
+            return Vec::new();
+        }
+        self.build_kanji_keys(text, searched, entries);
+        let keys = self.each(entries, |e, f| if searched(&e.info.title) { f.find_keys_with(text) } else { Ok(Vec::new()) });
         let distinct: IndexSet<String> = keys.into_iter().collect();
         distinct.into_iter().collect()
     }
@@ -1020,6 +1055,7 @@ impl DictionaryDb {
             let path = self.folder.join(&name);
             let _ = fs::remove_file(&path);
             let _ = fs::remove_file(with_suffix(&path, ".rev"));
+            let _ = fs::remove_file(with_suffix(&path, ".kanji"));
         }
         Ok(())
     }
@@ -1763,6 +1799,10 @@ impl DictionaryStore for DictionaryDb {
         self.find_keys_in(affix, suffix, limit, accepts, &self.term_dictionaries(None))
     }
 
+    fn find_keys_with(&self, text: &str, searched: &dyn Fn(&str) -> bool) -> Vec<String> {
+        self.find_keys_with_in(text, searched, &self.term_dictionaries(None))
+    }
+
     fn find_terms_by_meaning(&self, query: &str, limit: usize) -> Vec<(TermEntry, i32)> {
         self.find_terms_by_meaning_in(query, limit, &self.term_dictionaries(None))
     }
@@ -1867,6 +1907,10 @@ impl DictionaryStore for Scoped<'_> {
 
     fn find_keys(&self, affix: &str, suffix: bool, limit: usize, accepts: &dyn Fn(&str) -> bool) -> Vec<String> {
         self.db.find_keys_in(affix, suffix, limit, accepts, &self.terms())
+    }
+
+    fn find_keys_with(&self, text: &str, searched: &dyn Fn(&str) -> bool) -> Vec<String> {
+        self.db.find_keys_with_in(text, searched, &self.terms())
     }
 
     fn find_terms_matching(&self, wildcard: &Wildcard, limit: usize) -> Vec<TermEntry> {

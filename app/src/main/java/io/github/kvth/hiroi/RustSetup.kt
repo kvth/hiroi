@@ -188,18 +188,23 @@ object RustSetup {
 
     /**
      * What the last of [strokes] written for [character] is, the ones before it right
-     * ([verdict]: "right", "direction", "order" (it's its stroke [asStroke]), "shape" or "extra"):
-     * the stroke it was meant to be ([stroke], from 0) and where that one goes ([meant], x, y…), how
+     * ([verdict]: "right", "room" (right, but those after it don't fit in the box, at its [side]:
+     * "left", "top", "right" or "bottom"), "direction", "order" (it's its stroke [asStroke]),
+     * "shape" or "extra"): the stroke it was meant to be ([stroke], from 0; for "room" the one to go
+     * on from, 0 to start the character again) and where that one goes ([meant], x, y…), how
      * many strokes the [form] it was checked in has ([total]), and whether the character is [done]
      */
-    class PracticeStroke(val verdict: String, val stroke: Int, val asStroke: Int, val meant: FloatArray, val form: String, val total: Int, val done: Boolean)
+    class PracticeStroke(
+        val verdict: String, val stroke: Int, val asStroke: Int, val side: String?,
+        val meant: FloatArray, val form: String, val total: Int, val done: Boolean,
+    )
 
     /** The last of [strokes] (each one's x, y…) written in a box [width] × [height] for [character], checked as writing practice does (handwriting_practice.rs); null if its strokes aren't known */
     fun practiceStroke(strokes: List<FloatArray>, width: Float, height: Float, character: String): PracticeStroke? {
         val o = JSONArray("[" + run("practiceStroke", handwritingArgs(strokes, width, height).put("character", character)) + "]").optJSONObject(0) ?: return null
         val meant = o.getJSONArray("meant")
         return PracticeStroke(
-            o.getString("verdict"), o.getInt("stroke"), if (o.isNull("as")) -1 else o.getInt("as"),
+            o.getString("verdict"), o.getInt("stroke"), if (o.isNull("as")) -1 else o.getInt("as"), if (o.isNull("side")) null else o.getString("side"),
             FloatArray(meant.length()) { meant.getDouble(it).toFloat() }, o.optString("form"), o.getInt("total"), o.getBoolean("done"),
         )
     }

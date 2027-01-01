@@ -32,7 +32,9 @@
 //! terms and how well the word fits each ([DictionaryFile::find_terms_by_meaning]): "eat" finds 食べる.
 //!
 //! Suffix search's keys, made on its first use, are a file of their own beside it
-//! ([DictionaryFile::build_reverse_keys]), so this one never changes. For export,
+//! ([DictionaryFile::build_reverse_keys]), so this one never changes. So are
+//! the keys each kanji is in, which a search for words with a kanji anywhere in them goes by
+//! instead of looking at every key ([DictionaryFile::build_kanji_keys]). For export,
 //! [DictionaryFile::write_portable] leaves out what [restore] can make again from the term
 //! records: the keys and their filter.
 //!
@@ -60,6 +62,7 @@ use super::dictionary_images::DictionaryMedia;
 use super::meanings;
 use super::translator::Wildcard;
 use super::yomitan::{self, KanjiEntry, TagInfo, TermEntry, TermMeta};
+use crate::japanese::japanese;
 use crate::org_json::coerce_int;
 
 /// What a dictionary file says about its dictionary: its index.json (`index`, verbatim, for its
@@ -211,6 +214,11 @@ const PORTABLE: i32 = 14;
 /// The only section of a ".rev" file
 const REVERSE_KEYS: i32 = 15;
 
+/// The only section of a ".kanji" file: how many keys the dictionary has and how many kanji they're
+/// written with; each of those kanji, in order, with where its keys start and end in what follows;
+/// then each one's keys, as their numbers in the table of keys, each less the one before
+const KANJI_KEYS: i32 = 19;
+
 const KEY_FILTER: i32 = 16;
 const META_FILTER: i32 = 17;
 
@@ -279,12 +287,15 @@ pub struct DictionaryFile {
     reverse_file: PathBuf,
     reverse: OnceLock<(Mmap, Range<usize>)>,
     reverse_lock: Mutex<()>,
+    kanji_file: PathBuf,
+    kanji_keys: OnceLock<(Mmap, Range<usize>)>,
+    kanji_lock: Mutex<()>,
 }
 
 /// Maps `file` into memory
 #[allow(unsafe_code)]
 fn map_file(file: &File) -> io::Result<Mmap> {
-    // SAFETY: dictionary files (and their ".rev" files, and the term records while writing) are
+    // SAFETY: dictionary files (and their ".rev" and ".kanji" files, and the term records while writing) are
     // written once, beside, and moved into place; nothing changes them after, so the mapping's
     // bytes never change under us. A file deleted while mapped stays readable until it's unmapped.
     unsafe { Mmap::map(file) }
@@ -384,8 +395,6 @@ impl DictionaryFile {
             info.get(key)
                 .map_or(i32::MAX as i64, |v| coerce_int(Some(v), i32::MAX as i64) as i32 as i64)
         };
-        let mut reverse_file = path.as_os_str().to_owned();
-        reverse_file.push(".rev");
         Ok(DictionaryFile {
             keys: range(KEYS),
             key_filter: range(KEY_FILTER),
@@ -414,9 +423,12 @@ impl DictionaryFile {
                 header: vec![0; HEADER_INFLATE],
                 closed: false,
             }),
-            reverse_file: PathBuf::from(reverse_file),
+            reverse_file: beside(path, "rev"),
             reverse: OnceLock::new(),
             reverse_lock: Mutex::new(()),
+            kanji_file: beside(path, "kanji"),
+            kanji_keys: OnceLock::new(),
+            kanji_lock: Mutex::new(()),
             map,
         })
     }
@@ -655,8 +667,8 @@ impl DictionaryFile {
     /// Up to `limit` terms with a key (expression or reading) that `wildcard` matches, each with
     /// how long its shortest is, the shortest first. The keys starting with its prefix are looked
     /// at, else those ending with its suffix (once [build_reverse_keys](Self::build_reverse_keys)
-    /// has made their table), else all of them, those without its longest text skipped before
-    /// they're read as text.
+    /// has made their table), else those with the kanji of its longest text ([Self::keys_of_kanji]),
+    /// else all of them, those without that text skipped before they're read as text.
     pub fn find_terms_matching(&self, wildcard: &Wildcard, limit: usize, dictionary: &str, priority: i32) -> Result<Vec<(TermEntry, i32)>> {
         let by_suffix = wildcard.prefix().is_empty() && !wildcard.suffix().is_empty();
         let Some(table) = self.key_table(by_suffix)? else {
@@ -667,6 +679,21 @@ impl DictionaryFile {
         } else {
             wildcard.prefix().to_string()
         };
+        if from.is_empty()
+            && let Some(keys) = self.keys_of_kanji(wildcard.literal())
+        {
+            return self.checked((|| {
+                let mut pairs = Vec::new();
+                let mut c = table.cursor();
+                for i in keys {
+                    c.move_to(i)?;
+                    if wildcard.matches(&utf8(c.key())) {
+                        Self::pairs_of(&c, &mut pairs)?;
+                    }
+                }
+                self.shortest_terms(pairs, limit, dictionary, priority)
+            })());
+        }
         let literal = wildcard.literal().as_bytes();
         self.checked(self.terms_of_keys(table, from.as_bytes(), limit, dictionary, priority, |c| {
             (!from.is_empty() || c.contains(literal)) && {
@@ -696,11 +723,21 @@ impl DictionaryFile {
         let mut more = if from.is_empty() { c.seek(0)? } else { c.seek_at_least(from)? };
         while more && c.starts_with(from) {
             if accepts(&c) {
-                let length = (c.code_points() as u64) << 32;
-                Self::ids_of(&mut c.value(), |id| pairs.push(length | id as u32 as u64))?;
+                Self::pairs_of(&c, &mut pairs)?;
             }
             more = c.next()?;
         }
+        self.shortest_terms(pairs, limit, dictionary, priority)
+    }
+
+    /// The terms of the key `c` is at, as (the key's length, term), into `pairs`
+    fn pairs_of(c: &Cursor<'_>, pairs: &mut Vec<u64>) -> Option<()> {
+        let length = (c.code_points() as u64) << 32;
+        Self::ids_of(&mut c.value(), |id| pairs.push(length | id as u32 as u64))
+    }
+
+    /// Up to `limit` of the terms of `pairs` ([Self::pairs_of]), each with its shortest length, the shortest first
+    fn shortest_terms(&self, mut pairs: Vec<u64>, limit: usize, dictionary: &str, priority: i32) -> Option<Vec<(TermEntry, i32)>> {
         pairs.sort();
         // Each term once, with its shortest; then the shortest first, in the order they came
         let mut seen = vec![false; self.term_count];
@@ -754,6 +791,43 @@ impl DictionaryFile {
                 out.push(key);
             }
             more = self.checked(c.next())?;
+        }
+        Ok(out)
+    }
+
+    /// The keys with `text` in them, anywhere, in their order: those with its kanji are looked at
+    /// ([Self::keys_of_kanji]), else every key, but only where it isn't as the one before it, and
+    /// those without it not read as text.
+    pub fn find_keys_with(&self, text: &str) -> Result<Vec<String>> {
+        let Some(table) = self.key_table(false)? else {
+            return Ok(Vec::new());
+        };
+        let Some((first, others)) = text.as_bytes().split_first() else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        let mut c = table.cursor();
+        if let Some(keys) = self.keys_of_kanji(text) {
+            for i in keys {
+                self.checked(c.move_to(i))?;
+                if c.contains(text.as_bytes()) {
+                    out.push(utf8(c.key()).into_owned());
+                }
+            }
+            return Ok(out);
+        }
+        // Where `text` ends in the key, where it's there first
+        let mut end: Option<usize> = None;
+        while self.checked(c.next())? {
+            if end.is_none_or(|end| end > c.shared) {
+                let from = c.shared.saturating_sub(others.len());
+                let new = &c.key()[from..];
+                let found = new.iter().enumerate().position(|(i, b)| b == first && new[i + 1..].starts_with(others));
+                end = found.map(|i| from + i + text.len());
+            }
+            if end.is_some() {
+                out.push(utf8(c.key()).into_owned());
+            }
         }
         Ok(out)
     }
@@ -1207,6 +1281,118 @@ impl DictionaryFile {
         Ok(())
     }
 
+    // ---- Words with a kanji ----------------------------------------------------------------------
+
+    /// The ".kanji" file's section ([KANJI_KEYS]); None until it's made, or if it isn't this
+    /// dictionary's keys'
+    fn kanji_keys(&self) -> Option<&[u8]> {
+        if self.kanji_keys.get().is_none() {
+            let count = self.table(&self.keys)?.count;
+            let mut f = File::open(&self.kanji_file).ok()?;
+            let &(offset, length) = read_header(&mut f, &file_name(&self.kanji_file)).ok()?.get(&KANJI_KEYS)?;
+            let map = map_file(&f).ok()?;
+            let range = usize::try_from(offset).ok()?..usize::try_from(offset.checked_add(length)?).ok()?;
+            let section = map.get(range.clone())?;
+            let kanji = size(int_in(section, 4)?)?;
+            if i64::from(int_in(section, 0)?) != count || kanji.checked_mul(12)?.checked_add(8)? > section.len() {
+                return None;
+            }
+            let _ = self.kanji_keys.set((map, range));
+        }
+        self.kanji_keys.get().map(|(map, range)| &map[range.clone()])
+    }
+
+    /// The keys with `text`'s kanji, of those the one with the fewest, by their numbers, in order:
+    /// all keys with `text` are among them. None if it has no kanji, or if every key is to be
+    /// looked at as it isn't known ([build_kanji_keys](Self::build_kanji_keys) hasn't run).
+    fn keys_of_kanji(&self, text: &str) -> Option<Vec<i64>> {
+        if !text.chars().any(japanese::is_kanji) {
+            return None;
+        }
+        let section = self.kanji_keys()?;
+        let count = i64::from(int_in(section, 0)?);
+        let kanji = size(int_in(section, 4)?)?;
+        let lists = section.get(8 + 12 * kanji..)?;
+        let mut fewest: Option<&[u8]> = None;
+        for c in text.chars().filter(|&c| japanese::is_kanji(c)) {
+            let (mut lo, mut hi) = (0, kanji);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                if int_in(section, 8 + 12 * mid)? < c as i32 {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            if lo == kanji || int_in(section, 8 + 12 * lo)? != c as i32 {
+                return Some(Vec::new());
+            }
+            let list = lists.get(size(int_in(section, 12 + 12 * lo)?)?..size(int_in(section, 16 + 12 * lo)?)?)?;
+            if fewest.is_none_or(|f| list.len() < f.len()) {
+                fewest = Some(list);
+            }
+        }
+        let mut r = CheckedReader::new(fewest?, 0);
+        let mut keys = Vec::with_capacity(r.buf.len());
+        let mut last = -1i64;
+        while r.pos < r.buf.len() {
+            let step = i64::from(r.varint()?);
+            last += step;
+            if step <= 0 || last >= count {
+                return None;
+            }
+            keys.push(last);
+        }
+        Some(keys)
+    }
+
+    pub fn has_kanji_keys(&self) -> bool {
+        self.kanji_keys().is_some()
+    }
+
+    /// Writes the ".kanji" file, if it isn't there or isn't right: which keys each kanji is in.
+    pub fn build_kanji_keys(&self) -> Result<()> {
+        let _lock = self.kanji_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if self.has_kanji_keys() {
+            return Ok(());
+        }
+        let Some(keys) = self.table(&self.keys) else { return Ok(()) };
+        // Each kanji's keys so far, as they're written, and the last of them
+        let mut lists: HashMap<char, (i64, Vec<u8>)> = HashMap::new();
+        let mut c = keys.cursor();
+        while self.checked(c.next())? {
+            for kanji in utf8(c.key()).chars().filter(|&k| japanese::is_kanji(k)) {
+                let (last, list) = lists.entry(kanji).or_insert((-1, Vec::new()));
+                if *last != c.index {
+                    list.put_varint((c.index - *last) as i32);
+                    *last = c.index;
+                }
+            }
+        }
+        let mut lists: Vec<(char, Vec<u8>)> = lists.into_iter().map(|(kanji, (_, list))| (kanji, list)).collect();
+        lists.sort_unstable_by_key(|(kanji, _)| *kanji);
+        let mut head = Vec::with_capacity(8 + 12 * lists.len());
+        head.put_int(keys.count as i32);
+        head.put_int(lists.len() as i32);
+        let mut end = 0;
+        for (kanji, list) in &lists {
+            head.put_int(*kanji as i32);
+            head.put_int(end);
+            end += list.len() as i32;
+            head.put_int(end);
+        }
+        let writing = beside(&self.kanji_file, "writing");
+        let mut b = FileBuilder::new(&writing)?;
+        b.section(KANJI_KEYS, |b| {
+            b.write(&head)?;
+            lists.iter().try_for_each(|(_, list)| b.write(list))
+        })?;
+        b.finish()?;
+        fs::rename(&writing, &self.kanji_file)
+            .map_err(|e| io::Error::new(e.kind(), format!("Couldn't move {} into place", file_name(&self.kanji_file))))?;
+        Ok(())
+    }
+
     // ---- Export --------------------------------------------------------------------------------
 
     /// The sections an export keeps, in their order in the file
@@ -1430,6 +1616,7 @@ impl<'a> SortedTable<'a> {
             table: self,
             index: -1,
             key: Vec::with_capacity(64),
+            shared: 0,
             position: 0,
             value_position: 0,
         }
@@ -1442,6 +1629,8 @@ struct Cursor<'a> {
     table: SortedTable<'a>,
     index: i64,
     key: Vec<u8>,
+    /// How many bytes the key shares with the one before it
+    shared: usize,
     position: usize,
     value_position: usize,
 }
@@ -1475,6 +1664,7 @@ impl<'a> Cursor<'a> {
         let rest = size(r.varint()?)?;
         let rest = r.take(rest)?;
         self.key.truncate(shared);
+        self.shared = shared;
         self.key.extend_from_slice(rest);
         let value_length = size(r.varint()?)?;
         self.value_position = r.pos;
@@ -1493,6 +1683,17 @@ impl<'a> Cursor<'a> {
             self.next()?;
         }
         Some(true)
+    }
+
+    /// To entry `i`, one after the current one: on from there if it's near
+    fn move_to(&mut self, i: i64) -> Option<()> {
+        if self.index < 0 || i / self.table.interval != self.index / self.table.interval {
+            return self.seek(i)?.then_some(());
+        }
+        while self.index < i {
+            self.next()?;
+        }
+        Some(())
     }
 
     /// To `target`'s entry, if there is one

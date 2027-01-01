@@ -207,6 +207,20 @@ class DictionaryLookup(
             onResult(List(words.length()) { i -> words.getJSONArray(i).let { it.getString(0) to it.getString(1) } })
         }
 
+    /** A word with a kanji, for its cue in writing practice: its reading ("" in kana) and what it means in short */
+    class ExampleWord(val word: String, val reading: String, val means: String)
+
+    /** [limit] of the dictionaries' words with [kanji] in them, the commonest first, from the [from]th, and where the next ones are (null: there are no more) */
+    fun exampleWords(kanji: String, from: Int, limit: Int, onResult: (List<ExampleWord>, Int?) -> Unit) =
+        ask("exampleWords", JSONObject().put("kanji", kanji).put("from", from).put("limit", limit)) { _, answer ->
+            val o = JSONObject(answer)
+            val words = o.getJSONArray("words")
+            onResult(
+                List(words.length()) { i -> words.getJSONArray(i).let { ExampleWord(it.getString(0), it.getString(1), it.getString(2)) } },
+                if (o.isNull("next")) null else o.getInt("next"),
+            )
+        }
+
     /** What a kanji's cue for writing practice says of it, without it: its meanings and readings, none without a kanji dictionary that has it */
     class KanjiBrief(val meanings: List<String>, val on: List<String>, val kun: List<String>)
 

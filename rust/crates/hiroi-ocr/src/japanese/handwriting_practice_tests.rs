@@ -185,3 +185,50 @@ fn guides_where_the_strokes_go() {
     assert_eq!("VtLst", guide(&shu[..3], PAD, PAD, "主").unwrap().form);
     assert_eq!(None, guide(&[], PAD, PAD, "a"));
 }
+
+#[test]
+fn a_stroke_that_leaves_no_room_for_the_rest_is_wrong() {
+    let moved = |c: &str, dx: f32, dy: f32| written_as(c, "", 7.5, (40.0 + dx, 30.0 + dy));
+    // 休's first stroke, big enough to say how big 休 is, at the right edge: 木 doesn't fit
+    let right = moved("休", 400.0, 0.0);
+    let checked = check_stroke(&right[..1], PAD, PAD, "休").unwrap();
+    assert_eq!((Verdict::NoRoom { side: Side::Right }, 0, false), (checked.verdict, checked.stroke, checked.done));
+    // The stroke to write again, where it goes in the square
+    assert_eq!(guide(&[], PAD, PAD, "休").unwrap().strokes[0], checked.meant);
+    // 三's first stroke at the bottom
+    let low = moved("三", 0.0, 550.0);
+    assert_eq!(Verdict::NoRoom { side: Side::Bottom }, check_stroke(&low[..1], PAD, PAD, "三").unwrap().verdict);
+    // A little off is fine
+    for (dx, dy) in [(60.0, 0.0), (-60.0, 0.0), (0.0, 60.0), (0.0, -60.0)] {
+        for c in ["休", "三", "語", "川", "国"] {
+            assert_eq!(vec![Verdict::Right; written(c).len()], verdicts(&moved(c, dx, dy), c), "{c} {dx} {dy}");
+        }
+    }
+    // The last one leaves nothing to fit
+    assert_eq!(Verdict::Right, check_stroke(&moved("一", 100.0, 350.0), PAD, PAD, "一").unwrap().verdict);
+    // A wide pad: the square in its middle counts
+    let wide: Vec<Vec<Point>> = written("休").iter().map(|s| s.iter().map(|&(x, y)| (x + 700.0, y)).collect()).collect();
+    assert_eq!(Verdict::NoRoom { side: Side::Right }, check_stroke(&wide[..1], 1500.0, PAD, "休").unwrap().verdict);
+}
+
+#[test]
+fn a_shaky_hand_leaves_room() {
+    let forms = StrokeForms::app();
+    let mut characters: Vec<&str> = forms.characters().collect();
+    characters.sort_unstable();
+    characters.dedup();
+    let (mut strokes, mut found) = (0, Vec::new());
+    for (i, c) in characters.iter().step_by(if cfg!(debug_assertions) { 40 } else { 7 }).enumerate() {
+        for scale in [5.0, 7.5, 8.2] {
+            let offset = (PAD - KANJIVG_SIDE * scale) / 2.0;
+            let shaky = shaky(&written_as(c, "", scale, (offset, offset)), 0.03, i as u64);
+            for (k, v) in verdicts(&shaky, c).into_iter().enumerate() {
+                strokes += 1;
+                if matches!(v, Verdict::NoRoom { .. }) {
+                    found.push(format!("{c} {scale} {k} {v:?}"));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{} of {strokes}: {found:?}", found.len());
+}

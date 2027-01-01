@@ -179,6 +179,11 @@ fn practises_writing_a_stroke_at_a_time() {
     let order = ran("practiceStroke", json!({"strokes": [strokes[1]], "width": 900.0, "height": 900.0, "character": "右"}));
     assert_eq!((Some("order"), Some(1)), (order["verdict"].as_str(), order["as"].as_u64()));
     assert_eq!(Value::Null, ran("practiceStroke", args(1, "a")));
+    // Too far right for the rest to fit
+    let off: Vec<Vec<f32>> = strokes.iter().map(|s| s.iter().enumerate().map(|(i, v)| if i % 2 == 0 { v + 600.0 } else { *v }).collect()).collect();
+    let room = ran("practiceStroke", json!({"strokes": [off[0]], "width": 900.0, "height": 900.0, "character": "右"}));
+    assert_eq!((Some("room"), Some("right"), Some(0)), (room["verdict"].as_str(), room["side"].as_str(), room["stroke"].as_u64()));
+    assert_eq!(Value::Null, first["side"]);
     let guide = ran("practiceGuide", args(0, "右"));
     assert_eq!(("", 5), (guide["form"].as_str().unwrap(), guide["strokes"].as_array().unwrap().len()));
     assert_eq!(json!(["右", "あ"]), ran("practiceHas", json!({"characters": ["右", "a", "あ", "右"]})));

@@ -851,6 +851,28 @@ fn a_kanjis_card_has_your_words_with_it() {
 }
 
 #[test]
+fn a_kanjis_card_asks_for_more_words_with_it() {
+    // Without words of its kanji dictionary's, they're the card's words
+    let row = |label: &str| format!("<div class=\"kanji-more-words\" lang=\"ja\" data-character=\"届\"><span class=\"kanji-label\">{label}</span> <span class=\"more-words-body\"></span></div>");
+    has!(doc(&results_html(), &result(vec![with_kanji(todoku_kanji())], vec![], 6), None, false), row("Words"));
+    has!(doc(&results_html(), &result(vec![], todoku_kanji(), 1), None, false), row("Words"));
+    // The first 12, those in your deck in its colour, then a button for the next
+    let html = results_html().with_deck_words(|_| vec![("届2".to_string(), argb(0xFF28C85A))]);
+    let words: Vec<String> = (1..=130).map(|i| format!("届{i}")).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let first = html.more_words("届", &words, 0);
+    assert!(first.starts_with("<span class=\"kanji-word\" data-query=\"届1\">届1</span>、<span class=\"kanji-word in-deck\" style=\"border-bottom-color: #28C85A\" data-query=\"届2\">届2</span>、"));
+    assert!(first.ends_with(">届12</span> <button class=\"more-words-next\" aria-label=\"118 more words\" data-from=\"12\">+118</button>"));
+    // 100 more, then the rest
+    let next = html.more_words("届", &words, 12);
+    assert!(next.starts_with("、<span class=\"kanji-word\" data-query=\"届13\">"));
+    assert!(next.ends_with(">届112</span> <button class=\"more-words-next\" aria-label=\"18 more words\" data-from=\"112\">+18</button>"));
+    assert!(html.more_words("届", &words, 112).ends_with(">届130</span>"));
+    assert_eq!("", html.more_words("届", &words, 130));
+    assert_eq!("", html.more_words("届", &[], 0));
+}
+
+#[test]
 fn a_kanjis_card_says_where_the_kanji_page_has_it() {
     // 届 is N2 and Kanken 5; with the rule it's coloured by, in its colour
     let html = results_html().with_kanji_rule(|k| (k == "届").then(|| ("Mature".to_string(), argb(0xFF28C85A))));
@@ -1132,7 +1154,7 @@ fn shows_a_kanjis_strokes_and_tree_when_asked() {
         page,
         "<div class=\"kanji-strokes\" data-character=\"働\"><div class=\"strokes-head\"><span class=\"kanji-label\">Strokes</span> 3 <button class=\"strokes-practise\" aria-label=\"Practise writing 働\" onclick=\"practiseKanji(this, event)\" hidden><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 17h3l9-9a2.1 2.1 0 0 0-3-3l-9 9v3zM10.5 6.5l3 3M12 21c2.5 0 3-2 5-2s2 2 4 2\"/></svg></button></div><div class=\"strokes-body\"></div></div>"
     );
-    lacks!(page, "data-character=\"届\"");
+    lacks!(page, "kanji-strokes\" data-character=\"届\"");
     // A kanji's own result: open too
     let own = doc(&html, &result(vec![], vec![kanji_entry("働", "ドウ", "はたら.く", &["work"], "KANJIDIC")], 1), None, false);
     has!(own, "<div class=\"kanji-strokes\" data-character=\"働\"><div class=\"strokes-head\">");
@@ -1471,7 +1493,8 @@ fn shows_every_kanji_of_the_word_whose_dictionary_or_parts_have_it() {
     has!(page, "aria-controls=\"kanji0-0\" onclick=\"toggleKanji(this, event)\">勉</span>");
     has!(page, "aria-controls=\"kanji0-1\" onclick=\"toggleKanji(this, event)\">強</span>学");
     let card = before(after(&page, "<div class=\"kanji-character\" lang=\"ja\">強</div>"), "</div></div></div>");
-    assert!(card.starts_with("<div><div class=\"kanji-parts\" lang=\"ja\"><div><span class=\"kanji-label\">Parts</span> "), "{card}");
+    assert!(card.starts_with("<div><div class=\"kanji-more-words\""), "{card}");
+    has!(card, "<div class=\"kanji-parts\" lang=\"ja\"><div><span class=\"kanji-label\">Parts</span> ");
     lacks!(card, "kanji-dictionary");
     lacks!(page, "kanji-character\" lang=\"ja\">学");
 }

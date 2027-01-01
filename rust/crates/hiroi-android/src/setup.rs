@@ -27,7 +27,7 @@ use hiroi_core::dictionary::dictionary_updates;
 use hiroi_core::dictionary::result_tabs;
 use hiroi_core::dictionary::translator::Wildcard;
 use hiroi_core::dictionary::{hiroi_collection, meanings};
-use hiroi_core::japanese::handwriting::practice::{self, Verdict};
+use hiroi_core::japanese::handwriting::practice::{self, Side, Verdict};
 use hiroi_core::japanese::handwriting::{Mistake, Point, Templates};
 use hiroi_core::japanese::kana_table::{self, Group as KanaGroup};
 use hiroi_core::japanese::stroke_forms::StrokeForms;
@@ -137,9 +137,11 @@ fn group_index(group: Group) -> usize {
 ///   strokes: [[x, y…]…], form}` (kind "order", "direction", "extra", "missing" or "shape"; form as
 ///   KanjiVG names the one compared, "" for the main one), or null if the kanji's strokes aren't known
 /// - "practiceStroke" `{strokes, width, height, character}`: what the last stroke written is, the
-///   ones before it right, `{verdict, stroke, as, meant: [x, y…], form, total, done}` (verdict
-///   "right", "direction", "order" (it's the character's stroke `as`), "shape" or "extra"; stroke:
-///   the one meant, from 0), or null if the character's strokes aren't known
+///   ones before it right, `{verdict, stroke, as, side, meant: [x, y…], form, total, done}` (verdict
+///   "right", "room" (right, but those after it don't fit in the box, at its `side`: "left", "top",
+///   "right" or "bottom"), "direction", "order" (it's the character's stroke `as`), "shape" or
+///   "extra"; stroke: the one meant, from 0, or for "room" the one to go on from, 0 to start
+///   again), or null if the character's strokes aren't known
 /// - "practiceCheck" `{strokes, width, height, character}`: as handwritingCheck, all of a character
 ///   written, kana too, without making every kanji's templates
 /// - "practiceGuide" `{strokes, width, height, character}`: `{form, strokes: [[x, y…]…]}`, its
@@ -313,13 +315,23 @@ pub(crate) fn run(db: Option<&DictionaryDb>, styles: Option<&NoteTypeStyles>, ki
             Some(c) => {
                 let (verdict, of) = match c.verdict {
                     Verdict::Right => ("right", None),
+                    Verdict::NoRoom { .. } => ("room", None),
                     Verdict::Direction => ("direction", None),
                     Verdict::Order { stroke } => ("order", Some(stroke)),
                     Verdict::Shape => ("shape", None),
                     Verdict::Extra => ("extra", None),
                 };
+                let side = match c.verdict {
+                    Verdict::NoRoom { side } => Some(match side {
+                        Side::Left => "left",
+                        Side::Top => "top",
+                        Side::Right => "right",
+                        Side::Bottom => "bottom",
+                    }),
+                    _ => None,
+                };
                 let meant: Vec<f32> = c.meant.iter().flat_map(|&(x, y)| [x, y]).collect();
-                json!({"verdict": verdict, "stroke": c.stroke, "as": of, "meant": meant, "form": c.form, "total": c.total, "done": c.done})
+                json!({"verdict": verdict, "stroke": c.stroke, "as": of, "side": side, "meant": meant, "form": c.form, "total": c.total, "done": c.done})
             }
         },
         "practiceGuide" => practice::guide(&strokes(&args["strokes"]), number(args, "width"), number(args, "height"), text(args, "character"))

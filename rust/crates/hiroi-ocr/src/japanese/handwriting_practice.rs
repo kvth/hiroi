@@ -4,7 +4,8 @@
 //! strokes don't fill; here the character is placed where the strokes so far say it's being
 //! written instead ([fit]): in the pad's square at first, then moved to them, and sized by them as
 //! far as they're as big as the character's. A stroke is right if it's near enough to the one
-//! meant there, either way round.
+//! meant there, either way round, and there's room in the square for those after it
+//! ([no_room]).
 //!
 //! Every form of the character ([StrokeForms::of]) counts: the strokes so far are checked in each
 //! form they fit, so 主 written with its vertical stroke last is right, as KanjiVG's VtLst.
@@ -31,11 +32,31 @@ const SCALES: (f32, f32) = (0.3, 1.3);
 /// tapped. Shorter than handwriting's, so a kana's small strokes (゛) have one.
 const DOT: f32 = 0.06;
 
+/// How far out of the pad's square the strokes still to come may go, of its side, and still have
+/// room in it: no hand writes them exactly where they'd go
+const OUTSIDE: f32 = 0.05;
+
+/// How much smaller than the strokes so far say those after them may be written: as they're
+/// certain of a direction (right and left, up and down) they span, and as they aren't
+const TIGHTER: (f32, f32) = (0.85, 0.7);
+
+/// A side of the pad's square
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Top,
+    Right,
+    Bottom,
+}
+
 /// What a stroke written is, as [check_stroke] finds it
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     /// The stroke meant, the right way round
     Right,
+    /// The stroke meant, the right way round, but so near `side` or so big that the strokes after
+    /// it don't fit in the square
+    NoRoom { side: Side },
     /// The stroke meant, the other way round
     Direction,
     /// Another of the character's strokes, the `stroke`th (from 0), still to come
@@ -47,7 +68,8 @@ pub enum Verdict {
 }
 
 /// What [check_stroke] found for the last stroke written: what it is, which of the character's
-/// strokes it was meant to be (`stroke`, from 0) and where that one goes (`meant`, in the pad),
+/// strokes it was meant to be (`stroke`, from 0; for [Verdict::NoRoom] the one to write again: the
+/// first, if those before it leave no room either) and where that one goes (`meant`, in the pad),
 /// how many strokes the `form` it was checked in has (`total`; `form` as KanjiVG names it, empty
 /// for the main one), and whether the character is `done`: its last stroke written right
 #[derive(Debug, Clone, PartialEq)]
@@ -175,6 +197,45 @@ fn fit(form: &Strokes, pairs: &[(usize, &Shape, bool)], square: Frame) -> Frame 
     }
 }
 
+/// The side of the `square` the strokes of `form` after the `k`th would go out of (the one they go
+/// out of most), with `pairs` written as in [fit]: as small as those leave it possible, as the
+/// rest may still be written a little tighter. None if they fit.
+fn no_room(form: &Strokes, pairs: &[(usize, &Shape, bool)], k: usize, square: Frame) -> Option<Side> {
+    let placed = fit(form, pairs, square);
+    // Where the strokes written are, which stays the same however big the rest is
+    let count = (pairs.len() * form.shapes[0].points.len()).max(1) as f32;
+    let sum = pairs
+        .iter()
+        .flat_map(|&(j, _, _)| form.shapes[j].points)
+        .fold((0.0, 0.0), |s, p| (s.0 + p.0 / count, s.1 + p.1 / count));
+    let middle = placed.at(sum);
+    // How sure their size is, of each direction: a short stroke doesn't say how big the character is
+    let (mut low, mut high) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
+    for &(x, y) in pairs.iter().flat_map(|&(j, _, _)| &form.lines[j]) {
+        low = (low.0.min(x), low.1.min(y));
+        high = (high.0.max(x), high.1.max(y));
+    }
+    let sure = |span: f32| (span / form.size / SPAN).clamp(0.0, 1.0);
+    let (across, down) = (sure(high.0 - low.0), sure(high.1 - low.1));
+    let smallest = SCALES.0 * square.scale;
+    let scale = |direction: f32| {
+        let tight = placed.scale * (TIGHTER.1 + direction * (TIGHTER.0 - TIGHTER.1));
+        smallest + across.max(down) * (tight - smallest).max(0.0)
+    };
+    let (sx, sy) = (scale(across), scale(down));
+    let side = KANJIVG_SIDE * square.scale;
+    let mut out = (OUTSIDE * side, None);
+    for &(x, y) in form.lines[k + 1..].iter().flatten() {
+        let (x, y) = (middle.0 + (x - sum.0) * sx - square.offset.0, middle.1 + (y - sum.1) * sy - square.offset.1);
+        for (by, s) in [(-x, Side::Left), (-y, Side::Top), (x - side, Side::Right), (y - side, Side::Bottom)] {
+            if by > out.0 {
+                out = (by, Some(s));
+            }
+        }
+    }
+    out.1
+}
+
 /// How far `written` is from `form`'s `j`th stroke placed by `frame`, of the character's size
 /// there, forward and the other way round
 fn distances(form: &Strokes, j: usize, frame: Frame, written: &Shape) -> (f32, f32) {
@@ -222,7 +283,7 @@ fn check_stroke_in(source: &StrokeForms, strokes: &[Vec<Point>], width: f32, hei
             let frame = frame_for(form, &written, total.min(k), 0, false, square);
             let before = fits_before(form, frame, &written[..total]);
             (
-                (u8::from(!before), 4, 0.0),
+                (u8::from(!before), 5, 0.0),
                 StrokeChecked {
                     verdict: Verdict::Extra,
                     stroke: k,
@@ -240,12 +301,16 @@ fn check_stroke_in(source: &StrokeForms, strokes: &[Vec<Point>], width: f32, hei
             let (_, behind) = distances(form, k, backward, &written[k]);
             let near = ahead.min(behind);
             let size = form.size * forward.scale;
+            let pairs = |n: usize| -> Vec<(usize, &Shape, bool)> { written[..n].iter().enumerate().map(|(i, w)| (i, w, false)).collect() };
             let dot = written[k].length / size < DOT || form.shapes[k].length / form.size < DOT;
             let (verdict, rank, distance) = if near <= WITHIN {
                 if !dot && behind + REVERSED_BY < ahead {
-                    (Verdict::Direction, 1, behind)
+                    (Verdict::Direction, 2, behind)
                 } else {
-                    (Verdict::Right, 0, near)
+                    match no_room(form, &pairs(k + 1), k, square) {
+                        Some(side) => (Verdict::NoRoom { side }, 1, near),
+                        None => (Verdict::Right, 0, near),
+                    }
                 }
             } else {
                 // Another stroke still to come, the nearest
@@ -257,14 +322,17 @@ fn check_stroke_in(source: &StrokeForms, strokes: &[Vec<Point>], width: f32, hei
                     })
                     .filter(|&(_, d)| d <= WITHIN)
                     .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .map_or((Verdict::Shape, 3, near), |(j, d)| (Verdict::Order { stroke: j }, 2, d))
+                    .map_or((Verdict::Shape, 4, near), |(j, d)| (Verdict::Order { stroke: j }, 3, d))
             };
-            let meant = form.lines[k].iter().map(|&p| forward.at(p)).collect();
+            // Without room, the stroke to write again: this one if those before it leave some
+            let over = matches!(verdict, Verdict::NoRoom { .. }) && (k == 0 || no_room(form, &pairs(k), k - 1, square).is_some());
+            let (stroke, frame) = if over { (0, square) } else { (k, forward) };
+            let meant = form.lines[stroke].iter().map(|&p| frame.at(p)).collect();
             (
                 (u8::from(!before), rank, distance),
                 StrokeChecked {
                     verdict,
-                    stroke: k,
+                    stroke,
                     meant,
                     form: form.name.clone(),
                     total,

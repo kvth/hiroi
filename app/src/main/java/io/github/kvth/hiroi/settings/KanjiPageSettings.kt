@@ -75,9 +75,9 @@ class KanjiPageSettings(private val prefs: KeyValueStore) {
         get() = choice("practiceHelp", listOf(GUIDED, TRACE, RECALL))
         set(value) = prefs.edit().putString("practiceHelp", value).apply()
 
-    /** What a kanji's cue shows: [CUE_WORD] (a word with it left out) or [CUE_KANJI] (its meanings and readings) */
+    /** What a kanji's cue shows: [CUE_BOTH] (its meanings and the commonest words with it, it left out), [CUE_WORD] (a word with it left out) or [CUE_KANJI] (its meanings and readings) */
     var practiceCue: String
-        get() = choice("practiceCue", listOf(CUE_WORD, CUE_KANJI))
+        get() = choice("practiceCue", listOf(CUE_BOTH, CUE_WORD, CUE_KANJI))
         set(value) = prefs.edit().putString("practiceCue", value).apply()
 
     /** Which kana are practised: [HIRAGANA], [KATAKANA] or [BOTH] */
@@ -131,6 +131,7 @@ class KanjiPageSettings(private val prefs: KeyValueStore) {
         const val TRACE = "trace"
         const val GUIDED = "guided"
         const val RECALL = "recall"
+        const val CUE_BOTH = "both"
         const val CUE_WORD = "word"
         const val CUE_KANJI = "kanji"
         const val HIRAGANA = "hiragana"

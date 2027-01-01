@@ -162,6 +162,18 @@ impl DictionaryStore for Fake {
             .collect()
     }
 
+    fn find_keys_with(&self, text: &str, searched: &dyn Fn(&str) -> bool) -> Vec<String> {
+        let mut keys: Vec<String> = Vec::new();
+        for t in self.terms.iter().filter(|t| searched(&t.dictionary)) {
+            for k in [&t.expression, &t.reading] {
+                if k.contains(text) && !keys.contains(k) {
+                    keys.push(k.clone());
+                }
+            }
+        }
+        keys
+    }
+
     fn find_terms_matching(&self, wildcard: &Wildcard, limit: usize) -> Vec<TermEntry> {
         if !self.affix {
             return Vec::new();
@@ -637,6 +649,24 @@ fn finds_the_words_a_word_starts_ends_or_is_inside() {
 }
 
 #[test]
+fn a_kanjis_words_are_read_as_most_lists_have_them() {
+    // "All" ranks every reading of 今日 as one; "Read" only has the one it's read by, whose average is worse for it
+    let store = Fake {
+        expression_only: true,
+        meta: vec![
+            meta("今日", r#"[{"reading":"こんにち","frequency":94}]"#, "All", 2),
+            meta("今日", r#"[{"reading":"きょう","frequency":94}]"#, "All", 2),
+            meta("今日", r#"[{"reading":"きょう","frequency":122}]"#, "Read", 3),
+            meta("今日", r#"[{"reading":"こんにち","frequency":{"value":22054,"displayValue":"22054㋕"}}]"#, "Read", 3),
+        ],
+        ..by_store(vec![scored("今日", "こんにち", "", 2), scored("今日", "きょう", "", 1)])
+    };
+    let average = FrequencySort { average: true, ..FrequencySort::of(strings(&["All", "Read"]), true) };
+    let words = Translator::new(&store).with_frequency_sort(move || Some(average.clone())).common_words_with("日", 5);
+    assert_eq!(vec![("今日", "きょう")], words.iter().map(|h| (h.expression.as_str(), h.reading.as_str())).collect::<Vec<_>>());
+}
+
+#[test]
 fn finds_a_kanjis_commonest_words() {
     let store = Fake {
         expression_only: true,
@@ -664,6 +694,16 @@ fn finds_a_kanjis_commonest_words() {
     assert_eq!("そんがい", translator.common_words_with("損", 10)[0].reading);
     assert_eq!(strings(&["損害", "欠損"]), names(translator.common_words_with("損", 2)));
 
+    // A few at a time, from where the last ones ended
+    let words = translator.all_words_with("損");
+    let next = |from: usize| {
+        let (terms, next) = translator.next_of_words(&words, from, 2);
+        (terms.into_iter().map(|t| t.expression).collect::<Vec<_>>(), next)
+    };
+    assert_eq!((strings(&["損害", "欠損"]), 2), next(0));
+    assert_eq!((strings(&["大損"]), 5), next(4));
+    assert_eq!((Vec::new(), 5), next(5));
+
     // Words alone: by the best rank of any reading, the unranked after them as they were; as they were without a frequency list
     assert_eq!(strings(&["損害", "欠損", "損傷", "大損", "損"]), translator.commonest_first(&strings(&["大損", "損傷", "損", "欠損", "損害"])));
     assert_eq!(strings(&["大損", "損傷", "欠損"]), Translator::new(&store).commonest_first(&strings(&["大損", "損傷", "欠損"])));
@@ -672,6 +712,35 @@ fn finds_a_kanjis_commonest_words() {
         strings(&["損得勘定", "損傷", "欠損"]),
         Translator::new(&store).with_frequency_sort(sort("Freq", false)).commonest_first(&strings(&["欠損", "損傷", "損得勘定"]))
     );
+}
+
+#[test]
+fn finds_all_of_a_kanjis_words_wherever_they_have_it() {
+    let in_dictionary = |mut t: TermEntry, dictionary: &str| {
+        t.dictionary = dictionary.to_string();
+        t
+    };
+    let store = Fake {
+        titles: strings(&["Test", "Names"]),
+        meta: vec![meta("無人島", "[900]", "Freq", 2), meta("人間", "[100]", "Freq", 2)],
+        ..by_store(vec![
+            term("人", "ひと", ""),
+            term("外国人登録", "がいこくじんとうろく", ""),
+            term("無人島", "むじんとう", ""),
+            term("大人", "おとな", ""),
+            term("人間", "にんげん", ""),
+            term("犬", "いぬ", ""),
+            in_dictionary(term("人見", "ひとみ", ""), "Names"),
+        ])
+    };
+    let kinds_of = [("Names", DictionaryKind::Names)];
+    let translator = Translator::new(&store).with_frequency_sort(sort("Freq", true)).with_kinds(kinds(&kinds_of));
+    // The ranked first, then the shortest; neither the kanji itself nor names
+    assert_eq!(strings(&["人間", "無人島", "大人", "外国人登録"]), translator.all_words_with("人"));
+    assert!(translator.all_words_with("猫").is_empty());
+    // Names where there's nothing else
+    let names = Fake { titles: strings(&["Names"]), ..by_store(vec![in_dictionary(term("人見", "ひとみ", ""), "Names")]) };
+    assert_eq!(strings(&["人見"]), Translator::new(&names).with_kinds(kinds(&kinds_of)).all_words_with("人"));
 }
 
 #[test]

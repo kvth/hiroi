@@ -57,6 +57,26 @@ class PracticeRunTest {
     }
 
     @Test
+    fun goesBackAndForthKeepingWhatWasWritten() {
+        val run = PracticeRun(listOf(PracticeItem("右"), PracticeItem("左"), PracticeItem("上")))
+        assertFalse(run.previous())
+        // The first passed over, the second missed, back to both
+        assertTrue(run.next())
+        assertEquals(Outcome.MISSED, run.finish(attempt(shown = true)))
+        assertTrue(run.previous())
+        assertEquals("右", run.current?.character)
+        assertEquals(null, run.outcome(0))
+        assertEquals(Outcome.SLIPS, run.finish(attempt("room")))
+        assertTrue(run.next())
+        assertEquals(Outcome.MISSED, run.finish(attempt()))
+        assertTrue(run.next())
+        assertFalse(run.next())
+        // The one passed over at the end isn't missed
+        assertEquals(listOf("右", "左"), run.missed.map { it.character })
+        assertEquals(listOf(0, 1, 1), Outcome.entries.map { run.count(it) })
+    }
+
+    @Test
     fun aRunTakesAsManyAsAskedInOrderOrShuffled() {
         val set = "一二三四五六七八九十".map { PracticeItem(it.toString()) }
         assertEquals("一二三", PracticeRun.of(set, 3, shuffle = false).items.joinToString("") { it.character })
@@ -77,7 +97,7 @@ class PracticeCueTest {
 
     @Test
     fun aWordCuesItsKanjiLeftOut() {
-        assertEquals("□強", PracticePage.blanked("勉強", "勉"))
-        assertEquals("□々", PracticePage.blanked("人々", "人"))
+        assertEquals("○強", PracticePage.blanked("勉強", "勉"))
+        assertEquals("○々", PracticePage.blanked("人々", "人"))
     }
 }

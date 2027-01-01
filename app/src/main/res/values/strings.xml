@@ -767,9 +767,10 @@
     <string name="practice_from_recent">Looked up lately</string>
     <string name="practice_from_text">Text</string>
     <string name="practice_no_deck">No words from Anki yet: the marks bring them (Anki → Marks…), each kanji coloured by how well you know its words.</string>
-    <string name="practice_from_recent_about">The kanji of the words you looked up, the latest first, each cued by the word you looked up.</string>
+    <string name="practice_from_recent_about">The kanji of the words you looked up, the latest first. A word as the cue is the one you looked up.</string>
     <string name="practice_text_hint">Paste or type Japanese: its kanji are practised</string>
     <string name="practice_cue">Cue</string>
+    <string name="practice_cue_both">Its meanings and words with it</string>
     <string name="practice_cue_word">A word with it left out</string>
     <string name="practice_cue_kanji">Its meanings and readings</string>
     <string name="practice_script">Script</string>
@@ -793,7 +794,7 @@
     <string name="practice_guided">Guided</string>
     <string name="practice_recall">Recall</string>
     <string name="practice_trace_about">The character is in grey in the box, a dot where the next stroke starts. Each stroke is checked as you lift your finger.</string>
-    <string name="practice_guided_about">An empty box. Each stroke is checked as you lift your finger: a wrong one shows red (orange if it\'s one of its strokes, but not the next), with the stroke meant dashed, a dot where it starts, to write instead.</string>
+    <string name="practice_guided_about">An empty box. Each stroke is checked as you lift your finger: a wrong one, or one that leaves no room in the box for the rest, shows red (orange if it\'s one of its strokes, but not the next), with the stroke meant dashed, a dot where it starts, to write instead.</string>
     <string name="practice_recall_about">An empty box. It\'s checked once you\'ve written all its strokes, or tap ✓: which strokes were out of order, the other way round, unlike the one meant, too many or missing.</string>
     <string name="practice_start">Start</string>
     <string name="practice_start_count">Start: %1$d</string>
@@ -801,6 +802,12 @@
     <string name="practice_no_strokes">Hiroi doesn\'t know the strokes of %1$s.</string>
     <string name="practice_end">End</string>
     <string name="practice_progress">%1$d / %2$d</string>
+    <string name="practice_previous">‹</string>
+    <string name="practice_previous_about">The one before</string>
+    <string name="practice_forward">›</string>
+    <string name="practice_forward_about">The next one</string>
+    <string name="practice_words">Words with it</string>
+    <string name="practice_more_words">More words</string>
     <string name="practice_tally">✓ %1$d · ~ %2$d · ✗ %3$d</string>
     <string name="practice_speak">🔊 Again</string>
     <string name="practice_hint">Hint</string>
@@ -818,6 +825,12 @@
     <string name="practice_wrong_direction">Stroke %1$d goes the other way</string>
     <string name="practice_wrong_order">That\'s its stroke %1$d: stroke %2$d comes first</string>
     <string name="practice_wrong_shape">That isn\'t its stroke %1$d</string>
+    <string name="practice_no_room">Stroke %1$d leaves no room for the rest %2$s</string>
+    <string name="practice_no_room_again">Stroke %1$d leaves no room for the rest %2$s: start again</string>
+    <string name="practice_room_left">on the left</string>
+    <string name="practice_room_top">at the top</string>
+    <string name="practice_room_right">on the right</string>
+    <string name="practice_room_bottom">at the bottom</string>
     <string name="practice_right">✓ Right</string>
     <string name="practice_missed">✗ Missed</string>
     <string name="practice_wrote_it_right">I wrote it right</string>
@@ -828,6 +841,7 @@
     <string name="practice_mistake_order">out of order</string>
     <string name="practice_mistake_direction">the other way round</string>
     <string name="practice_mistake_shape">not the stroke meant</string>
+    <string name="practice_mistake_room">no room for the rest</string>
     <string name="practice_mistake_missing">left out</string>
     <string name="practice_mistake_extra">one too many</string>
     <string name="practice_same_again">The same again</string>

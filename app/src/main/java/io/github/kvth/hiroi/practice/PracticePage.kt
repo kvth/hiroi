@@ -4,7 +4,11 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -28,10 +32,11 @@ import java.util.concurrent.Executors
 /**
  * The kanji page's Practice tab: writing kanji or kana as they're meant to be written, stroke by
  * stroke. Its three screens: the form choosing what to practise (kanji from your words in Anki,
- * a JLPT or Kanken level, the words looked up lately or a text, with a word or the kanji's meanings as the
- * cue; or rows of the kana table, cued by their romaji, the other script or their sound) and how
- * much help there is ([KanjiPageSettings.TRACE], [KanjiPageSettings.GUIDED],
- * [KanjiPageSettings.RECALL]); writing them one after another ([PracticePad], each stroke checked
+ * a JLPT or Kanken level, the words looked up lately or a text, with the kanji's meanings, words
+ * with it left out (○), or both as the cue; or rows of the kana table, cued by their romaji, the
+ * other script or their sound) and how much help there is ([KanjiPageSettings.TRACE],
+ * [KanjiPageSettings.GUIDED], [KanjiPageSettings.RECALL]); writing them one after another, or back
+ * and forth ([PracticePad], each stroke checked
  * by the core as it's lifted, or all at the end in Recall); and how the run went, with its missed
  * ones to practise again. Nothing is kept from a run but the form's choices ([settings]).
  * [kanjiPage] is the kanji page's core call, for your words in Anki by their marks' rules.
@@ -71,10 +76,16 @@ class PracticePage(
 
     // Writing
     private val progress = text(14f, secondary)
+    private val previousButton = button(R.string.practice_previous) { previous() }.apply { textSize = 26f; contentDescription = activity.getString(R.string.practice_previous_about) }
+    private val forwardButton = button(R.string.practice_forward) { next() }.apply { textSize = 26f; contentDescription = activity.getString(R.string.practice_forward_about) }
     private val tally = text(14f, secondary)
-    private val cue = text(30f, primary).apply { gravity = Gravity.CENTER }
+    private val cue = text(CUE_SIZE, primary).apply { gravity = Gravity.CENTER }
     private val cueDetail = text(15f, secondary).apply { gravity = Gravity.CENTER }
     private val speakButton = button(R.string.practice_speak) { speakCue() }
+    /** The words with a kanji its cue shows ([examples]), and the button for the next ones */
+    private val exampleLines = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private val moreWordsButton = button(R.string.practice_more_words) { moreExamples(MORE_EXAMPLES) }
+    private val cueScroll = ScrollView(activity).apply { isFillViewport = true }
     private val feedback = text(15f, primary).apply { gravity = Gravity.CENTER }
     private val pad = PracticePad(activity, PracticePad.Colors(primary, secondary, accent, WRONG, SLIPPED)).apply { onStroke = ::stroked }
     private val hintButton = button(R.string.practice_hint) { hint() }
@@ -118,6 +129,10 @@ class PracticePage(
     private var spoken: String? = null
     /** The word a kanji's cue left it out of, to show it in once written */
     private var cueWord: String? = null
+    /** The words with a kanji shown under its cue, the commonest first, where the next ones are (null: no more), and whether the kanji is in them, once written */
+    private val examples = mutableListOf<DictionaryLookup.ExampleWord>()
+    private var nextExample: Int? = null
+    private var revealed = false
 
     init {
         val pad16 = (16 * dp).toInt()
@@ -126,17 +141,25 @@ class PracticePage(
         writing.setPadding(pad16 / 2, 0, pad16 / 2, pad16 / 2)
         writing.addView(LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(progress, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(previousButton)
+            addView(progress)
+            addView(forwardButton)
+            addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
             addView(tally)
             addView(button(R.string.practice_end) { end() })
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        writing.addView(cue, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        writing.addView(cueDetail, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        writing.addView(LinearLayout(activity).apply {
+        // The cue has the room the rest leaves, so the box stays where it is
+        cueScroll.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            addView(speakButton)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            for (v in listOf(cue, cueDetail)) addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(speakButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(exampleLines, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = (4 * dp).toInt() })
+            addView(moreWordsButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        })
+        writing.addView(cueScroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         writing.addView(feedback, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = (4 * dp).toInt() })
+        writing.addView(resultPanel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val buttons = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             for (b in listOf(hintButton, showButton, undoButton, clearButton, checkButton)) addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
@@ -146,7 +169,6 @@ class PracticePage(
             addView(pad, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             addView(buttons, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         }, LinearLayout.LayoutParams(MATCH_PARENT, height))
-        writing.addView(resultPanel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         view.addView(setupScroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         view.addView(writing, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         view.addView(summaryScroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -308,7 +330,11 @@ class PracticePage(
                 })
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        row(R.string.practice_cue, listOf(KanjiPageSettings.CUE_WORD to R.string.practice_cue_word, KanjiPageSettings.CUE_KANJI to R.string.practice_cue_kanji), settings.practiceCue) {
+        row(
+            R.string.practice_cue,
+            listOf(KanjiPageSettings.CUE_BOTH to R.string.practice_cue_both, KanjiPageSettings.CUE_WORD to R.string.practice_cue_word, KanjiPageSettings.CUE_KANJI to R.string.practice_cue_kanji),
+            settings.practiceCue,
+        ) {
             settings.practiceCue = it
             buildSetup()
         }
@@ -464,6 +490,8 @@ class PracticePage(
         resultPanel.visibility = View.GONE
         feedback.text = ""
         progress.text = activity.getString(R.string.practice_progress, run.index + 1, run.items.size)
+        previousButton.isEnabled = run.index > 0
+        forwardButton.isEnabled = run.index + 1 < run.items.size
         updateTally()
         val recall = help == KanjiPageSettings.RECALL
         checkButton.visibility = if (recall) View.VISIBLE else View.GONE
@@ -488,17 +516,29 @@ class PracticePage(
     private fun updateTally() {
         val run = run ?: return
         tally.text = activity.getString(R.string.practice_tally, run.count(Outcome.RIGHT), run.count(Outcome.SLIPS), run.count(Outcome.MISSED))
+        // One gone back to says how it was written
+        progress.setTextColor(run.outcome(run.index)?.let(::color) ?: secondary)
     }
 
-    /** What to write: a kanji's word with it left out, or its meanings; a kana's romaji, the other script or its sound */
+    /** What to write: a kanji's meanings and words with it left out, one or both; a kana's romaji, the other script or its sound */
     private fun showCue(item: PracticeItem) {
         cue.text = "…"
+        cue.textSize = CUE_SIZE
         cueDetail.text = ""
+        examples.clear()
+        nextExample = null
+        revealed = false
+        showExamples()
+        cueScroll.scrollTo(0, 0)
         spoken = null
         cueWord = null
         speakButton.visibility = View.GONE
         if (kanaRun) return kanaCue(item)
         val showing = shown
+        nextExample = 0
+        if (settings.practiceCue == KanjiPageSettings.CUE_BOTH) return bothCue(item)
+        // The words with it are for the button
+        showExamples()
         val word = item.words.firstOrNull()
         if (settings.practiceCue == KanjiPageSettings.CUE_KANJI) return kanjiCue(item)
         if (word != null) return wordCue(item, word, "")
@@ -512,6 +552,7 @@ class PracticePage(
     private fun wordCue(item: PracticeItem, word: String, reading: String) {
         val showing = shown
         cueWord = word
+        showExamples()
         cue.text = blanked(word, item.character)
         cueDetail.text = reading
         lookup.lookUpWord(word, reading) { outcome ->
@@ -524,9 +565,73 @@ class PracticePage(
         }
     }
 
+    /** The kanji's meanings, where a kanji dictionary has them, and the commonest words with it left out */
+    private fun bothCue(item: PracticeItem) {
+        val showing = shown
+        cue.text = BLANK
+        lookup.kanjiBrief(item.character) { brief ->
+            if (showing != shown || brief.meanings.isEmpty()) return@kanjiBrief
+            cue.textSize = MEANINGS_SIZE
+            cue.text = brief.meanings.take(MEANINGS + 1).joinToString(", ")
+        }
+        moreExamples(EXAMPLES)
+    }
+
+    /** The next [count] words with the current kanji, under those shown */
+    private fun moreExamples(count: Int) {
+        val item = run?.current ?: return
+        val from = nextExample ?: return
+        val showing = shown
+        moreWordsButton.isEnabled = false
+        lookup.exampleWords(item.character, from, count) { words, next ->
+            if (showing != shown) return@exampleWords
+            moreWordsButton.isEnabled = true
+            nextExample = next
+            examples += words
+            // No dictionary has one: yours, as Anki has them
+            if (from == 0 && words.isEmpty()) examples += item.words.take(count).map { DictionaryLookup.ExampleWord(it, "", "") }
+            showExamples()
+            // Those asked for into sight, where they don't all fit
+            if (from > 0) cueScroll.post { cueScroll.smoothScrollTo(0, cueScroll.getChildAt(0).height) }
+        }
+    }
+
+    /** [examples], a line each (勉強 べんきょう study, as ○強 until 勉 is written), and the button for more while there are some */
+    private fun showExamples() {
+        val item = run?.current
+        // The cue's own word isn't shown twice
+        val words = examples.filter { it.word != cueWord && it.word != item?.character }
+        exampleLines.removeAllViews()
+        if (item != null) {
+            for (w in words) {
+                exampleLines.addView(text(16f, secondary).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    text = exampleLine(w, item.character)
+                })
+            }
+        }
+        moreWordsButton.setText(if (words.isEmpty()) R.string.practice_words else R.string.practice_more_words)
+        moreWordsButton.visibility = if (nextExample == null) View.GONE else View.VISIBLE
+    }
+
+    private fun exampleLine(word: DictionaryLookup.ExampleWord, kanji: String): CharSequence {
+        val left = if (revealed) kanji else BLANK
+        val written = if (revealed) word.word else blanked(word.word, kanji)
+        val line = SpannableStringBuilder(written)
+        line.setSpan(ForegroundColorSpan(primary), 0, line.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        var at = written.indexOf(left)
+        while (at >= 0) {
+            line.setSpan(ForegroundColorSpan(accent), at, at + left.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            at = written.indexOf(left, at + left.length)
+        }
+        for (part in listOf(word.reading, word.means)) if (part.isNotEmpty()) line.append("  ").append(part)
+        return line
+    }
+
     private fun kanjiCue(item: PracticeItem) {
         val showing = shown
-        cue.text = "□"
+        cue.text = BLANK
         lookup.kanjiBrief(item.character) { brief ->
             if (showing != shown) return@kanjiBrief
             val lines = mutableListOf<String>()
@@ -619,11 +724,16 @@ class PracticePage(
                 waiting.clear()
                 if (checked.verdict == "extra") return@background
                 attempt.mistake(checked.verdict)
+                val number = pad.strokes.size + 1
+                // The strokes before it leave no room either: all of it again
+                val again = checked.verdict == "room" && checked.stroke == 0
+                if (again) clearWriting()
                 val order = checked.verdict == "order"
                 pad.wrong = points to if (order) PracticePad.Fault.ORDER else PracticePad.Fault.WRONG
                 pad.meant = listOf(checked.meant to checked.stroke) + hintedAfter(checked.stroke)
                 feedback.setTextColor(if (order) SLIPPED else WRONG)
                 feedback.text = when (checked.verdict) {
+                    "room" -> activity.getString(if (again) R.string.practice_no_room_again else R.string.practice_no_room, number, sideName(checked.side))
                     "direction" -> activity.getString(R.string.practice_wrong_direction, checked.stroke + 1)
                     "order" -> activity.getString(R.string.practice_wrong_order, checked.asStroke + 1, checked.stroke + 1)
                     else -> activity.getString(R.string.practice_wrong_shape, checked.stroke + 1)
@@ -765,7 +875,9 @@ class PracticePage(
         rightButton.visibility = if (outcome == Outcome.RIGHT) View.GONE else View.VISIBLE
         nextButton.setText(if (run.index + 1 < run.items.size) R.string.practice_next else R.string.practice_how_it_went)
         resultPanel.visibility = View.VISIBLE
-        cue.text = cue.text.toString().replace("□", item.character)
+        cue.text = cue.text.toString().replace(BLANK, item.character)
+        revealed = true
+        showExamples()
     }
 
     private fun slips() = attempt.mistakes.values.sum() + attempt.hints
@@ -781,6 +893,10 @@ class PracticePage(
     private fun next() {
         val run = run ?: return
         if (run.next()) showItem() else showSummary()
+    }
+
+    private fun previous() {
+        if (run?.previous() == true) showItem()
     }
 
     /** The run stopped: how it went, if anything was written; else back to the form */
@@ -847,9 +963,19 @@ class PracticePage(
         when (kind) {
             "order" -> R.string.practice_mistake_order
             "direction" -> R.string.practice_mistake_direction
+            "room" -> R.string.practice_mistake_room
             "missing" -> R.string.practice_mistake_missing
             "extra" -> R.string.practice_mistake_extra
             else -> R.string.practice_mistake_shape
+        },
+    )
+
+    private fun sideName(side: String?) = activity.getString(
+        when (side) {
+            "left" -> R.string.practice_room_left
+            "top" -> R.string.practice_room_top
+            "bottom" -> R.string.practice_room_bottom
+            else -> R.string.practice_room_right
         },
     )
 
@@ -937,14 +1063,25 @@ class PracticePage(
         /** How many meanings a cue shows */
         const val MEANINGS = 3
 
+        /** How many words with a kanji its cue starts with, and how many more a tap shows */
+        const val EXAMPLES = 3
+        const val MORE_EXAMPLES = 5
+
+        /** The cue's size: a word's or a kana's, and a kanji's meanings' */
+        const val CUE_SIZE = 30f
+        const val MEANINGS_SIZE = 22f
+
+        /** What a character left out of its cue is shown as */
+        const val BLANK = "○"
+
         const val GRID_COLUMNS = 7
 
         /** What's wrong, and what slipped */
         const val WRONG = 0xFFE53935.toInt()
         const val SLIPPED = 0xFFFB8C00.toInt()
 
-        /** [word] with each [kanji] in it left out, as □ */
-        fun blanked(word: String, kanji: String): String = word.replace(kanji, "□")
+        /** [word] with each [kanji] in it left out, as ○ */
+        fun blanked(word: String, kanji: String): String = word.replace(kanji, BLANK)
 
         /** The kanji of [text], in order, each once (not 々, which repeats the one before) */
         fun kanjiOf(text: String): List<String> = text.codePoints().toArray()

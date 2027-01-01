@@ -446,6 +446,27 @@ impl ResultsHtml {
         Some(s)
     }
 
+    /// What a kanji's "More words" ([Page::more_words_row]) shows next, as HTML: of the `words` with
+    /// `character` in them, those from the `from`-th on, [MORE_WORDS] to begin with and
+    /// [MORE_WORDS_NEXT] each time after, those in your deck underlined in their marks' colour; and
+    /// a button with how many are left. Empty if there are no more.
+    pub fn more_words(&self, character: &str, words: &[&str], from: usize) -> String {
+        let mut html = String::new();
+        let left = words.get(from..).unwrap_or_default();
+        let (shown, left) = left.split_at(left.len().min(if from == 0 { MORE_WORDS } else { MORE_WORDS_NEXT }));
+        if shown.is_empty() {
+            return html;
+        }
+        if from > 0 {
+            html.push('、');
+        }
+        kanji_words(&mut html, shown, &(self.deck_words)(character));
+        if !left.is_empty() {
+            let _ = write!(html, " <button class=\"more-words-next\" aria-label=\"{0} more words\" data-from=\"{1}\">+{0}</button>", left.len(), from + shown.len());
+        }
+        html
+    }
+
     /// What opening `word`'s "Words with" shows (wordsWithRow), as HTML: the `words` that start
     /// with it (勉強…), end with it (…勉強) and have it inside (…勉強…), in a line each, those
     /// without any left out; a tap on one looks it up, as a word in a definition. A line with more
@@ -1708,6 +1729,7 @@ impl<'p> Page<'p> {
                 }
                 self.kanji_ranks(out, &entries);
             }
+            more_words_row(out, character, &entries);
             self.kanji_parts_html(out, character);
             self.deck_words_row(out, character, &deck);
             self.strokes_row(out, character);
@@ -1794,25 +1816,8 @@ impl<'p> Page<'p> {
     /// marks' colour, as in "In your deck"; and labelled notes ("漢字分解 扌 員")
     fn kanji_words_and_notes(&self, out: &mut String, words: &[String], notes: &[(String, String)], deck: &[(String, i32)]) {
         if !words.is_empty() {
-            let mut colors: HashMap<&str, i32> = HashMap::new();
-            for (w, c) in deck {
-                colors.insert(w, *c);
-            }
             out.push_str("<div class=\"kanji-words\" lang=\"ja\"><span class=\"kanji-label\">Words</span> ");
-            for (i, word) in (self.html.commonest_first)(words).iter().enumerate() {
-                if i > 0 {
-                    out.push('、');
-                }
-                out.push_str("<span class=\"kanji-word");
-                if let Some(color) = colors.get(word.as_str()) {
-                    let _ = write!(out, " in-deck\" style=\"border-bottom-color: {}", rgb(*color));
-                }
-                out.push_str("\" data-query=\"");
-                out.push_str(&escape(word));
-                out.push_str("\">");
-                out.push_str(&escape(word));
-                out.push_str("</span>");
-            }
+            kanji_words(out, &(self.html.commonest_first)(words), deck);
             out.push_str("</div>");
         }
         for (label, text) in notes {
@@ -1960,6 +1965,7 @@ impl<'p> Page<'p> {
             }
             out.push_str("</div>");
         }
+        more_words_row(out, character, &known);
         self.kanji_parts_html(out, character);
         self.deck_words_row(out, character, &deck);
         self.strokes_row(out, character);
@@ -2068,6 +2074,41 @@ impl<'p> Page<'p> {
             kanji.strokes.len()
         );
     }
+}
+
+/// A kanji's `words`, 、 between them, each looked up whole by a tap, those in your `deck`
+/// underlined in their marks' colour
+fn kanji_words<W: AsRef<str>>(out: &mut String, words: &[W], deck: &[(String, i32)]) {
+    let colors: HashMap<&str, i32> = deck.iter().map(|(w, c)| (w.as_str(), *c)).collect();
+    for (i, word) in words.iter().enumerate() {
+        let word = word.as_ref();
+        if i > 0 {
+            out.push('、');
+        }
+        out.push_str("<span class=\"kanji-word");
+        if let Some(color) = colors.get(word) {
+            let _ = write!(out, " in-deck\" style=\"border-bottom-color: {}", rgb(*color));
+        }
+        out.push_str("\" data-query=\"");
+        out.push_str(&escape(word));
+        out.push_str("\">");
+        out.push_str(&escape(word));
+        out.push_str("</span>");
+    }
+}
+
+/// "More words": the word dictionaries' words with `character` in them that its kanji dictionaries'
+/// `entries` don't list ("Words" if they list none). Finding them takes a while, so the card comes
+/// without them: once the row shows, it asks Hiroi for the first (askMoreWords), which come as
+/// [ResultsHtml::more_words] (setMoreWords); it goes if there are none.
+fn more_words_row(out: &mut String, character: &str, entries: &[&KanjiEntry]) {
+    let listed = entries.iter().any(|e| !kanji_cards::info(e).words.is_empty());
+    let _ = write!(
+        out,
+        "<div class=\"kanji-more-words\" lang=\"ja\" data-character=\"{}\"><span class=\"kanji-label\">{}</span> <span class=\"more-words-body\"></span></div>",
+        escape(character),
+        if listed { "More words" } else { "Words" }
+    );
 }
 
 /// The kind of word `tables` conjugate as ("ichidan verb", "する verb · な-adjective"), first in a
@@ -2455,6 +2496,11 @@ fn meanings_in_short(out: &mut String, meanings: &[Meaning]) {
 /// How many of your words with a kanji its card shows before the rest are folded
 const DECK_WORDS: usize = 12;
 
+/// How many words a kanji's "More words" shows to begin with, and how many more a tap on its
+/// button adds
+const MORE_WORDS: usize = 12;
+const MORE_WORDS_NEXT: usize = 100;
+
 /// How much of a rule's name its Anki tag shows, so the tags' row stays short
 const RULE_NAME_MAX: usize = 12;
 
@@ -2513,6 +2559,7 @@ static LONG_RESULTS: LazyLock<String> = LazyLock::new(|| one_line(LONG_RESULTS_S
 static FOLDING: LazyLock<String> = LazyLock::new(|| one_line(FOLDING_SOURCE));
 static PANELS: LazyLock<String> = LazyLock::new(|| trim_indent(PANELS_SOURCE));
 static EXAMPLES: LazyLock<String> = LazyLock::new(|| one_line(EXAMPLES_SOURCE));
+static MORE_WORDS_SCRIPT: LazyLock<String> = LazyLock::new(|| one_line(MORE_WORDS_SOURCE));
 static STROKES: LazyLock<String> = LazyLock::new(|| one_line(STROKES_SOURCE));
 /// The page's styles before the colours are filled in ([ResultsHtml]'s `css()`)
 static CSS: LazyLock<String> = LazyLock::new(|| trim_indent(CSS_SOURCE));
@@ -2681,6 +2728,7 @@ pub static SCRIPT: LazyLock<String> = LazyLock::new(|| {
     s.push_str(&LONG_RESULTS);
     s.push_str(&FOLDING);
     s.push_str(&STROKES);
+    s.push_str(&MORE_WORDS_SCRIPT);
     s.push_str(&EXAMPLES);
     s.push_str(&PANELS);
     s
@@ -2708,7 +2756,7 @@ const NESTED_LOOKUP_SOURCE: &str = r#"
               if (!t.closest || !window.getSelection().isCollapsed) return;
               if (t.closest('a[href]')) return;
               if (toggleMark(e)) return;
-              var g = t.closest('.glossary, .kanji-summary, .kanji-dictionaries, .kanji-card, .kanji-parts, .kanji-deck, .example-sentence, .verb-pair, .words-with-body');
+              var g = t.closest('.glossary, .kanji-summary, .kanji-dictionaries, .kanji-card, .kanji-parts, .kanji-deck, .kanji-more-words, .example-sentence, .verb-pair, .words-with-body');
               if (!g || t.closest('button, summary, img, .inflection, .tag, .kanji-strokes, .words-with-all')) return;
               var kanji = t.closest('[data-kanji]');
               if (kanji) { markTapped(kanji); hiroi({type: 'lookUpKanji', character: kanji.dataset.kanji}); return; }
@@ -3089,6 +3137,45 @@ const STROKES_SOURCE: &str = r#"
             });
         "#;
 
+/// A kanji's "More words" ([more_words_row]): once it shows, it asks Hiroi for the first, without
+/// those its kanji dictionaries' entries list (`listed`, the words above it), and setMoreWords()
+/// puts them in each of that kanji's rows that has as many as were asked from; its button asks for
+/// the next. Rows are watched as pages put them in, as the strokes are; what was asked isn't in the
+/// page's HTML, so results left before the answer came ask again when they're back (popResults).
+const MORE_WORDS_SOURCE: &str = r#"
+            function askMoreWords(d, from) {
+              var listed = Array.from(d.parentNode.querySelectorAll('.kanji-words .kanji-word'), function (w) { return w.dataset.query; });
+              hiroi({type: 'moreWords', character: d.dataset.character, listed: listed, from: from});
+            }
+            var moreWordsWatch = window.IntersectionObserver && new IntersectionObserver(function (entries) {
+              entries.forEach(function (e) { if (e.isIntersecting) { moreWordsWatch.unobserve(e.target); askMoreWords(e.target, 0); } });
+            }, {rootMargin: '0px 0px 48px 0px'});
+            var moreWordsFrame = 0;
+            function watchMoreWords() {
+              moreWordsFrame = 0;
+              document.querySelectorAll('.kanji-more-words').forEach(function (d) {
+                if (d.watched || d.querySelector('.more-words-body').firstChild) return;
+                d.watched = true; if (moreWordsWatch) moreWordsWatch.observe(d); else askMoreWords(d, 0);
+              });
+            }
+            new MutationObserver(function () { if (!moreWordsFrame) moreWordsFrame = setTimeout(watchMoreWords, 50); })
+              .observe(document.documentElement, {childList: true, subtree: true});
+            function setMoreWords(character, from, html) {
+              document.querySelectorAll('.kanji-more-words').forEach(function (d) {
+                if (d.dataset.character !== character) return;
+                var body = d.querySelector('.more-words-body'), b = body.querySelector('.more-words-next');
+                if (from ? !b || b.dataset.from !== String(from) : body.firstChild) return;
+                if (b) { b.previousSibling.remove(); b.remove(); }
+                if (!from && !html) { d.remove(); return; }
+                body.insertAdjacentHTML('beforeend', html);
+              });
+            }
+            document.addEventListener('click', function (e) {
+              var b = e.target.closest && e.target.closest('.more-words-next'); if (!b || b.asked) return;
+              b.asked = true; askMoreWords(b.closest('.kanji-more-words'), Number(b.dataset.from));
+            });
+        "#;
+
 const CSS_SOURCE: &str = r#"
         body { margin: 0; color: ${colors.text}; background: transparent; font-family: sans-serif; font-size: 1rem; line-height: 1.45; }
         /* Chrome trims the blank half of 。」 at a line's end but still counts it as overflow, so the page could scroll sideways a bit */
@@ -3140,9 +3227,11 @@ const CSS_SOURCE: &str = r#"
         .kanji-character { font-size: 2.2em; line-height: 1.1; }
         .kanji-dictionary { font-size: 0.9em; }
         .kanji-dictionary + .kanji-readings, .kanji-numbers + .kanji-dictionary { margin-top: 2px; }
-        .kanji-readings, .kanji-numbers, .kanji-words { color: ${colors.secondary}; font-size: 0.8em; }
+        .kanji-readings, .kanji-numbers, .kanji-words, .kanji-more-words { color: ${colors.secondary}; font-size: 0.8em; }
         .kanji-word { cursor: pointer; white-space: nowrap; border-bottom: 1px dotted; }
         .in-deck { cursor: pointer; border-bottom: 2px solid; }
+        .more-words-body:empty::before { content: "…"; }
+        .more-words-next { padding: 2px 8px; margin: -2px 0; border: none; background: none; color: ${colors.accent}; font: inherit; cursor: pointer; }
         .kanji-share { font-size: 0.9em; opacity: 0.8; }
         .kanji-label { font-weight: bold; }
         .kanji-parts { margin-top: 4px; font-size: 0.9em; line-height: 1.7; }

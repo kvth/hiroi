@@ -1683,6 +1683,44 @@ fn answers_wait_and_addresses_split_as_java_does() {
 }
 
 #[test]
+fn a_kanjis_more_words_come_when_its_card_asks() {
+    let t = Test::new();
+    let words: Vec<String> = (1..=14).map(|i| format!(r#"["{}猫","","","",0,["cat {i:02}"],{i},""]"#, "子".repeat(i))).collect();
+    let zip = t.zip(
+        "words.zip",
+        &[
+            ("index.json", r#"{"title":"Cats","revision":"1","format":3}"#),
+            ("term_bank_1.json", &format!("[{}]", words.join(","))),
+        ],
+    );
+    t.dictionaries.import(&zip, &mut |_| {}).unwrap();
+    // The shortest first without a frequency list, without the one the card has already
+    t.handle(r#"{"type":"moreWords","character":"猫","listed":["子猫"],"from":0}"#);
+    t.host.wait_starting("setMoreWords(\"猫\", 0, ");
+    assert!(t.host.any(|s| s.contains("子子猫") && s.contains("data-from=\\\"12\\\"") && !s.contains(">子猫<")), "{:?}", t.host.scripts());
+    t.handle(r#"{"type":"moreWords","character":"猫","listed":["子猫"],"from":12}"#);
+    t.host.wait_for(|s| s.starts_with("setMoreWords(\"猫\", 12, ") && s.contains(&"子".repeat(14)) && !s.contains("button"));
+    // For its cue in writing practice: a few at a time, each with its reading and what it means in short
+    let examples = |kanji: &str, from: usize, limit: usize| {
+        let (tx, rx) = mpsc::channel();
+        t.session.example_words(kanji, from, limit, move |words, next| {
+            let _ = tx.send((words, next));
+        });
+        rx.recv_timeout(WAIT).unwrap()
+    };
+    let (words, next) = examples("猫", 0, 3);
+    assert_eq!(vec!["子猫", "子子猫", "子子子猫"], words.iter().map(|w| w.word.as_str()).collect::<Vec<_>>());
+    assert_eq!("cat 01", words[0].means);
+    assert_eq!(Some(3), next);
+    let (words, next) = examples("猫", 3, 100);
+    assert_eq!((11, "子子子子猫", None), (words.len(), words[0].word.as_str(), next));
+    assert_eq!((Vec::new(), None), examples("犬", 0, 3));
+    // None: the page takes the row out
+    t.handle(r#"{"type":"moreWords","character":"犬","listed":[],"from":0}"#);
+    t.host.wait_for(|s| s == r#"setMoreWords("犬", 0, "")"#);
+}
+
+#[test]
 fn a_kanjis_strokes_offer_practice_where_its_listened_for_and_its_cue_says_what_it_is() {
     let t = Test::new();
     let zip = t.zip(

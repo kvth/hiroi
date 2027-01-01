@@ -9,6 +9,14 @@ The number says what an update means for you (semantic versioning):
 
 A change you'd notice in the app goes in a version of its own, or in the newest one if that one isn't built and installed anywhere yet. Changes only to the code's insides, the tests or the README don't need one.
 
+## 6.31.0
+
+- **More words on a kanji's card**: the words of your dictionaries with the kanji in them, anywhere in the word (人: 人間, 大人, 無人島), the commonest first as results are sorted, under those its kanji dictionary lists. The first 12 show; **+n** adds the next 100. A tap looks one up, and those in your deck are underlined in their colour. They come a moment after the card, so it opens as fast as before.
+- **Faster searches inside words**: Hiroi keeps which words have which kanji, beside each dictionary, for More words, 語 and searches like `*人*`. It's made the first time it's needed, in a moment, and takes about 1 MB for a big dictionary.
+- **Writing practice: the kanji's meanings and the three commonest words with it** as the cue, the kanji left out as ○ (*○強 べんきょう study*), so you see which one is meant; **More words** adds the next commonest. It's the default; a word alone, or the meanings and readings, are still there to choose.
+- **Writing practice: a stroke that leaves no room for the rest is wrong**: written right, but so near an edge or so big that the character wouldn't fit in the box.
+- **Writing practice: ‹ and ›** go back and forth through the set.
+
 ## 6.30.0
 
 - **A folded result unfolds with a tap on its meanings in short** too, and when you choose another of its spellings.

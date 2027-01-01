@@ -88,6 +88,12 @@ pub trait DictionaryStore {
         Vec::new()
     }
 
+    /// The keys (expressions and readings) with `text` in them, anywhere, of the dictionaries turned
+    /// on whose title `searched` takes; each once. Every key is looked at.
+    fn find_keys_with(&self, _text: &str, _searched: &dyn Fn(&str) -> bool) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Up to `limit` entries of the dictionaries turned on whose expression or reading
     /// `wildcard` matches ([Wildcard::matches]); the shortest first. Without text at the start
     /// or the end of the pattern, every key is looked at.
@@ -129,6 +135,7 @@ macro_rules! delegate_store {
             fn find_terms_by_sequence(&self, dictionary: &str, sequences: &[i64]) -> Vec<TermEntry> { (**self).find_terms_by_sequence(dictionary, sequences) }
             fn find_terms_by_affix(&self, affix: &str, suffix: bool, limit: usize) -> Vec<TermEntry> { (**self).find_terms_by_affix(affix, suffix, limit) }
             fn find_keys(&self, affix: &str, suffix: bool, limit: usize, accepts: &dyn Fn(&str) -> bool) -> Vec<String> { (**self).find_keys(affix, suffix, limit, accepts) }
+            fn find_keys_with(&self, text: &str, searched: &dyn Fn(&str) -> bool) -> Vec<String> { (**self).find_keys_with(text, searched) }
             fn find_terms_matching(&self, wildcard: &Wildcard, limit: usize) -> Vec<TermEntry> { (**self).find_terms_matching(wildcard, limit) }
             fn find_terms_by_meaning(&self, query: &str, limit: usize) -> Vec<(TermEntry, i32)> { (**self).find_terms_by_meaning(query, limit) }
             fn meaning_word_counts(&self, words: &[&str]) -> IndexMap<String, i32> { (**self).meaning_word_counts(words) }
@@ -1545,22 +1552,65 @@ impl<S: DictionaryStore> Translator<S> {
         utf16_len(typed) <= MAX_COMPLETED && WordsWith::searched(typed)
     }
 
-    /// Common words written with `kanji`, for a kanji's row on the kanji page: those it starts or
-    /// ends, the commonest first ([Translator::sort_commonest_first]) of those a wildcard search finds, `limit` at
-    /// most, each word once; not `kanji` itself. Words that only have it in the middle aren't
-    /// searched for (the dictionaries' keys are found by their start or end).
+    /// Common words written with `kanji`, wherever they have it, for a kanji's row on the kanji
+    /// page: the first `limit` of [Translator::all_words_with], each with its commonest reading.
     pub fn common_words_with(&self, kanji: &str, limit: usize) -> Vec<Headword> {
-        let mut terms = self.look_up_wildcard(kanji, false).terms;
-        terms.extend(self.look_up_wildcard(kanji, true).terms);
-        terms.retain(|t| t.expression != kanji && t.expression.contains(kanji));
+        let words = self.all_words_with(kanji);
+        let (terms, _) = self.next_of_words(&words, 0, limit);
+        terms.into_iter().map(|t| Headword::new(t.expression, t.reading)).collect()
+    }
+
+    /// The next `limit` of `words` from number `from` on that the dictionaries have as words of
+    /// their own, as results, each by one reading ([Translator::results_of_words]);
+    /// and the number to go on from.
+    pub fn next_of_words(&self, words: &[String], from: usize, limit: usize) -> (Vec<TermGroup>, usize) {
+        let mut out = Vec::new();
+        let mut at = from.min(words.len());
+        while out.len() < limit && at < words.len() {
+            let some = &words[at..words.len().min(at + limit - out.len())];
+            at += some.len();
+            out.extend(self.results_of_words(some));
+        }
+        (out, at)
+    }
+
+    /// `words` as results, each by the reading most frequency lists have, then its commonest, in their order; without those that are
+    /// only another spelling of one of them, as results are put together
+    fn results_of_words(&self, words: &[String]) -> Vec<TermGroup> {
+        let forms: Vec<&str> = words.iter().map(String::as_str).collect();
+        let order: HashMap<&str, usize> = forms.iter().enumerate().map(|(i, w)| (*w, i)).collect();
+        let found = self.store.find_terms(&forms).into_iter().filter(|e| order.contains_key(e.expression.as_str())).collect();
+        let mut terms = self.wildcard_results(found, "", |_| true).terms;
         self.sort_commonest_first(&mut terms);
+        // A list that doesn't tell a word's readings apart ranks them all as one, so the average
+        // would have 今日 as こんにち, which only such a list has: what more lists know comes first
+        terms.sort_by_key(|t| std::cmp::Reverse(lists_with(t)));
         let mut seen = HashSet::new();
+        terms.retain(|t| seen.insert(t.expression.clone()));
+        terms.sort_by_key(|t| order.get(t.expression.as_str()).copied().unwrap_or(usize::MAX));
         terms
-            .into_iter()
-            .filter(|t| seen.insert(t.expression.clone()))
-            .take(limit)
-            .map(|t| Headword::new(t.expression, t.reading))
-            .collect()
+    }
+
+    /// Every word written with `kanji`, wherever it has it, for a kanji card's "More words": the
+    /// commonest first ([Translator::commonest_first]), those no list ranks after them, the
+    /// shortest first; without a frequency list the shortest (MAX_WILDCARD_ENTRIES) by the
+    /// dictionaries' scores ([Translator::sort_commonest_first]), then the rest. Not `kanji` itself.
+    /// From the dictionaries of words: names, encyclopedias and grammar are only searched if there
+    /// are no others (a scope of a name dictionary).
+    pub fn all_words_with(&self, kanji: &str) -> Vec<String> {
+        let kinds = (self.kinds)();
+        let of_words = |title: &str| kinds.get(title).copied().unwrap_or(DictionaryKind::Words) == DictionaryKind::Words;
+        let any = self.store.term_dictionary_titles().iter().any(|t| of_words(t));
+        let mut words = self.store.find_keys_with(kanji, &|title| !any || of_words(title));
+        words.retain(|w| w != kanji);
+        words.sort_by_cached_key(|w| char_len(w));
+        if (self.frequency_sort)().is_some() {
+            return self.commonest_first(&words);
+        }
+        let mut terms = self.results_of_words(&words[..words.len().min(MAX_WILDCARD_ENTRIES)]);
+        self.sort_commonest_first(&mut terms);
+        let sorted: IndexSet<String> = terms.into_iter().map(|t| t.expression).chain(words).collect();
+        sorted.into_iter().collect()
     }
 
     /// `words` the commonest first, as results are sorted (by one frequency list or the lists'
@@ -2518,6 +2568,17 @@ fn lenient(fit: i32) -> i32 {
 fn frequency_order(term: &TermGroup, sort: Option<&FrequencySort>, written: bool) -> i64 {
     let Some(sort) = sort else { return 0 };
     sort.order(&term.meta, Some(&term.reading), written).unwrap_or(if sort.ascending { i64::MAX } else { 0 })
+}
+
+/// How many frequency lists have `term` by its reading, in its spelling, not only in kana
+fn lists_with(term: &TermGroup) -> usize {
+    let lists: HashSet<&str> = term
+        .meta
+        .iter()
+        .filter(|m| FrequencySort::value(m, Some(&term.reading), true).is_some())
+        .map(|m| m.dictionary.as_str())
+        .collect();
+    lists.len()
 }
 
 /// What the word `term` that a dictionary says `text` is a form of must be: what the

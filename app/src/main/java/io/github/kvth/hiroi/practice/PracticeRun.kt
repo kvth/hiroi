@@ -13,7 +13,7 @@ data class PracticeItem(val character: String, val words: List<String> = emptyLi
 enum class Outcome { RIGHT, SLIPS, MISSED }
 
 /**
- * Writing one character once: its mistakes by kind ("order", "direction", "shape", "missing",
+ * Writing one character once: its mistakes by kind ("order", "direction", "shape", "room", "missing",
  * "extra", as the core names them), the hints taken and whether it was shown whole
  */
 class Attempt {
@@ -50,8 +50,9 @@ class Attempt {
 
 /**
  * A run through a set of [items], one after another: each one's outcome is its first attempt's
- * (writing it again only practises it more), unless you say you wrote it right. Nothing is kept
- * after the run: its missed ones can start the next.
+ * (writing it again only practises it more), unless you say you wrote it right. You can go back
+ * and forth in it; one passed over has no outcome. Nothing is kept after the run: its missed ones
+ * can start the next.
  */
 class PracticeRun(val items: List<PracticeItem>) {
     var index = 0
@@ -85,6 +86,13 @@ class PracticeRun(val items: List<PracticeItem>) {
     fun next(): Boolean {
         if (index < items.size) index++
         return !isOver
+    }
+
+    /** Back to the one before, which keeps its outcome; false at the first */
+    fun previous(): Boolean {
+        if (index == 0) return false
+        index--
+        return true
     }
 
     fun count(outcome: Outcome): Int = outcomes.count { it == outcome }

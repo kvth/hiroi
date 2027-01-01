@@ -908,6 +908,15 @@ pub struct KanjiBrief {
     pub on: Vec<String>,
     pub kun: Vec<String>,
 }
+
+/// A word with a kanji, for its cue for writing practice: what it `means` in short, in the first
+/// language that says so ("" if none does)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExampleWord {
+    pub word: String,
+    pub reading: String,
+    pub means: String,
+}
 type OnTabs = Arc<dyn Fn(&[(String, i32)], &str) + Send + Sync>;
 type OnCard = Arc<dyn Fn(usize, &str, bool, &str, bool) + Send + Sync>;
 type OnAudio = Arc<dyn Fn(usize, &str) + Send + Sync>;
@@ -934,6 +943,8 @@ trait Search {
     fn look_up_latin(&self, query: &str, kana: Option<&str>, correct_romaji: bool, titles: &SectionTitles) -> LookupResult;
     fn look_up_kanji(&self, character: &str) -> LookupResult;
     fn common_words_with(&self, kanji: &str, limit: usize) -> Vec<Headword>;
+    fn all_words_with(&self, kanji: &str) -> Vec<String>;
+    fn next_of_words(&self, words: &[String], from: usize, limit: usize) -> (Vec<TermGroup>, usize);
     fn words_with(&self, word: &str, limit: usize) -> WordsWith;
 }
 
@@ -964,6 +975,14 @@ impl<S: DictionaryStore> Search for Translator<S> {
 
     fn common_words_with(&self, kanji: &str, limit: usize) -> Vec<Headword> {
         Translator::common_words_with(self, kanji, limit)
+    }
+
+    fn all_words_with(&self, kanji: &str) -> Vec<String> {
+        Translator::all_words_with(self, kanji)
+    }
+
+    fn next_of_words(&self, words: &[String], from: usize, limit: usize) -> (Vec<TermGroup>, usize) {
+        Translator::next_of_words(self, words, from, limit)
     }
 
     fn words_with(&self, word: &str, limit: usize) -> WordsWith {
@@ -1055,6 +1074,11 @@ struct Inner {
     edit_worker: Worker,
     /// Asks the example sources, a few words at once
     example_worker: Pool,
+    /// Finds the kanji cards' "More words", apart from the lookups, which needn't wait for them
+    more_words_worker: Pool,
+    /// The kanji whose words were found last, the scope they were found in, and them all
+    /// ([Translator::all_words_with]), for the next ones its card asks for
+    more_words: Mutex<Option<(String, Option<HashSet<String>>, Arc<Vec<String>>)>>,
 }
 
 /// Looks words up in the dictionaries and fills a Yomitan-style results page with them, with
@@ -1175,6 +1199,12 @@ impl LookupSession {
                 running: Arc::new(Semaphore::new(EXAMPLE_THREADS)),
                 closed: Arc::new(AtomicBool::new(false)),
             },
+            more_words_worker: Pool {
+                handle: handle.clone(),
+                running: Arc::new(Semaphore::new(1)),
+                closed: Arc::new(AtomicBool::new(false)),
+            },
+            more_words: Mutex::new(None),
         };
         LookupSession { inner: Arc::new(inner) }
     }
@@ -1432,7 +1462,7 @@ impl LookupSession {
     }
 
     /// Common words written with `kanji`, as expression and reading, for `on_result` on the main
-    /// thread: those it starts or ends, the commonest first, `limit` at most; not `kanji` itself.
+    /// thread: the commonest first, `limit` at most; not `kanji` itself.
     pub fn words_with(&self, kanji: &str, limit: usize, on_result: impl FnOnce(Vec<(String, String)>) + Send + 'static) {
         let kanji = kanji.to_string();
         self.inner.blocking(&self.inner.worker, move |inner| {
@@ -1451,6 +1481,40 @@ impl LookupSession {
                 Vec::new()
             });
             inner.host.on_main(Box::new(move || on_result(words)));
+        });
+    }
+
+    /// The words with `kanji` for its cue for writing practice, for `on_result` on the main thread:
+    /// the next `limit` of them from number `from` on, the commonest first, and the number to go
+    /// on from, None after the last. They're found for the first ones, and kept for the next.
+    pub fn example_words(&self, kanji: &str, from: usize, limit: usize, on_result: impl FnOnce(Vec<ExampleWord>, Option<usize>) + Send + 'static) {
+        let (kanji, inner) = (kanji.to_string(), self.inner.clone());
+        let job = move || {
+            let (words, next) = inner.kept_words_with(&kanji, from == 0).map_or((Vec::new(), None), |all| {
+                catch_unwind(AssertUnwindSafe(|| {
+                    let (terms, next) = inner.searching(|s| s.next_of_words(&all, from, limit));
+                    let languages = crate::result_brief::languages(&inner.dictionaries, &inner.settings());
+                    let words = terms
+                        .into_iter()
+                        .map(|t| ExampleWord {
+                            means: crate::result_brief::meanings_of(&t, &languages).into_iter().next().map(|m| m.text).unwrap_or_default(),
+                            word: t.expression,
+                            reading: t.reading,
+                        })
+                        .collect();
+                    (words, (next < all.len()).then_some(next))
+                }))
+                .unwrap_or_else(|panic| {
+                    inner
+                        .host
+                        .log(&format!("Finding example words with {kanji} failed"), Some(&panic_message(&*panic)));
+                    (Vec::new(), None)
+                })
+            });
+            inner.host.on_main(Box::new(move || on_result(words, next)));
+        };
+        self.inner.more_words_worker.execute(async move {
+            let _ = tokio::task::spawn_blocking(job).await;
         });
     }
 
@@ -1496,12 +1560,13 @@ impl LookupSession {
         inner.card_worker.shutdown();
         inner.audio_worker.shutdown_now();
         inner.example_worker.closed.store(true, Ordering::SeqCst);
+        inner.more_words_worker.closed.store(true, Ordering::SeqCst);
         inner.edit_worker.shutdown_now();
     }
 
     /// Once what the workers had to do when this was called is done (lookups, then Anki's
     /// checks, cards, audio and the card dialog's requests), for tests and for apps that wait.
-    /// The example sentences' jobs, which run side by side, aren't waited for.
+    /// The example sentences' jobs, which run side by side, and the kanji's "More words" aren't waited for.
     pub async fn idle(&self) {
         let inner = &self.inner;
         inner.worker.idle().await;
@@ -1983,6 +2048,54 @@ impl Inner {
         });
     }
 
+    /// The words with kanji `character` in them, the commonest first ([Translator::all_words_with]):
+    /// those kept from before, unless they're to be found `anew`. None if it failed.
+    fn kept_words_with(&self, character: &str, anew: bool) -> Option<Arc<Vec<String>>> {
+        let scope = read(&self.scope);
+        let mut kept = lock(&self.more_words);
+        if !anew
+            && let Some((k, s, words)) = &*kept
+            && *k == character
+            && *s == scope
+        {
+            return Some(words.clone());
+        }
+        let started = Instant::now();
+        match catch_unwind(AssertUnwindSafe(|| self.searching(|s| s.all_words_with(character)))) {
+            Ok(words) => {
+                self.host
+                    .log(&format!("Finding the {} words with {character} took {} ms", words.len(), millis(started)), None);
+                let words = Arc::new(words);
+                *kept = Some((character.to_string(), scope, words.clone()));
+                Some(words)
+            }
+            Err(panic) => {
+                self.host
+                    .log(&format!("Finding the words with {character} failed"), Some(&panic_message(&*panic)));
+                None
+            }
+        }
+    }
+
+    /// Puts the words with kanji `character` in them in its "More words" rows, which the page asked
+    /// for as one showed or its button was tapped: those after the first `from`, without those
+    /// `listed` above them. The words are found for the first ones, and kept for the next.
+    fn show_more_words(self: &Arc<Self>, character: String, listed: HashSet<String>, from: usize) {
+        let inner = self.clone();
+        let job = move || {
+            let Some(words) = inner.kept_words_with(&character, from == 0) else { return };
+            let words: Vec<&str> = words.iter().map(String::as_str).filter(|w| !listed.contains(*w)).collect();
+            let html = inner.html.more_words(&character, &words, from);
+            let main = inner.clone();
+            inner.host.on_main(Box::new(move || {
+                main.host.run_script(&format!("setMoreWords({}, {from}, {})", quote(&character), quote(&html)));
+            }));
+        };
+        self.more_words_worker.execute(async move {
+            let _ = tokio::task::spawn_blocking(job).await;
+        });
+    }
+
     /// Puts kanji `character`'s stroke order and tree in its "Strokes" rows, which the page asked for as one was
     /// opened or showed, with the pencil where they can be practised (on_practise)
     fn show_strokes(self: &Arc<Self>, character: String) {
@@ -2094,6 +2207,14 @@ impl Inner {
             }
             "lookUpKanji" => self.look_up_kanji_in(string("character")),
             "kanjiStrokes" => self.show_strokes(string("character")),
+            "moreWords" => {
+                let listed = match m.get("listed") {
+                    Some(Value::Array(words)) => (0..words.len()).map(|i| array_string(words, i)).collect(),
+                    _ => HashSet::new(),
+                };
+                let from = usize::try_from(opt_int(&m, "from", 0)).unwrap_or(0);
+                self.show_more_words(string("character"), listed, from);
+            }
             "practise" => {
                 if let Some(on_practise) = read(&self.on_practise) {
                     on_practise(&string("character"));

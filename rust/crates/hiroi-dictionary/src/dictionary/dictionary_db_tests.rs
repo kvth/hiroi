@@ -350,6 +350,71 @@ fn files_no_dictionary_has_are_deleted_on_first_use() {
     assert_eq!(1, temp.file_count());
 }
 
+/// Words enough for many blocks of keys: 山, 川 and 山川 among kana
+fn words_of_mountains_and_rivers() -> Vec<String> {
+    (0..600)
+        .map(|i| {
+            let kana: String = [i / 26, i % 26].iter().map(|n| char::from_u32('あ' as u32 + n).unwrap()).collect();
+            match i % 5 {
+                0 => format!("{kana}山"),
+                1 => format!("川{kana}"),
+                2 => format!("{kana}山川"),
+                3 => format!("山{kana}山"),
+                _ => kana,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_kanjis_words_are_found_by_its_keys() {
+    let temp = Temp::new();
+    let db = temp.db();
+    let words = words_of_mountains_and_rivers();
+    let terms: Vec<(&str, &str)> = words.iter().map(|w| (w.as_str(), "x")).collect();
+    import(&db, &temp.zip("A", &terms));
+    import(&db, &temp.zip("B", &[("火山", "volcano")]));
+    let having = |text: &str| words.iter().filter(|w| w.contains(text)).cloned().collect::<HashSet<_>>();
+    let found = |db: &DictionaryDb, text: &str| {
+        let keys = db.find_keys_with(text, &|title| title == "A");
+        assert_eq!(keys.len(), keys.iter().collect::<HashSet<_>>().len());
+        keys.into_iter().collect::<HashSet<_>>()
+    };
+    // Kana are looked for in every key, nothing's made for them
+    assert_eq!(having("い"), found(&db, "い"));
+    assert_eq!(2, temp.file_count());
+    // Kanji make the keys of the dictionary searched, and only its
+    for text in ["山", "川", "山川", "あ山", "川い", "川山", "谷", "山谷"] {
+        assert_eq!(having(text), found(&db, text), "{text}");
+    }
+    assert_eq!(3, temp.file_count());
+    // A word matched inside goes by them as well, the shortest first
+    let matching = |db: &DictionaryDb| db.find_terms_matching(&Wildcard::new("*山川*"), 1000).into_iter().map(|e| e.expression).collect::<HashSet<_>>();
+    assert_eq!(having("山川"), matching(&db));
+    assert_eq!(4, temp.file_count());
+    assert_eq!("火山", db.find_terms_matching(&Wildcard::new("*山*"), 1)[0].expression);
+
+    // They stay, and one that's damaged is made again
+    let kept = temp.db();
+    assert_eq!(strings(&["A", "B"]), titles(&kept));
+    assert_eq!(4, temp.file_count());
+    let files: Vec<PathBuf> = fs::read_dir(temp.folder()).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "kanji")).collect();
+    assert_eq!(2, files.len());
+    for f in &files {
+        fs::remove_file(f).unwrap();
+        fs::write(f, "not these").unwrap();
+    }
+    let again = temp.db();
+    assert_eq!(having("山川"), found(&again, "山川"));
+    assert_eq!(having("山川"), matching(&again));
+    assert!(files.iter().all(|f| fs::read(f).unwrap() != b"not these"));
+
+    // A dictionary deleted takes its own with it
+    let b = again.dictionaries().into_iter().find(|d| d.title == "B").unwrap();
+    again.delete(b.id).unwrap();
+    assert_eq!(2, temp.file_count());
+}
+
 #[test]
 fn each_profile_has_its_own_order_and_switches() {
     let temp = Temp::new();
@@ -475,6 +540,13 @@ fn a_scoped_view_searches_only_the_dictionaries_chosen() {
     assert_eq!(only(&["A"]), db.scoped(only(&["A"])).find_terms_by_meaning("kennel", 10).into_iter().map(|(e, _)| e.dictionary).collect::<HashSet<_>>());
     assert!(b.find_terms_by_meaning("kennel", 10).is_empty());
     assert!(db.meaning_search_available(Some(&only(&["B"]))));
+    // Every key with a text, wherever it has it, each once; of those dictionaries that are to be searched
+    assert_eq!(only(&["犬小", "犬小屋", "犬小屋番"]), db.find_keys_with("小", &|_| true).into_iter().collect::<HashSet<_>>());
+    assert_eq!(1, db.find_keys_with("犬", &|_| true).iter().filter(|k| *k == "犬").count());
+    assert_eq!(strings(&["犬小屋番"]), db.find_keys_with("番", &|_| true));
+    assert!(db.find_keys_with("番", &|title| title == "A").is_empty());
+    assert_eq!(strings(&["犬小屋番"]), b.find_keys_with("屋", &|_| true));
+    assert!(db.find_keys_with("猫", &|_| true).is_empty());
     // One turned off isn't searched, chosen or not
     db.set_enabled(db.dictionaries().iter().find(|d| d.title == "B").unwrap().id, false).unwrap();
     assert!(b.find_terms(&["犬"]).is_empty());
