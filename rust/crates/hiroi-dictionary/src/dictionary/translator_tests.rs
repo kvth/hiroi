@@ -667,6 +667,39 @@ fn a_kanjis_words_are_read_as_most_lists_have_them() {
 }
 
 #[test]
+fn a_words_readings_sort_by_how_common_the_lists_have_them_together() {
+    let store = || Fake {
+        expression_only: true,
+        meta: vec![
+            // "All" ranks every reading of 今日 as one; "Read" only has the one it's read by
+            meta("今日", r#"[{"reading":"こんにち","frequency":94}]"#, "All", 2),
+            meta("今日", r#"[{"reading":"きょう","frequency":94}]"#, "All", 2),
+            meta("今日", r#"[{"reading":"きょう","frequency":122}]"#, "Read", 3),
+            meta("今日", r#"[{"reading":"こんにち","frequency":{"value":22054,"displayValue":"22054㋕"}}]"#, "Read", 3),
+            // More lists have げに, but as a rare one
+            meta("実に", r#"[{"reading":"じつに","frequency":1772}]"#, "Read", 3),
+            meta("実に", r#"[{"reading":"げに","frequency":95724}]"#, "All", 2),
+            meta("実に", r#"[{"reading":"げに","frequency":67621}]"#, "Third", 4),
+        ],
+        ..by_store(vec![
+            scored("今日", "こんにち", "", 2),
+            scored("今日", "きょう", "", 1),
+            scored("実に", "げに", "", 2),
+            scored("実に", "じつに", "", 1),
+        ])
+    };
+    let readings = |word: &str, sort: FrequencySort| -> Vec<String> {
+        let found = Translator::new(store()).with_frequency_sort(move || Some(sort.clone())).look_up(word, 0).unwrap();
+        found.terms.into_iter().map(|t| t.reading).collect()
+    };
+    let average = FrequencySort { average: true, ..FrequencySort::of(strings(&["All", "Read", "Third"]), true) };
+    assert_eq!(strings(&["きょう", "こんにち"]), readings("今日", average.clone()));
+    assert_eq!(strings(&["じつに", "げに"]), readings("実に", average));
+    // By one list, as that list has them
+    assert_eq!(strings(&["こんにち", "きょう"]), readings("今日", FrequencySort::new("All", true)));
+}
+
+#[test]
 fn finds_a_kanjis_commonest_words() {
     let store = Fake {
         expression_only: true,

@@ -436,6 +436,21 @@ impl FrequencySort {
         self.rank(meta, reading, written).map(|r| if self.ascending { r as i64 } else { -(r as i64) })
     }
 
+    /// How common the lists have `term` by its reading together, in its spelling, not only in kana,
+    /// to tell a word's readings apart: the sum of 1/rank over them, about how often each has it, so
+    /// a list without it counts against it. The average leaves that list out, and a list that
+    /// doesn't tell readings apart ranks them all as one, so 今日 would be こんにち, which only such a list has.
+    fn together(&self, term: &TermGroup) -> f64 {
+        let mut lists: HashMap<&str, i32> = HashMap::new();
+        for m in term.meta.iter().filter(|m| self.dictionaries.contains(&m.dictionary)) {
+            if let Some(v) = Self::value(m, Some(&term.reading), true).filter(|&v| v > 0) {
+                lists.entry(&m.dictionary).and_modify(|least| *least = v.min(*least)).or_insert(v);
+            }
+        }
+        // Added up in one order, as the sum depends on it
+        self.dictionaries.iter().filter_map(|d| lists.get(d.as_str())).map(|&v| 1.0 / v as f64).sum()
+    }
+
     /// Whether a result found for `source` is ranked by its spelling's values only
     /// ([FrequencySort::rank]'s written): text with kanji is that spelling; text in kana is the word in kana
     /// too, as common as the better of the two.
@@ -823,6 +838,24 @@ fn order(a: &Sortable, b: &Sortable) -> std::cmp::Ordering {
         .then(b.expression_length.cmp(&a.expression_length))
         .then_with(|| utf16_cmp(&a.term.expression, &b.term.expression))
         .then(b.term.entries.len().cmp(&a.term.entries.len()))
+}
+
+/// The readings of a word, where only their frequency sets them apart, by how common the lists
+/// have each together ([FrequencySort::together]), in the places they have among `sorted`
+fn sort_readings(sorted: &mut [Sortable], sort: &FrequencySort) {
+    let mut words: IndexMap<_, Vec<usize>> = IndexMap::new();
+    for (i, s) in sorted.iter().enumerate() {
+        let word = (s.term.expression.as_str(), s.source_length, s.steps, s.term.inflections.len(), s.exact, s.fit);
+        words.entry(word).or_default().push(i);
+    }
+    let words: Vec<Vec<usize>> = words.into_values().filter(|places| places.len() > 1).collect();
+    for places in words {
+        let mut readings: Vec<(f64, TermGroup)> = places.iter().map(|&i| (sort.together(&sorted[i].term), sorted[i].term.clone())).collect();
+        readings.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        for (i, (_, term)) in places.into_iter().zip(readings) {
+            sorted[i].term = term;
+        }
+    }
 }
 
 /// Entries sorted as a result has them: by their dictionary's priority, then the highest score first
@@ -1574,7 +1607,7 @@ impl<S: DictionaryStore> Translator<S> {
         (out, at)
     }
 
-    /// `words` as results, each by the reading most frequency lists have, then its commonest, in their order; without those that are
+    /// `words` as results, each by its commonest reading, in their order; without those that are
     /// only another spelling of one of them, as results are put together
     fn results_of_words(&self, words: &[String]) -> Vec<TermGroup> {
         let forms: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -1582,9 +1615,11 @@ impl<S: DictionaryStore> Translator<S> {
         let found = self.store.find_terms(&forms).into_iter().filter(|e| order.contains_key(e.expression.as_str())).collect();
         let mut terms = self.wildcard_results(found, "", |_| true).terms;
         self.sort_commonest_first(&mut terms);
-        // A list that doesn't tell a word's readings apart ranks them all as one, so the average
-        // would have 今日 as こんにち, which only such a list has: what more lists know comes first
-        terms.sort_by_key(|t| std::cmp::Reverse(lists_with(t)));
+        // As results have a word's readings; by one list or none, what more lists know comes first
+        match (self.frequency_sort)().filter(|s| s.average) {
+            Some(sort) => terms.sort_by(|a, b| sort.together(b).total_cmp(&sort.together(a))),
+            None => terms.sort_by_key(|t| std::cmp::Reverse(lists_with(t))),
+        }
         let mut seen = HashSet::new();
         terms.retain(|t| seen.insert(t.expression.clone()));
         terms.sort_by_key(|t| order.get(t.expression.as_str()).copied().unwrap_or(usize::MAX));
@@ -1896,6 +1931,9 @@ impl<S: DictionaryStore> Translator<S> {
             sorted.sort_by(|a, b| a.length.cmp(&b.length).then_with(|| order(a, b)));
         } else {
             sorted.sort_by(order);
+        }
+        if let Some(sort) = sort.filter(|s| s.average) {
+            sort_readings(&mut sorted, sort);
         }
         let words: Vec<TermGroup> = sorted.into_iter().map(|s| s.term).collect();
         let words = if other_spellings { self.with_other_spellings(ctx, words) } else { words };
